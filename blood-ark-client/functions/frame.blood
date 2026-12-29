@@ -45,11 +45,13 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
     }
     // An address of nothing here is a wrong answer of that function, never the end of all the others.
     let listed = if who == 3u64 { ark_symbols().len() } else if who == 5u64 { ark_classes().len() } else { 0u64 }
-    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
+    if who == 0u64 || who > 6u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
+    if who == 4u64 { return "@stack${65536i64 - off};" }
     if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }
+    if who == 6u64 { return "@heap;" }
     // A place in something nobody made is nowhere, and never what ARK gives.
-    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 { return "@nowhere+$off;" }
+    if who == 0u64 || who > 6u64 && who < 16u64 { return "@nowhere+$off;" }
     let name = if who == 1u64 { "this" } else if who == 2u64 { "result" } else { "arg${who - 16u64}" }
     if off == 0i64 { "@$name;" } else { "@$name+$off;" }
 }
@@ -102,6 +104,11 @@ pub fn Heard.text(h: Heard, v: u64) -> str {
 
 pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str {
     if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
+
+pub fn Heard.name_text(h: Heard, v: u64) -> str {
+    let n = h.name(v)
+    if n.len() >= 2u64 { "s${n[1u64..n.len() - 1u64]};" } else { "s;" }
 }
 
 fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str {

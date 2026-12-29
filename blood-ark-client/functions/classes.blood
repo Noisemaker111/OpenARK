@@ -172,6 +172,7 @@ pub struct ADayCycleManager {
     pub day_time_end: f32 = 0.0
     pub day_time_length_multiplier: f32 = 0.0
     pub b_use_bp_override_item_auto_decrease_durability: bool = false
+    pub prevent_buff_classes_in_day_cycle_level_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb ADroppedItem
@@ -273,6 +274,8 @@ pub struct AMatineeActor {
 /// @derived ShooterGame.pdb AMissionDispatcher
 pub struct AMissionDispatcher {
     pub object_flags: u32 = 0
+    pub mission_types_count: i32 = 0
+    pub b_use_bp_override_multi_use_mission_list: bool = false
     pub multi_use_selected_mission_cdo: u64 = 0
 }
 
@@ -1193,6 +1196,7 @@ pub struct APrimalWorldSettings {
     pub actor_lists_26: Vec<u64> = []
     pub actor_lists_26_: Vec<AActor> = []
     pub actor_lists_26_count: i32 = 0
+    pub actor_lists_27_count: i32 = 0
     pub b_enable_world_origin_rebasing: bool = false
     pub master_sky_light_override: u64 = 0
     pub b_disable_spatial_replication: bool = false
@@ -2184,7 +2188,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000026bu64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000026cu64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2217,7 +2221,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000026cu64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000026du64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -2226,6 +2230,8 @@ pub struct ArkProgram {
     pub g_scene_render_targets_current_shading_path: u32 = 0
     pub gs_rand_seed: i32 = 0
     pub g_rendering_realtime_clock_b_game_paused: bool = false
+    pub g_text_localization_manager: u64 = 0
+    pub names: u64 = 0
     pub the_allocator_free_links: u64 = 0
     pub b_supports_multithreading: bool = false
     pub exec_params_int_param1: i32 = 0
@@ -4073,6 +4079,14 @@ pub struct FCompressedTrack {
     pub ranges_0: f32 = 0.0
     pub ranges_1: f32 = 0.0
     pub ranges_2: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FCompressionScratchBuffers
+pub struct FCompressionScratchBuffers {
+    pub temp_buffer_size: i64 = 0
+    pub temp_buffer_reference: u64 = 0
+    pub scratch_buffer_size: i64 = 0
+    pub scratch_buffer_reference: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FComputeBrightnessPS
@@ -7123,6 +7137,16 @@ pub struct FItemStatInfo {
     pub absolute_max_value: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FJsonObject
+pub struct FJsonObject {
+    pub values_pairs_elements_data: Vec<TSetElement_TPair_FString_TSharedPtr_FJsonValue_0> = []
+    pub values_pairs_elements_data_data: u64 = 0
+    pub values_pairs_hash_inline_data_0: i32 = 0
+    pub values_pairs_hash_secondary_data_data: u64 = 0
+    pub values_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub values_pairs_hash_size: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FJsonValue
 pub struct FJsonValue {}
 
@@ -7841,6 +7865,60 @@ pub struct FLocalVertexFactoryShaderParameters {
     pub lod_parameter_num_bytes: u16 = 0
 }
 
+/// @derived ShooterGame.pdb FLocalVertexFactory::DataType
+pub struct FLocalVertexFactory_DataType {
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_0: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_1: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_2: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_3: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_4: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_5: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_6: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_7: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_8: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_9: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_10: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_0_padding_pad_11: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_0: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_1: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_2: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_3: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_4: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_5: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_6: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_7: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_8: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_9: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_10: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_1_padding_pad_11: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_0: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_1: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_2: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_3: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_4: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_5: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_6: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_7: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_8: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_9: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_10: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_2_padding_pad_11: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_0: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_1: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_2: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_3: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_4: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_5: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_6: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_7: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_8: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_9: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_10: u8 = 0
+    pub texture_coordinates_allocator_instance_inline_data_3_padding_pad_11: u8 = 0
+    pub texture_coordinates_array_num: i32 = 0
+    pub texture_coordinates_array_max: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FLocalizedSpokenText
 pub struct FLocalizedSpokenText {
     pub spoken_text_data: u64 = 0
@@ -8376,6 +8454,9 @@ pub struct FMulticastDelegateBase_FWeakObjectPtr {
 pub struct FNULLSceneInterface {
     pub fx_system: u64 = 0
 }
+
+/// @derived ShooterGame.pdb FName
+pub struct FName {}
 
 /// @derived ShooterGame.pdb FNameEntry
 pub struct FNameEntry {}
@@ -13359,7 +13440,58 @@ pub struct FPrimalPersistentCharacterStatsStruct {
 
 /// @derived ShooterGame.pdb FPrimalPlayerCharacterConfigStruct
 pub struct FPrimalPlayerCharacterConfigStruct {
+    pub b_is_female: bool = false
+    pub body_colors_0_r: f32 = 0.0
+    pub body_colors_0_g: f32 = 0.0
+    pub body_colors_0_b: f32 = 0.0
+    pub body_colors_0_a: f32 = 0.0
+    pub body_colors_1_r: f32 = 0.0
+    pub body_colors_1_g: f32 = 0.0
+    pub body_colors_1_b: f32 = 0.0
+    pub body_colors_1_a: f32 = 0.0
+    pub body_colors_2_r: f32 = 0.0
+    pub body_colors_2_g: f32 = 0.0
+    pub body_colors_2_b: f32 = 0.0
+    pub body_colors_2_a: f32 = 0.0
+    pub body_colors_3_r: f32 = 0.0
+    pub body_colors_3_g: f32 = 0.0
+    pub body_colors_3_b: f32 = 0.0
+    pub body_colors_3_a: f32 = 0.0
+    pub override_head_hair_color_r: f32 = 0.0
+    pub override_head_hair_color_g: f32 = 0.0
+    pub override_head_hair_color_b: f32 = 0.0
+    pub override_head_hair_color_a: f32 = 0.0
+    pub override_facial_hair_color_r: f32 = 0.0
+    pub override_facial_hair_color_g: f32 = 0.0
+    pub override_facial_hair_color_b: f32 = 0.0
+    pub override_facial_hair_color_a: f32 = 0.0
     pub player_character_name_data: u64 = 0
+    pub player_character_name_count: i32 = 0
+    pub player_character_name_room: i32 = 0
+    pub raw_bone_modifiers_0: f32 = 0.0
+    pub raw_bone_modifiers_1: f32 = 0.0
+    pub raw_bone_modifiers_2: f32 = 0.0
+    pub raw_bone_modifiers_3: f32 = 0.0
+    pub raw_bone_modifiers_4: f32 = 0.0
+    pub raw_bone_modifiers_5: f32 = 0.0
+    pub raw_bone_modifiers_6: f32 = 0.0
+    pub raw_bone_modifiers_7: f32 = 0.0
+    pub raw_bone_modifiers_8: f32 = 0.0
+    pub raw_bone_modifiers_9: f32 = 0.0
+    pub raw_bone_modifiers_10: f32 = 0.0
+    pub raw_bone_modifiers_11: f32 = 0.0
+    pub raw_bone_modifiers_12: f32 = 0.0
+    pub raw_bone_modifiers_13: f32 = 0.0
+    pub raw_bone_modifiers_14: f32 = 0.0
+    pub raw_bone_modifiers_15: f32 = 0.0
+    pub raw_bone_modifiers_16: f32 = 0.0
+    pub raw_bone_modifiers_17: f32 = 0.0
+    pub raw_bone_modifiers_18: f32 = 0.0
+    pub raw_bone_modifiers_19: f32 = 0.0
+    pub raw_bone_modifiers_20: f32 = 0.0
+    pub raw_bone_modifiers_21: f32 = 0.0
+    pub merperson_attribute: f32 = 0.0
+    pub player_spawn_region_index: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FPrimitiveComponentId
@@ -13561,6 +13693,9 @@ pub struct FQuat {
 pub struct FQuatFloat32NoW {
     pub packed: u32 = 0
 }
+
+/// @derived ShooterGame.pdb FQueuedThreadPool
+pub struct FQueuedThreadPool {}
 
 /// @derived ShooterGame.pdb FRCPassPostProcessAA
 pub struct FRCPassPostProcessAA {}
@@ -14604,6 +14739,8 @@ pub struct FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_1_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14611,6 +14748,7 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1 {
+    pub position_vertex_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_1_1_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14618,6 +14756,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_2_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14628,6 +14768,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1 {}
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_3_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14642,6 +14784,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_4_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14652,6 +14796,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1 {}
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_5_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14666,6 +14812,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_6_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14676,6 +14824,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1 {}
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_7_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14690,6 +14840,8 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1 {
+    pub position_vertex_buffer_count: i32 = 0
+    pub index_buffer_count: i32 = 0
     pub vertex_buffer_data: u64 = 0
     pub vertex_buffer: Vec<FRuntimeMeshVertex_8_0_1> = []
     pub vertex_buffer_count: i32 = 0
@@ -14697,6 +14849,54 @@ pub struct FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1 {
 
 /// @derived ShooterGame.pdb FRuntimeMeshSection<FRuntimeMeshVertex<8,1,1>_>
 pub struct FRuntimeMeshSection_FRuntimeMeshVertex_8_1_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<1,0,1>,1,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_1_0_1_1_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<1,1,1>,1,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_1_1_1_1_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<2,0,1>,2,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_2_0_1_2_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<2,1,1>,2,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_2_1_1_2_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<3,0,1>,3,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_3_0_1_3_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<3,1,1>,3,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_3_1_1_3_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<4,0,1>,4,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_4_0_1_4_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<4,1,1>,4,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_4_1_1_4_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<5,0,1>,5,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_5_0_1_5_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<5,1,1>,5,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_5_1_1_5_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<6,0,1>,6,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_6_0_1_6_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<6,1,1>,6,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_6_1_1_6_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<7,0,1>,7,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_7_0_1_7_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<7,1,1>,7,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_7_1_1_7_1 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<8,0,1>,8,0>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_8_0_1_8_0 {}
+
+/// @derived ShooterGame.pdb FRuntimeMeshTextureChannelsVertexStructure<FRuntimeMeshVertex<8,1,1>,8,1>
+pub struct FRuntimeMeshTextureChannelsVertexStructure_FRuntimeMeshVertex_8_1_1_8_1 {}
 
 /// @derived ShooterGame.pdb FRuntimeMeshVertex<1,0,1>
 pub struct FRuntimeMeshVertex_1_0_1 {
@@ -16764,6 +16964,11 @@ pub struct FTextBlockStyle {
     pub highlight_color_a: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FTextHistory
+pub struct FTextHistory {
+    pub revision: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FTextHistory_Base
 pub struct FTextHistory_Base {
     pub source_string_object: u64 = 0
@@ -16798,6 +17003,7 @@ pub struct FTextLayout_FRunModel {}
 /// @derived ShooterGame.pdb FTextLocalizationManager
 pub struct FTextLocalizationManager {
     pub b_is_english: bool = false
+    pub head_culture_revision_index: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FTextLocation
@@ -17163,12 +17369,15 @@ pub struct FTribeData {
     pub tribe_wars_data: u64 = 0
     pub tribe_wars_count: i32 = 0
     pub tribe_rank_groups: Vec<FTribeRankGroup> = []
+    pub tribe_rank_groups_data: u64 = 0
     pub tribe_rank_groups_count: i32 = 0
     pub num_tribe_dinos: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FTribeRankGroup
 pub struct FTribeRankGroup {
+    pub rank_group_name_data: u64 = 0
+    pub rank_group_name_count: i32 = 0
     pub rank_group_rank: u8 = 0
     pub b_default_rank: bool = false
 }
@@ -17264,6 +17473,9 @@ pub struct FUniformExpressionSet {
     pub parameter_collections_room: i32 = 0
     pub uniform_buffer_struct_reference: u64 = 0
 }
+
+/// @derived ShooterGame.pdb FUniqueNetId
+pub struct FUniqueNetId {}
 
 /// @derived ShooterGame.pdb FUniqueNetIdSteam
 pub struct FUniqueNetIdSteam {
@@ -18317,6 +18529,7 @@ pub struct SVirtualJoystick {
 
 /// @derived ShooterGame.pdb SWidget
 pub struct SWidget {
+    pub created_in_file_full_path: u64 = 0
     pub tag: u64 = 0
     pub enabled_state_value: bool = false
     pub enabled_state_getter_delegate_instance: u64 = 0
@@ -18493,6 +18706,13 @@ pub struct TArray_FCraftingResourceRequirement_TSizedDefaultAllocator_32 {
     pub count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TArray<FExpressionInput *,TSizedDefaultAllocator<32>>
+pub struct TArray_FExpressionInput_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
+    pub count: i32 = 0
+    pub room: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TArray<FGuid,TSizedDefaultAllocator<32>>
 pub struct TArray_FGuid_TSizedDefaultAllocator_32 {
     pub data: u64 = 0
@@ -18654,6 +18874,20 @@ pub struct TArray_IDataListEntryInterface_TSizedDefaultAllocator_32 {
 
 /// @derived ShooterGame.pdb TArray<TRefCountPtr<HHitProxy>,TSizedDefaultAllocator<32>>
 pub struct TArray_TRefCountPtr_HHitProxy_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
+    pub count: i32 = 0
+    pub room: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TArray<TSubclassOf<AMissionType>,TSizedDefaultAllocator<32>>
+pub struct TArray_TSubclassOf_AMissionType_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
+    pub count: i32 = 0
+    pub room: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TArray<TSubclassOf<APrimalBuff>,TSizedDefaultAllocator<32>>
+pub struct TArray_TSubclassOf_APrimalBuff_TSizedDefaultAllocator_32 {
     pub data: u64 = 0
     pub count: i32 = 0
     pub room: i32 = 0
@@ -19239,6 +19473,23 @@ pub struct TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocatio
 pub struct TSetElement_TPair_FShaderType_TRefCountPtr_FShader {
     pub value_key: u64 = 0
     pub value_value_reference: u64 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FString,TSharedPtr<FJsonValue,0> > >
+pub struct TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 {
+    pub value_key: Vec<u16> = []
+    pub value_key_count: i32 = 0
+    pub value_value_object: u64 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FString,TWeakObjectPtr<AShooterCharacter,FWeakObjectPtr,FIndexToObject> > >
+pub struct TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject {
+    pub value_key: Vec<u16> = []
+    pub value_key_count: i32 = 0
+    pub value_value_object_index: i32 = 0
+    pub value_value_object_serial_number: i32 = 0
     pub hash_next_id_index: i32 = 0
 }
 
@@ -20676,24 +20927,30 @@ pub struct UFogOfWar {
 pub struct UFont {
     pub font_cache_type: u8 = 0
     pub characters: Vec<FFontCharacter> = []
+    pub characters_: Vec<FFontCharacter> = []
     pub characters_count: i32 = 0
     pub textures: Vec<u64> = []
     pub textures_: Vec<u64> = []
     pub textures__: Vec<u64> = []
+    pub textures___: Vec<u64> = []
     pub textures_count: i32 = 0
     pub font_data_object: u64 = 0
     pub is_remapped: i32 = 0
+    pub kerning: i32 = 0
     pub num_characters: i32 = 0
     pub max_char_height_data: u64 = 0
     pub max_char_height: Vec<i32> = []
+    pub max_char_height_: Vec<i32> = []
     pub max_char_height_count: i32 = 0
     pub max_char_height_room: i32 = 0
     pub scaling_factor: f32 = 0.0
     pub char_remap_pairs_elements_data: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
     pub char_remap_pairs_elements_data_data: u64 = 0
+    pub char_remap_pairs_elements_data_: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
     pub char_remap_pairs_hash_inline_data_0: i32 = 0
     pub char_remap_pairs_hash_secondary_data_data: u64 = 0
     pub char_remap_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub char_remap_pairs_hash_secondary_data_data__: Vec<FSetElementId> = []
     pub char_remap_pairs_hash_size: i32 = 0
 }
 
@@ -21323,6 +21580,9 @@ pub struct UMaterialExpressionParameter {
     pub expression_guid_d: u32 = 0
 }
 
+/// @derived ShooterGame.pdb UMaterialExpressionQualitySwitch
+pub struct UMaterialExpressionQualitySwitch {}
+
 /// @derived ShooterGame.pdb UMaterialExpressionScalarParameter
 pub struct UMaterialExpressionScalarParameter {
     pub class: u64 = 0
@@ -21385,6 +21645,7 @@ pub struct UMaterialFunction {
 
 /// @derived ShooterGame.pdb UMaterialInstance
 pub struct UMaterialInstance {
+    pub object_flags: u32 = 0
     pub subsurface_profile: u64 = 0
     pub lightmass_settings_b_cast_shadow_as_masked: bool = false
     pub lightmass_settings_emissive_boost: f32 = 0.0
@@ -21492,6 +21753,7 @@ pub struct UMaterialParameterCollection {
 
 /// @derived ShooterGame.pdb UMaterialParameterCollectionInstance
 pub struct UMaterialParameterCollectionInstance {
+    pub object_flags: u32 = 0
     pub collection: u64 = 0
     pub vector_parameter_values_pairs_elements_data: Vec<TSetElement_TPair_FName_FLinearColor> = []
     pub vector_parameter_values_pairs_elements_data_data: u64 = 0
@@ -21499,6 +21761,7 @@ pub struct UMaterialParameterCollectionInstance {
     pub vector_parameter_values_pairs_hash_secondary_data_data: u64 = 0
     pub vector_parameter_values_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub vector_parameter_values_pairs_hash_size: i32 = 0
+    pub resource: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UMenuAnchor
@@ -23581,6 +23844,12 @@ pub struct UShooterGameInstance {
     pub day_cycle_manager_object_serial_number: i32 = 0
     pub sotf_notification_manager_object_index: i32 = 0
     pub sotf_notification_manager_object_serial_number: i32 = 0
+    pub vivox_user_map_pairs_elements_data: Vec<TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject> = []
+    pub vivox_user_map_pairs_elements_data_data: u64 = 0
+    pub vivox_user_map_pairs_hash_inline_data_0: i32 = 0
+    pub vivox_user_map_pairs_hash_secondary_data_data: u64 = 0
+    pub vivox_user_map_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub vivox_user_map_pairs_hash_size: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UShooterGameUserSettings
@@ -24024,6 +24293,8 @@ pub struct UStaticMeshSocket {
 pub struct UStatsPanelWidget {
     pub inventory_comp_object_index: i32 = 0
     pub inventory_comp_object_serial_number: i32 = 0
+    pub panel_name_data: u64 = 0
+    pub panel_name_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UStatsPanelWidget_Character
@@ -24816,6 +25087,10 @@ priv fn ark_row_TAutoWeakObjectPtr_APlayerController(items: Vec<TAutoWeakObjectP
 
 priv fn ark_row_TSetElement_TPair_FName_float(items: Vec<TSetElement_TPair_FName_float>, i: u64) -> TSetElement_TPair_FName_float { items.get_cloned(i) ?? TSetElement_TPair_FName_float {} }
 
+priv fn ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(items: Vec<TSetElement_TPair_FString_TSharedPtr_FJsonValue_0>, i: u64) -> TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 { items.get_cloned(i) ?? TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 {} }
+
+priv fn ark_row_TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject(items: Vec<TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject>, i: u64) -> TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject { items.get_cloned(i) ?? TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject {} }
+
 priv fn ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(items: Vec<TSetElement_TPair_UAnimMontage_FAnimMontageInstance>, i: u64) -> TSetElement_TPair_UAnimMontage_FAnimMontageInstance { items.get_cloned(i) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {} }
 
 priv fn ark_row_TSetElement_TPair_UParticleModule_unsigned_int(items: Vec<TSetElement_TPair_UParticleModule_unsigned_int>, i: u64) -> TSetElement_TPair_UParticleModule_unsigned_int { items.get_cloned(i) ?? TSetElement_TPair_UParticleModule_unsigned_int {} }
@@ -25177,5 +25452,267 @@ priv fn ark_table_42c37c8_1_8_8(i: u64) -> u8 {
         6u64 => 0x40u8
         7u64 => 0x80u8
         _ => 0u8
+    }
+}
+
+priv fn ark_table_42c43f0_4_256_32(i: u64) -> u32 {
+    match i {
+        0u64 => 0x0u32
+        1u64 => 0x4c11db7u32
+        2u64 => 0x9823b6eu32
+        3u64 => 0xd4326d9u32
+        4u64 => 0x130476dcu32
+        5u64 => 0x17c56b6bu32
+        6u64 => 0x1a864db2u32
+        7u64 => 0x1e475005u32
+        8u64 => 0x2608edb8u32
+        9u64 => 0x22c9f00fu32
+        10u64 => 0x2f8ad6d6u32
+        11u64 => 0x2b4bcb61u32
+        12u64 => 0x350c9b64u32
+        13u64 => 0x31cd86d3u32
+        14u64 => 0x3c8ea00au32
+        15u64 => 0x384fbdbdu32
+        16u64 => 0x4c11db70u32
+        17u64 => 0x48d0c6c7u32
+        18u64 => 0x4593e01eu32
+        19u64 => 0x4152fda9u32
+        20u64 => 0x5f15adacu32
+        21u64 => 0x5bd4b01bu32
+        22u64 => 0x569796c2u32
+        23u64 => 0x52568b75u32
+        24u64 => 0x6a1936c8u32
+        25u64 => 0x6ed82b7fu32
+        26u64 => 0x639b0da6u32
+        27u64 => 0x675a1011u32
+        28u64 => 0x791d4014u32
+        29u64 => 0x7ddc5da3u32
+        30u64 => 0x709f7b7au32
+        31u64 => 0x745e66cdu32
+        32u64 => 0x9823b6e0u32
+        33u64 => 0x9ce2ab57u32
+        34u64 => 0x91a18d8eu32
+        35u64 => 0x95609039u32
+        36u64 => 0x8b27c03cu32
+        37u64 => 0x8fe6dd8bu32
+        38u64 => 0x82a5fb52u32
+        39u64 => 0x8664e6e5u32
+        40u64 => 0xbe2b5b58u32
+        41u64 => 0xbaea46efu32
+        42u64 => 0xb7a96036u32
+        43u64 => 0xb3687d81u32
+        44u64 => 0xad2f2d84u32
+        45u64 => 0xa9ee3033u32
+        46u64 => 0xa4ad16eau32
+        47u64 => 0xa06c0b5du32
+        48u64 => 0xd4326d90u32
+        49u64 => 0xd0f37027u32
+        50u64 => 0xddb056feu32
+        51u64 => 0xd9714b49u32
+        52u64 => 0xc7361b4cu32
+        53u64 => 0xc3f706fbu32
+        54u64 => 0xceb42022u32
+        55u64 => 0xca753d95u32
+        56u64 => 0xf23a8028u32
+        57u64 => 0xf6fb9d9fu32
+        58u64 => 0xfbb8bb46u32
+        59u64 => 0xff79a6f1u32
+        60u64 => 0xe13ef6f4u32
+        61u64 => 0xe5ffeb43u32
+        62u64 => 0xe8bccd9au32
+        63u64 => 0xec7dd02du32
+        64u64 => 0x34867077u32
+        65u64 => 0x30476dc0u32
+        66u64 => 0x3d044b19u32
+        67u64 => 0x39c556aeu32
+        68u64 => 0x278206abu32
+        69u64 => 0x23431b1cu32
+        70u64 => 0x2e003dc5u32
+        71u64 => 0x2ac12072u32
+        72u64 => 0x128e9dcfu32
+        73u64 => 0x164f8078u32
+        74u64 => 0x1b0ca6a1u32
+        75u64 => 0x1fcdbb16u32
+        76u64 => 0x18aeb13u32
+        77u64 => 0x54bf6a4u32
+        78u64 => 0x808d07du32
+        79u64 => 0xcc9cdcau32
+        80u64 => 0x7897ab07u32
+        81u64 => 0x7c56b6b0u32
+        82u64 => 0x71159069u32
+        83u64 => 0x75d48ddeu32
+        84u64 => 0x6b93dddbu32
+        85u64 => 0x6f52c06cu32
+        86u64 => 0x6211e6b5u32
+        87u64 => 0x66d0fb02u32
+        88u64 => 0x5e9f46bfu32
+        89u64 => 0x5a5e5b08u32
+        90u64 => 0x571d7dd1u32
+        91u64 => 0x53dc6066u32
+        92u64 => 0x4d9b3063u32
+        93u64 => 0x495a2dd4u32
+        94u64 => 0x44190b0du32
+        95u64 => 0x40d816bau32
+        96u64 => 0xaca5c697u32
+        97u64 => 0xa864db20u32
+        98u64 => 0xa527fdf9u32
+        99u64 => 0xa1e6e04eu32
+        100u64 => 0xbfa1b04bu32
+        101u64 => 0xbb60adfcu32
+        102u64 => 0xb6238b25u32
+        103u64 => 0xb2e29692u32
+        104u64 => 0x8aad2b2fu32
+        105u64 => 0x8e6c3698u32
+        106u64 => 0x832f1041u32
+        107u64 => 0x87ee0df6u32
+        108u64 => 0x99a95df3u32
+        109u64 => 0x9d684044u32
+        110u64 => 0x902b669du32
+        111u64 => 0x94ea7b2au32
+        112u64 => 0xe0b41de7u32
+        113u64 => 0xe4750050u32
+        114u64 => 0xe9362689u32
+        115u64 => 0xedf73b3eu32
+        116u64 => 0xf3b06b3bu32
+        117u64 => 0xf771768cu32
+        118u64 => 0xfa325055u32
+        119u64 => 0xfef34de2u32
+        120u64 => 0xc6bcf05fu32
+        121u64 => 0xc27dede8u32
+        122u64 => 0xcf3ecb31u32
+        123u64 => 0xcbffd686u32
+        124u64 => 0xd5b88683u32
+        125u64 => 0xd1799b34u32
+        126u64 => 0xdc3abdedu32
+        127u64 => 0xd8fba05au32
+        128u64 => 0x690ce0eeu32
+        129u64 => 0x6dcdfd59u32
+        130u64 => 0x608edb80u32
+        131u64 => 0x644fc637u32
+        132u64 => 0x7a089632u32
+        133u64 => 0x7ec98b85u32
+        134u64 => 0x738aad5cu32
+        135u64 => 0x774bb0ebu32
+        136u64 => 0x4f040d56u32
+        137u64 => 0x4bc510e1u32
+        138u64 => 0x46863638u32
+        139u64 => 0x42472b8fu32
+        140u64 => 0x5c007b8au32
+        141u64 => 0x58c1663du32
+        142u64 => 0x558240e4u32
+        143u64 => 0x51435d53u32
+        144u64 => 0x251d3b9eu32
+        145u64 => 0x21dc2629u32
+        146u64 => 0x2c9f00f0u32
+        147u64 => 0x285e1d47u32
+        148u64 => 0x36194d42u32
+        149u64 => 0x32d850f5u32
+        150u64 => 0x3f9b762cu32
+        151u64 => 0x3b5a6b9bu32
+        152u64 => 0x315d626u32
+        153u64 => 0x7d4cb91u32
+        154u64 => 0xa97ed48u32
+        155u64 => 0xe56f0ffu32
+        156u64 => 0x1011a0fau32
+        157u64 => 0x14d0bd4du32
+        158u64 => 0x19939b94u32
+        159u64 => 0x1d528623u32
+        160u64 => 0xf12f560eu32
+        161u64 => 0xf5ee4bb9u32
+        162u64 => 0xf8ad6d60u32
+        163u64 => 0xfc6c70d7u32
+        164u64 => 0xe22b20d2u32
+        165u64 => 0xe6ea3d65u32
+        166u64 => 0xeba91bbcu32
+        167u64 => 0xef68060bu32
+        168u64 => 0xd727bbb6u32
+        169u64 => 0xd3e6a601u32
+        170u64 => 0xdea580d8u32
+        171u64 => 0xda649d6fu32
+        172u64 => 0xc423cd6au32
+        173u64 => 0xc0e2d0ddu32
+        174u64 => 0xcda1f604u32
+        175u64 => 0xc960ebb3u32
+        176u64 => 0xbd3e8d7eu32
+        177u64 => 0xb9ff90c9u32
+        178u64 => 0xb4bcb610u32
+        179u64 => 0xb07daba7u32
+        180u64 => 0xae3afba2u32
+        181u64 => 0xaafbe615u32
+        182u64 => 0xa7b8c0ccu32
+        183u64 => 0xa379dd7bu32
+        184u64 => 0x9b3660c6u32
+        185u64 => 0x9ff77d71u32
+        186u64 => 0x92b45ba8u32
+        187u64 => 0x9675461fu32
+        188u64 => 0x8832161au32
+        189u64 => 0x8cf30badu32
+        190u64 => 0x81b02d74u32
+        191u64 => 0x857130c3u32
+        192u64 => 0x5d8a9099u32
+        193u64 => 0x594b8d2eu32
+        194u64 => 0x5408abf7u32
+        195u64 => 0x50c9b640u32
+        196u64 => 0x4e8ee645u32
+        197u64 => 0x4a4ffbf2u32
+        198u64 => 0x470cdd2bu32
+        199u64 => 0x43cdc09cu32
+        200u64 => 0x7b827d21u32
+        201u64 => 0x7f436096u32
+        202u64 => 0x7200464fu32
+        203u64 => 0x76c15bf8u32
+        204u64 => 0x68860bfdu32
+        205u64 => 0x6c47164au32
+        206u64 => 0x61043093u32
+        207u64 => 0x65c52d24u32
+        208u64 => 0x119b4be9u32
+        209u64 => 0x155a565eu32
+        210u64 => 0x18197087u32
+        211u64 => 0x1cd86d30u32
+        212u64 => 0x29f3d35u32
+        213u64 => 0x65e2082u32
+        214u64 => 0xb1d065bu32
+        215u64 => 0xfdc1becu32
+        216u64 => 0x3793a651u32
+        217u64 => 0x3352bbe6u32
+        218u64 => 0x3e119d3fu32
+        219u64 => 0x3ad08088u32
+        220u64 => 0x2497d08du32
+        221u64 => 0x2056cd3au32
+        222u64 => 0x2d15ebe3u32
+        223u64 => 0x29d4f654u32
+        224u64 => 0xc5a92679u32
+        225u64 => 0xc1683bceu32
+        226u64 => 0xcc2b1d17u32
+        227u64 => 0xc8ea00a0u32
+        228u64 => 0xd6ad50a5u32
+        229u64 => 0xd26c4d12u32
+        230u64 => 0xdf2f6bcbu32
+        231u64 => 0xdbee767cu32
+        232u64 => 0xe3a1cbc1u32
+        233u64 => 0xe760d676u32
+        234u64 => 0xea23f0afu32
+        235u64 => 0xeee2ed18u32
+        236u64 => 0xf0a5bd1du32
+        237u64 => 0xf464a0aau32
+        238u64 => 0xf9278673u32
+        239u64 => 0xfde69bc4u32
+        240u64 => 0x89b8fd09u32
+        241u64 => 0x8d79e0beu32
+        242u64 => 0x803ac667u32
+        243u64 => 0x84fbdbd0u32
+        244u64 => 0x9abc8bd5u32
+        245u64 => 0x9e7d9662u32
+        246u64 => 0x933eb0bbu32
+        247u64 => 0x97ffad0cu32
+        248u64 => 0xafb010b1u32
+        249u64 => 0xab710d06u32
+        250u64 => 0xa6322bdfu32
+        251u64 => 0xa2f33668u32
+        252u64 => 0xbcb4666du32
+        253u64 => 0xb8757bdau32
+        254u64 => 0xb5365d03u32
+        255u64 => 0xb1f740b4u32
+        _ => 0u32
     }
 }

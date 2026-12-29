@@ -10899,6 +10899,11 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpressionBreakMaterialAttributes.get_input(this, arg0)
             f.give(f.heard.thing(given))
         }
+        "UMaterialExpressionBreakMaterialAttributes::GetInputs" => {
+            let this = UMaterialExpressionBreakMaterialAttributes {  }
+            let given = UMaterialExpressionBreakMaterialAttributes.get_inputs(this, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
         "UMaterialExpressionComment::Modify" => {
             let this = UMaterialExpressionComment { b_need_to_update_preview: f.bool(["this.bNeedToUpdatePreview"]) }
             let arg0 = f.bool(["arg0"])
@@ -11240,6 +11245,11 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
             f.give("-")
         }
+        "UMaterialExpressionQualitySwitch::GetInputs" => {
+            let this = UMaterialExpressionQualitySwitch {  }
+            let given = UMaterialExpressionQualitySwitch.get_inputs(this, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
         "UMaterialExpressionTextureBase::GetSamplerTypeForTexture" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = UTexture { srgb: f.bool(["arg0*.SRGB"]), compression_settings: f.number(["arg0*.CompressionSettings"]).to_u8() }
@@ -11311,6 +11321,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UMaterialInstance.can_control_usage(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::CompilePropertyEx" => {
             let this = UMaterialInstance { parent: f.thing(["this.Parent"]) }
             let arg0 = f.thing(["arg0"])
@@ -11325,13 +11342,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], "${arg0}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialInstance::GetCastShadowAsMasked" => {
             let this = UMaterialInstance { lightmass_settings_b_cast_shadow_as_masked: f.bool(["this.LightmassSettings.bCastShadowAsMasked"]), lightmass_settings_b_override_cast_shadow_as_masked: f.bool(["this.LightmassSettings.bOverrideCastShadowAsMasked"]), parent: f.thing(["this.Parent"]) }
             let this_parent = UMaterialInterface { lightmass_settings_b_cast_shadow_as_masked: f.bool(["this.Parent.LightmassSettings.bCastShadowAsMasked"]) }
@@ -11571,6 +11581,12 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], if arg0 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "UMaterialInstance::PostInitProperties" => {
+            let this = UMaterialInstance { object_flags: f.number(["this.ObjectFlags"]).to_u32(), resources_0: f.thing(["this.Resources.0"]) }
+            UMaterialInstance.post_init_properties(mut this, mut f.heard)
+            f.put(["this.Resources.0"], f.heard.thing(this.resources_0))
+            f.give("-")
+        }
         "UMaterialInterface::GetBlendMode" => {
             let this = UMaterialInterface {  }
             let program = ArkProgram {}
@@ -11722,6 +11738,12 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["arg1.A"], f.heard.f32(arg1.a))
             f.give(if given { "T" } else { "F" })
         }
+        "UMaterialParameterCollectionInstance::PostInitProperties" => {
+            let this = UMaterialParameterCollectionInstance { object_flags: f.number(["this.ObjectFlags"]).to_u32(), resource: f.thing(["this.Resource"]) }
+            UMaterialParameterCollectionInstance.post_init_properties(mut this, mut f.heard)
+            f.put(["this.Resource"], f.heard.thing(this.resource))
+            f.give("-")
+        }
         "UMeshComponent::GetMaterial" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Materials") {
@@ -11848,6 +11870,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.calc_new_component_to_world(this, arg0, arg1, arg1_at, this_attach_parent, mut f.heard)
             f.give("(Transform Rotation=(Quat X=${f.heard.f32(given.rotation_x)},Y=${f.heard.f32(given.rotation_y)},Z=${f.heard.f32(given.rotation_z)},W=${f.heard.f32(given.rotation_w)}),Translation=(Vector X=${f.heard.f32(given.translation_x)},Y=${f.heard.f32(given.translation_y)},Z=${f.heard.f32(given.translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.scale3_d_x)},Y=${f.heard.f32(given.scale3_d_y)},Z=${f.heard.f32(given.scale3_d_z)}))")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "USceneComponent::CanEverRender" => {
             let this = USceneComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -11883,13 +11912,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_child_component(this, arg0)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USceneComponent::GetCollisionResponseToChannels" => {
             let this = USceneComponent {  }
             let given = USceneComponent.get_collision_response_to_channels(this)
@@ -12793,6 +12815,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["this.BoneVisibilityStates#max"], "${this.bone_visibility_states_room}")
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::AnimUpdateRateSetParams" => {
             let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), anim_update_rate_params_update_rate: f.number(["this.AnimUpdateRateParams.UpdateRate"]).to_i32(), anim_update_rate_params_evaluation_rate: f.number(["this.AnimUpdateRateParams.EvaluationRate"]).to_i32(), anim_update_rate_params_b_interpolate_skipped_frames: f.bool(["this.AnimUpdateRateParams.bInterpolateSkippedFrames"]), anim_update_rate_params_b_skip_update: f.bool(["this.AnimUpdateRateParams.bSkipUpdate"]), anim_update_rate_params_b_skip_evaluation: f.bool(["this.AnimUpdateRateParams.bSkipEvaluation"]) }
             let arg0 = f.bool(["arg0"])
@@ -12888,13 +12917,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
-    match function {
         "USkinnedMeshComponent::FindMorphTarget" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let arg0 = f.name(["arg0"])
@@ -13825,6 +13847,13 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = UTextureRenderTarget2D.get_surface_width(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
+    match function {
         "UTextureRenderTarget::GameThread_GetRenderTargetResource" => {
             let this = UTextureRenderTarget { resource: f.thing(["this.Resource"]) }
             let program = ArkProgram {}

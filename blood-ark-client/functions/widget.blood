@@ -410,58 +410,63 @@ pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRu
     round1 = 0u64
     loop {
         let v3 = arg0.name.get_cloned(round1) ?? 0u16
-        let v4 = if v1 { 0u16 } else { v3 }
-        let v5 = if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }
-        let v6 = this.run_name.get_cloned(round1) ?? 0u16
-        let v7 = if v2 { 0u16 } else { v6 }
-        let v8 = if (!(v7 < 65u16) && !(90u16 < v7)) { v7.wrapping_add(32u16) } else { v7 }
-        let v9 = v1 || (v3 == 0u16)
-        let v10 = v2 || (v6 == 0u16)
-        let v11 = if v9 { (!v10 && (v5 != v8)) } else { (v5 != v8) }
-        let v12 = v9 && v10
-        if v11 {
-            if !v9 {
-                heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
-                heard.call(">MSVCR120%21towlower(${"${v4}"})")
-                heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
-                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+        let v4 = v1 || (v3 == 0u16)
+        let v5 = if v1 { 0u16 } else { v3 }
+        let v6 = if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 }
+        let v7 = if (!(v3 < 65u16) && !(90u16 < v3)) { v3.wrapping_add(32u16) } else { v3 }
+        let v8 = this.run_name.get_cloned(round1) ?? 0u16
+        let v9 = if (!(v8 < 65u16) && !(90u16 < v8)) { v8.wrapping_add(32u16) } else { v8 }
+        let v10 = if v2 { 0u16 } else { v8 }
+        let v11 = if (!(v10 < 65u16) && !(90u16 < v10)) { v10.wrapping_add(32u16) } else { v10 }
+        let v12 = v2 || (v8 == 0u16)
+        let v13 = if v4 { (!v12 && (v6 != v9)) } else { (v7 != v11) }
+        let v14 = v4 && v12
+        if v13 {
+            if !v4 {
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v3}"})")
+                heard.call(">MSVCR120%21towlower(${"${v3}"})")
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v10}"})")
+                heard.call(">MSVCR120%21towlower(${"${v10}"})")
             } else {
-                heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
-                heard.call(">MSVCR120%21towlower(${"${v4}"})")
-                heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
-                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v5}"})")
+                heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v8}"})")
+                heard.call(">MSVCR120%21towlower(${"${v8}"})")
             }
         } else {
-            if !v12 {
-                if !v9 {
-                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
-                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
-                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
-                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            if !v14 {
+                if !v4 {
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v3}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v3}"})")
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v10}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v10}"})")
                 } else {
-                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
-                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
-                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
-                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v5}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v8}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v8}"})")
                 }
             }
         }
-        way1 = if v11 { 1u8 } else if v12 { 2u8 } else { 0u8 }
+        way1 = if v13 { 1u8 } else if v14 { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
     }
-    let v13 = arg0.name.get_cloned(round1) ?? 0u16
-    let v14 = if v1 { 0u16 } else { v13 }
-    let v15 = if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 }
-    let v16 = this.run_name.get_cloned(round1) ?? 0u16
-    let v17 = if v2 { 0u16 } else { v16 }
+    let v15 = arg0.name.get_cloned(round1) ?? 0u16
+    let v16 = v1 || (v15 == 0u16)
+    let v17 = if v1 { 0u16 } else { v15 }
     let v18 = if (!(v17 < 65u16) && !(90u16 < v17)) { v17.wrapping_add(32u16) } else { v17 }
-    ((way1 != 1u8) || (v15.to_u32().wrapping_sub(v18.to_u32()) == 0u32))
+    let v19 = if (!(v15 < 65u16) && !(90u16 < v15)) { v15.wrapping_add(32u16) } else { v15 }
+    let v20 = this.run_name.get_cloned(round1) ?? 0u16
+    let v21 = if (!(v20 < 65u16) && !(90u16 < v20)) { v20.wrapping_add(32u16) } else { v20 }
+    let v22 = if v2 { 0u16 } else { v20 }
+    let v23 = if (!(v22 < 65u16) && !(90u16 < v22)) { v22.wrapping_add(32u16) } else { v22 }
+    ((way1 != 1u8) || ((if v16 { v18 } else { v19 }).to_u32().wrapping_sub((if v16 { v21 } else { v23 }).to_u32()) == 0u32))
 }
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000256u64
+    0x80000257u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -2537,7 +2542,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 124))},${heard.name(0x80000257u64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 124))},${heard.name(0x80000258u64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -5448,7 +5453,6 @@ pub fn UWidget.force_layout_prepass(this: UWidget, mut this_my_gc_widget_weak_re
     let v3 = this.my_gc_widget_weak_reference_count_reference_controller == 0u64
     let v4 = 0i32 < this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count
     let v5 = if v2 { this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.to_u32() } else { (if v3 { this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.to_u32() } else { (if v4 { (if v3 { this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.to_u32() } else { (if (this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count == 0i32) { 0u32 } else { this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.to_u32().wrapping_add(1u32) }) }) } else { this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.to_u32() }) }) }
-    let v6 = ((this.my_gc_widget_object != 0u64) && (this.my_gc_widget_weak_reference_count_reference_controller != 0u64)) && v4
     if v2 {
         heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${"@stack65552;"},${heard.thing(ark_place(1, 360))})")
         if this.my_widget_weak_reference_count_reference_controller != 0u64 {
@@ -5489,21 +5493,17 @@ pub fn UWidget.force_layout_prepass(this: UWidget, mut this_my_gc_widget_weak_re
             }
         }
     } else {
-        if v6 && (this.my_gc_widget_weak_reference_count_reference_controller != 0u64) {
+        if ((this.my_gc_widget_object != 0u64) && (this.my_gc_widget_weak_reference_count_reference_controller != 0u64)) && v4 {
             this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = this_my_widget_weak_reference_count_reference_controller.shared_reference_count
         } else {
-            if v6 && v3 {
-                this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = this_my_widget_weak_reference_count_reference_controller.shared_reference_count
-            } else {
-                if this.my_gc_widget_object != 0u64 {
-                    if this.my_gc_widget_weak_reference_count_reference_controller != 0u64 {
-                        if v4 {
-                            if this.my_gc_widget_weak_reference_count_reference_controller != 0u64 {
-                                if this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count == 0i32 {
-                                    this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = 0i32
-                                } else {
-                                    this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.wrapping_add(1i32)
-                                }
+            if this.my_gc_widget_object != 0u64 {
+                if this.my_gc_widget_weak_reference_count_reference_controller != 0u64 {
+                    if v4 {
+                        if this.my_gc_widget_weak_reference_count_reference_controller != 0u64 {
+                            if this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count == 0i32 {
+                                this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = 0i32
+                            } else {
+                                this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count = this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count.wrapping_add(1i32)
                             }
                         }
                     }

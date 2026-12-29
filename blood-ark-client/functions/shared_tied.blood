@@ -5862,6 +5862,28 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FItemStatInfo.get_item_stat_modifier(this, arg0)
             f.give(f.heard.f32(given))
         }
+        "FJsonObject::HasField" => {
+            let row1: Vec<TSetElement_TPair_FString_TSharedPtr_FJsonValue_0> = []
+            for i in 0..f.count("this.Values.Pairs.Elements.Data") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.Values.Pairs.Elements.Data.$i.Value.Key") {
+                    row2.push(f.number(["this.Values.Pairs.Elements.Data.$i.Value.Key.$i2"]).to_u16())
+                }
+                row1.push(TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 { value_key: row2, value_key_count: f.number(["this.Values.Pairs.Elements.Data.$i.Value.Key#num"]).to_i32(), value_value_object: f.thing(["this.Values.Pairs.Elements.Data.$i.Value.Value.Object"]), hash_next_id_index: f.number(["this.Values.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Values.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.Values.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FJsonObject { values_pairs_elements_data: row1, values_pairs_elements_data_data: f.thing(["this.Values.Pairs.Elements.Data#data"]), values_pairs_hash_inline_data_0: f.number(["this.Values.Pairs.Hash.InlineData.0"]).to_i32(), values_pairs_hash_secondary_data_data_: row3, values_pairs_hash_secondary_data_data: f.thing(["this.Values.Pairs.Hash.SecondaryData.Data"]), values_pairs_hash_size: f.number(["this.Values.Pairs.HashSize"]).to_i32() }
+            let row4: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row4.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items__: row4, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let given = FJsonObject.has_field(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FKAggregateGeom::CalcAABB" => {
             let row1: Vec<FKSphereElem> = []
             for i in 0..f.count("this.SphereElems") {
@@ -5971,11 +5993,6 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = FLevelUtils.find_streaming_level(arg0, arg0_at, arg0_at_owning_world, arg0_at_owning_world_streaming_levels_each_at)
             f.give(f.heard.thing(given))
         }
-        "FLinearColor::IsAlmostBlack" => {
-            let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
-            let given = FLinearColor.is_almost_black(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -5983,6 +6000,11 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
     match function {
+        "FLinearColor::IsAlmostBlack" => {
+            let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
+            let given = FLinearColor.is_almost_black(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "FLinkerTables::GetExportClassName" => {
             let row1: Vec<FObjectImport> = []
             for i in 0..f.count("this.ImportMap") {
@@ -6390,6 +6412,18 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["this.FXSystem"], f.heard.thing(this.fx_system))
             f.give("-")
         }
+        "FName::GetNames" => {
+            let program = ArkProgram {}
+            if f.values.contains("this.global.Names") { program.names = f.thing(["this.global.Names"]) }
+            let given = FName.get_names(mut program, mut f.heard)
+            if f.values.contains("this.global.Names") { f.put(["this.global.Names"], f.heard.thing(program.names)) }
+            f.give(f.heard.thing(given))
+        }
+        "FName::ToString#1" => {
+            let this = f.name(["this"])
+            let given = FName.to_string_1(this, mut f.heard)
+            f.give("${f.heard.name_text(given.data)}")
+        }
         "FNoopCounter::Add" => {
             let this = FNoopCounter {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -6570,6 +6604,13 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["this.PendingCommands#max"], "${this.pending_commands_room}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "FPingData::GetPingWorldLocation" => {
             let this = FPingData { pinged_location_x: f.f32(["this.PingedLocation.X"]), pinged_location_y: f.f32(["this.PingedLocation.Y"]), pinged_location_z: f.f32(["this.PingedLocation.Z"]), pinged_component: f.thing(["this.PingedComponent"]) }
             let this_pinged_component = UPrimitiveComponent { component_to_world_rotation_x: f.f32(["this.PingedComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.PingedComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.PingedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.PingedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.PingedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.PingedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.PingedComponent.ComponentToWorld.Translation.Z"]) }
@@ -6605,13 +6646,6 @@ priv fn shared_tied_9(function: str, mut f: Frame) -> bool {
             let given = FPlayerCharacterGenderDefinition.get_interpolated_color(this, arg0, arg1, arg2)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "FPointDamageEvent::GetBestHitInfo" => {
             let this = FPointDamageEvent { shot_direction_x: f.f32(["this.ShotDirection.X"]), shot_direction_y: f.f32(["this.ShotDirection.Y"]), shot_direction_z: f.f32(["this.ShotDirection.Z"]), hit_info_b_blocking_hit: f.bool(["this.HitInfo.bBlockingHit"]), hit_info_b_start_penetrating: f.bool(["this.HitInfo.bStartPenetrating"]), hit_info_b_volatile_collision: f.bool(["this.HitInfo.bVolatileCollision"]), hit_info_time: f.f32(["this.HitInfo.Time"]), hit_info_location_x: f.f32(["this.HitInfo.Location.X"]), hit_info_location_y: f.f32(["this.HitInfo.Location.Y"]), hit_info_location_z: f.f32(["this.HitInfo.Location.Z"]), hit_info_normal_x: f.f32(["this.HitInfo.Normal.X"]), hit_info_normal_y: f.f32(["this.HitInfo.Normal.Y"]), hit_info_normal_z: f.f32(["this.HitInfo.Normal.Z"]), hit_info_impact_point_x: f.f32(["this.HitInfo.ImpactPoint.X"]), hit_info_impact_point_y: f.f32(["this.HitInfo.ImpactPoint.Y"]), hit_info_impact_point_z: f.f32(["this.HitInfo.ImpactPoint.Z"]), hit_info_impact_normal_x: f.f32(["this.HitInfo.ImpactNormal.X"]), hit_info_impact_normal_y: f.f32(["this.HitInfo.ImpactNormal.Y"]), hit_info_impact_normal_z: f.f32(["this.HitInfo.ImpactNormal.Z"]), hit_info_trace_start_x: f.f32(["this.HitInfo.TraceStart.X"]), hit_info_trace_start_y: f.f32(["this.HitInfo.TraceStart.Y"]), hit_info_trace_start_z: f.f32(["this.HitInfo.TraceStart.Z"]), hit_info_trace_end_x: f.f32(["this.HitInfo.TraceEnd.X"]), hit_info_trace_end_y: f.f32(["this.HitInfo.TraceEnd.Y"]), hit_info_trace_end_z: f.f32(["this.HitInfo.TraceEnd.Z"]), hit_info_penetration_depth: f.f32(["this.HitInfo.PenetrationDepth"]), hit_info_item: f.number(["this.HitInfo.Item"]).to_i32(), hit_info_phys_material_object_index: f.number(["this.HitInfo.PhysMaterial.ObjectIndex"]).to_i32(), hit_info_phys_material_object_serial_number: f.number(["this.HitInfo.PhysMaterial.ObjectSerialNumber"]).to_i32(), hit_info_actor_object_index: f.number(["this.HitInfo.Actor.ObjectIndex"]).to_i32(), hit_info_actor_object_serial_number: f.number(["this.HitInfo.Actor.ObjectSerialNumber"]).to_i32(), hit_info_component_object_index: f.number(["this.HitInfo.Component.ObjectIndex"]).to_i32(), hit_info_component_object_serial_number: f.number(["this.HitInfo.Component.ObjectSerialNumber"]).to_i32(), hit_info_body_instance: f.thing(["this.HitInfo.BodyInstance"]), hit_info_bone_name: f.name(["this.HitInfo.BoneName"]), hit_info_face_index: f.number(["this.HitInfo.FaceIndex"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -6831,6 +6865,10 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             let arg2 = f.f32(["arg2"])
             let given = FQuat.slerp(arg0, arg1, arg2, mut f.heard)
             f.give("(Quat X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
+        }
+        "FQueuedThreadPool::Allocate" => {
+            let given = FQueuedThreadPool.allocate(mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "FRHITexture2D::GetSizeX" => {
             let this = FRHITexture2D { size_x: f.number(["this.SizeX"]).to_u32() }
@@ -7137,6 +7175,13 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             let given = FStaticMeshVertexBuffer.get_friendly_name(this, mut f.heard)
             f.give("sStatic-mesh vertices;")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "FString::EndsWith#2" => {
             let row1: Vec<u16> = []
             for i in 0..f.count("this") {
@@ -7199,13 +7244,6 @@ priv fn shared_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this#max"], "${this.room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "FString::TrimToNullTerminator" => {
             let row1: Vec<u16> = []
             for i in 0..f.count("this") {
@@ -7251,12 +7289,28 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = FTextBlockStyle.get_type_name(this)
             f.give("${f.heard.name(given)}")
         }
+        "FTextHistory::IsOutOfDate" => {
+            let this = FTextHistory { revision: f.number(["this.Revision"]).to_i32() }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.GTextLocalizationManager") { program.g_text_localization_manager = f.thing(["this.global.GTextLocalizationManager"]) }
+            let program_g_text_localization_manager = FTextLocalizationManager { head_culture_revision_index: f.number(["program.GTextLocalizationManager.HeadCultureRevisionIndex"]).to_i32() }
+            let given = FTextHistory.is_out_of_date(this, mut program, program_g_text_localization_manager, mut f.heard)
+            if f.values.contains("this.global.GTextLocalizationManager") { f.put(["this.global.GTextLocalizationManager"], f.heard.thing(program.g_text_localization_manager)) }
+            f.give(if given { "T" } else { "F" })
+        }
         "FTextHistory_Base::GetSourceString" => {
             let this = FTextHistory_Base { source_string_object: f.thing(["this.SourceString.Object"]), source_string_shared_reference_count_reference_controller: f.thing(["this.SourceString.SharedReferenceCount.ReferenceController"]) }
             let this_source_string_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SourceString.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = FTextHistory_Base.get_source_string(this, mut this_source_string_shared_reference_count_reference_controller)
             f.put(["this.SourceString.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_source_string_shared_reference_count_reference_controller.shared_reference_count}")
             f.give("${f.heard.thing(given.object)}")
+        }
+        "FTextLocalizationManager::Get" => {
+            let program = ArkProgram {}
+            if f.values.contains("this.global.GTextLocalizationManager") { program.g_text_localization_manager = f.thing(["this.global.GTextLocalizationManager"]) }
+            let given = FTextLocalizationManager.get(mut program, mut f.heard)
+            if f.values.contains("this.global.GTextLocalizationManager") { f.put(["this.global.GTextLocalizationManager"], f.heard.thing(program.g_text_localization_manager)) }
+            f.give(f.heard.thing(given))
         }
         "FTextLocalizationManager::IsEnglish" => {
             let this = FTextLocalizationManager { b_is_english: f.bool(["this.bIsEnglish"]) }
@@ -7568,6 +7622,11 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = FUniformBufferStruct.get_name_struct_map()
             f.give(f.heard.thing(given))
         }
+        "FUniqueNetId::GetVivoxUsername#1" => {
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let given = FUniqueNetId.get_vivox_username_1(arg0, mut f.heard)
+            f.give("${f.empty(given.count, "s;")}")
+        }
         "FUniqueNetIdString::GetBytes" => {
             let this = FUniqueNetIdString { unique_net_id_str_data: f.thing(["this.UniqueNetIdStr#data"]) }
             let given = FUniqueNetIdString.get_bytes(this)
@@ -7697,6 +7756,13 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_1(this, arg0, arg1, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "FWeakObjectPtr::IsValid#2" => {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -7754,13 +7820,6 @@ priv fn shared_tied_11(function: str, mut f: Frame) -> bool {
             let given = SCheckBox.on_get_check_image(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "SColorThemesViewer::OnCurrentThemeChanged" => {
             let this = SColorThemesViewer {  }
             let given = SColorThemesViewer.on_current_theme_changed(this)
@@ -8056,6 +8115,11 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             let given = SWidget.can_be_highlighted(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "SWidget::GetCreatedInFile" => {
+            let this = SWidget { created_in_file_full_path: f.name(["this.CreatedInFileFullPath"]) }
+            let given = SWidget.get_created_in_file(this, mut f.heard)
+            f.give("${f.heard.name_text(given.data)}")
+        }
         "SWidget::GetDesiredSize" => {
             let this = SWidget {  }
             let given = SWidget.get_desired_size(this)
@@ -8176,6 +8240,13 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "UActorComponent::GetScene" => {
             let this = UActorComponent { world: f.thing(["this.World"]) }
             let this_world = UWorld { scene: f.thing(["this.World.Scene"]) }
@@ -8268,13 +8339,6 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimSequenceBase::GetAnimNotifies" => {
             let row1: Vec<FAnimNotifyEvent> = []
             for i in 0..f.count("this.Notifies") {
@@ -8855,6 +8919,13 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UMovieScene.get_possessable_count(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "UNavigationComponent::GenerateSimplePath" => {
             let this = UNavigationComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]) }
             let arg0 = FVector {  }
@@ -8934,13 +9005,6 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UObject.can_create_in_current_context(arg0, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "UObject::GetDetailedInfoInternal" => {
             let this = UObject {  }
             let given = UObject.get_detailed_info_internal(this, mut f.heard)
@@ -9703,6 +9767,13 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.is_global_explorer_note_unlocked(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalLocalProfile::ShouldHandleArkTribute" => {
             let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
             let this_outer = AShooterPlayerController { class: f.thing(["this.Outer.Class"]), role: f.number(["this.Outer.Role"]).to_u8() }
@@ -9852,13 +9923,6 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPrimitiveComponent.get_diffuse_boost(this, arg0)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimitiveComponent::GetOverlappingActors" => {
             let row1: Vec<FOverlapInfo> = []
             for i in 0..f.count("this.OverlappingComponents") {
@@ -10491,6 +10555,36 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             UVictoryCore.disable_gcm(arg0, mut f.heard)
             f.give("-")
         }
+        "UVictoryCore::GetAllMissionActors" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { persistent_level: f.thing(["arg0*.PersistentLevel"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
+                row1.push(f.thing(["arg0*.PersistentLevel.Actors.Items.Data.$i"]))
+            }
+            let arg0_at_persistent_level = ULevel { actors_items_data_: row1 }
+            let arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
+                arg0_at_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { actor_lists_26_count: f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26#num"]).to_i32() })
+            }
+            let given = UVictoryCore.get_all_mission_actors(arg0, arg0_at, arg0_at_persistent_level, arg0_at_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
+        "UVictoryCore::GetAllMissionDispatchers" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { persistent_level: f.thing(["arg0*.PersistentLevel"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
+                row1.push(f.thing(["arg0*.PersistentLevel.Actors.Items.Data.$i"]))
+            }
+            let arg0_at_persistent_level = ULevel { actors_items_data_: row1 }
+            let arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
+                arg0_at_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { actor_lists_27_count: f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.27#num"]).to_i32() })
+            }
+            let given = UVictoryCore.get_all_mission_dispatchers(arg0, arg0_at, arg0_at_persistent_level, arg0_at_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give("${f.empty(given.count, "[]")}")
+        }
         "UVictoryCore::GetPrimaryWorld" => {
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
             let row1: Vec<u64> = []
@@ -10563,6 +10657,13 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             let given = UVictoryCore.is_brain_controlling_dino_attached(arg0, arg0_at, arg0_at_buffs_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UVictoryCore::IsChildOfClasses" => {
             let arg0 = TSubclassOf_UObject { class: f.thing(["arg0.Class"]) }
             let row1: Vec<TSubclassOf_UObject> = []
@@ -10696,13 +10797,6 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["this.NetworkActors#max"], "${this.network_actors_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::ContainsLevel" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Levels") {

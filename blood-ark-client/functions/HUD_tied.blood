@@ -964,6 +964,84 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.DrawColor.AlignmentDummy"], "${(this.draw_color_b.to_u32() | (this.draw_color_g.to_u32() << 8u32) | (this.draw_color_r.to_u32() << 16u32) | (this.draw_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
+        "UCanvas::StrLen" => {
+            let this = UCanvas {  }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items___: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let row2: Vec<FFontCharacter> = []
+            for i in 0..f.count("arg0*.Characters") {
+                row2.push(FFontCharacter { u_size: f.number(["arg0*.Characters.$i.USize"]).to_i32(), v_size: f.number(["arg0*.Characters.$i.VSize"]).to_i32(), texture_index: f.number(["arg0*.Characters.$i.TextureIndex"]).to_u8() })
+            }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("arg0*.Textures") {
+                row3.push(f.thing(["arg0*.Textures.$i"]))
+            }
+            let row4: Vec<i32> = []
+            for i in 0..f.count("arg0*.MaxCharHeight") {
+                row4.push(f.number(["arg0*.MaxCharHeight.$i"]).to_i32())
+            }
+            let row5: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
+            for i in 0..f.count("arg0*.CharRemap.Pairs.Elements.Data") {
+                row5.push(TSetElement_TPair_unsigned_short_unsigned_short { value_key: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.Value.Key"]).to_u16(), value_value: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.Value.Value"]).to_u16(), hash_next_id_index: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row6: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0*.CharRemap.Pairs.Hash.SecondaryData.Data") {
+                row6.push(FSetElementId { index: f.number(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters_: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures___: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height_: row4, char_remap_pairs_elements_data_: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data__: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
+            let was_0 = arg2
+            let was_1 = arg3
+            UCanvas.str_len(this, arg0, arg1, mut arg2, mut arg3, arg0_at, mut f.heard)
+            if arg2.to_bits() != was_0.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
+            if arg3.to_bits() != was_1.to_bits() { f.put(["arg3"], f.heard.f32(arg3)) }
+            f.give("-")
+        }
+        "UCanvas::TextSize" => {
+            let this = UCanvas {  }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items___: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.f32(["arg5"])
+            let row2: Vec<FFontCharacter> = []
+            for i in 0..f.count("arg0*.Characters") {
+                row2.push(FFontCharacter { u_size: f.number(["arg0*.Characters.$i.USize"]).to_i32(), v_size: f.number(["arg0*.Characters.$i.VSize"]).to_i32(), texture_index: f.number(["arg0*.Characters.$i.TextureIndex"]).to_u8() })
+            }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("arg0*.Textures") {
+                row3.push(f.thing(["arg0*.Textures.$i"]))
+            }
+            let row4: Vec<i32> = []
+            for i in 0..f.count("arg0*.MaxCharHeight") {
+                row4.push(f.number(["arg0*.MaxCharHeight.$i"]).to_i32())
+            }
+            let row5: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
+            for i in 0..f.count("arg0*.CharRemap.Pairs.Elements.Data") {
+                row5.push(TSetElement_TPair_unsigned_short_unsigned_short { value_key: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.Value.Key"]).to_u16(), value_value: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.Value.Value"]).to_u16(), hash_next_id_index: f.number(["arg0*.CharRemap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row6: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0*.CharRemap.Pairs.Hash.SecondaryData.Data") {
+                row6.push(FSetElementId { index: f.number(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters_: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures___: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height_: row4, char_remap_pairs_elements_data_: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data__: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
+            let was_0 = arg2
+            let was_1 = arg3
+            UCanvas.text_size(this, arg0, arg1, mut arg2, mut arg3, arg4, arg5, arg0_at, mut f.heard)
+            if arg2.to_bits() != was_0.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
+            if arg3.to_bits() != was_1.to_bits() { f.put(["arg3"], f.heard.f32(arg3)) }
+            f.give("-")
+        }
         "UGameInstance::GetLocalPlayerIterator" => {
             let this = UGameInstance {  }
             let given = UGameInstance.get_local_player_iterator(this, mut f.heard)
@@ -1414,6 +1492,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.DisplayString#max"], "${this_extra_progress_bar.display_string_room}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
             let given = URadialSelectorHUD.get_current_selection_index(this)
@@ -1424,13 +1509,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD.get_num_division_scalar(this)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "URadialSelectorHUD::SetDirection" => {
             let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), selection_time: f.f32(["this.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.LastForceActivatedSelectionTime"]) }
             let arg0 = f.thing(["arg0"])

@@ -491,6 +491,19 @@ pub fn ADayCycleManager.get_deep_water_start_z_implementation(this: ADayCycleMan
     (this_outer_owning_world_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).default_deep_water_start_z
 }
 
+/// @derived ShooterGame.exe ADayCycleManager::GetPreventBuffClassesInDayCycleLevel
+/// Holds where the allocator is initialized.
+pub fn ADayCycleManager.get_prevent_buff_classes_in_day_cycle_level(this: ADayCycleManager, mut heard: Heard) -> TArray_TSubclassOf_APrimalBuff_TSizedDefaultAllocator_32 {
+    let v1 = this.prevent_buff_classes_in_day_cycle_level_count == 0i32
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(1, 1312))},${"${0i32}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${this.prevent_buff_classes_in_day_cycle_level_count}"},${"${8u64}"})")
+    if this.prevent_buff_classes_in_day_cycle_level_count != 0i32 {
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(this.prevent_buff_classes_in_day_cycle_level_count.to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+    }
+    TArray_TSubclassOf_APrimalBuff_TSizedDefaultAllocator_32 { data: (if v1 { 0u64 } else { (if (this.prevent_buff_classes_in_day_cycle_level_count.to_i64().to_u64() == 0u64) { 0u64 } else { ark_place(6, 0) }) }), count: this.prevent_buff_classes_in_day_cycle_level_count, room: this.prevent_buff_classes_in_day_cycle_level_count }
+}
+
 /// @derived ShooterGame.exe ADayCycleManager::GetWaterLineStartZ_Implementation
 /// Holds where a `ADayCycleManager` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn ADayCycleManager.get_water_line_start_z_implementation(this: ADayCycleManager, arg0: FVector, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, mut heard: Heard) -> f32 {
