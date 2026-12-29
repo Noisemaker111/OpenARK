@@ -163,7 +163,8 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb ASkyBoxLoader::SetSkyTextureIndices
         "setskytextureindices" => if first.as_i32() == -1i32 || arg_at(args, 1).as_i32() == -1i32 { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb AController::LineOfSightTo
-        "lineofsightto" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AController::LineOfSightTo: null target is false; clear line in an empty world is true
+        "lineofsightto" => if who.is_none() { .Some(.Bool(false)) } else if host.lists_nobody { .Some(.Bool(true)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsPassengerSeatAvailable PassengerPerSeat
         "ispassengerseatavailable" => {
             let seat = first.as_i32()

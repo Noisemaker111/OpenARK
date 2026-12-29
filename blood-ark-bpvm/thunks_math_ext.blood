@@ -683,9 +683,10 @@ pub fn call_math_ext_thunk(
         "rotateangleaxis" => .Some(.Vector(turned_about(arg_at(args, 0).as_vector(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_vector())))
         "greatergreater_vectorrotator" => .Some(.Vector(rotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
         "lessless_vectorrotator" => .Some(.Vector(unrotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execProjectVectorOnToPlane (0x29b7fa0): V - (V | PlaneNormal) * PlaneNormal without normalizing PlaneNormal
         "projectvectorontoplane" => {
             let vec = arg_at(args, 0).as_vector()
-            let n = arg_at(args, 1).as_vector().normalized(1.0e-6f32)
+            let n = arg_at(args, 1).as_vector()
             let d = vec.dot(n)
             .Some(.Vector(Vec3.new(vec.x - n.x * d, vec.y - n.y * d, vec.z - n.z * d)))
         }

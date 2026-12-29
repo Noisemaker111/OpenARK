@@ -71,17 +71,21 @@ pub fn empty_hit_result_value() -> Value {
         fields: [
             StructFieldEntry { name: "bBlockingHit", val: .Bool(false) },
             StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
+            StructFieldEntry { name: "bVolatileCollision", val: .Bool(false) },
             StructFieldEntry { name: "Time", val: .Float(0.0f32) },
             StructFieldEntry { name: "Distance", val: .Float(0.0f32) },
             StructFieldEntry { name: "Location", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "ImpactPoint", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "Normal", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "ImpactNormal", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "TraceStart", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "TraceEnd", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "PhysMaterial", val: .Object(.None) },
             StructFieldEntry { name: "Actor", val: .Object(.None) },
             StructFieldEntry { name: "Component", val: .Object(.None) },
             StructFieldEntry { name: "BoneName", val: .Name("None") },
             StructFieldEntry { name: "Item", val: .Int(0i32) },
+            StructFieldEntry { name: "FaceIndex", val: .Int(0i32) },
         ],
     }
 }
@@ -314,7 +318,7 @@ pub fn call_gameplay_statics_thunk(
                 .None => arg_at(args, 2).as_object()
             }
             let dealt = match victim {
-                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: Vec3.zero(), blast: false })
+                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: Vec3.zero(), blast: false, point: false })
                 .None => 0.0f32
             }
             .Some(.Float(dealt))

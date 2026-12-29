@@ -22,6 +22,28 @@ pub struct RemoteCall {
     pub args: Vec<Value>
 }
 
+/// @derived ShooterGameServer.pdb AActor::HasNetOwner (0x246ac70), APawn::HasNetOwner (0x2620050)
+priv fn ArkNativeHost.has_net_owner(host: ArkNativeHost, object: ObjectId) -> bool {
+    let cur = object
+    for _ in 0..16u64 {
+        let next: Option<ObjectId> = match host.held(cur, "Owner").as_object() {
+            .Some(o) => .Some(o)
+            .None => host.owners.lookup(cur.id)
+        }
+        match next {
+            .Some(o) => if o.id != cur.id { cur = o } else { break }
+            .None => break
+        }
+    }
+    if host.is_a(cur, "PlayerController") { return true }
+    if host.is_a(cur, "Pawn") {
+        if host.held(cur, "Controller").as_object() is .Some(ctrl) {
+            if host.is_a(ctrl, "PlayerController") { return true }
+        }
+    }
+    !host.lists_nobody && host.owners.contains(object.id)
+}
+
 /// Keeps a call for the other end of the connection. True when it does not run here as well: a client event of an
 /// actor that belongs to someone. A multicast event runs on both sides.
 /// @derived ShooterGameServer.pdb AActor::GetFunctionCallspace (0x02471450)
@@ -41,7 +63,7 @@ pub fn ArkNativeHost.leaves_server(mut host: ArkNativeHost, object: ObjectId, fu
         return true
     }
     let everyone = (func.function_flags & FUNC_NET_MULTICAST) != 0u32
-    let has_owner = host.owners.contains(object.id) || host.held(object, "Owner").as_object().is_some()
+    let has_owner = host.has_net_owner(object)
     let owned = (func.function_flags & FUNC_NET_CLIENT) != 0u32 && (has_owner || role < 3i32)
     if everyone || owned { host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone, args: args.clone() }) }
     owned && !everyone

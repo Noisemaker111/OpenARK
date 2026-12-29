@@ -96,7 +96,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getgestationdata" | "forcerepopulateallharvestelements"
         | "makerepairingrequirementsstring" | "generatefallbackseeds"
         | "canland" | "iswithinattackrangeandcalculatebestattack"
-        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" => true
+        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" | "multicastdrawdebugcapsule" => true
         _ => false
     }
 }
@@ -2595,6 +2595,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let ext = match target { .Some(id) => host.held(id, "BoxBrushExtent").as_vector(), .None => Vec3.zero() }
             .Some(.Vector(ext))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetUntamedTargetingTeam (0x6e5650)
+        "getuntamedtargetingteam" => {
+            let team = match target {
+                .Some(id) => {
+                    let cls = host.memory.get_class_name(id) ?? ""
+                    let cdo = if !cls.is_empty() { host.default_object(cls) } else { id }
+                    host.held(cdo, "TargetingTeam").as_i32()
+                }
+                .None => 0i32
+            }
+            .Some(.Int(team))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsule: debug draw no-op on dedicated server
+        "multicastdrawdebugcapsule" => .None
         _ => return .None
     }
     .Some(answer)

@@ -540,7 +540,20 @@ pub fn call_actor_thunk(
         | "reregistercomponent"
         | "setrelativetransform" | "setattenuationradius"
         | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None
+        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" => .None
+        // @derived ShooterGameServer.pdb APawn::SetMovementTether (0x261c4c0)
+        "setmovementtether" => {
+            if target is .Some(id) {
+                let tether_actor = arg_at(args, 0)
+                let radius = arg_at(args, 1).as_f32()
+                let height = arg_at(args, 2).as_f32()
+                host.keep(id, "TetherActor", tether_actor.clone())
+                host.keep(id, "TetherRadius", .Float(radius))
+                host.keep(id, "TetherHeight", .Float(if height <= 0.0f32 { radius } else { height }))
+                host.fire_delegate(id, "OnMovementTetherSet", [.Object(.Some(id)), tether_actor])
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb UPrimitiveComponent::SetCollisionProfileName BodyInstance
         "setcollisionprofilename" => {
             if target is .Some(id) {
@@ -648,14 +661,20 @@ pub fn call_actor_thunk(
             host.keep(id, "StaticMesh", to.clone())
             .Some(.Bool(true))
         }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode (0x24b3f10): requires CharacterOwner != null; clears CustomMovementMode unless MOVE_Custom (6)
         "setmovementmode" => {
             if target is .Some(id) {
+                if host.lists_nobody && host.held(id, "CharacterOwner").as_object().is_none() {
+                    return .Some(.None)
+                }
                 let m = arg_at(args, 0).as_u8()
-                let cm = arg_at(args, 1).as_u8()
+                let cm = if m == 6u8 { arg_at(args, 1).as_u8() } else { 0u8 }
                 let mv = host.take_or_init_movement(id)
                 mv.movement_mode = m
                 mv.custom_mode = cm
                 host.movement.insert(id.id, mv)
+                host.keep(id, "MovementMode", .Byte(m))
+                host.keep(id, "CustomMovementMode", .Byte(cm))
             }
             .None
         }
@@ -906,9 +925,12 @@ pub fn call_actor_thunk(
         }
         // @derived ShooterGameServer.pdb UUserWidget::AddToViewport -> TakeWidget -> Construct
         // @runs UUserWidget::Construct
+        // @derived ShooterGameServer.pdb UPrimalUI::AddToViewport (0xa76c10)
+        // @runs UPrimalUI::AddedToViewport
         "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" => {
             if target is .Some(id) {
                 let _ = host.raise(id, "Construct", [])
+                if host.is_a(id, "PrimalUI") { let _ = host.raise(id, "AddedToViewport", []) }
             }
             .None
         }

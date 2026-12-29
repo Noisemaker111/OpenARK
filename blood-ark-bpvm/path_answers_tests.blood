@@ -354,4 +354,10 @@ test "shared client and server VM operations match ARK" {
     let aio_args: Vec<Value> = [.Object(.Some(src_item))]
     let dup_item = host.call_native(.Some(inv_dup), .None, "AddItemObjectEx", mut aio_args) catch { _ => .None }
     assert dup_item is .Some(.Object(.Some(new_id))) && new_id.id != src_item.id
+    // Wave 18: ProjectVectorOnToPlane does not normalize PlaneNormal; SetMovementTether stores TetherRadius/TetherHeight
+    let pv_args: Vec<Value> = [.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(2.0f32, 0.0f32, 0.0f32))]
+    assert (host.call_native(.None, .None, "ProjectVectorOnToPlane", mut pv_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(-3.0f32, 0.0f32, 0.0f32)))
+    let tether_args: Vec<Value> = [.Object(.Some(cont)), .Float(500.0f32), .Float(0.0f32)]
+    let _ = host.call_native(.Some(dino), .None, "SetMovementTether", mut tether_args) catch { _ => .None }
+    assert host.held(dino, "TetherRadius") == .Float(500.0f32) && host.held(dino, "TetherHeight") == .Float(500.0f32)
 }

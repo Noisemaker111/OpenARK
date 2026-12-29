@@ -116,6 +116,7 @@ fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str,
             host.keep(id, "LastStartedCarryingCharacterTime", .Double(host.world_time_seconds()))
             host.keep(id, "bIsCarryingCharacter", .Bool(true))
             let _ = host.raise(id, "BPDidSetCarriedCharacter", [.Object(before.as_object())])
+            let _ = host.try_native(id, "GetDragSocketDinoName", [.Object(.Some(one))])
             host.keep(id, "PreviousCarriedCharacter", .Object(.Some(one)))
             let _ = host.raise(one, "BP_OnStartCarried", [.Object(.Some(id))])
             .Some(.Bool(true))
