@@ -174,7 +174,10 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsBossDino
         "isbossdino" => .Some(.Bool(host.held_flag(id, "bIsBossDino")))
         // @derived ShooterGameServer.pdb APrimalCharacter::GetShortName (0x004f3ec0) DescriptiveName
-        "getshortname" => .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
+        "getshortname" => {
+            let name = host.held(id, "DescriptiveName").as_str_value()
+            .Some(.Str(if name.is_empty() && host.is_a(id, "PrimalCharacter") && !host.is_a(id, "PrimalDinoCharacter") { "Player" } else { name }))
+        }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetFloatingHUDLocation (0x0053d6f0)
         "getfloatinghudlocation" => .Some(.Vector(host.get_actor_location(id)))
         // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleBottomLocation

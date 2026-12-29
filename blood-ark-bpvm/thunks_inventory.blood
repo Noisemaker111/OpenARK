@@ -264,7 +264,16 @@ pub fn call_inventory_thunk(
             }
             .Some(.Object(item_obj))
         }
-        "bpdropinventorydeposit" | "inventoryrefresh" | "updateditem" => .None
+        "bpdropinventorydeposit" | "inventoryrefresh" => .None
+        // @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem, UPrimalItem::InitializeItem bUseBPInitializeItem
+        // @runs UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem
+        "updateditem" => {
+            if target is .Some(id) && host.held_flag(id, "bUseBPInitializeItem") {
+                let _ = host.raise(id, "BPPreInitializeItem", [.Object(.None)])
+                let _ = host.raise(id, "BPPostInitializeItem", [.Object(.None)])
+            }
+            .None
+        }
         "hasitemsequipped" => {
             let classes: Vec<str> = []
             if !args.is_empty() {

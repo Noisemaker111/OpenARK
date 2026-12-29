@@ -1273,10 +1273,14 @@ pub fn call_primal_thunk(
             for i in 0..cols.len() { out.push(.Byte(cols[i])) }
             .Some(.Array(move out))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnFromDinoData, SpawnFromDinoDataEx (0x6d9690)
         "spawnfromdinodata" => {
+            if args.len() > 4 { args[4] = .Bool(false) }
+            let cls = class_arg_name(arg_at(args, 0).get_struct_field("DinoClass"))
+            if cls.is_empty() || arg_at(args, 1).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
-            let dino = host.spawn_actor_at("PrimalDinoCharacter", loc, .None)
+            let dino = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(dino, rot)
             .Some(.Object(.Some(dino)))
         }

@@ -27,7 +27,7 @@ pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
         | "setquantity" | "tempdisableforcedvelcoitydirection"
         // Actor / SceneComponent / SplineMesh / Volume / Math / UMG / Canvas
         | "setactorrelativescale3d" | "getattachedactors" | "stopsound"
-        | "getchildcomponent" | "setstartandend" | "getdeepwaterstartz"
+        | "getchildcomponent" | "setstartandend" | "getdeepwaterstartz" | "getwaterlinestartz"
         | "getoverlappedactornum" | "add_vectorfloat"
         | "clearoptions" | "removechildat" | "k2_drawboxex" => true
         _ => has_ark_ext4_thunk(lower_name)
@@ -94,10 +94,22 @@ pub fn call_ark_ext3_thunk(
 
         // --- APrimalDinoCharacter / AShooterCharacter ---
         // @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDino (0xb5fba0)
-        "clearridingdino" | "clearrider" => {
+        "clearridingdino" => {
             if target is .Some(id) {
                 let _ = host.memory.try_set_property(id, "RidingDino", .Object(.None))
                 let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider
+        // @runs APrimalDinoCharacter::BPNotifyClearRider
+        "clearrider" => {
+            if target is .Some(id) {
+                let prev = host.held(id, "Rider").as_object()
+                let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
+                if prev is .Some(r) {
+                    let _ = host.raise(id, "BPNotifyClearRider", [.Object(.Some(r))])
+                }
             }
             .None
         }
@@ -266,8 +278,9 @@ pub fn call_ark_ext3_thunk(
             .None
         }
         "getchildcomponent" => .Some(.Object(.None))
-        // @derived ShooterGameServer.pdb ADayCycleManager::GetDeepWaterStartZ_Implementation APrimalWorldSettings DefaultDeepWaterStartZ
+        // @derived ShooterGameServer.pdb ADayCycleManager::GetDeepWaterStartZ_Implementation, GetWaterLineStartZ_Implementation APrimalWorldSettings
         "getdeepwaterstartz" => .Some(.Float(host.held_or(host.singleton_world_settings, "DefaultDeepWaterStartZ", -34600.0f32)))
+        "getwaterlinestartz" => .Some(.Float(host.held_or(host.singleton_world_settings, "DefaultWaterLineStartZ", std.f32.from_bits(0xc661f0f1u32))))
         "getoverlappedactornum" => .Some(.Int(0i32))
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execAdd_VectorFloat (0x29cc570)
         "add_vectorfloat" => {
