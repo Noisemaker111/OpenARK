@@ -1,8 +1,8 @@
 # OpenARK server: 707 of 811 recorded features match
 
-# OpenARK client: 5316 of 13178 recorded features match
+# OpenARK client: 5327 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`8ca4ec197`](https://github.com/Noisemaker111/OpenARK/commit/8ca4ec197d7768c410bbfa6fffc7db5187416c1a), 2026-12-29 16:10 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`8ca4ec197`](https://github.com/Noisemaker111/OpenARK/commit/8ca4ec197d7768c410bbfa6fffc7db5187416c1a), 2026-12-29 16:12 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -38,4 +38,3 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
 - truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 72 more, since a merge that is being looked for
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge that is being looked for
-- a build that plays, since a merge that is being looked for
