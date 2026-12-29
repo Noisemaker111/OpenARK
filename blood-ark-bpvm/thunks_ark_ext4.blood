@@ -909,13 +909,13 @@ priv fn call_ark_ext4_world_math_ui(
             if host.is_a(id, "PrimalDinoCharacter") {
                 let tamed = host.held(id, "TargetingTeam").as_i32() >= 50_000i32
                 let suffix = if tamed { " (Tamed)" } else { " (Wild)" }
-                lines.push(.Str("${indent}Name = a ${dname}${suffix}"))
+                lines.push(.Str("Name = a ${dname}${suffix}"))
                 let abs_lvl = host.held(id, "AbsoluteBaseLevel").as_i32()
-                lines.push(.Str("${indent}AbsoluteBaseLevel = ${abs_lvl}"))
+                lines.push(.Str("AbsoluteBaseLevel = ${abs_lvl}"))
             } else {
-                lines.push(.Str("${indent}Name = ${dname}"))
+                lines.push(.Str("Name = ${dname}"))
             }
-            lines.push(.Str("${indent}Calculated Stats:"))
+            lines.push(.Str("Calculated Stats:"))
             let sc = host.held(id, "MyCharacterStatusComponent").as_object() ?? id
             for i in 0i32..12i32 {
                 let nm = ark_status_name(i)
@@ -925,11 +925,11 @@ priv fn call_ark_ext4_world_math_ui(
                 let mx = if !(max_raw is .None) { max_raw.as_f32() } else { match host.statuses.get_view(id.id) { .Some(st) => st.max_values[i.to_u64()], .None => 0.0f32 } }
                 let row = if i == 8i32 || i == 9i32 || i == 11i32 {
                     let pc = (1.0f32 + cur) * 100.0f32
-                    "${indent}  ${nm} = ${with_places(pc.to_f64(), 1u32)} %"
+                    "${indent}${nm} = ${with_places(pc.to_f64(), 1u32)} %"
                 } else if i == 10i32 {
-                    "${indent}  ${nm} = ${with_places(cur.to_f64(), 1u32)}"
+                    "${indent}${nm} = ${with_places(cur.to_f64(), 1u32)}"
                 } else {
-                    "${indent}  ${nm} = ${with_places(cur.to_f64(), 1u32)} / ${with_places(mx.to_f64(), 1u32)}"
+                    "${indent}${nm} = ${with_places(cur.to_f64(), 1u32)} / ${with_places(mx.to_f64(), 1u32)}"
                 }
                 lines.push(.Str(move row))
             }
