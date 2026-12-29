@@ -88,7 +88,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getflockcentroid" | "getflockradius" | "isallowedtodemolish"
         | "vtraceagainstactorexpensive" | "previewculledstructures"
         | "setnetworkspatializationparent" | "isatpersonaltamelimit" | "montage_setposition"
-        | "platformisactive" | "updateladder" | "sp_getallconnectedstructuresoftypes"
+        | "platformisactive" | "updateladder" | "sp_getallconnectedstructuresoftypes" | "bpallowspawningrift"
         | "setthrottleinput" | "sethandbrakeinput" | "getforwardspeed"
         | "getridingdinoanimspeedratio" | "getadditivestandinganimnonadditive"
         | "getalternatestandinganim" | "animuseaimoffset" | "getmoveanimrate"
@@ -1068,6 +1068,22 @@ priv fn call_ark_ext4_world_math_ui(
         "getmoveanimrate" => {
             let r = match target { .Some(id) => host.held_num(id, "MoveAnimRate"), .None => 1.0f32 }
             .Some(.Float(r))
+        }
+        // @derived ShooterGameServer.pdb ADayCycleManager::BPAllowSpawningRift_Implementation (0x289f20)
+        "bpallowspawningrift" => {
+            let greater = match arg_at(args, 0).as_object() {
+                .Some(rift) => host.held(rift, "RiftType").as_u8() == 1u8
+                .None => false
+            }
+            let allow = if greater {
+                true
+            } else {
+                match target {
+                    .Some(id) => !host.held_flag(id, "bIsGreaterRiftActive")
+                    .None => true
+                }
+            }
+            .Some(.Bool(allow))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::SP_GetAllConnectedStructuresOfTypes (includes self if matching requested types)
         "sp_getallconnectedstructuresoftypes" => {

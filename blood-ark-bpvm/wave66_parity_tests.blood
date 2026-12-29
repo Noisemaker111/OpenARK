@@ -27,4 +27,11 @@ test "wave66_get_detailed_description_and_project_point_to_nav" {
     let box_s = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
     let conn = host.try_native(box_s, "SP_GetAllConnectedStructuresOfTypes", [.Array([.Class(.Some("PrimalStructure"))])])
     assert(conn is .Some(.Array(arr)) && arr.len() == 1u64 && arr[0u64] == .Object(.Some(box_s)))
+
+    let dcm = host.spawn_actor_at("DayCycleManager", Vec3.zero(), .None)
+    let rift = host.spawn_actor_at("PrimalRift", Vec3.zero(), .None)
+    assert(host.try_native(dcm, "BPAllowSpawningRift", [.Object(.Some(rift))]) is .Some(.Bool(true)))
+
+    let ad_args: Vec<Value> = [.Object(.Some(host.singleton_world)), .Int(50001i32), .Int(50001i32), .Bool(true)]
+    assert(call_primal_thunk(mut host, .None, "allowdamage", mut ad_args) is .Some(.Some(.Bool(false))))
 }

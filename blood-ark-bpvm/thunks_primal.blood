@@ -979,7 +979,16 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(ok))
         }
-        "allowtaming" | "allowdamage" | "allowdinoclasstame" | "allowtribegrouppermission" => .Some(.Bool(true))
+        "allowtaming" | "allowdinoclasstame" | "allowtribegrouppermission" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb AShooterGameMode::AllowDamage (0xd2e6a0)
+        "allowdamage" => {
+            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(true))) }
+            let team1 = arg_at(args, 1).as_i32()
+            let team2 = arg_at(args, 2).as_i32()
+            let ignore_allied = arg_at(args, 3).as_bool()
+            if ignore_allied && team1 == team2 { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool(true))
+        }
 
         // --- ShooterGameState / ShooterPlayerState / ShooterPlayerController ---
         "getnetworktimedelta" => {
