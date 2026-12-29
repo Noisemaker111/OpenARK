@@ -29,3 +29,24 @@ test "clouds_native_answer float4 and DaytimeToClockTime" {
     assert(clouds_native_answer("KeyframeInterpolation::isValid", "member|.interpolation=f3f800000") == .Some("T"))
     assert(clouds_native_answer("KeyframeInterpolation::isValid", "member|.interpolation=f3f800001") == .Some("F"))
 }
+
+
+test "clouds_native_answer extended property descriptors, getters and setters" {
+    assert(clouds_native_answer("BaseCloudRenderer::GetBaseGpuCloudGenerator", "member") == .Some("@;"))
+    assert(clouds_native_answer("BaseCloudRenderer::GetCloudKeyframer", "member") == .Some("@object1;"))
+    assert(clouds_native_answer("SkyKeyframer::GetColourWavelengthsNm", "member") == .Some("(simul::sky::float4 x=f441d8000,y=f44070000,z=f43e10000,w=f00000000)"))
+    assert(clouds_native_answer("BaseCloudRenderer::GetInfraRed", "member|.InfraRed=T") == .Some("T"))
+    assert(clouds_native_answer("BaseAtmosphericsRenderer::SetShowGodrays", "member|T|.ShowGodrays=F") == .Some("-|.ShowGodrays=T"))
+    assert(clouds_native_answer("BaseAtmosphericsRenderer::SetShowGodrays", "member|F|.ShowGodrays=F") == .Some("-"))
+}
+
+test "clouds_native_answer extended special math, checksums and state" {
+    assert(clouds_native_answer("CloudGeometryHelper::GetMemoryUsage", "member|.ReceiverOffset=16|.az_grid=15|.el_grid=12") == .Some("2176|>std::vector<simul::clouds::CloudGeometryHelper::Sequence * __ptr64%2cstd::allocator<simul::clouds::CloudGeometryHelper::Sequence * __ptr64%3e %3e::size(@this+432;)|>std::vector<simul::clouds::Slice * __ptr64%2cstd::allocator<simul::clouds::Slice * __ptr64%3e %3e::size(@this+456;)"))
+    assert(clouds_native_answer("CloudKeyframer::SetRecalculate", "member|.force_recalc=4294967295") == .Some("-|.force_recalc=0"))
+    assert(clouds_native_answer("Texture3D4::CalcChecksum", "member|.X=1|.Y=0|.Z=0|.checksum=0") == .Some("-|.checksum=11"))
+    assert(clouds_native_answer("Texture3D4::GetChecksum", "member|.checksum=1") == .Some("1"))
+    assert(clouds_native_answer("SkyKeyframer::DaytimeToEpochTime", "member|f3f800000|.StartDayNumber=0|.TimezoneHours=f00000000") == .Some("d3ff0000000000000"))
+    assert(clouds_native_answer("SkyKeyframer::EpochTimeToDaytime", "member|d3ff0000000000000|.StartDayNumber=0|.TimezoneHours=f00000000") == .Some("f3f800000"))
+    assert(clouds_native_answer("Sky::HenyeyGreenstein", "static|f00000000|f00000000|!MSVCR120%21powf(f3f800000,f3fc00000)=1065353216") == .Some("f3da2f983|>MSVCR120%21powf(f3f800000,f3fc00000)"))
+    assert(clouds_native_answer("BaseSky::GetDistanceToSpace", "member|f00000000|f00000000|.ReceiverOffset=56|.AtmosphereThickness=f42800000|.PlanetRadius=f45c75000|!MSVCR120%21cosf(f3fc90fdb)=3007036718|!MSVCR120%21sqrtf(f4a485000)=1155691373") == .Some("f44627368|>simul::sky::BaseSky::GetShortestDistanceToAltitude(@this;,f00000000,f00000000,f42800000)|>simul::sky::BaseSky::GetDistanceToAltitude(@this;,f00000000,f00000000,f42800000,F)|>MSVCR120%21cosf(f3fc90fdb)|>MSVCR120%21sqrtf(f4a485000)"))
+}
