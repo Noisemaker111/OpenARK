@@ -1,0 +1,37 @@
+namespace blood_ark_client
+
+test "client_rpc_native_answer dispatches noop, stateful, and delegating client RPCs" {
+    assert(client_rpc_native_answer("APlayerController::ClientNotifyReconnected_Implementation", "member") == .Some("-"))
+    assert(client_rpc_native_answer("ATestBeaconClient::ClientPing_Implementation", "member") == .Some("-"))
+    assert(client_rpc_native_answer("APrimalDinoCharacter::DoNeuter_Implementation", "member|.bNeutered=F") == .Some("-|.bNeutered=T"))
+    assert(client_rpc_native_answer("AMissionDispatcher::MultiActivateMissionActors_Implementation", "member") == .Some("-|>AMissionDispatcher::ActivateMissionActors(@this;,T)"))
+    assert(client_rpc_native_answer("AMissionDispatcher::MultiDeactivateMissionActors_Implementation", "member") == .Some("-|>AMissionDispatcher::ActivateMissionActors(@this;,F)"))
+    assert(client_rpc_native_answer("AMissionType::SetMissionMusic_Implementation", "member|@;|.CurrentMissionMusic=@;") == .Some("-"))
+    assert(client_rpc_native_answer("AMissionType::SetMissionMusic_Implementation", "member|@arg0;|.CurrentMissionMusic=@;") == .Some("-|.CurrentMissionMusic=@arg0;"))
+    assert(client_rpc_native_answer("APlayerController::ClientProcessNetExecCommand_Implementation", "member|@;|nNone;") == .Some("-"))
+    assert(client_rpc_native_answer("APlayerController::ClientProcessNetExecCommand_Implementation", "member|@this;|nNone;") == .Some("-|>AActor::NetExecCommand(@this;,nNone;,@arg2;)"))
+    assert(client_rpc_native_answer("APrimalCharacter::OnBeginDrag_Implementation", "member|@;|0|F|.bIsBeingDraggedByDino=T") == .Some("-|.bIsBeingDraggedByDino=F|>APrimalCharacter::EndDinoPlatformDragging(@this;)"))
+    assert(client_rpc_native_answer("AShooterCharacter::DetachGrapHookCable_Implementation", "member|.bHadGrapHookAttachActor=T") == .Some("-|.bHadGrapHookAttachActor=F"))
+    assert(client_rpc_native_answer("APrimalStructureUnderwaterBase::SetPortholeState_Implementation", "member|2|T") == .Some("-|>APrimalStructureUnderwaterBase::DoSetPortholeState(@this;,2,T)"))
+    assert(client_rpc_native_answer("UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility_Implementation", "member|-1|(TSubclassOf<UPrimalShipAbility> Class=@;)") == .Some("-"))
+    assert(client_rpc_native_answer("UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility_Implementation", "member|0|(TSubclassOf<UPrimalShipAbility> Class=@;)|.bHasCachedOwner=F") == .Some("-|.bHasCachedOwner=T|>UPrimalShipAbilityComponent::CacheAbilityData(@this;)|>TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Empty(@this+624;,0)|>UActorComponent::GetOwner(@this;)"))
+    assert(client_rpc_native_answer("AActor::ActorPlaySound_Implementation", "member|@;|T|nNone;") == .Some("-|>AActor::GetNetMode(@this;)|>UGameplayStatics::PlaySoundAttached(@;,@;,nNone;,@stack0;,0,T,f3f800000,f3f800000,f00000000,@;,F)"))
+    assert(client_rpc_native_answer("AShooterCharacter::RenamePlayer_Implementation", "member|s;") == .Some("-|.PlayerName=s;|>TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(@this+5424;,@arg0;)|>TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(@this+5424;,~,0,2)|>FMalloc::Realloc(@GMalloc;,@object3;,0,0)|>MSVCR120%21memcpy(@;,@;,0)"))
+    assert(client_rpc_native_answer("UCharacterMovementComponent::ClientAckGoodMove_Implementation", "member") == .Some("-|>UCharacterMovementComponent::HasValidData(@this;)"))
+    assert(client_rpc_native_answer("AShooterWeapon::ClientStartMuzzleFX_Implementation", "member") == .Some("-|>AShooterWeapon::StartMuzzleFX(@this;)"))
+    assert(client_rpc_native_answer("APlayerController::ClientClearCameraLensEffects_Implementation", "member") == .Some("-"))
+    assert(client_rpc_native_answer("APlayerController::ClientCapBandwidth_Implementation", "member|2|.ClientCap=0") == .Some("-|.ClientCap=2"))
+    assert(client_rpc_native_answer("APlayerController::ClientSetCinematicMode_Implementation", "member|T|F|F|F|.bCinematicMode=F") == .Some("-|.bCinematicMode=T|>APlayerController::SetCinematicMode(@this;,T,F,F)"))
+    assert(client_rpc_native_answer("APrimalBuff::ClientReceiveRelatedMissionData_Implementation", "member|@arg0;|T|.RelatedMission=@;|.bHasRelatedMission=F") == .Some("-|.RelatedMission=@arg0;|.bHasRelatedMission=T"))
+    assert(client_rpc_native_answer("UStructurePaintingComponent::ClientPaint_Implementation", "member|@;|[]|.bHasCachedOwner=F") == .Some("-|.bHasCachedOwner=T|>UActorComponent::GetNetMode(@this;)|>UActorComponent::GetOwner(@this;)"))
+    assert(client_rpc_native_answer("UnknownClass::UnknownRpc_Implementation", "member") == .None)
+}
+
+test "client RPC lookup tables are strictly sorted for binary search" {
+    for i in 1u64..RPC_NOOP_IMPLS.len() {
+        assert(RPC_NOOP_IMPLS[i - 1u64] < RPC_NOOP_IMPLS[i])
+    }
+    for i in 1u64..RPC_DIRECT_IMPLS.len() {
+        assert(RPC_DIRECT_IMPLS[i - 1u64].0 < RPC_DIRECT_IMPLS[i].0)
+    }
+}
