@@ -1,0 +1,11 @@
+/// Unit tests for Waves 55-56 (final non-BndEvt starts and server BndEvt delegate dispatchers).
+namespace blood_ark_bpvm
+
+test "wave55 final server starts and wave56 bound actor delegate dispatch" {
+    let host = ArkNativeHost.new()
+    let act = host.memory.spawn_object("Actor_W55", "Actor")
+    host.drive_final_server_starts(act, 0.033f32)
+    host.dispatch_bound_actor_delegates(act, .None, "_ActorMatineeUpdated__")
+    host.dispatch_bound_actor_delegates(act, .Some(act), "_ComponentHitSignature__")
+    assert host.is_valid_object(act)
+}
