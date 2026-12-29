@@ -118,6 +118,37 @@ class TestNativeDiagnostics(unittest.TestCase):
         with self.assertRaisesRegex(NotPlain, "two ways in"):
             ways({0: (1, 2), 1: (2,), 2: (1,)})
 
+    def test_retained_instructions_preserve_the_decoder_fields(self):
+        import capstone
+        from capstone import x86
+        from native_meaning import Reader
+        from types import SimpleNamespace
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        # Scaled index, segment override, signed displacement, RIP-relative load,
+        # conditional jump, immediate, repeated string move and return.
+        code = bytes.fromhex("488b448bf0 65488b042530000000 488b0501000000 7505 b878563412 f3a4 c3")
+        reader = Reader.__new__(Reader)
+        reader.p = SimpleNamespace(md=md)
+        reader.a = SimpleNamespace(read=lambda addr, size: code)
+        flow = reader.ways(4096, len(code))
+        by_address = {i.address: i for block, _ in flow.blocks.values() for i in block}
+        original = list(md.disasm(code, 4096))
+        self.assertEqual(len(by_address), len(original))
+        for i in original:
+            kept = by_address[i.address]
+            self.assertEqual((i.size, i.mnemonic, bytes(i.prefix)), (kept.size, kept.mnemonic, kept.prefix))
+            self.assertEqual(len(i.operands), len(kept.operands))
+            for op, saved in zip(i.operands, kept.operands):
+                self.assertEqual((op.type, op.size), (saved.type, saved.size))
+                if op.type == x86.X86_OP_MEM:
+                    m = op.mem
+                    self.assertEqual((m.segment, m.base, m.index, m.scale, m.disp), saved.mem)
+                elif op.type == x86.X86_OP_REG:
+                    self.assertEqual(i.reg_name(op.reg), kept.reg_name(saved.reg))
+                else:
+                    self.assertEqual(op.imm, saved.imm)
+
     def test_instruction_stream_stops_at_branch_and_resumes_across_windows(self):
         import capstone
         from types import SimpleNamespace
