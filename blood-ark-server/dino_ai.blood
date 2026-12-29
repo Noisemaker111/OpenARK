@@ -303,9 +303,10 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, dino, mut body)
     if body.is_empty() { return .None }
+    let mind = mind_of(roots, dino)
     let controller = Vec.new<ChainLink>()
-    push_class_chain(roots, mind_of(roots, dino), mut controller)
-    let mindless = controller.is_empty()
+    push_class_chain(roots, mind.clone(), mut controller)
+    let mindless = mind.is_empty()
     let temper = Temper.of(controller)
 
     let look = read_class_settings(roots, dino)

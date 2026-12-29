@@ -29,7 +29,13 @@ fn AskedContent.answer_parts(mut c: AskedContent, q: StockAnswer) -> Vec<f32> ne
     }
     let unread = [std.f32.NAN; 11].to_vec()
     let .Some(parts) = c.parts.of else { return unread }
-    let found: Option<(blood_ark_bpvm.Transform, str)> = try { parts.place(q.inputs[0].replace("%20", " "), asked_actor())? } catch { blood_ark_bpvm.LoaderError { .. } => .None }
+    let actor = asked_actor()
+    // ADirectionalLight::ADirectionalLight sets LightComponent0 (RootComponent) RelativeScale3D = (2.5, 2.5, 2.5).
+    // @derived ShooterGameServer.pdb ADirectionalLight::ADirectionalLight (0x025d98d0)
+    if c.book.classes[c.book.find(c.roots, q.subject)].is_a("DirectionalLight") {
+        actor.scale3d = blood_ark_bpvm.Vec3.new(2.5f32, 2.5f32, 2.5f32)
+    }
+    let found: Option<(blood_ark_bpvm.Transform, str)> = try { parts.place(q.inputs[0].replace("%20", " "), actor)? } catch { blood_ark_bpvm.LoaderError { .. } => .None }
     let .Some((at, socket)) = found else { return unread }
     let (p, r, s) = (at.translation, at.rotation, at.scale3d)
     [p.x, p.y, p.z, r.x, r.y, r.z, r.w, s.x, s.y, s.z, text_number(ascii_lower_str(socket))].to_vec()

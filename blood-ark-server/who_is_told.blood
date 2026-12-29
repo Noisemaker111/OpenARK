@@ -102,7 +102,18 @@ priv fn dormancy_of(s: ClassSettings) -> i32 {
 
 /// The same for the class in `package`.
 pub fn read_told_rules(roots: ArkMapRoots, package: str) -> ToldRules needs { std.sys.Fs } {
-    ToldRules.of(read_class_settings(roots, package), stasis_sphere_of(roots, package) ?? -1.0f32)
+    let s = read_class_settings(roots, package)
+    if s.native.is_empty() {
+        let base = native_settings("Actor")
+        let keys = s.values.keys_view()
+        for i in 0..keys.len() {
+            if s.values.lookup(keys[i]) is .Some(v) { base.values.insert(keys[i].clone(), move v) }
+        }
+        base.package = s.package.clone()
+        base.line = s.line.clone()
+        s = move base
+    }
+    ToldRules.of(s, stasis_sphere_of(roots, package) ?? -1.0f32)
 }
 
 /// How far around it the lookups find it.
