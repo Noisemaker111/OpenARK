@@ -148,6 +148,9 @@ pub struct DinoRules {
 }
 
 struct ChainLink {
+    /// Where to resolve class references in the chain. Only the first link needs
+    /// the package roots, without the server's full cache of parsed packages.
+    source: Option<(str, Map<str, str>)> = .None
     pkg: blood_ark_core.UassetPackage
     props: blood_ark_core.PropertyList
 }
@@ -156,7 +159,10 @@ struct ChainLink {
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>) needs { std.sys.Fs } {
     let _ = walk_class_defaults(roots, path) { pkg, props =>
-        out.push(ChainLink { pkg: pkg.clone(), props: props.clone() })
+        let source: Option<(str, Map<str, str>)> = if out.is_empty() {
+            .Some((roots.content_root.clone(), roots.mod_folders.clone()))
+        } else { .None }
+        out.push(ChainLink { source: move source, pkg: pkg.clone(), props: props.clone() })
         false
     }
 }
