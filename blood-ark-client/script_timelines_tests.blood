@@ -49,7 +49,7 @@ test "postprocess volume enter and leave dispatch level blueprint delegates on b
         let lvl = s.host.memory.spawn_object("Level0", "TestLevelBP")
         let ppv = s.host.spawn_actor_at("TestPPV", blood_ark_bpvm.Vec3.new(100.0f32, 0.0f32, 0.0f32), .None)
         s.level_actor = .Some(lvl)
-        s.level_volume_bindings.push(LevelVolumeBinding { entered_fn: "OnEnterCave", left_fn: "OnLeaveCave" })
+        s.level_volume_bindings.push(LevelVolumeBinding { entered_fn: "OnEnterCave", left_fn: "OnLeaveCave", overlap_begin_fn: "", overlap_end_fn: "" })
         s.actors.insert(77u32, ppv)
 
         // Outside volume -> nothing fires
