@@ -57,7 +57,7 @@ def colours(w, rows):
                         a.rolls[:] = [roll]
                         got = a.call(function, obj, part, level)
                         rows.add(function, package, [part, level, roll], [float(struct.unpack("<i", struct.pack("<I", got & 0xFFFFFFFF))[0])])
-    rows.each(listed("creature settings", kind), ask)
+    rows.each(listed("creature settings", kind, mods=True), ask)
 
 
 ASKED_FOR = "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation"
@@ -360,8 +360,8 @@ def loot(w, rows):
         return ask
 
     try:
-        rows.each(listed("loot", "UPrimalSupplyCrateItemSet"), ask_of("UPrimalSupplyCrateItemSet", "ItemSet"))
-        rows.each(listed("loot", "UPrimalSupplyCrateItemSets"), ask_of("UPrimalSupplyCrateItemSets", "ItemSets"))
+        rows.each(listed("loot", "UPrimalSupplyCrateItemSet", mods=True), ask_of("UPrimalSupplyCrateItemSet", "ItemSet"))
+        rows.each(listed("loot", "UPrimalSupplyCrateItemSets", mods=True), ask_of("UPrimalSupplyCrateItemSets", "ItemSets"))
     finally:
         crate.done()
 

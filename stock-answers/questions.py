@@ -37,7 +37,7 @@ def switches(function):
     """The values that decide whether ARK's function looks at others at all (`ark-server-list/switches.tsv`)."""
     lines = (Path(__file__).parent.parent / "ark-server-list" / "switches.tsv").read_text().splitlines()
     cells = [line.split("\t") for line in lines if line and not line.startswith("#")]
-    return {re.match(r"\w+", way)[0] for c in cells if c[1] == function for way in c[2].split(",")}
+    return {m[0] for c in cells if c[1] == function for way in c[2].split(",") if (m := re.match(r"\w+", way))}
 
 
 def stands_at(a, obj, kind, field):

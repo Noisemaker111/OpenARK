@@ -304,8 +304,8 @@ def class_of(a, name, parent=None):
             above = class_of(a, parent) if parent else 0
             a.set(at, "UClass", "SuperStruct", above)
             own = a.class_flags[name][1] if name in a.class_flags else a.layouts.enum("EClassCastFlags").get(f"CASTCLASS_{name}")
-            if own is not None:
-                a.set(at, "UClass", "ClassCastFlags", own | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
+            if own is not None or above:
+                a.set(at, "UClass", "ClassCastFlags", (own or 0) | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
             has_interfaces(a, at, [(class_of(a, "U" + b[1:]), offset, 0) for offset, b in a.layouts.of(name)[2] if offset and re.match("I[A-Z]", b) and a.layouts.known("U" + b[1:])])
     if parent and "/" in name:
         a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
@@ -743,6 +743,8 @@ def install(a):
     a.set_global("StreamingManagerCollection", struct.pack("<Q", streaming))
     # The sky is drawn by a program of its own, which a server does not start.
     a.answer("ATrueSkySequenceActor::SetTime", lambda a: None)
+    # A dedicated server has no loaded font pages; UFont::GetMaxCharHeight returns 1.0f when MaxCharHeight is empty.
+    a.answer("UFont::GetMaxCharHeight", lambda a: 1.0)
     # The server is started without options here.
     a.answer("FCommandLine::Get", lambda a: a.empty_text)
     a.empty_text = a.alloc(2, note="no options", keep=True)
