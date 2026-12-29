@@ -111,7 +111,10 @@ priv fn ClassSettings.add_native(mut s: ClassSettings, name: str) {
     let line = Vec.new<(str, str)>()
     let cur = name.clone()
     while !cur.is_empty() {
-        let .Some((base, text)) = query_class(cur) else { break }
+        let (base, text) = query_class(cur) ?? {
+            let parent = blood_ark_server_functions.setting_parent(cur) ?? break
+            (parent, "")
+        }
         // A sparse native row can omit a member the subclass reset to zero.
         // Apply verified constructor changes before the next subclass or Blueprint.
         let overrides = native_overrides(cur)
