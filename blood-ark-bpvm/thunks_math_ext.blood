@@ -413,11 +413,16 @@ pub fn call_math_ext_thunk(
         }
 
         // --- Mixed math & interpolation ---
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execMultiplyMultiply_IntInt (0x29ba860)
         "multiplymultiply_intint" => {
-            let base = arg_at(args, 0).as_i32()
-            let exp = arg_at(args, 1).as_i32()
-            let res = if exp < 0i32 { 0i32 } else { i32_wrap_pow(base, exp.to_u32()) }
-            .Some(.Int(res))
+            let p = std.f32.pow(arg_at(args, 0).as_i32().to_f32(), arg_at(args, 1).as_i32().to_f32())
+            let scaled = p * 2.0f32 - 0.5f32
+            let rounded = if scaled >= 2147483648.0f32 || scaled < -2147483648.0f32 || std.f32.is_nan(scaled) {
+                -2147483648i32
+            } else {
+                std.f32.round(scaled).to_i32()
+            }
+            .Some(.Int(rounded >> 1i32))
         }
         "multiply_intfloat" => .Some(.Float(arg_at(args, 0).as_i32().to_f32() * arg_at(args, 1).as_f32()))
         "divide_intfloat" => {
