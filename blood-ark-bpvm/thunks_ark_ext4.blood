@@ -375,10 +375,30 @@ priv fn call_ark_ext4_dino_status_item(
         }
         // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer, UPrimalItem::BPServerHandleItemNetExecCommand
         // @runs UPrimalItem::BPServerHandleItemNetExecCommand
-        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer -> ServerProcessItemNetExecCommandBP
         "clientsenditemnetexeccommandtoserver" => {
             if arg_at(args, 0).as_object() is .Some(item_obj) {
-                if !host.lists_nobody || host.held(item_obj, "OwnerInventory").as_object().is_some() {
+                let can_dispatch = if !host.lists_nobody {
+                    true
+                } else if host.held(item_obj, "OwnerInventory").as_object() is .Some(inv) {
+                    let found = false
+                    if host.held(inv, "InventoryItems") is .Array(items) {
+                        for i in 0..items.len() {
+                            if items[i].as_object() == .Some(item_obj) { found = true; break }
+                        }
+                    }
+                    if !found {
+                        if host.held(inv, "EquippedItems") is .Array(eq) {
+                            for i in 0..eq.len() {
+                                if eq[i].as_object() == .Some(item_obj) { found = true; break }
+                            }
+                        }
+                    }
+                    found
+                } else {
+                    false
+                }
+                if can_dispatch {
                     let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
                 }
             }
