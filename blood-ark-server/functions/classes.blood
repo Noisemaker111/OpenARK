@@ -207,6 +207,8 @@ pub struct APawn {
     pub default_actor_location_x: f32 = 0.0
     pub default_actor_location_y: f32 = 0.0
     pub default_actor_location_z: f32 = 0.0
+    pub owned_components: Vec<u64> = []
+    pub owned_components_count: i32 = 0
     pub base_eye_height: f32 = 0.0
     pub controller: u64 = 0
     pub b_clear_on_consume: bool = false
@@ -474,6 +476,7 @@ pub struct APrimalCharacter {
     pub b_is_being_dragged: bool = false
     pub b_use_bp_override_camera_target_origin_location: bool = false
     pub b_use_bp_get_override_camera_interp_speed: bool = false
+    pub b_ik_enabled: bool = false
     pub b_is_carried: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
@@ -482,6 +485,7 @@ pub struct APrimalCharacter {
     pub b_can_drag: bool = false
     pub b_can_be_dragged: bool = false
     pub b_current_frame_anim_prevent_input: bool = false
+    pub b_enable_ik: bool = false
     pub b_prevent_immobilization: bool = false
     pub current_frame_anim_prevent_input: i32 = 0
     pub b_sleeping_use_ragdoll: bool = false
@@ -801,6 +805,7 @@ pub struct APrimalDinoCharacter {
     pub b_allow_whistle_through_remote_dino: bool = false
     pub b_force_valid_unstasis_caster: bool = false
     pub b_painting_use_saddle: bool = false
+    pub b_painting_support_skins: bool = false
     pub b_use_bp_override_passenger_additive_anim: bool = false
     pub gestation_gender_override: u8 = 0
     pub owner_rift: u64 = 0
@@ -985,6 +990,7 @@ pub struct APrimalStructure {
     pub prevent_placing_on_floor_classes_count: i32 = 0
     pub allow_placing_on_floor_classes: Vec<TSubclassOf_APrimalStructure> = []
     pub allow_placing_on_floor_classes_count: i32 = 0
+    pub my_static_mesh_object: u64 = 0
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
@@ -2295,6 +2301,24 @@ pub struct FAbilityFuel {
     pub fuel_consumption_amount: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb FActiveSound
+pub struct FActiveSound {
+    pub audio_component_object_index: i32 = 0
+    pub audio_component_object_serial_number: i32 = 0
+    pub transform_rotation_x: f32 = 0.0
+    pub transform_rotation_y: f32 = 0.0
+    pub transform_rotation_z: f32 = 0.0
+    pub transform_rotation_w: f32 = 0.0
+    pub transform_translation_x: f32 = 0.0
+    pub transform_translation_y: f32 = 0.0
+    pub transform_translation_z: f32 = 0.0
+    pub transform_translation_w: f32 = 0.0
+    pub transform_scale3_d_x: f32 = 0.0
+    pub transform_scale3_d_y: f32 = 0.0
+    pub transform_scale3_d_z: f32 = 0.0
+    pub transform_scale3_d_w: f32 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb FActorSpawnParameters
 pub struct FActorSpawnParameters {
     pub b_remote_owned: bool = false
@@ -2329,6 +2353,19 @@ pub struct FArkTributePlayerData {
     pub uploading_server_name_data: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb FAudioDevice
+pub struct FAudioDevice {
+    pub active_sounds: Vec<u64> = []
+    pub active_sounds_count: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb FBodyInstance
+pub struct FBodyInstance {
+    pub physics_blend_weight: f32 = 0.0
+    pub body_setup_object_index: i32 = 0
+    pub body_setup_object_serial_number: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb FBox
 pub struct FBox {
     pub min_x: f32 = 0.0
@@ -2353,9 +2390,13 @@ pub struct FBoxSphereBounds {
 
 /// @derived ShooterGameServer.pdb FCableParticle
 pub struct FCableParticle {
+    pub b_free: bool = false
     pub position_x: f32 = 0.0
     pub position_y: f32 = 0.0
     pub position_z: f32 = 0.0
+    pub old_position_x: f32 = 0.0
+    pub old_position_y: f32 = 0.0
+    pub old_position_z: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb FCollisionShape
@@ -2444,6 +2485,36 @@ pub struct FHitResult {
     pub normal_x: f32 = 0.0
     pub normal_y: f32 = 0.0
     pub normal_z: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FIKLegInfo
+pub struct FIKLegInfo {
+    pub hit_normal_ws_x: f32 = 0.0
+    pub hit_normal_ws_y: f32 = 0.0
+    pub hit_normal_ws_z: f32 = 0.0
+    pub hit_location_ws_x: f32 = 0.0
+    pub hit_location_ws_y: f32 = 0.0
+    pub hit_location_ws_z: f32 = 0.0
+    pub effector_transform_cs_rotation_x: f32 = 0.0
+    pub effector_transform_cs_rotation_y: f32 = 0.0
+    pub effector_transform_cs_rotation_z: f32 = 0.0
+    pub effector_transform_cs_rotation_w: f32 = 0.0
+    pub effector_transform_cs_translation_x: f32 = 0.0
+    pub effector_transform_cs_translation_y: f32 = 0.0
+    pub effector_transform_cs_translation_z: f32 = 0.0
+    pub effector_transform_cs_translation_w: f32 = 0.0
+    pub effector_transform_cs_scale3_d_x: f32 = 0.0
+    pub effector_transform_cs_scale3_d_y: f32 = 0.0
+    pub effector_transform_cs_scale3_d_z: f32 = 0.0
+    pub effector_transform_cs_scale3_d_w: f32 = 0.0
+    pub ik_alpha: f32 = 0.0
+    pub b_has_ground: bool = false
+    pub time_ik_started: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FIKRootAdjustmentInfo
+pub struct FIKRootAdjustmentInfo {
+    pub distance_traced_from_start_point: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb FInstancedStaticMeshInstanceData
@@ -2605,6 +2676,12 @@ pub struct FNetworkGUID {}
 pub struct FOverrideAnimBlueprintEntry {
     pub from_bp_class: u64 = 0
     pub to_bp_class: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb FPaintingStreamingJob
+pub struct FPaintingStreamingJob {
+    pub structure_object_index: i32 = 0
+    pub structure_object_serial_number: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FParticleSysParam
@@ -2823,6 +2900,8 @@ pub struct TArray_FHitResult_TSizedDefaultAllocator_32 {
 pub struct TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {
     pub items: Vec<FItemAttachmentInfo> = []
     pub data: u64 = 0
+    pub items_: Vec<FItemAttachmentInfo> = []
+    pub items__: Vec<FItemAttachmentInfo> = []
     pub count: i32 = 0
 }
 
@@ -2943,6 +3022,11 @@ pub struct TSetElement_int {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb TSharedRef<FPaintingStreamingJob,0>
+pub struct TSharedRef_FPaintingStreamingJob_0 {
+    pub object: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb TSubclassOf<AActor>
 pub struct TSubclassOf_AActor {
     pub class: u64 = 0
@@ -3012,6 +3096,7 @@ pub struct UActorComponent {
     pub object_flags: u32 = 0
     pub class: u64 = 0
     pub b_always_replicate_property_conditional: bool = false
+    pub custom_tag: u64 = 0
     pub b_replicates: bool = false
 }
 
@@ -3049,6 +3134,27 @@ pub struct UArrowComponent {
     pub arrow_size: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb UAudioComponent
+pub struct UAudioComponent {
+    pub object_flags: u32 = 0
+    pub class: u64 = 0
+    pub b_is_active: bool = false
+    pub component_to_world_rotation_x: f32 = 0.0
+    pub component_to_world_rotation_y: f32 = 0.0
+    pub component_to_world_rotation_z: f32 = 0.0
+    pub component_to_world_rotation_w: f32 = 0.0
+    pub component_to_world_translation_x: f32 = 0.0
+    pub component_to_world_translation_y: f32 = 0.0
+    pub component_to_world_translation_z: f32 = 0.0
+    pub component_to_world_translation_w: f32 = 0.0
+    pub component_to_world_scale3_d_x: f32 = 0.0
+    pub component_to_world_scale3_d_y: f32 = 0.0
+    pub component_to_world_scale3_d_z: f32 = 0.0
+    pub component_to_world_scale3_d_w: f32 = 0.0
+    pub sound: u64 = 0
+    pub b_preview_component: bool = false
+}
+
 /// @derived ShooterGameServer.pdb UBeamWeaponComponent
 pub struct UBeamWeaponComponent {
     pub outer: u64 = 0
@@ -3063,7 +3169,9 @@ pub struct UBeamWeaponComponent {
 
 /// @derived ShooterGameServer.pdb UBodySetup
 pub struct UBodySetup {
+    pub object_flags: u32 = 0
     pub bone_name: u64 = 0
+    pub physics_type: u8 = 0
 }
 
 /// @derived ShooterGameServer.pdb UBoxComponent
@@ -3231,6 +3339,7 @@ pub struct UE4Function_Private_TFunctionRefAsserter_void_cdecl_void {}
 /// @derived ShooterGameServer.pdb UEngine
 pub struct UEngine {
     pub game_viewport: u64 = 0
+    pub audio_device: u64 = 0
     pub world_list_array_count: i32 = 0
 }
 
@@ -3374,6 +3483,13 @@ pub struct UObjectBase {
     pub name: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb UPaintingStreamingComponent
+pub struct UPaintingStreamingComponent {
+    pub outer: u64 = 0
+    pub server_pending_jobs: Vec<TSharedRef_FPaintingStreamingJob_0> = []
+    pub server_pending_jobs_count: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb UParticleSystemComponent
 pub struct UParticleSystemComponent {
     pub instance_parameters: Vec<FParticleSysParam> = []
@@ -3465,6 +3581,8 @@ pub struct UPrimalAbility {
 
 /// @derived ShooterGameServer.pdb UPrimalCableComponent
 pub struct UPrimalCableComponent {
+    pub num_segments: i32 = 0
+    pub max_particle_speed: f32 = 0.0
     pub cable_width: f32 = 0.0
     pub particles: Vec<FCableParticle> = []
     pub particles_count: i32 = 0
@@ -3472,6 +3590,7 @@ pub struct UPrimalCableComponent {
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent
 pub struct UPrimalCharacterStatusComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
@@ -3617,6 +3736,7 @@ pub struct UPrimalCharacterStatusComponent {
 
 /// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent
 pub struct UPrimalDinoStatusComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
@@ -3784,6 +3904,7 @@ pub struct UPrimalInventoryComponent {
     pub equipped_items: Vec<u64> = []
     pub equipped_items_: Vec<u64> = []
     pub equipped_items__: Vec<u64> = []
+    pub equipped_items___: Vec<u64> = []
     pub equipped_items_count: i32 = 0
     pub b_receiving_equipped_items: bool = false
     pub b_receiving_inventory_items: bool = false
@@ -4123,6 +4244,7 @@ pub struct UPrimalPlayerData {
 
 /// @derived ShooterGameServer.pdb UPrimalPlayerStatusComponent
 pub struct UPrimalPlayerStatusComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
@@ -4327,7 +4449,11 @@ pub struct USkeletalMeshComponent {
     pub physics_asset_override: u64 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
+    pub override_ticking_visiblity_mesh: u64 = 0
+    pub ik_legs: Vec<FIKLegInfo> = []
     pub ik_legs_count: i32 = 0
+    pub ik_root_adjustment_points: Vec<FIKRootAdjustmentInfo> = []
+    pub ik_root_adjustment_points_count: i32 = 0
     pub b_never_tick_on_dedi_server: bool = false
     pub last_ik_update_time: f64 = 0.0
     pub based_pawns_count: i32 = 0
@@ -4525,6 +4651,8 @@ pub struct UStaticMeshSocket {
 
 /// @derived ShooterGameServer.pdb UStructurePaintingComponent
 pub struct UStructurePaintingComponent {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
@@ -4599,6 +4727,8 @@ priv fn ark_row_FDinoAncestorsEntry(items: Vec<FDinoAncestorsEntry>, i: u64) -> 
 
 priv fn ark_row_FEngramEntryOverride(items: Vec<FEngramEntryOverride>, i: u64) -> FEngramEntryOverride { items.get_cloned(i) ?? FEngramEntryOverride {} }
 
+priv fn ark_row_FItemAttachmentInfo(items: Vec<FItemAttachmentInfo>, i: u64) -> FItemAttachmentInfo { items.get_cloned(i) ?? FItemAttachmentInfo {} }
+
 priv fn ark_row_FLevelExperienceRamp(items: Vec<FLevelExperienceRamp>, i: u64) -> FLevelExperienceRamp { items.get_cloned(i) ?? FLevelExperienceRamp {} }
 
 priv fn ark_row_FNamedTeamDefinition(items: Vec<FNamedTeamDefinition>, i: u64) -> FNamedTeamDefinition { items.get_cloned(i) ?? FNamedTeamDefinition {} }
@@ -4610,6 +4740,8 @@ priv fn ark_row_FString(items: Vec<FString>, i: u64) -> FString { items.get_clon
 priv fn ark_row_FTribeAlliance(items: Vec<FTribeAlliance>, i: u64) -> FTribeAlliance { items.get_cloned(i) ?? FTribeAlliance {} }
 
 priv fn ark_row_FWorldContext(items: Vec<FWorldContext>, i: u64) -> FWorldContext { items.get_cloned(i) ?? FWorldContext {} }
+
+priv fn ark_row_TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32(items: Vec<TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32>, i: u64) -> TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items.get_cloned(i) ?? TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {} }
 
 priv fn ark_row_TSetElement_TPair_UAnimMontage_UAnimMontage(items: Vec<TSetElement_TPair_UAnimMontage_UAnimMontage>, i: u64) -> TSetElement_TPair_UAnimMontage_UAnimMontage { items.get_cloned(i) ?? TSetElement_TPair_UAnimMontage_UAnimMontage {} }
 

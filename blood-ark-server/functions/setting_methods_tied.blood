@@ -31,7 +31,7 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
                 row1.push(f.number(["this.AdditionalEngramGroups.$i"]).to_u8())
             }
             let this = UPrimalEngramEntry { engram_group: f.number(["this.EngramGroup"]).to_u8(), additional_engram_groups: row1, additional_engram_groups_count: f.number(["this.AdditionalEngramGroups#num"]).to_i32() }
-            let given = UPrimalEngramEntry.get_engram_bit_flag(this, mut f.heard)
+            let given = UPrimalEngramEntry.get_engram_bit_flag(this)
             f.give("${given}")
         }
         "APrimalCharacter::IsWildSlow" => {
@@ -107,7 +107,7 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Buffs") {
                 this_buffs_each_at.push(APrimalBuff { b_deactivated: f.bool(["this.Buffs.$i*.bDeactivated"]), water_pressure_acclimation_rate_multiplier: f.f32(["this.Buffs.$i*.WaterPressureAcclimationRateMultiplier"]) })
             }
-            let given = APrimalCharacter.get_water_pressure_acclimation_rate(this, this_buffs_each_at, mut f.heard)
+            let given = APrimalCharacter.get_water_pressure_acclimation_rate(this, this_buffs_each_at)
             f.give(f.heard.f32(given))
         }
         "UPrimalAbility::GetCooldownDuration" => {
@@ -212,7 +212,7 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { b_use_item_colors: f.bool(["this.bUseItemColors"]), b_allow_custom_colors: f.bool(["this.bAllowCustomColors"]), item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), my_item_skin: f.thing(["this.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]), b_force_allow_skin_colorization: f.bool(["this.bForceAllowSkinColorization"]) }
             let this_my_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyItemSkin.bUseItemColors"]) }
             let this_my_map_override_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyMapOverrideItemSkin.bUseItemColors"]) }
-            let given = UPrimalItem.is_dyed(this, this_my_item_skin, this_my_map_override_item_skin, mut f.heard)
+            let given = UPrimalItem.is_dyed(this, this_my_item_skin, this_my_map_override_item_skin)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_FlameThrower::IsPointInCone" => {
@@ -222,6 +222,35 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
             let given = AShooterWeapon_FlameThrower.is_point_in_cone(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalCableComponent::VerletIntegrate" => {
+            let row1: Vec<FCableParticle> = []
+            for i in 0..f.count("this.Particles") {
+                row1.push(FCableParticle { b_free: f.bool(["this.Particles.$i.bFree"]), position_x: f.f32(["this.Particles.$i.Position.X"]), position_y: f.f32(["this.Particles.$i.Position.Y"]), position_z: f.f32(["this.Particles.$i.Position.Z"]), old_position_x: f.f32(["this.Particles.$i.OldPosition.X"]), old_position_y: f.f32(["this.Particles.$i.OldPosition.Y"]), old_position_z: f.f32(["this.Particles.$i.OldPosition.Z"]) })
+            }
+            let this = UPrimalCableComponent { num_segments: f.number(["this.NumSegments"]).to_i32(), max_particle_speed: f.f32(["this.MaxParticleSpeed"]), particles: row1 }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            UPrimalCableComponent.verlet_integrate(mut this, arg0, arg1)
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.X"], f.heard.f32(this.particles[i].old_position_x))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.Y"], f.heard.f32(this.particles[i].old_position_y))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.Z"], f.heard.f32(this.particles[i].old_position_z))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.X"], f.heard.f32(this.particles[i].position_x))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.Y"], f.heard.f32(this.particles[i].position_y))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.Z"], f.heard.f32(this.particles[i].position_z))
+            }
+            f.give("-")
         }
         "UPrimitiveComponent::OnChildAttached" => {
             let this = UPrimitiveComponent { attachment_changed_incrementer: f.number(["this.AttachmentChangedIncrementer"]).to_i32() }
@@ -355,11 +384,6 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_vehicle(this)
             f.give(if given { "T" } else { "F" })
         }
-        "APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace" => {
-            let this = APrimalTargetableActor { b_do_allow_radial_damage_without_visiblity_trace: f.bool(["this.bDoAllowRadialDamageWithoutVisiblityTrace"]) }
-            let given = APrimalTargetableActor.allow_radial_damage_without_visiblity_trace(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -367,6 +391,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace" => {
+            let this = APrimalTargetableActor { b_do_allow_radial_damage_without_visiblity_trace: f.bool(["this.bDoAllowRadialDamageWithoutVisiblityTrace"]) }
+            let given = APrimalTargetableActor.allow_radial_damage_without_visiblity_trace(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalCharacter::GetMaxCursorHUDDistance" => {
             let this = APrimalCharacter { max_cursor_hud_distance: f.f32(["this.MaxCursorHUDDistance"]) }
             let arg0 = f.thing(["arg0"])
@@ -949,6 +978,13 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.is_invincible(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalEngramEntry::GetRequiredEngramPoints" => {
             let this = UPrimalEngramEntry { required_engram_points: f.number(["this.RequiredEngramPoints"]).to_i32(), my_engram_index: f.number(["this.MyEngramIndex"]).to_i32() }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -982,13 +1018,6 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalEngramEntry.get_required_engram_points(this, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UHexagonTradableOption::GetItemCost" => {
             let this = UHexagonTradableOption { item_cost: f.number(["this.ItemCost"]).to_i32(), b_use_bp_get_item_cost: f.bool(["this.bUseBPGetItemCost"]) }
             let arg0 = f.thing(["arg0"])
@@ -1217,6 +1246,51 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this = APrimalStructureItemContainer_CropPlot_VisualItems { b_do_item_visuals: f.bool(["this.bDoItemVisuals"]) }
             APrimalStructureItemContainer_CropPlot_VisualItems.update_visuals(this, mut f.heard)
             f.give("-")
+        }
+        "UStructurePaintingComponent::GetTargetMesh" => {
+            let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_is_extra_dino_saddle_canvas: f.bool(["this.bIsExtraDinoSaddleCanvas"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_actor_component: Map<u64, UActorComponent> = Map.new()
+            for who in f.holders() {
+                every_u_actor_component.insert(f.holder(who), UActorComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), custom_tag: f.name(["$who.CustomTag"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = APrimalCharacter { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.CachedOwner.Class"]), mesh_object: f.thing(["this.CachedOwner.Mesh.Object"]), my_inventory_component: f.thing(["this.CachedOwner.MyInventoryComponent"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.CachedOwner.MyInventoryComponent.EquippedItems") {
+                row1.push(f.thing(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i"]))
+            }
+            let this_cached_owner_my_inventory_component = UPrimalInventoryComponent { equipped_items__: row1, equipped_items_count: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.CachedOwner.MyInventoryComponent.bIsTaxidermyBase"]) }
+            let this_cached_owner_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.CachedOwner.MyInventoryComponent.EquippedItems") {
+                this_cached_owner_my_inventory_component_equipped_items_each_at.push(UPrimalItem { b_can_build_structures: f.bool(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.bCanBuildStructures"]), b_force_dedi_attachments: f.bool(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.bForceDediAttachments"]), item_attachment_infos: f.thing(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos"]), my_equipment_type: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), owner_inventory_object_index: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.OwnerInventory.ObjectSerialNumber"]).to_i32(), weapon_template_class: f.thing(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]) })
+            }
+            let this_cached_owner_my_inventory_component_equipped_items_each_at_item_attachment_infos_at: Vec<TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32> = []
+            for i in 0..f.count("this.CachedOwner.MyInventoryComponent.EquippedItems") {
+                let row2: Vec<FItemAttachmentInfo> = []
+                for i2 in 0..f.count("this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*") {
+                    row2.push(FItemAttachmentInfo { b_disabled: f.bool(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.bDisabled"]), attached_comp_reference_object_index: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.AttachedCompReference.ObjectIndex"]).to_i32(), attached_comp_reference_object_serial_number: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.AttachedCompReference.ObjectSerialNumber"]).to_i32() })
+                }
+                this_cached_owner_my_inventory_component_equipped_items_each_at_item_attachment_infos_at.push(TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*#data"]), count: f.number(["this.CachedOwner.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*#num"]).to_i32() })
+            }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { persistent_level: f.thing(["this.CachedOwner.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.CachedOwner.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_cached_owner_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.CachedOwner.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_cached_owner_a_primal_structure = APrimalStructure { my_static_mesh_object: f.thing(["this.CachedOwner~APrimalStructure.MyStaticMesh.Object"]) }
+            let given = UStructurePaintingComponent.get_target_mesh(mut this, every_fu_object_item, every_u_actor_component, every_u_object, every_u_primal_inventory_component, program, this_cached_owner, this_cached_owner_my_inventory_component, this_cached_owner_my_inventory_component_equipped_items_each_at, this_cached_owner_my_inventory_component_equipped_items_each_at_item_attachment_infos_at, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_persistent_level, this_cached_owner_a_primal_structure, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give(f.heard.thing(given))
         }
         "APrimalDinoCharacter::IncrementImprintingQuality" => {
             let row1: Vec<u64> = []
@@ -1951,6 +2025,124 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.can_reload(this, this_my_pawn, this_my_pawn_controller, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalCharacterStatusComponent::IsAtMaxExperience" => {
+            let this = UPrimalCharacterStatusComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), experience_points: f.f32(["this.ExperiencePoints"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data: f.thing(["program.GEngine.GameSingleton.PrimalGameData"]), primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
+            let row1: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row1.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row2: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row2.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row3: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row3.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row4: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row4.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row5: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row5.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row6: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row6.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row7: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row7.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row8: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row8.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { level_experience_ramps_0_experience_points_for_level: row1, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level: row2, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level: row3, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level: row4, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level: row5, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level: row6, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level: row7, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level: row8, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let row9: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row9.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row10: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row10.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row11: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row11.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row12: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row12.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row13: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row13.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row14: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row14.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row15: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row15.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row16: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row16.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { level_experience_ramps_0_experience_points_for_level_: row9, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level_: row10, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level_: row11, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level_: row12, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level_: row13, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level_: row14, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level_: row15, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level_: row16, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport_world = UWorld { game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
+            let row17: Vec<FLevelExperienceRamp> = []
+            for i in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides") {
+                let row18: Vec<f32> = []
+                for i2 in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel") {
+                    row18.push(f.f32(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel.$i2"]))
+                }
+                row17.push(FLevelExperienceRamp { experience_points_for_level_: row18, experience_points_for_level_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel#num"]).to_i32() })
+            }
+            let program_g_engine_game_viewport_world_game_state = AShooterGameState { level_experience_ramp_overrides: row17, level_experience_ramp_overrides_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.GameViewport.World.GameState.bUseSingleplayerSettings"]) }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { world_type: f.number(["program.GEngine.WorldList.Array.$i*.WorldType"]).to_u8(), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at: Vec<UWorld> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at_this_current_world_at.push(UWorld { game_state: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at: Vec<AShooterGameState> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                let row19: Vec<FLevelExperienceRamp> = []
+                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides") {
+                    let row20: Vec<f32> = []
+                    for i3 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel") {
+                        row20.push(f.f32(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel.$i3"]))
+                    }
+                    row19.push(FLevelExperienceRamp { experience_points_for_level: row20, experience_points_for_level_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel#num"]).to_i32() })
+                }
+                program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at.push(AShooterGameState { level_experience_ramp_overrides_: row19, level_experience_ramp_overrides_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.bUseSingleplayerSettings"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
+            let this_cached_owner_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.Class"]) }
+            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
+            let this_outer_game_state = AShooterGameState { class: f.thing(["this.Outer.GameState.Class"]) }
+            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
+            let this_world_game_state = AShooterGameState { class: f.thing(["this.World.GameState.Class"]) }
+            let given = UPrimalCharacterStatusComponent.is_at_max_experience(mut this, every_u_object, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "USceneComponent::CalcNewComponentToWorld" => {
             let this = USceneComponent { b_absolute_location: f.bool(["this.bAbsoluteLocation"]), b_absolute_rotation: f.bool(["this.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.bAbsoluteScale"]), attach_parent: f.thing(["this.AttachParent"]), attach_socket_name: f.name(["this.AttachSocketName"]) }
             let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), translation_w: f.f32(["arg0.Translation.W"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
@@ -2078,6 +2270,86 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.f32(given))
         }
+        "APrimalCharacter::ClearCachedIkTraceResults" => {
+            let this = APrimalCharacter { mesh_object: f.thing(["this.Mesh.Object"]), b_ik_enabled: f.bool(["this.bIKEnabled"]), b_enable_ik: f.bool(["this.bEnableIK"]) }
+            let row1: Vec<FIKLegInfo> = []
+            for i in 0..f.count("this.Mesh.Object.IkLegs") {
+                row1.push(FIKLegInfo { hit_normal_ws_x: f.f32(["this.Mesh.Object.IkLegs.$i.HitNormalWS.X"]), hit_normal_ws_y: f.f32(["this.Mesh.Object.IkLegs.$i.HitNormalWS.Y"]), hit_normal_ws_z: f.f32(["this.Mesh.Object.IkLegs.$i.HitNormalWS.Z"]), hit_location_ws_x: f.f32(["this.Mesh.Object.IkLegs.$i.HitLocationWS.X"]), hit_location_ws_y: f.f32(["this.Mesh.Object.IkLegs.$i.HitLocationWS.Y"]), hit_location_ws_z: f.f32(["this.Mesh.Object.IkLegs.$i.HitLocationWS.Z"]), effector_transform_cs_rotation_x: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.X"]), effector_transform_cs_rotation_y: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.Y"]), effector_transform_cs_rotation_z: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.Z"]), effector_transform_cs_rotation_w: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.W"]), effector_transform_cs_translation_x: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.X"]), effector_transform_cs_translation_y: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.Y"]), effector_transform_cs_translation_z: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.Z"]), effector_transform_cs_translation_w: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.W"]), effector_transform_cs_scale3_d_x: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.X"]), effector_transform_cs_scale3_d_y: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.Y"]), effector_transform_cs_scale3_d_z: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.Z"]), effector_transform_cs_scale3_d_w: f.f32(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.W"]), ik_alpha: f.f32(["this.Mesh.Object.IkLegs.$i.IKAlpha"]), b_has_ground: f.bool(["this.Mesh.Object.IkLegs.$i.bHasGround"]), time_ik_started: f.f32(["this.Mesh.Object.IkLegs.$i.TimeIKStarted"]) })
+            }
+            let row2: Vec<FIKRootAdjustmentInfo> = []
+            for i in 0..f.count("this.Mesh.Object.IkRootAdjustmentPoints") {
+                row2.push(FIKRootAdjustmentInfo { distance_traced_from_start_point: f.f32(["this.Mesh.Object.IkRootAdjustmentPoints.$i.DistanceTracedFromStartPoint"]) })
+            }
+            let this_mesh_object = USkeletalMeshComponent { ik_legs: row1, ik_legs_count: f.number(["this.Mesh.Object.IkLegs#num"]).to_i32(), ik_root_adjustment_points: row2, ik_root_adjustment_points_count: f.number(["this.Mesh.Object.IkRootAdjustmentPoints#num"]).to_i32() }
+            APrimalCharacter.clear_cached_ik_trace_results(this, mut this_mesh_object, mut f.heard)
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitNormalWS.X"], f.heard.f32(this_mesh_object.ik_legs[i].hit_normal_ws_x))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitNormalWS.Y"], f.heard.f32(this_mesh_object.ik_legs[i].hit_normal_ws_y))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitNormalWS.Z"], f.heard.f32(this_mesh_object.ik_legs[i].hit_normal_ws_z))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitLocationWS.X"], f.heard.f32(this_mesh_object.ik_legs[i].hit_location_ws_x))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitLocationWS.Y"], f.heard.f32(this_mesh_object.ik_legs[i].hit_location_ws_y))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.HitLocationWS.Z"], f.heard.f32(this_mesh_object.ik_legs[i].hit_location_ws_z))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.IKAlpha"], f.heard.f32(this_mesh_object.ik_legs[i].ik_alpha))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.bHasGround"], if this_mesh_object.ik_legs[i].b_has_ground { "T" } else { "F" })
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.TimeIKStarted"], f.heard.f32(this_mesh_object.ik_legs[i].time_ik_started))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.X"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_rotation_x))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.Y"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_rotation_y))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.Z"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_rotation_z))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Rotation.W"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_rotation_w))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.X"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_translation_x))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.Y"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_translation_y))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.Z"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_translation_z))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Translation.W"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_translation_w))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.X"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_scale3_d_x))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.Y"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_scale3_d_y))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.Z"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_scale3_d_z))
+            }
+            for i in 0..this_mesh_object.ik_legs.len() {
+                f.put(["this.Mesh.Object.IkLegs.$i.EffectorTransformCS.Scale3D.W"], f.heard.f32(this_mesh_object.ik_legs[i].effector_transform_cs_scale3_d_w))
+            }
+            for i in 0..this_mesh_object.ik_root_adjustment_points.len() {
+                f.put(["this.Mesh.Object.IkRootAdjustmentPoints.$i.DistanceTracedFromStartPoint"], f.heard.f32(this_mesh_object.ik_root_adjustment_points[i].distance_traced_from_start_point))
+            }
+            f.give("-")
+        }
         "UPrimalItem::GetRemainingCooldownTime" => {
             let this = UPrimalItem { class: f.thing(["this.Class"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), minimum_use_interval: f.f32(["this.MinimumUseInterval"]), override_cooldown_time_item_class_class: f.thing(["this.OverrideCooldownTimeItemClass.Class"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -2136,6 +2408,13 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = AActor.force_allows_inventory_use(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::FinalLoadedFromSaveGame" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_post_loaded_from_save_game: f.bool(["this.bUseBPPostLoadedFromSaveGame"]) }
             let program = ArkProgram {}
@@ -2179,13 +2458,6 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.override_item_auto_decrease_durability(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::OnStartTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]) }
             let arg0 = f.bool(["arg0"])
@@ -2961,7 +3233,7 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
             }
-            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items__: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
+            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
             let this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 this_my_inventory_component_equipped_items_each_at.push(UPrimalItem { my_equipment_type: f.number(["this.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]), b_non_blocking_shield: f.bool(["this.MyInventoryComponent.EquippedItems.$i*.bNonBlockingShield"]) })
@@ -3046,6 +3318,13 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.force_tpv_targeting_animation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::PreventSwitchingWeapon" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_prevent_switching_weapon: f.bool(["this.bUseBPPreventSwitchingWeapon"]) }
             let program = ArkProgram {}
@@ -3097,13 +3376,6 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff_Grappled.modify_tether_tension_lerp_value_implementation(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
             let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }
             let given = UCharacterMovementComponent.should_force_dedicated_tick_every_frame(this, mut f.heard)
@@ -3497,7 +3769,7 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
             }
-            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items__: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
+            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
             let this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 this_my_inventory_component_equipped_items_each_at.push(UPrimalItem { my_equipment_type: f.number(["this.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]) })
@@ -3701,6 +3973,13 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.MyCharacterStatusComponent.bForceRefreshWeight"], if this_my_character_status_component.b_force_refresh_weight { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::AllowOverrideFlyingVelocity" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -3742,6 +4021,46 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = APrimalCharacter.override_terminal_velocity(this, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "APrimalDinoCharacter::GetPaintingMesh_Implementation" => {
+            let this = APrimalDinoCharacter { mesh_object: f.thing(["this.Mesh.Object"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_painting_use_saddle: f.bool(["this.bPaintingUseSaddle"]), b_painting_support_skins: f.bool(["this.bPaintingSupportSkins"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_actor_component: Map<u64, UActorComponent> = Map.new()
+            for who in f.holders() {
+                every_u_actor_component.insert(f.holder(who), UActorComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let this_mesh_object = USkeletalMeshComponent { override_ticking_visiblity_mesh: f.thing(["this.Mesh.Object.OverrideTickingVisiblityMesh"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
+                row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
+            }
+            let this_my_inventory_component = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.MyInventoryComponent.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.MyInventoryComponent.bIsTaxidermyBase"]) }
+            let this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
+                this_my_inventory_component_equipped_items_each_at.push(UPrimalItem { b_can_build_structures: f.bool(["this.MyInventoryComponent.EquippedItems.$i*.bCanBuildStructures"]), b_force_dedi_attachments: f.bool(["this.MyInventoryComponent.EquippedItems.$i*.bForceDediAttachments"]), item_attachment_infos: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos"]), my_equipment_type: f.number(["this.MyInventoryComponent.EquippedItems.$i*.MyEquipmentType"]).to_u8(), owner_inventory_object_index: f.number(["this.MyInventoryComponent.EquippedItems.$i*.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.MyInventoryComponent.EquippedItems.$i*.OwnerInventory.ObjectSerialNumber"]).to_i32(), weapon_template_class: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.WeaponTemplate.Class"]) })
+            }
+            let this_my_inventory_component_equipped_items_each_at_item_attachment_infos_at: Vec<TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32> = []
+            for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
+                let row2: Vec<FItemAttachmentInfo> = []
+                for i2 in 0..f.count("this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*") {
+                    row2.push(FItemAttachmentInfo { b_disabled: f.bool(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.bDisabled"]), attached_comp_reference_object_index: f.number(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.AttachedCompReference.ObjectIndex"]).to_i32(), attached_comp_reference_object_serial_number: f.number(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*.$i2.AttachedCompReference.ObjectSerialNumber"]).to_i32() })
+                }
+                this_my_inventory_component_equipped_items_each_at_item_attachment_infos_at.push(TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items__: row2, data: f.thing(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*#data"]), count: f.number(["this.MyInventoryComponent.EquippedItems.$i*.ItemAttachmentInfos*#num"]).to_i32() })
+            }
+            let given = APrimalDinoCharacter.get_painting_mesh_implementation(this, every_fu_object_item, every_u_actor_component, every_u_object, every_u_primal_inventory_component, program, this_mesh_object, this_my_inventory_component, this_my_inventory_component_equipped_items_each_at, this_my_inventory_component_equipped_items_each_at_item_attachment_infos_at, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "APrimalDinoCharacter::CanBeCarried" => {
             let row1: Vec<u64> = []
@@ -3798,13 +4117,6 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.aoe_buff_can_affect(this, arg0, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::AllowSaving" => {
             let this = APrimalCharacter { b_prevent_saving: f.bool(["this.bPreventSaving"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]) }
             let given = APrimalCharacter.allow_saving(this, mut f.heard)
@@ -4883,6 +5195,13 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurretBallista.get_unboard_location(this, arg0, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::IsReadyToUpload" => {
             let this = UPrimalItem { b_allow_removal_from_inventory: f.bool(["this.bAllowRemovalFromInventory"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), creation_time: f.f64(["this.CreationTime"]), upload_earliest_valid_time: f.f64(["this.UploadEarliestValidTime"]) }
             let arg0 = f.thing(["arg0"])
@@ -4987,13 +5306,6 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBuff_Grappled::OnGrappleStateChangedNotify_Implementation" => {
             let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), root_component: f.thing(["this.RootComponent"]), my_owner: f.thing(["this.MyOwner"]), b_allow_grapple_logic_on_remote_clients: f.bool(["this.bAllowGrappleLogicOnRemoteClients"]), b_has_any_valid_tethers: f.bool(["this.bHasAnyValidTethers"]), grapple_velocity_max: f.f32(["this.GrappleVelocityMAX"]), current_tether_move_velocity_x: f.f32(["this.CurrentTetherMoveVelocity.X"]), current_tether_move_velocity_y: f.f32(["this.CurrentTetherMoveVelocity.Y"]), current_tether_move_velocity_z: f.f32(["this.CurrentTetherMoveVelocity.Z"]) }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -5822,6 +6134,13 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             APrimalStructureItemContainer_VisualItems.inventory_item_used(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "AActor::TryMultiUse@ADroppedItem" => {
             let this = ADroppedItem { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]) }
             let arg0 = f.thing(["arg0"])
@@ -5877,13 +6196,6 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.try_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "AActor::TryMultiUse@APrimalBuff_Companion" => {
             let this = APrimalBuff_Companion { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]) }
             let arg0 = f.thing(["arg0"])
@@ -6610,6 +6922,13 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.notify_bumped_pawn(this, arg0, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::OnMassTeleportEvent@APrimalDinoCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -6717,13 +7036,6 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::OverrideNewFallVelocity@APrimalDinoCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -7744,6 +8056,13 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_FlameThrower.can_target(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::CanTarget@AShooterWeapon_Instant" => {
             let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.NextAllowedMeleeTime"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), current_state: f.number(["this.CurrentState"]).to_u32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.bAllowTargeting"]), b_allow_targeting_during_melee_swing: f.bool(["this.bAllowTargetingDuringMeleeSwing"]) }
             let program = ArkProgram {}
@@ -7789,13 +8108,6 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Instant.can_toggle_accessory(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::CanToggleAccessory@AShooterWeapon_InstantPenetrating" => {
             let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), b_use_bp_can_toggle_accessory: f.bool(["this.bUseBPCanToggleAccessory"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_use_can_accessory_be_set_on: f.bool(["this.bUseCanAccessoryBeSetOn"]) }
             let program = ArkProgram {}
@@ -8193,6 +8505,242 @@ priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
             }
             let given = UPrimalPlayerStatusComponent.get_num_level_ups_available(this, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, mut f.heard)
             f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::IsAtMaxExperience@UPrimalDinoStatusComponent" => {
+            let this = UPrimalDinoStatusComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), experience_points: f.f32(["this.ExperiencePoints"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data: f.thing(["program.GEngine.GameSingleton.PrimalGameData"]), primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
+            let row1: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row1.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row2: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row2.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row3: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row3.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row4: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row4.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row5: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row5.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row6: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row6.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row7: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row7.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row8: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row8.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { level_experience_ramps_0_experience_points_for_level: row1, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level: row2, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level: row3, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level: row4, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level: row5, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level: row6, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level: row7, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level: row8, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let row9: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row9.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row10: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row10.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row11: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row11.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row12: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row12.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row13: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row13.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row14: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row14.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row15: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row15.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row16: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row16.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { level_experience_ramps_0_experience_points_for_level_: row9, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level_: row10, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level_: row11, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level_: row12, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level_: row13, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level_: row14, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level_: row15, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level_: row16, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport_world = UWorld { game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
+            let row17: Vec<FLevelExperienceRamp> = []
+            for i in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides") {
+                let row18: Vec<f32> = []
+                for i2 in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel") {
+                    row18.push(f.f32(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel.$i2"]))
+                }
+                row17.push(FLevelExperienceRamp { experience_points_for_level_: row18, experience_points_for_level_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel#num"]).to_i32() })
+            }
+            let program_g_engine_game_viewport_world_game_state = AShooterGameState { level_experience_ramp_overrides: row17, level_experience_ramp_overrides_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.GameViewport.World.GameState.bUseSingleplayerSettings"]) }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { world_type: f.number(["program.GEngine.WorldList.Array.$i*.WorldType"]).to_u8(), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at: Vec<UWorld> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at_this_current_world_at.push(UWorld { game_state: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at: Vec<AShooterGameState> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                let row19: Vec<FLevelExperienceRamp> = []
+                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides") {
+                    let row20: Vec<f32> = []
+                    for i3 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel") {
+                        row20.push(f.f32(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel.$i3"]))
+                    }
+                    row19.push(FLevelExperienceRamp { experience_points_for_level: row20, experience_points_for_level_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel#num"]).to_i32() })
+                }
+                program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at.push(AShooterGameState { level_experience_ramp_overrides_: row19, level_experience_ramp_overrides_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.bUseSingleplayerSettings"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
+            let this_cached_owner_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.Class"]) }
+            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
+            let this_outer_game_state = AShooterGameState { class: f.thing(["this.Outer.GameState.Class"]) }
+            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
+            let this_world_game_state = AShooterGameState { class: f.thing(["this.World.GameState.Class"]) }
+            let given = UPrimalDinoStatusComponent.is_at_max_experience(mut this, every_u_object, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalCharacterStatusComponent::IsAtMaxExperience@UPrimalPlayerStatusComponent" => {
+            let this = UPrimalPlayerStatusComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), experience_points: f.f32(["this.ExperiencePoints"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data: f.thing(["program.GEngine.GameSingleton.PrimalGameData"]), primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
+            let row1: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row1.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row2: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row2.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row3: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row3.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row4: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row4.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row5: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row5.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row6: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row6.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row7: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row7.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row8: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row8.push(f.f32(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { level_experience_ramps_0_experience_points_for_level: row1, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level: row2, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level: row3, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level: row4, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level: row5, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level: row6, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level: row7, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level: row8, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameData.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let row9: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row9.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row10: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row10.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row11: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row11.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row12: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row12.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let row13: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel") {
+                row13.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel.$i"]))
+            }
+            let row14: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel") {
+                row14.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel.$i"]))
+            }
+            let row15: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel") {
+                row15.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel.$i"]))
+            }
+            let row16: Vec<f32> = []
+            for i in 0..f.count("program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel") {
+                row16.push(f.f32(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel.$i"]))
+            }
+            let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { level_experience_ramps_0_experience_points_for_level_: row9, level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_1_experience_points_for_level_: row10, level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_2_experience_points_for_level_: row11, level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), level_experience_ramps_3_experience_points_for_level_: row12, level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.LevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_0_experience_points_for_level_: row13, single_player_level_experience_ramps_0_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.0.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_1_experience_points_for_level_: row14, single_player_level_experience_ramps_1_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.1.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_2_experience_points_for_level_: row15, single_player_level_experience_ramps_2_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.2.ExperiencePointsForLevel#num"]).to_i32(), single_player_level_experience_ramps_3_experience_points_for_level_: row16, single_player_level_experience_ramps_3_experience_points_for_level_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.SinglePlayerLevelExperienceRamps.3.ExperiencePointsForLevel#num"]).to_i32() }
+            let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
+            let program_g_engine_game_viewport_world = UWorld { game_state: f.thing(["program.GEngine.GameViewport.World.GameState"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
+            let row17: Vec<FLevelExperienceRamp> = []
+            for i in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides") {
+                let row18: Vec<f32> = []
+                for i2 in 0..f.count("program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel") {
+                    row18.push(f.f32(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel.$i2"]))
+                }
+                row17.push(FLevelExperienceRamp { experience_points_for_level_: row18, experience_points_for_level_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides.$i.ExperiencePointsForLevel#num"]).to_i32() })
+            }
+            let program_g_engine_game_viewport_world_game_state = AShooterGameState { level_experience_ramp_overrides: row17, level_experience_ramp_overrides_count: f.number(["program.GEngine.GameViewport.World.GameState.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.GameViewport.World.GameState.bUseSingleplayerSettings"]) }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { world_type: f.number(["program.GEngine.WorldList.Array.$i*.WorldType"]).to_u8(), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at: Vec<UWorld> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at_this_current_world_at.push(UWorld { game_state: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState"]) })
+            }
+            let program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at: Vec<AShooterGameState> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                let row19: Vec<FLevelExperienceRamp> = []
+                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides") {
+                    let row20: Vec<f32> = []
+                    for i3 in 0..f.count("program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel") {
+                        row20.push(f.f32(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel.$i3"]))
+                    }
+                    row19.push(FLevelExperienceRamp { experience_points_for_level: row20, experience_points_for_level_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides.$i2.ExperiencePointsForLevel#num"]).to_i32() })
+                }
+                program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at.push(AShooterGameState { level_experience_ramp_overrides_: row19, level_experience_ramp_overrides_count: f.number(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.LevelExperienceRampOverrides#num"]).to_i32(), b_use_singleplayer_settings: f.bool(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld*.GameState*.bUseSingleplayerSettings"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
+            let this_cached_owner_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.Class"]) }
+            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
+            let this_outer_game_state = AShooterGameState { class: f.thing(["this.Outer.GameState.Class"]) }
+            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
+            let this_world_game_state = AShooterGameState { class: f.thing(["this.World.GameState.Class"]) }
+            let given = UPrimalPlayerStatusComponent.is_at_max_experience(mut this, every_u_object, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_game_state, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
         }
         "UPrimalCharacterStatusComponent::IsAtMaxLevel@UPrimalDinoStatusComponent" => {
             let this = UPrimalDinoStatusComponent { extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }

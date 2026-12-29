@@ -668,6 +668,36 @@ priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
             let given = UCheatManager.server_toggle_ai_logging_validate(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation" => {
+            let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
+            for i in 0..f.count("this.ServerPendingJobs") {
+                row1.push(TSharedRef_FPaintingStreamingJob_0 { object: f.thing(["this.ServerPendingJobs.$i.Object"]) })
+            }
+            let this = UPaintingStreamingComponent { outer: f.thing(["this.Outer"]), server_pending_jobs: row1, server_pending_jobs_count: f.number(["this.ServerPendingJobs#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            for who in f.holders() {
+                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_u_structure_painting_component: Map<u64, UStructurePaintingComponent> = Map.new()
+            for who in f.holders() {
+                every_u_structure_painting_component.insert(f.holder(who), UStructurePaintingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let arg0_at = UStructurePaintingComponent { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let this_server_pending_jobs_each_object_at: Vec<FPaintingStreamingJob> = []
+            for i in 0..f.count("this.ServerPendingJobs") {
+                this_server_pending_jobs_each_object_at.push(FPaintingStreamingJob { structure_object_index: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectSerialNumber"]).to_i32() })
+            }
+            UPaintingStreamingComponent.server_request_painting_stream_implementation(this, arg0, every_fu_object_item, every_u_object_base, every_u_structure_painting_component, arg0_at, mut program, this_server_pending_jobs_each_object_at, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.give("-")
+        }
         "UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation" => {
             let row1: Vec<FAbilityData> = []
             for i in 0..f.count("this.CachedAbilityInfo") {
