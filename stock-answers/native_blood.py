@@ -417,7 +417,8 @@ class Function:
         self.made, self.m = made, m
         self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1].replace("#", " ")))
         self.old, self.touched, self.embedded = {}, defaultdict(dict), set()
-        self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
+        self.nested = (any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
+                       or len({m.kinds[b] for b in m.lists if b in m.kinds}) > 1)
         self.row_types = {}
         self.texts = []
         self.text = self.write()

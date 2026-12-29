@@ -10,7 +10,7 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000099u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000099u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000099u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -34,7 +34,7 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000009au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000009au64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x8000009au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -14236,17 +14236,17 @@ pub fn FRawCurveTracks.update_last_observed_names(mut this: FRawCurveTracks, arg
         loop {
             let v1 = round1.to_u32().to_i32() == this.float_curves_count
             let v2 = round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data)
-            let v3 = (this.float_curves.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFloatCurve {}).curve_uid
-            let v4 = if (arg0_at.uid_map_pairs_hash_secondary_data_data == 0u64) { arg0_at.uid_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.uid_map_pairs_hash_secondary_data_data_.get_cloned((arg0_at.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & v3).to_u64()) ?? FSetElementId {}).index.to_u32() }
+            let v3 = ark_row_FFloatCurve(this.float_curves, round1.to_u32().to_i32().to_i64().to_u64()).curve_uid
+            let v4 = if (arg0_at.uid_map_pairs_hash_secondary_data_data == 0u64) { arg0_at.uid_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.uid_map_pairs_hash_secondary_data_data_, (arg0_at.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & v3).to_u64()).index.to_u32() }
             if round1.to_u32().to_i32() != this.float_curves_count {
                 heard.call(">FSmartNameMapping::GetName(${heard.thing(arg0)},${heard.thing(v2.wrapping_add(16u64))},${heard.thing(v2.wrapping_add(8u64))})")
                 if arg0_at.uid_map_pairs_hash_size != 0i32 {
                     if v4 != 0xffffffffu32 {
                         x1 = v4
                         loop {
-                            let v5 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == v3
-                            let v6 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index
-                            way1 = if v5 { 1u8 } else if ((arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != v3) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            let v5 = ark_row_TSetElement_TPair_unsigned_short_FName(arg0_at.uid_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == v3
+                            let v6 = ark_row_TSetElement_TPair_unsigned_short_FName(arg0_at.uid_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                            way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_FName(arg0_at.uid_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != v3) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x1 = v6.to_u32()
                         }
@@ -14255,7 +14255,7 @@ pub fn FRawCurveTracks.update_last_observed_names(mut this: FRawCurveTracks, arg
                             if x1 != 0xffffffffu32 {
                                 if v7 != 0u64 {
                                     if v7 != 0xfffffffffffffffcu64 {
-                                        if round1.to_u32().to_i32().to_i64().to_u64() < this.float_curves.len() { this.float_curves[round1.to_u32().to_i32().to_i64().to_u64()].last_observed_name = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value }
+                                        if round1.to_u32().to_i32().to_i64().to_u64() < this.float_curves.len() { this.float_curves[round1.to_u32().to_i32().to_i64().to_u64()].last_observed_name = ark_row_TSetElement_TPair_unsigned_short_FName(arg0_at.uid_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_value }
                                     }
                                 }
                             }
@@ -15275,11 +15275,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_1_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_1_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_1_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -15462,11 +15462,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_1_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_1_1_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_1_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_1_1_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_1_1_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_1_1_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -15628,11 +15628,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_2_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_2_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_2_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_2_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_2_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_2_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -15821,11 +15821,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_3_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_3_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_3_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16009,11 +16009,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_1_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_3_1_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_1_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_3_1_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_3_1_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_3_1_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16158,11 +16158,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_4_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_4_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_4_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_4_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_4_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_4_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16351,11 +16351,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_5_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_5_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_5_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16538,11 +16538,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_1_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_5_1_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_1_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_5_1_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_5_1_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_5_1_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16687,11 +16687,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_6_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_6_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_6_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_6_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_6_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_6_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -16880,11 +16880,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_7_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_7_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_7_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -17068,11 +17068,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_1_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_7_1_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_1_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_7_1_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_7_1_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_7_1_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -17217,11 +17217,11 @@ pub fn FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1.get_all_vertex_positions(thi
             heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v35)})")
             if v35 != 0u64 {
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_8_0_1 {}).position_x }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].x = ark_row_FRuntimeMeshVertex_8_0_1(this.vertex_buffer, round1).position_x }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_8_0_1 {}).position_y }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].y = ark_row_FRuntimeMeshVertex_8_0_1(this.vertex_buffer, round1).position_y }
                 while arg0.items.len() <= num1.to_i32().to_i64().to_u64() && num1.to_i32().to_i64().to_u64() < 65536u64 { arg0.items.push(FVector {}) }
-                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = (this.vertex_buffer.get_cloned(round1) ?? FRuntimeMeshVertex_8_0_1 {}).position_z }
+                if num1.to_i32().to_i64().to_u64() < arg0.items.len() { arg0.items[num1.to_i32().to_i64().to_u64()].z = ark_row_FRuntimeMeshVertex_8_0_1(this.vertex_buffer, round1).position_z }
             }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.vertex_buffer_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -27577,15 +27577,15 @@ pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: 
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.uid_map_pairs_hash_size == 0i32
-    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { (this.uid_map_pairs_hash_secondary_data_data__.get_cloned((arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.uid_map_pairs_hash_secondary_data_data__, (arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()).index.to_u32() }
     let v3 = v2 == 0xffffffffu32
     if this.uid_map_pairs_hash_size != 0i32 {
         if v2 != 0xffffffffu32 {
             x1 = v2
             loop {
-                let v4 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == arg0
-                let v5 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index
-                way1 = if v4 { 1u8 } else if ((this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != arg0) && (v5.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v4 = ark_row_TSetElement_TPair_unsigned_short_FName(this.uid_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                let v5 = ark_row_TSetElement_TPair_unsigned_short_FName(this.uid_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v4 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_FName(this.uid_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v5.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v5.to_u32()
             }
@@ -27602,7 +27602,7 @@ pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: 
                 if x1 != 0xffffffffu32 {
                     if v8 != 0u64 {
                         if v8 != 0xfffffffffffffffcu64 {
-                            arg1 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
+                            arg1 = ark_row_TSetElement_TPair_unsigned_short_FName(this.uid_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value
                         }
                     }
                 }
@@ -29262,7 +29262,7 @@ pub fn UFont.cache_character_count_and_max_char_height(mut this: UFont, mut hear
     let v31 = if v30 { 0u64 } else { this.max_char_height_data }
     let v32 = if v2 { (if v24 { (if v28 { v29 } else { v31 }) } else { v31 }) } else { v29 }
     let v33 = v30 || v23
-    let v34 = this.max_char_height.get_cloned(0u64) ?? 0i32
+    let v34 = ark_row_i32(this.max_char_height, 0u64)
     let v35 = 0i32 < this.characters_count
     let v36 = v2 && v24
     let v37 = v36 && v28
@@ -29281,7 +29281,7 @@ pub fn UFont.cache_character_count_and_max_char_height(mut this: UFont, mut hear
         round1 = 0u64
         x1 = 1u32
         loop {
-            let v39 = (this.characters.get_cloned(round1) ?? FFontCharacter {}).v_size
+            let v39 = ark_row_FFontCharacter(this.characters, round1).v_size
             let v40 = if (x1.to_i32() < v39) { v39.to_u32() } else { x1 }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.characters_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
@@ -29290,7 +29290,7 @@ pub fn UFont.cache_character_count_and_max_char_height(mut this: UFont, mut hear
             x1 = next_x1
         }
     }
-    let v41 = (this.characters.get_cloned(round1) ?? FFontCharacter {}).v_size
+    let v41 = ark_row_FFontCharacter(this.characters, round1).v_size
     let v42 = if (x1.to_i32() < v41) { v41.to_u32() } else { x1 }
     let v43 = if v35 { v42 } else { 1u32 }
     heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Emplace<int%3e/+18%5d(${heard.thing(ark_place(1, 320))},${"@stack65528;"})")
@@ -29355,9 +29355,9 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
     let way2: u8 = 0
     let v1 = this.font_cache_type == 0u8
     let v2 = this.is_remapped == 0i32
-    let v3 = if (arg0.to_u32().to_i32() < this.num_characters) { (if (arg0.to_u32().to_i32() < this.characters_count) { (if ((this.characters.get_cloned(arg0.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (arg0 < 32u16) { arg0 } else { 127u16 }) } else { arg0 }) } else { 127u16 }) } else { 127u16 }
+    let v3 = if (arg0.to_u32().to_i32() < this.num_characters) { (if (arg0.to_u32().to_i32() < this.characters_count) { (if (ark_row_FFontCharacter(this.characters, arg0.to_u64()).v_size.to_u32() == 0u32) { (if (arg0 < 32u16) { arg0 } else { 127u16 }) } else { arg0 }) } else { 127u16 }) } else { 127u16 }
     let v4 = this.char_remap_pairs_hash_size == 0i32
-    let v5 = if (this.char_remap_pairs_hash_secondary_data_data == 0u64) { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { (this.char_remap_pairs_hash_secondary_data_data_.get_cloned((arg0 & this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v5 = if (this.char_remap_pairs_hash_secondary_data_data == 0u64) { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.char_remap_pairs_hash_secondary_data_data_, (arg0 & this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()).index.to_u32() }
     let v6 = v5 == 0xffffffffu32
     let v7 = this.font_cache_type == 1u8
     if v1 {
@@ -29366,9 +29366,9 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
                 if v5 != 0xffffffffu32 {
                     x1 = v5
                     loop {
-                        let v8 = (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == arg0
-                        let v9 = (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                        way1 = if v8 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v9.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        let v8 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                        let v9 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                        way1 = if v8 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v9.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v9.to_u32()
                     }
@@ -29382,9 +29382,9 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
                     if v5 != 0xffffffffu32 {
                         x2 = v5
                         loop {
-                            let v10 = (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == arg0
-                            let v11 = (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                            way2 = if v10 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v11.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            let v10 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key == arg0
+                            let v11 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                            way2 = if v10 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key != arg0) && (v11.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x2 = v11.to_u32()
                         }
@@ -29394,13 +29394,13 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
         }
     }
     let v12 = this.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v13 = if v2 { v3 } else { (if v4 { 127u16 } else { (if v6 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v12 == 0u64) { 127u16 } else { (if (v12 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v13 = if v2 { v3 } else { (if v4 { 127u16 } else { (if v6 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v12 == 0u64) { 127u16 } else { (if (v12 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v14 = v13.to_u32().to_i32() < this.characters_count
-    let v15 = (this.characters.get_cloned(v13.to_u64()) ?? FFontCharacter {}).texture_index
+    let v15 = ark_row_FFontCharacter(this.characters, v13.to_u64()).texture_index
     let v16 = v15.to_u32().to_i32() < this.textures_count
-    let v17 = (this.textures.get_cloned(v15.to_u64()) ?? 0u64) == 0u64
+    let v17 = ark_row_u64(this.textures, v15.to_u64()) == 0u64
     let v18 = this.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v19 = if v2 { v3 } else { (if v4 { 127u16 } else { (if v6 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v18 == 0u64) { 127u16 } else { (if (v18 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v19 = if v2 { v3 } else { (if v4 { 127u16 } else { (if v6 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v18 == 0u64) { 127u16 } else { (if (v18 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v20 = v19.to_u32().to_i32() < this.characters_count
     if v1 {
         if v14 {
@@ -29409,8 +29409,8 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
                     arg1 = 0.0f32
                     arg2 = 0.0f32
                 } else {
-                    arg1 = (this.characters.get_cloned(v13.to_u64()) ?? FFontCharacter {}).u_size.to_f32()
-                    arg2 = (this.max_char_height.get_cloned(ark_signed_divide(v13.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32()
+                    arg1 = ark_row_FFontCharacter(this.characters, v13.to_u64()).u_size.to_f32()
+                    arg2 = ark_row_i32(this.max_char_height, ark_signed_divide(v13.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32()
                 }
             } else {
                 arg1 = 0.0f32
@@ -29423,8 +29423,8 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32)
     } else {
         if v7 {
             if v20 {
-                arg1 = (this.characters.get_cloned(v19.to_u64()) ?? FFontCharacter {}).u_size.to_f32()
-                arg2 = (this.max_char_height.get_cloned(ark_signed_divide(v19.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32()
+                arg1 = ark_row_FFontCharacter(this.characters, v19.to_u64()).u_size.to_f32()
+                arg2 = ark_row_i32(this.max_char_height, ark_signed_divide(v19.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32()
             } else {
                 arg1 = 0.0f32
                 arg2 = 0.0f32
@@ -29487,7 +29487,7 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
     let x8: u32 = 0
     let way4: u8 = 0
     let v1 = arg0.count == 0i32
-    let v2 = arg0.items__.get_cloned(0u64) ?? 0u16
+    let v2 = ark_row_u16(arg0.items__, 0u64)
     let v3 = v1 || (v2 == 0u16)
     let v4 = this.font_cache_type == 0u8
     let v5 = this.is_remapped == 0i32
@@ -29500,11 +29500,11 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
         round1 = 0u64
         x2 = 0.0f32
         loop {
-            let v10 = if (x1.to_u32().to_i32() < this.num_characters) { (if (x1.to_u32().to_i32() < this.characters_count) { (if ((this.characters.get_cloned(x1.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (x1 < 32u16) { x1 } else { 127u16 }) } else { x1 }) } else { 127u16 }) } else { 127u16 }
-            let v11 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { (this.char_remap_pairs_hash_secondary_data_data_.get_cloned((this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x1).to_u64()) ?? FSetElementId {}).index.to_u32() }
+            let v10 = if (x1.to_u32().to_i32() < this.num_characters) { (if (x1.to_u32().to_i32() < this.characters_count) { (if (ark_row_FFontCharacter(this.characters, x1.to_u64()).v_size.to_u32() == 0u32) { (if (x1 < 32u16) { x1 } else { 127u16 }) } else { x1 }) } else { 127u16 }) } else { 127u16 }
+            let v11 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.char_remap_pairs_hash_secondary_data_data_, (this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x1).to_u64()).index.to_u32() }
             let v12 = v11 == 0xffffffffu32
             let v13 = round1.wrapping_add(1u64)
-            let v14 = arg0.items__.get_cloned(v13) ?? 0u16
+            let v14 = ark_row_u16(arg0.items__, v13)
             heard.call(">UFont::GetCharSize(${heard.thing(ark_place(1, 0))},${"${x1}"},${"@stack65512;"},${"@stack65520;"})")
             if v4 {
                 if this.is_remapped != 0i32 {
@@ -29512,9 +29512,9 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                         if v11 != 0xffffffffu32 {
                             x3 = v11
                             loop {
-                                let v15 = (this.char_remap_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == x1
-                                let v16 = (this.char_remap_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                                way1 = if v15 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != x1) && (v16.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v15 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x3.to_i32().to_i64().to_u64()).value_key == x1
+                                let v16 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x3.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way1 = if v15 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x3.to_i32().to_i64().to_u64()).value_key != x1) && (v16.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x3 = v16.to_u32()
                             }
@@ -29528,9 +29528,9 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                             if v11 != 0xffffffffu32 {
                                 x4 = v11
                                 loop {
-                                    let v17 = (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == x1
-                                    let v18 = (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                                    way2 = if v17 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != x1) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_key == x1
+                                    let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).hash_next_id_index
+                                    way2 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_key != x1) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way2 != 0u8 { break }
                                     x4 = v18.to_u32()
                                 }
@@ -29540,10 +29540,10 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                 }
             }
             let v19 = this.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-            let v20 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v19 == 0u64) { 127u16 } else { (if (v19 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-            let v21 = (this.characters.get_cloned(v20.to_u64()) ?? FFontCharacter {}).texture_index
+            let v20 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v19 == 0u64) { 127u16 } else { (if (v19 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+            let v21 = ark_row_FFontCharacter(this.characters, v20.to_u64()).texture_index
             let v22 = this.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-            let v23 = if v4 { (if (v20.to_u32().to_i32() < this.characters_count) { (if (v21.to_u32().to_i32() < this.textures_count) { (if ((this.textures.get_cloned(v21.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (this.max_char_height.get_cloned(ark_signed_divide(v20.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v22 == 0u64) { 127u16 } else { (if (v22 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < this.characters_count) { (this.max_char_height.get_cloned(ark_signed_divide((if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v22 == 0u64) { 127u16 } else { (if (v22 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+            let v23 = if v4 { (if (v20.to_u32().to_i32() < this.characters_count) { (if (v21.to_u32().to_i32() < this.textures_count) { (if (ark_row_u64(this.textures, v21.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(this.max_char_height, ark_signed_divide(v20.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v22 == 0u64) { 127u16 } else { (if (v22 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < this.characters_count) { ark_row_i32(this.max_char_height, ark_signed_divide((if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v22 == 0u64) { 127u16 } else { (if (v22 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
             let v24 = if (v23 <= x2) { x2 } else { v23 }
             if v14 == 0u16 { break }
             let next_x1 = v14
@@ -29554,25 +29554,25 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
             x2 = next_x2
         }
     }
-    let v25 = if (x1.to_u32().to_i32() < this.num_characters) { (if (x1.to_u32().to_i32() < this.characters_count) { (if ((this.characters.get_cloned(x1.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (x1 < 32u16) { x1 } else { 127u16 }) } else { x1 }) } else { 127u16 }) } else { 127u16 }
-    let v26 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { (this.char_remap_pairs_hash_secondary_data_data_.get_cloned((this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x1).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v25 = if (x1.to_u32().to_i32() < this.num_characters) { (if (x1.to_u32().to_i32() < this.characters_count) { (if (ark_row_FFontCharacter(this.characters, x1.to_u64()).v_size.to_u32() == 0u32) { (if (x1 < 32u16) { x1 } else { 127u16 }) } else { x1 }) } else { 127u16 }) } else { 127u16 }
+    let v26 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.char_remap_pairs_hash_secondary_data_data_, (this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x1).to_u64()).index.to_u32() }
     let v27 = v26 == 0xffffffffu32
     let v28 = this.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v29 = if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way1 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v28 == 0u64) { 127u16 } else { (if (v28 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-    let v30 = (this.characters.get_cloned(v29.to_u64()) ?? FFontCharacter {}).texture_index
+    let v29 = if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way1 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v28 == 0u64) { 127u16 } else { (if (v28 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v30 = ark_row_FFontCharacter(this.characters, v29.to_u64()).texture_index
     let v31 = this.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v32 = if v4 { (if (v29.to_u32().to_i32() < this.characters_count) { (if (v30.to_u32().to_i32() < this.textures_count) { (if ((this.textures.get_cloned(v30.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (this.max_char_height.get_cloned(ark_signed_divide(v29.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v31 == 0u64) { 127u16 } else { (if (v31 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < this.characters_count) { (this.max_char_height.get_cloned(ark_signed_divide((if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v31 == 0u64) { 127u16 } else { (if (v31 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()) ?? 0i32).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v32 = if v4 { (if (v29.to_u32().to_i32() < this.characters_count) { (if (v30.to_u32().to_i32() < this.textures_count) { (if (ark_row_u64(this.textures, v30.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(this.max_char_height, ark_signed_divide(v29.to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v31 == 0u64) { 127u16 } else { (if (v31 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < this.characters_count) { ark_row_i32(this.max_char_height, ark_signed_divide((if v5 { v25 } else { (if v6 { 127u16 } else { (if v27 { 127u16 } else { (if (way2 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v31 == 0u64) { 127u16 } else { (if (v31 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), this.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
     let v33 = if (v32 <= x2) { x2 } else { v32 }
     if !v3 {
         x5 = v9
         round2 = 0u64
         x6 = 0.0f32
         loop {
-            let v34 = if (x5.to_u32().to_i32() < this.num_characters) { (if (x5.to_u32().to_i32() < this.characters_count) { (if ((this.characters.get_cloned(x5.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (x5 < 32u16) { x5 } else { 127u16 }) } else { x5 }) } else { 127u16 }) } else { 127u16 }
-            let v35 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { (this.char_remap_pairs_hash_secondary_data_data_.get_cloned((this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x5).to_u64()) ?? FSetElementId {}).index.to_u32() }
+            let v34 = if (x5.to_u32().to_i32() < this.num_characters) { (if (x5.to_u32().to_i32() < this.characters_count) { (if (ark_row_FFontCharacter(this.characters, x5.to_u64()).v_size.to_u32() == 0u32) { (if (x5 < 32u16) { x5 } else { 127u16 }) } else { x5 }) } else { 127u16 }) } else { 127u16 }
+            let v35 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.char_remap_pairs_hash_secondary_data_data_, (this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x5).to_u64()).index.to_u32() }
             let v36 = v35 == 0xffffffffu32
             let v37 = round2.wrapping_add(1u64)
-            let v38 = arg0.items__.get_cloned(v37) ?? 0u16
+            let v38 = ark_row_u16(arg0.items__, v37)
             heard.call(">UFont::GetCharSize(${heard.thing(ark_place(1, 0))},${"${x5}"},${"@stack65520;"},${"@stack65512;"})")
             if v4 {
                 if this.is_remapped != 0i32 {
@@ -29580,9 +29580,9 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                         if v35 != 0xffffffffu32 {
                             x7 = v35
                             loop {
-                                let v39 = (this.char_remap_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == x5
-                                let v40 = (this.char_remap_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                                way3 = if v39 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != x5) && (v40.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v39 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x7.to_i32().to_i64().to_u64()).value_key == x5
+                                let v40 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x7.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way3 = if v39 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x7.to_i32().to_i64().to_u64()).value_key != x5) && (v40.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x7 = v40.to_u32()
                             }
@@ -29596,9 +29596,9 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                             if v35 != 0xffffffffu32 {
                                 x8 = v35
                                 loop {
-                                    let v41 = (this.char_remap_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == x5
-                                    let v42 = (this.char_remap_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
-                                    way4 = if v41 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != x5) && (v42.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    let v41 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x8.to_i32().to_i64().to_u64()).value_key == x5
+                                    let v42 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x8.to_i32().to_i64().to_u64()).hash_next_id_index
+                                    way4 = if v41 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x8.to_i32().to_i64().to_u64()).value_key != x5) && (v42.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way4 != 0u8 { break }
                                     x8 = v42.to_u32()
                                 }
@@ -29608,11 +29608,11 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
                 }
             }
             let v43 = this.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-            let v44 = if v5 { v34 } else { (if v6 { 127u16 } else { (if v36 { 127u16 } else { (if (way3 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v43 == 0u64) { 127u16 } else { (if (v43 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-            let v45 = (this.characters.get_cloned(v44.to_u64()) ?? FFontCharacter {}).texture_index
+            let v44 = if v5 { v34 } else { (if v6 { 127u16 } else { (if v36 { 127u16 } else { (if (way3 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v43 == 0u64) { 127u16 } else { (if (v43 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+            let v45 = ark_row_FFontCharacter(this.characters, v44.to_u64()).texture_index
             let v46 = this.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-            let v47 = if v5 { v34 } else { (if v6 { 127u16 } else { (if v36 { 127u16 } else { (if (way4 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v46 == 0u64) { 127u16 } else { (if (v46 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-            let v48 = x6 + (if v4 { (if (v44.to_u32().to_i32() < this.characters_count) { (if (v45.to_u32().to_i32() < this.textures_count) { (if ((this.textures.get_cloned(v45.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (this.characters.get_cloned(v44.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if (v47.to_u32().to_i32() < this.characters_count) { (this.characters.get_cloned(v47.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) })
+            let v47 = if v5 { v34 } else { (if v6 { 127u16 } else { (if v36 { 127u16 } else { (if (way4 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v46 == 0u64) { 127u16 } else { (if (v46 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+            let v48 = x6 + (if v4 { (if (v44.to_u32().to_i32() < this.characters_count) { (if (v45.to_u32().to_i32() < this.textures_count) { (if (ark_row_u64(this.textures, v45.to_u64()) == 0u64) { 0.0f32 } else { ark_row_FFontCharacter(this.characters, v44.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if (v47.to_u32().to_i32() < this.characters_count) { ark_row_FFontCharacter(this.characters, v47.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) })
             if v38 == 0u16 { break }
             let next_x5 = v38
             let next_round2 = v37
@@ -29622,15 +29622,15 @@ pub fn UFont.get_string_height_and_width(this: UFont, arg0: FString, mut arg1: i
             x6 = next_x6
         }
     }
-    let v49 = if (x5.to_u32().to_i32() < this.num_characters) { (if (x5.to_u32().to_i32() < this.characters_count) { (if ((this.characters.get_cloned(x5.to_u64()) ?? FFontCharacter {}).v_size.to_u32() == 0u32) { (if (x5 < 32u16) { x5 } else { 127u16 }) } else { x5 }) } else { 127u16 }) } else { 127u16 }
-    let v50 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { (this.char_remap_pairs_hash_secondary_data_data_.get_cloned((this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x5).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v49 = if (x5.to_u32().to_i32() < this.num_characters) { (if (x5.to_u32().to_i32() < this.characters_count) { (if (ark_row_FFontCharacter(this.characters, x5.to_u64()).v_size.to_u32() == 0u32) { (if (x5 < 32u16) { x5 } else { 127u16 }) } else { x5 }) } else { 127u16 }) } else { 127u16 }
+    let v50 = if v7 { this.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.char_remap_pairs_hash_secondary_data_data_, (this.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & x5).to_u64()).index.to_u32() }
     let v51 = v50 == 0xffffffffu32
     let v52 = this.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v53 = if v5 { v49 } else { (if v6 { 127u16 } else { (if v51 { 127u16 } else { (if (way3 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-    let v54 = (this.characters.get_cloned(v53.to_u64()) ?? FFontCharacter {}).texture_index
+    let v53 = if v5 { v49 } else { (if v6 { 127u16 } else { (if v51 { 127u16 } else { (if (way3 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v54 = ark_row_FFontCharacter(this.characters, v53.to_u64()).texture_index
     let v55 = this.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v56 = if v5 { v49 } else { (if v6 { 127u16 } else { (if v51 { 127u16 } else { (if (way4 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v55 == 0u64) { 127u16 } else { (if (v55 == 0xfffffffffffffffeu64) { 127u16 } else { (this.char_remap_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_value }) }) }) } else { 127u16 }) }) }) }
-    let v57 = x6 + (if v4 { (if (v53.to_u32().to_i32() < this.characters_count) { (if (v54.to_u32().to_i32() < this.textures_count) { (if ((this.textures.get_cloned(v54.to_u64()) ?? 0u64) == 0u64) { 0.0f32 } else { (this.characters.get_cloned(v53.to_u64()) ?? FFontCharacter {}).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if (v56.to_u32().to_i32() < this.characters_count) { (this.characters.get_cloned(v56.to_u64()) ?? FFontCharacter {}).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) })
+    let v56 = if v5 { v49 } else { (if v6 { 127u16 } else { (if v51 { 127u16 } else { (if (way4 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v55 == 0u64) { 127u16 } else { (if (v55 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(this.char_remap_pairs_elements_data, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v57 = x6 + (if v4 { (if (v53.to_u32().to_i32() < this.characters_count) { (if (v54.to_u32().to_i32() < this.textures_count) { (if (ark_row_u64(this.textures, v54.to_u64()) == 0u64) { 0.0f32 } else { ark_row_FFontCharacter(this.characters, v53.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if (v56.to_u32().to_i32() < this.characters_count) { ark_row_FFontCharacter(this.characters, v56.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) })
     arg1 = 0i32.wrapping_sub((((ark_whole_32_32(std.f32.round_ties_even(((-0.5f32) - ((if v3 { 0.0f32 } else { v33 }) * 2.0f32)))).to_u32() >> 1u32) << 1u32).to_i32() >> 1i32))
     arg2 = 0i32.wrapping_sub((((ark_whole_32_32(std.f32.round_ties_even(((-0.5f32) - ((if v3 { 0.0f32 } else { v57 }) * 2.0f32)))).to_u32() >> 1u32) << 1u32).to_i32() >> 1i32))
 }
@@ -30076,7 +30076,7 @@ pub fn UWorld.evaluate_world_origin_location(mut this: UWorld, arg0: FSceneViewF
     let x3: f32 = 0.0
     let v1 = this.world_type.wrapping_add(255u8)
     let v2 = ((v1 & 0x1u8) != 0u8) || ((v1 >> 2u8) != 0u8)
-    let v3 = (this_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).b_enable_world_origin_rebasing
+    let v3 = ark_row_APrimalWorldSettings(this_persistent_level_actors_items_data_each_at, 0u64).b_enable_world_origin_rebasing
     let v4 = (arg0.views_count < 0i32) || (arg0.views_count == 0i32)
     let v5 = 1.0f32 / arg0.views_count.to_f32()
     if !((v1 & 0x1u8) != 0u8) && ((v1 >> 2u8) == 0u8) {
@@ -30087,9 +30087,9 @@ pub fn UWorld.evaluate_world_origin_location(mut this: UWorld, arg0: FSceneViewF
                 x2 = 0.0f32
                 x3 = 0.0f32
                 loop {
-                    let v6 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
-                    let v7 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
-                    let v8 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+                    let v6 = x1 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_x
+                    let v7 = x2 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_y
+                    let v8 = x3 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_z
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0.views_count) { break }
                     let next_round1 = round1.wrapping_add(1u64)
                     let next_x1 = v6
@@ -30103,11 +30103,11 @@ pub fn UWorld.evaluate_world_origin_location(mut this: UWorld, arg0: FSceneViewF
             }
         }
     }
-    let v9 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
+    let v9 = x1 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_x
     let v10 = (if v4 { 0.0f32 } else { v9 }) * v5
-    let v11 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
+    let v11 = x2 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_y
     let v12 = (if v4 { 0.0f32 } else { v11 }) * v5
-    let v13 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+    let v13 = x3 + ark_row_FSceneView(arg0_views_each_at, round1).view_matrices_view_origin_z
     let v14 = (if v4 { 0.0f32 } else { v13 }) * v5
     let v15 = 196607.5f32 < std.f32.sqrt((((v10 * v10) + (v12 * v12)) + (v14 * v14)))
     if !v2 {

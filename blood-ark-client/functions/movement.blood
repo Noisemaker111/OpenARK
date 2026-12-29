@@ -17,7 +17,7 @@ pub fn ACharacter.on_walking_off_ledge(this: ACharacter, program: ArkProgram, th
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000244u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000246u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nOnWalkingOffLedge;)")
     heard.call(">folded-low32(nOnWalkingOffLedge;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -76,7 +76,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000245u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000247u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -2490,7 +2490,7 @@ pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementCom
 /// Holds where a `UInterpGroupInst` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementComponent, this_character_owner: ACharacter, this_character_owner_controlling_matinee_actors_each_at: Vec<AMatineeActor>, mut heard: Heard) -> FString {
+pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementComponent, every_a_actor: Map<u64, AActor>, every_u_interp_group: Map<u64, UInterpGroup>, every_u_interp_group_inst: Map<u64, UInterpGroupInst>, every_u_interp_track: Map<u64, UInterpTrack>, this_character_owner: ACharacter, this_character_owner_controlling_matinee_actors_each_at: Vec<AMatineeActor>, mut heard: Heard) -> FString {
     let round1: u64 = 0
     let round2: u64 = 0
     let way1: u8 = 0
@@ -2574,36 +2574,37 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
                 let v16 = v15 == 0u64
                 let v17 = ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_count
                 if !((round1 & 0x80000000u64) != 0u64) && v13 {
-                    if !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst____, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way2 != 1u8)))))) {
+                    if !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && (((every_u_interp_group_inst.lookup(ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64())) ?? UInterpGroupInst {}).group != 0u64) && ((0i32 < (every_u_interp_group.lookup((every_u_interp_group_inst.lookup(ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64())) ?? UInterpGroupInst {}).group) ?? UInterpGroup {}).interp_tracks_count) && (way2 != 1u8)))))) {
                         heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v15)},${heard.thing(this.character_owner)})")
                         if this.character_owner != 0u64 {
                             if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
                                 if 0i32 < v17 {
                                     round2 = 0u64
                                     loop {
-                                        let v18 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2).group_actor
-                                        let v19 = (if (v18 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v18 }) }) == this.character_owner
-                                        let v20 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst____, round2)
-                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v20)},${heard.thing(this.character_owner)})")
-                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v20)})")
-                                        way1 = if v19 { 1u8 } else if ((if (v18 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v18 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
+                                        let v18 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2)
+                                        let v19 = (every_u_interp_group_inst.lookup(v18) ?? UInterpGroupInst {}).group_actor
+                                        let v20 = (if (v19 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v19) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v19 }) }) == this.character_owner
+                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v18)},${heard.thing(this.character_owner)})")
+                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v18)})")
+                                        way1 = if v20 { 1u8 } else if ((if (v19 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v19) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v19 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
                                         if way1 != 0u8 { break }
                                         round2 = round2.wrapping_add(1u64)
                                     }
                                 }
                             }
                         }
-                        let v21 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()).group
-                        let v22 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                        let v23 = 0i32 < v22
-                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v21)})")
-                        if v23 {
+                        let v21 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64())
+                        let v22 = (every_u_interp_group_inst.lookup(v21) ?? UInterpGroupInst {}).group
+                        let v23 = (every_u_interp_group.lookup(v22) ?? UInterpGroup {}).interp_tracks_count
+                        let v24 = 0i32 < v23
+                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v22)})")
+                        if v24 {
                             round3 = 0u64
                             loop {
-                                let v24 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round3).class
-                                let v25 = v24 == 0u64
-                                let v26 = heard.is_a(v24, "UInterpTrackMove")
-                                way2 = if if v25 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v22) } else { (!v26 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v22)) } { 1u8 } else if (v24 != 0u64) && v26 { 2u8 } else { 0u8 }
+                                let v25 = (every_u_interp_track.lookup(ark_row_u64((every_u_interp_group.lookup(v22) ?? UInterpGroup {}).interp_tracks, round3)) ?? UInterpTrack {}).class
+                                let v26 = v25 == 0u64
+                                let v27 = heard.is_a(v25, "UInterpTrackMove")
+                                way2 = if if v26 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v23) } else { (!v27 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v23)) } { 1u8 } else if (v25 != 0u64) && v27 { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 round3 = round3.wrapping_add(1u64)
                             }
@@ -2616,33 +2617,34 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
                                     if 0i32 < v17 {
                                         round2 = 0u64
                                         loop {
-                                            let v27 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2).group_actor
-                                            let v28 = (if (v27 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v27 }) }) == this.character_owner
-                                            let v29 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst____, round2)
-                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v29)},${heard.thing(this.character_owner)})")
-                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v29)})")
-                                            way1 = if v28 { 1u8 } else if ((if (v27 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v27 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
+                                            let v28 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2)
+                                            let v29 = (every_u_interp_group_inst.lookup(v28) ?? UInterpGroupInst {}).group_actor
+                                            let v30 = (if (v29 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v29) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v29 }) }) == this.character_owner
+                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v28)},${heard.thing(this.character_owner)})")
+                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v28)})")
+                                            way1 = if v30 { 1u8 } else if ((if (v29 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v29) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v29 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
                                             if way1 != 0u8 { break }
                                             round2 = round2.wrapping_add(1u64)
                                         }
                                     }
                                 }
                             }
-                            let v30 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst____, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
-                            let v31 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()).group
-                            let v32 = v31 == 0u64
-                            let v33 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                            let v34 = 0i32 < v33
-                            if !v30 {
-                                if v31 != 0u64 {
-                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v31)})")
-                                    if v34 {
+                            let v31 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64())
+                            let v32 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (v31 == 0u64))))
+                            let v33 = (every_u_interp_group_inst.lookup(v31) ?? UInterpGroupInst {}).group
+                            let v34 = v33 == 0u64
+                            let v35 = (every_u_interp_group.lookup(v33) ?? UInterpGroup {}).interp_tracks_count
+                            let v36 = 0i32 < v35
+                            if !v32 {
+                                if v33 != 0u64 {
+                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v33)})")
+                                    if v36 {
                                         round3 = 0u64
                                         loop {
-                                            let v35 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round3).class
-                                            let v36 = v35 == 0u64
-                                            let v37 = heard.is_a(v35, "UInterpTrackMove")
-                                            way2 = if if v36 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v33) } else { (!v37 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v33)) } { 1u8 } else if (v35 != 0u64) && v37 { 2u8 } else { 0u8 }
+                                            let v37 = (every_u_interp_track.lookup(ark_row_u64((every_u_interp_group.lookup(v33) ?? UInterpGroup {}).interp_tracks, round3)) ?? UInterpTrack {}).class
+                                            let v38 = v37 == 0u64
+                                            let v39 = heard.is_a(v37, "UInterpTrackMove")
+                                            way2 = if if v38 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v35) } else { (!v39 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v35)) } { 1u8 } else if (v37 != 0u64) && v39 { 2u8 } else { 0u8 }
                                             if way2 != 0u8 { break }
                                             round3 = round3.wrapping_add(1u64)
                                         }
@@ -2652,18 +2654,19 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
                         }
                     }
                 }
-                let v38 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst____, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
-                let v39 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()).group
-                let v40 = v39 == 0u64
-                let v41 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                let v42 = 0i32 < v41
-                let v43 = !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!v38 && ((v39 != 0u64) && (v42 && (way2 != 1u8))))))
-                way3 = if v14 { 1u8 } else if v43 { 2u8 } else { 0u8 }
+                let v40 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64())
+                let v41 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (v40 == 0u64))))
+                let v42 = (every_u_interp_group_inst.lookup(v40) ?? UInterpGroupInst {}).group
+                let v43 = v42 == 0u64
+                let v44 = (every_u_interp_group.lookup(v42) ?? UInterpGroup {}).interp_tracks_count
+                let v45 = 0i32 < v44
+                let v46 = !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!v41 && ((v42 != 0u64) && (v45 && (way2 != 1u8))))))
+                way3 = if v14 { 1u8 } else if v46 { 2u8 } else { 0u8 }
                 if way3 != 0u8 { break }
                 round1 = round1.wrapping_add(1u64)
             }
-            let v44 = way3 == 1u8
-            if v44 {
+            let v47 = way3 == 1u8
+            if v47 {
                 heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
                 if v2 {
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
@@ -2722,81 +2725,83 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
             heard.call(">AActor::IsMatineeControlled(${heard.thing(this.character_owner)})")
             round4 = 0u64
             loop {
-                let v45 = round4.to_u32().to_i32() < this_character_owner.controlling_matinee_actors_count
-                let v46 = ((round4 & 0x80000000u64) != 0u64) || !v45
-                let v47 = ark_row_u64(this_character_owner.controlling_matinee_actors, round4.to_u32().to_i32().to_i64().to_u64())
-                let v48 = v47 == 0u64
-                let v49 = ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_count
-                if !((round4 & 0x80000000u64) != 0u64) && v45 {
-                    if !((round4 & 0x80000000u64) != 0u64) && (v45 && ((v47 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst____, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way5 != 1u8)))))) {
-                        heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v47)},${heard.thing(this.character_owner)})")
+                let v48 = round4.to_u32().to_i32() < this_character_owner.controlling_matinee_actors_count
+                let v49 = ((round4 & 0x80000000u64) != 0u64) || !v48
+                let v50 = ark_row_u64(this_character_owner.controlling_matinee_actors, round4.to_u32().to_i32().to_i64().to_u64())
+                let v51 = v50 == 0u64
+                let v52 = ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_count
+                if !((round4 & 0x80000000u64) != 0u64) && v48 {
+                    if !((round4 & 0x80000000u64) != 0u64) && (v48 && ((v50 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v52) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && (((every_u_interp_group_inst.lookup(ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64())) ?? UInterpGroupInst {}).group != 0u64) && ((0i32 < (every_u_interp_group.lookup((every_u_interp_group_inst.lookup(ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64())) ?? UInterpGroupInst {}).group) ?? UInterpGroup {}).interp_tracks_count) && (way5 != 1u8)))))) {
+                        heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v50)},${heard.thing(this.character_owner)})")
                         if this.character_owner != 0u64 {
                             if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
-                                if 0i32 < v49 {
+                                if 0i32 < v52 {
                                     round5 = 0u64
                                     loop {
-                                        let v50 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5).group_actor
-                                        let v51 = (if (v50 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v50 }) }) == this.character_owner
-                                        let v52 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst____, round5)
-                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v52)},${heard.thing(this.character_owner)})")
-                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v52)})")
-                                        way4 = if v51 { 1u8 } else if ((if (v50 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v50 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v49) { 2u8 } else { 0u8 }
+                                        let v53 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5)
+                                        let v54 = (every_u_interp_group_inst.lookup(v53) ?? UInterpGroupInst {}).group_actor
+                                        let v55 = (if (v54 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v54) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v54 }) }) == this.character_owner
+                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v53)},${heard.thing(this.character_owner)})")
+                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v53)})")
+                                        way4 = if v55 { 1u8 } else if ((if (v54 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v54) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v54 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v52) { 2u8 } else { 0u8 }
                                         if way4 != 0u8 { break }
                                         round5 = round5.wrapping_add(1u64)
                                     }
                                 }
                             }
                         }
-                        let v53 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5.to_u32().to_i32().to_i64().to_u64()).group
-                        let v54 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                        let v55 = 0i32 < v54
-                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v53)})")
-                        if v55 {
+                        let v56 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64())
+                        let v57 = (every_u_interp_group_inst.lookup(v56) ?? UInterpGroupInst {}).group
+                        let v58 = (every_u_interp_group.lookup(v57) ?? UInterpGroup {}).interp_tracks_count
+                        let v59 = 0i32 < v58
+                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v57)})")
+                        if v59 {
                             round6 = 0u64
                             loop {
-                                let v56 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round6).class
-                                let v57 = v56 == 0u64
-                                let v58 = heard.is_a(v56, "UInterpTrackMove")
-                                way5 = if if v57 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v54) } else { (!v58 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v54)) } { 1u8 } else if (v56 != 0u64) && v58 { 2u8 } else { 0u8 }
+                                let v60 = (every_u_interp_track.lookup(ark_row_u64((every_u_interp_group.lookup(v57) ?? UInterpGroup {}).interp_tracks, round6)) ?? UInterpTrack {}).class
+                                let v61 = v60 == 0u64
+                                let v62 = heard.is_a(v60, "UInterpTrackMove")
+                                way5 = if if v61 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v58) } else { (!v62 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v58)) } { 1u8 } else if (v60 != 0u64) && v62 { 2u8 } else { 0u8 }
                                 if way5 != 0u8 { break }
                                 round6 = round6.wrapping_add(1u64)
                             }
                         }
                     } else {
-                        if v47 != 0u64 {
-                            heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v47)},${heard.thing(this.character_owner)})")
+                        if v50 != 0u64 {
+                            heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v50)},${heard.thing(this.character_owner)})")
                             if this.character_owner != 0u64 {
                                 if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
-                                    if 0i32 < v49 {
+                                    if 0i32 < v52 {
                                         round5 = 0u64
                                         loop {
-                                            let v59 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5).group_actor
-                                            let v60 = (if (v59 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v59 }) }) == this.character_owner
-                                            let v61 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst____, round5)
-                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v61)},${heard.thing(this.character_owner)})")
-                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v61)})")
-                                            way4 = if v60 { 1u8 } else if ((if (v59 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v59 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v49) { 2u8 } else { 0u8 }
+                                            let v63 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5)
+                                            let v64 = (every_u_interp_group_inst.lookup(v63) ?? UInterpGroupInst {}).group_actor
+                                            let v65 = (if (v64 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v64) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v64 }) }) == this.character_owner
+                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v63)},${heard.thing(this.character_owner)})")
+                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v63)})")
+                                            way4 = if v65 { 1u8 } else if ((if (v64 == 0u64) { 0u64 } else { (if (((every_a_actor.lookup(v64) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v64 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v52) { 2u8 } else { 0u8 }
                                             if way4 != 0u8 { break }
                                             round5 = round5.wrapping_add(1u64)
                                         }
                                     }
                                 }
                             }
-                            let v62 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst____, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
-                            let v63 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5.to_u32().to_i32().to_i64().to_u64()).group
-                            let v64 = v63 == 0u64
-                            let v65 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                            let v66 = 0i32 < v65
-                            if !v62 {
-                                if v63 != 0u64 {
-                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v63)})")
-                                    if v66 {
+                            let v66 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64())
+                            let v67 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v52) || ((way4 != 1u8) || (v66 == 0u64))))
+                            let v68 = (every_u_interp_group_inst.lookup(v66) ?? UInterpGroupInst {}).group
+                            let v69 = v68 == 0u64
+                            let v70 = (every_u_interp_group.lookup(v68) ?? UInterpGroup {}).interp_tracks_count
+                            let v71 = 0i32 < v70
+                            if !v67 {
+                                if v68 != 0u64 {
+                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v68)})")
+                                    if v71 {
                                         round6 = 0u64
                                         loop {
-                                            let v67 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round6).class
-                                            let v68 = v67 == 0u64
-                                            let v69 = heard.is_a(v67, "UInterpTrackMove")
-                                            way5 = if if v68 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v65) } else { (!v69 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v65)) } { 1u8 } else if (v67 != 0u64) && v69 { 2u8 } else { 0u8 }
+                                            let v72 = (every_u_interp_track.lookup(ark_row_u64((every_u_interp_group.lookup(v68) ?? UInterpGroup {}).interp_tracks, round6)) ?? UInterpTrack {}).class
+                                            let v73 = v72 == 0u64
+                                            let v74 = heard.is_a(v72, "UInterpTrackMove")
+                                            way5 = if if v73 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v70) } else { (!v74 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v70)) } { 1u8 } else if (v72 != 0u64) && v74 { 2u8 } else { 0u8 }
                                             if way5 != 0u8 { break }
                                             round6 = round6.wrapping_add(1u64)
                                         }
@@ -2806,18 +2811,19 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
                         }
                     }
                 }
-                let v70 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst____, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
-                let v71 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst___, round5.to_u32().to_i32().to_i64().to_u64()).group
-                let v72 = v71 == 0u64
-                let v73 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
-                let v74 = 0i32 < v73
-                let v75 = !((round4 & 0x80000000u64) != 0u64) && (v45 && ((v47 != 0u64) && (!v70 && ((v71 != 0u64) && (v74 && (way5 != 1u8))))))
-                way6 = if v46 { 1u8 } else if v75 { 2u8 } else { 0u8 }
+                let v75 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst__, round5.to_u32().to_i32().to_i64().to_u64())
+                let v76 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v52) || ((way4 != 1u8) || (v75 == 0u64))))
+                let v77 = (every_u_interp_group_inst.lookup(v75) ?? UInterpGroupInst {}).group
+                let v78 = v77 == 0u64
+                let v79 = (every_u_interp_group.lookup(v77) ?? UInterpGroup {}).interp_tracks_count
+                let v80 = 0i32 < v79
+                let v81 = !((round4 & 0x80000000u64) != 0u64) && (v48 && ((v50 != 0u64) && (!v76 && ((v77 != 0u64) && (v80 && (way5 != 1u8))))))
+                way6 = if v49 { 1u8 } else if v81 { 2u8 } else { 0u8 }
                 if way6 != 0u8 { break }
                 round4 = round4.wrapping_add(1u64)
             }
-            let v76 = way6 == 1u8
-            if v76 {
+            let v82 = way6 == 1u8
+            if v82 {
                 heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
                 if v2 {
                     heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
@@ -2873,9 +2879,9 @@ pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementCom
             }
         }
     }
-    let v77 = way3 == 1u8
-    let v78 = way6 == 1u8
-    FString { data: (if v1 { v11 } else { (if v8 { (if v77 { v11 } else { v12 }) } else { (if v78 { v11 } else { v12 }) }) }), count: (if v1 { v7.to_i32() } else { (if v8 { (if v77 { v7.to_i32() } else { 8i32 }) } else { (if v78 { v7.to_i32() } else { 8i32 }) }) }), room: (if v1 { v9.to_i32() } else { (if v8 { (if v77 { v9.to_i32() } else { 27i32 }) } else { (if v78 { v9.to_i32() } else { 27i32 }) }) }) }
+    let v83 = way3 == 1u8
+    let v84 = way6 == 1u8
+    FString { data: (if v1 { v11 } else { (if v8 { (if v83 { v11 } else { v12 }) } else { (if v84 { v11 } else { v12 }) }) }), count: (if v1 { v7.to_i32() } else { (if v8 { (if v83 { v7.to_i32() } else { 8i32 }) } else { (if v84 { v7.to_i32() } else { 8i32 }) }) }), room: (if v1 { v9.to_i32() } else { (if v8 { (if v83 { v9.to_i32() } else { 27i32 }) } else { (if v84 { v9.to_i32() } else { 27i32 }) }) }) }
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
@@ -3141,7 +3147,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000246u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000248u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

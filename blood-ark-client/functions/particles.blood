@@ -76,10 +76,10 @@ pub fn FComposableDistribution.quantize_vector4(mut arg0: TArray_FColor_TSizedDe
     let v38 = if v6 { (if v8 { ((if v10 { v35 } else { (v14 && v34) }) && !v28) } else { (v35 && (v11 || (v12 || !v26))) }) } else { (((v12 || (if v14 { (if v16 { v36 } else { (v20.to_u8() == 0u8) }) } else { v36 })) && (v12 || (if v14 { (if v16 { v37 } else { (((v20 >> 8u32) & 0x7fffffu32) == 0u32) }) } else { v37 }))) && (v12 || !v30)) }
     let v39 = if v3 { arg0.data } else { (if v32 { arg0.data } else { (if v12 { 0u64 } else { arg0.data }) }) }
     let v40 = if ((v21.to_u32() | (v25 << 8u32) | ((if v31 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
-    let v41 = arg3.lookup_table_values.get_cloned(0u64) ?? 0.0f32
-    let v42 = arg3.lookup_table_values.get_cloned(1u64) ?? 0.0f32
-    let v43 = arg3.lookup_table_values.get_cloned(2u64) ?? 0.0f32
-    let v44 = arg3.lookup_table_values.get_cloned(3u64) ?? 0.0f32
+    let v41 = ark_row_f32(arg3.lookup_table_values, 0u64)
+    let v42 = ark_row_f32(arg3.lookup_table_values, 1u64)
+    let v43 = ark_row_f32(arg3.lookup_table_values, 2u64)
+    let v44 = ark_row_f32(arg3.lookup_table_values, 3u64)
     if arg3.lookup_table_entry_count != 0u8 {
         x1 = arg3.lookup_table_entry_count
         x2 = 0u64
@@ -6241,9 +6241,9 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                         if v7 {
                             round1 = 0u64
                             loop {
-                                let v10 = this_component.emitter_instances__.get_cloned(round1) ?? 0u64
+                                let v10 = ark_row_u64(this_component.emitter_instances__, round1)
                                 let v11 = v10 == 0u64
-                                let v12 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
+                                let v12 = ark_row_UParticleSpriteEmitter(this_component_emitter_instances_each_at_sprite_template_at, round1).emitter_name
                                 let v13 = v12.to_u32() == this_beam_module_source.source_name.to_u32()
                                 let v14 = (v12 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
                                 way1 = if if v11 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v13 { (((v12 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v10 != 0u64) && (v13 && v14) { 2u8 } else { 0u8 }
@@ -6257,7 +6257,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                         if v9 {
                             round2 = 0u64
                             loop {
-                                let v15 = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).name
+                                let v15 = ark_row_FParticleSysParam(this_component.instance_parameters, round2).name
                                 let v16 = v15.to_u32() == this_beam_module_source.source_name.to_u32()
                                 let v17 = (v15 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
                                 way2 = if if v16 { (((v15 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v16 && v17 { 2u8 } else { 0u8 }
@@ -6276,9 +6276,9 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                             if v7 {
                                 round3 = 0u64
                                 loop {
-                                    let v18 = this_component.emitter_instances__.get_cloned(round3) ?? 0u64
+                                    let v18 = ark_row_u64(this_component.emitter_instances__, round3)
                                     let v19 = v18 == 0u64
-                                    let v20 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
+                                    let v20 = ark_row_UParticleSpriteEmitter(this_component_emitter_instances_each_at_sprite_template_at, round3).emitter_name
                                     let v21 = v20.to_u32() == this_beam_module_source.source_name.to_u32()
                                     let v22 = (v20 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
                                     way3 = if if v19 { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v21 { (((v20 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v18 != 0u64) && (v21 && v22) { 2u8 } else { 0u8 }
@@ -6292,7 +6292,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                             if v9 {
                                 round4 = 0u64
                                 loop {
-                                    let v23 = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).name
+                                    let v23 = ark_row_FParticleSysParam(this_component.instance_parameters, round4).name
                                     let v24 = v23.to_u32() == this_beam_module_source.source_name.to_u32()
                                     let v25 = (v23 >> 32u64).to_u32() == (this_beam_module_source.source_name >> 32u64).to_u32()
                                     way4 = if if v24 { (((v23 >> 32u64).to_u32() != (this_beam_module_source.source_name >> 32u64).to_u32()) && !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v24 && v25 { 2u8 } else { 0u8 }
@@ -6306,8 +6306,8 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
             }
         }
     }
-    let v26 = this_component.emitter_instances__.get_cloned(round3) ?? 0u64
-    let v27 = this_component.emitter_instances__.get_cloned(round1) ?? 0u64
+    let v26 = ark_row_u64(this_component.emitter_instances__, round3)
+    let v27 = ark_row_u64(this_component.emitter_instances__, round1)
     if this.beam_module_source != 0u64 {
         if v2 {
             if (this_beam_module_source.source_name >> 32u64).to_u32() != 0u32 {
@@ -6316,7 +6316,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                         if v8 {
                             if v9 {
                                 if way4 != 1u8 {
-                                    this.source_actor = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).actor
+                                    this.source_actor = ark_row_FParticleSysParam(this_component.instance_parameters, round4).actor
                                 }
                             }
                         }
@@ -6337,7 +6337,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                     if v8 {
                         if v9 {
                             if way2 != 1u8 {
-                                this.source_actor = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).actor
+                                this.source_actor = ark_row_FParticleSysParam(this_component.instance_parameters, round2).actor
                             }
                         }
                     }
@@ -6380,9 +6380,9 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                     if v6 {
                         round1 = 0u64
                         loop {
-                            let v9 = this_component.emitter_instances__.get_cloned(round1) ?? 0u64
+                            let v9 = ark_row_u64(this_component.emitter_instances__, round1)
                             let v10 = v9 == 0u64
-                            let v11 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
+                            let v11 = ark_row_UParticleSpriteEmitter(this_component_emitter_instances_each_at_sprite_template_at, round1).emitter_name
                             let v12 = v11.to_u32() == this_beam_module_target.target_name.to_u32()
                             let v13 = (v11 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
                             way1 = if if v10 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v12 { (((v11 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v9 != 0u64) && (v12 && v13) { 2u8 } else { 0u8 }
@@ -6396,7 +6396,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                     if v8 {
                         round2 = 0u64
                         loop {
-                            let v14 = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).name
+                            let v14 = ark_row_FParticleSysParam(this_component.instance_parameters, round2).name
                             let v15 = v14.to_u32() == this_beam_module_target.target_name.to_u32()
                             let v16 = (v14 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
                             way2 = if if v15 { (((v14 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v15 && v16 { 2u8 } else { 0u8 }
@@ -6413,9 +6413,9 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                         if v6 {
                             round3 = 0u64
                             loop {
-                                let v17 = this_component.emitter_instances__.get_cloned(round3) ?? 0u64
+                                let v17 = ark_row_u64(this_component.emitter_instances__, round3)
                                 let v18 = v17 == 0u64
-                                let v19 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
+                                let v19 = ark_row_UParticleSpriteEmitter(this_component_emitter_instances_each_at_sprite_template_at, round3).emitter_name
                                 let v20 = v19.to_u32() == this_beam_module_target.target_name.to_u32()
                                 let v21 = (v19 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
                                 way3 = if if v18 { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) } else { (if v20 { (((v19 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < this_component.emitter_instances_count) }) } { 1u8 } else if (v17 != 0u64) && (v20 && v21) { 2u8 } else { 0u8 }
@@ -6429,7 +6429,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                         if v8 {
                             round4 = 0u64
                             loop {
-                                let v22 = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).name
+                                let v22 = ark_row_FParticleSysParam(this_component.instance_parameters, round4).name
                                 let v23 = v22.to_u32() == this_beam_module_target.target_name.to_u32()
                                 let v24 = (v22 >> 32u64).to_u32() == (this_beam_module_target.target_name >> 32u64).to_u32()
                                 way4 = if if v23 { (((v22 >> 32u64).to_u32() != (this_beam_module_target.target_name >> 32u64).to_u32()) && !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count)) } else { !(round4.to_u32().to_i32().wrapping_add(1i32) < this_component.instance_parameters_count) } { 1u8 } else if v23 && v24 { 2u8 } else { 0u8 }
@@ -6442,8 +6442,8 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
             }
         }
     }
-    let v25 = this_component.emitter_instances__.get_cloned(round3) ?? 0u64
-    let v26 = this_component.emitter_instances__.get_cloned(round1) ?? 0u64
+    let v25 = ark_row_u64(this_component.emitter_instances__, round3)
+    let v26 = ark_row_u64(this_component.emitter_instances__, round1)
     if this.beam_module_target != 0u64 {
         if v2 {
             if (this_beam_module_target.target_name >> 32u64).to_u32() != 0u32 {
@@ -6459,7 +6459,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                     if v7 {
                         if v8 {
                             if way4 != 1u8 {
-                                this.target_actor = (this_component.instance_parameters.get_cloned(round4) ?? FParticleSysParam {}).actor
+                                this.target_actor = ark_row_FParticleSysParam(this_component.instance_parameters, round4).actor
                             }
                         }
                     }
@@ -6478,7 +6478,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                 if v7 {
                     if v8 {
                         if way2 != 1u8 {
-                            this.target_actor = (this_component.instance_parameters.get_cloned(round2) ?? FParticleSysParam {}).actor
+                            this.target_actor = ark_row_FParticleSysParam(this_component.instance_parameters, round2).actor
                         }
                     }
                 }
@@ -8263,7 +8263,7 @@ pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterI
     let v24 = (v20.to_u8() & 0x7fu8) ^ (v21 >> 25u32).to_u8()
     let v25 = (v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)).wrapping_sub(((v21 & 0x3ffu32) | (v22.to_u32() << 10u32) | (v23.to_u32() << 18u32) | (v24.to_u32() << 25u32))).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32)))
     let v26 = this.module_instance_offset_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v27 = if (this.module_instance_offset_map_pairs_hash_secondary_data_data == 0u64) { this.module_instance_offset_map_pairs_hash_inline_data_0.to_u32() } else { (this.module_instance_offset_map_pairs_hash_secondary_data_data_.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v27 = if (this.module_instance_offset_map_pairs_hash_secondary_data_data == 0u64) { this.module_instance_offset_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.module_instance_offset_map_pairs_hash_secondary_data_data_, ((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))).index.to_u32() }
     let v28 = v27 == 0xffffffffu32
     if this.instance_data != 0u64 {
         heard.call(">TSet<TPair<UParticleModule *%2cunsigned int%3e%2cTDefaultMapKeyFuncs<UParticleModule *%2cunsigned int%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 344))},${"@stack65528;"},${heard.thing(arg0)})")
@@ -8271,9 +8271,9 @@ pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterI
             if v27 != 0xffffffffu32 {
                 x1 = v27
                 loop {
-                    let v29 = (this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_key == arg0
-                    let v30 = (this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).hash_next_id_index
-                    way1 = if v29 { 1u8 } else if ((this.module_instance_offset_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_key != arg0) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    let v29 = ark_row_TSetElement_TPair_UParticleModule_unsigned_int(this.module_instance_offset_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                    let v30 = ark_row_TSetElement_TPair_UParticleModule_unsigned_int(this.module_instance_offset_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                    way1 = if v29 { 1u8 } else if (ark_row_TSetElement_TPair_UParticleModule_unsigned_int(this.module_instance_offset_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v30.to_u32()
                 }
@@ -8284,7 +8284,7 @@ pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterI
     let v32 = v28 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
     let v33 = if v2 { 0xffffffffu32 } else { (if v28 { 0xffffffffu32 } else { (if v31 { x1 } else { 0xffffffffu32 }) }) }
     let v34 = this.module_instance_offset_map_pairs_elements_data_data.wrapping_add((v33.to_i32().to_i64().to_u64().wrapping_add((v33.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    let v35 = (this.module_instance_offset_map_pairs_elements_data.get_cloned(v33.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UParticleModule_unsigned_int {}).value_value
+    let v35 = ark_row_TSetElement_TPair_UParticleModule_unsigned_int(this.module_instance_offset_map_pairs_elements_data, v33.to_i32().to_i64().to_u64()).value_value
     (if v1 { 0u64 } else { (if (v2 || v32) { 0u64 } else { (if (v34 == 0u64) { 0u64 } else { (if (v34 == 0xfffffffffffffff8u64) { 0u64 } else { (if (v35 < this.instance_payload_size.to_u32()) { v35.to_u64().wrapping_add(this.instance_data) } else { 0u64 }) }) }) }) })
 }
 
@@ -8621,7 +8621,7 @@ pub fn FParticleEmitterInstance.tick_material_overrides(mut this: FParticleEmitt
     let v4 = this_component.template == 0u64
     let v5 = 0i32 < this_current_lod_level_required_module.named_material_overrides_count
     let v6 = (this_component_template.named_material_slots_count < 0i32) || (this_component_template.named_material_slots_count == 0i32)
-    let v7 = this_current_lod_level_required_module.named_material_overrides.get_cloned(0u64) ?? 0u64
+    let v7 = ark_row_u64(this_current_lod_level_required_module.named_material_overrides, 0u64)
     if this.current_lod_level != 0u64 {
         if this_current_lod_level.required_module != 0u64 {
             if this.component != 0u64 {
@@ -8630,7 +8630,7 @@ pub fn FParticleEmitterInstance.tick_material_overrides(mut this: FParticleEmitt
                         if !v6 {
                             round1 = 0u64
                             loop {
-                                let v8 = (this_component_template.named_material_slots.get_cloned(round1) ?? FNamedEmitterMaterial {}).name
+                                let v8 = ark_row_FNamedEmitterMaterial(this_component_template.named_material_slots, round1).name
                                 let v9 = v7.to_u32() == v8.to_u32()
                                 let v10 = (v7 >> 32u64).to_u32() == (v8 >> 32u64).to_u32()
                                 way1 = if if v9 { (((v7 >> 32u64).to_u32() != (v8 >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count) } { 1u8 } else if v9 && v10 { 2u8 } else { 0u8 }
@@ -8644,8 +8644,8 @@ pub fn FParticleEmitterInstance.tick_material_overrides(mut this: FParticleEmitt
         }
     }
     let v11 = way1 == 1u8
-    let v12 = (this_component_template.named_material_slots.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FNamedEmitterMaterial {}).material
-    let v13 = this_component.emitter_materials.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
+    let v12 = ark_row_FNamedEmitterMaterial(this_component_template.named_material_slots, round1.to_u32().to_i32().to_i64().to_u64()).material
+    let v13 = ark_row_u64(this_component.emitter_materials, round1.to_u32().to_i32().to_i64().to_u64())
     if this.current_lod_level != 0u64 {
         if this_current_lod_level.required_module != 0u64 {
             if this.component != 0u64 {
@@ -8972,11 +8972,11 @@ pub fn FParticleMeshEmitterInstance.tick_material_overrides(mut this: FParticleM
                             round1 = 0u64
                             x1 = false
                             loop {
-                                let v60 = this_current_lod_level_required_module.named_material_overrides.get_cloned(round1) ?? 0u64
+                                let v60 = ark_row_u64(this_current_lod_level_required_module.named_material_overrides, round1)
                                 if !v59 {
                                     round2 = 0u64
                                     loop {
-                                        let v61 = (this_component_template.named_material_slots.get_cloned(round2) ?? FNamedEmitterMaterial {}).name
+                                        let v61 = ark_row_FNamedEmitterMaterial(this_component_template.named_material_slots, round2).name
                                         let v62 = v60.to_u32() == v61.to_u32()
                                         let v63 = (v60 >> 32u64).to_u32() == (v61 >> 32u64).to_u32()
                                         way1 = if if v62 { (((v60 >> 32u64).to_u32() != (v61 >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this_component_template.named_material_slots_count) } { 1u8 } else if v62 && v63 { 2u8 } else { 0u8 }
@@ -9958,7 +9958,7 @@ pub fn UParticleModule.compile_module(this: UParticleModule, mut arg0: FParticle
 }
 
 /// @derived ShooterGame.exe UParticleModule::IsUsedInGPUEmitter
-pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer: UParticleSystem, this_outer_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) -> bool {
+pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, every_u_particle_lod_level: Map<u64, UParticleLODLevel>, every_u_particle_module: Map<u64, UParticleModule>, this_outer: UParticleSystem, this_outer_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) -> bool {
     let round1: u64 = 0
     let x1: u32 = 0
     let x2: bool = false
@@ -9983,15 +9983,17 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                 let v6 = ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_count
                 let v7 = v6.to_u32() == 0u32
                 let v8 = ((v6.to_u32() & 0x80000000u32) != 0u32) || v7
-                let v9 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, 0u64) == 0u64
-                let v10 = x1.wrapping_add(1u32)
-                let v11 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, 0u64).type_data_module == 0u64
-                let v12 = ark_row_UParticleModule(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_type_data_module, 0u64).class
+                let v9 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, 0u64)
+                let v10 = v9 == 0u64
+                let v11 = x1.wrapping_add(1u32)
+                let v12 = (every_u_particle_lod_level.lookup(v9) ?? UParticleLODLevel {}).type_data_module
                 let v13 = v12 == 0u64
-                let v14 = heard.is_a(v12, "UParticleModuleTypeDataGpu")
-                let v15 = if v9 { !(v10.to_i32() < this_outer.emitters_count) } else { (if v11 { !(v10.to_i32() < this_outer.emitters_count) } else { (if v13 { !(v10.to_i32() < this_outer.emitters_count) } else { (!v14 && !(v10.to_i32() < this_outer.emitters_count)) }) }) }
-                let v16 = (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, 0u64) != 0u64) && ((ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, 0u64).type_data_module != 0u64) && ((v12 != 0u64) && v14))
-                if if v4 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v7 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v8 { !(v5.to_i32() < this_outer.emitters_count) } else { (if (way1 == 1u8) { v15 } else { (if (!(if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { x2 } else { ((ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)) || (if (0i32 < ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count) { (if (x4 || (x5 != 0u8)) { x4 } else { ((ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)) || x4) }) } else { x2 })) }) && (if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { (x3 == 0u8) } else { ((ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)) || (if (0i32 < ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count) { (if (x4 || (x5 != 0u8)) { (x5 == 0u8) } else { ((ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)) || (x5 == 0u8)) }) } else { (x3 == 0u8) })) })) { !(v10.to_i32() < this_outer.emitters_count) } else { v15 }) }) }) }) } {
+                let v14 = (every_u_particle_module.lookup(v12) ?? UParticleModule {}).class
+                let v15 = v14 == 0u64
+                let v16 = heard.is_a(v14, "UParticleModuleTypeDataGpu")
+                let v17 = if v10 { !(v11.to_i32() < this_outer.emitters_count) } else { (if v13 { !(v11.to_i32() < this_outer.emitters_count) } else { (if v15 { !(v11.to_i32() < this_outer.emitters_count) } else { (!v16 && !(v11.to_i32() < this_outer.emitters_count)) }) }) }
+                let v18 = (v9 != 0u64) && ((v12 != 0u64) && ((v14 != 0u64) && v16))
+                if if v4 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v7 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v8 { !(v5.to_i32() < this_outer.emitters_count) } else { (if (way1 == 1u8) { v17 } else { (if (!(if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { x2 } else { (((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)) || (if (0i32 < (every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules_count) { (if (x4 || (x5 != 0u8)) { x4 } else { ((ark_row_u64((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)) || x4) }) } else { x2 })) }) && (if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { (x3 == 0u8) } else { (((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)) || (if (0i32 < (every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules_count) { (if (x4 || (x5 != 0u8)) { (x5 == 0u8) } else { ((ark_row_u64((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)) || (x5 == 0u8)) }) } else { (x3 == 0u8) })) })) { !(v11.to_i32() < this_outer.emitters_count) } else { v17 }) }) }) }) } {
                     if ark_row_u64(this_outer.emitters, round1) != 0u64 {
                         if v6.to_u32() != 0u32 {
                             if !v8 {
@@ -9999,29 +10001,30 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                                 x3 = 0u8
                                 round2 = 0u64
                                 loop {
-                                    let v17 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64
-                                    let v18 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)
-                                    let v19 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count
-                                    let v20 = 0i32 < v19
-                                    let v21 = x3 == 0u8
-                                    let v22 = x2 || (x3 != 0u8)
-                                    if !x2 && v21 {
-                                        if ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) != 0u64 {
-                                            if ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module != ark_place(1, 0) {
-                                                if v20 {
+                                    let v19 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)
+                                    let v20 = v19 == 0u64
+                                    let v21 = (every_u_particle_lod_level.lookup(v19) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)
+                                    let v22 = (every_u_particle_lod_level.lookup(v19) ?? UParticleLODLevel {}).modules_count
+                                    let v23 = 0i32 < v22
+                                    let v24 = x3 == 0u8
+                                    let v25 = x2 || (x3 != 0u8)
+                                    if !x2 && v24 {
+                                        if v19 != 0u64 {
+                                            if (every_u_particle_lod_level.lookup(v19) ?? UParticleLODLevel {}).required_module != ark_place(1, 0) {
+                                                if v23 {
                                                     round3 = 0u64
                                                     x4 = x2
                                                     x5 = x3
                                                     loop {
-                                                        let v23 = x5 == 0u8
-                                                        let v24 = x4 || (x5 != 0u8)
-                                                        let v25 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                                                        let v26 = v25 || x4
-                                                        let v27 = if v25 { 0u8 } else { x5 }
-                                                        if v24 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v19) { break }
+                                                        let v26 = x5 == 0u8
+                                                        let v27 = x4 || (x5 != 0u8)
+                                                        let v28 = ark_row_u64((every_u_particle_lod_level.lookup(v19) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                                                        let v29 = v28 || x4
+                                                        let v30 = if v28 { 0u8 } else { x5 }
+                                                        if v27 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v22) { break }
                                                         let next_round3 = round3.wrapping_add(1u64)
-                                                        let next_x4 = v26
-                                                        let next_x5 = v27
+                                                        let next_x4 = v29
+                                                        let next_x5 = v30
                                                         round3 = next_round3
                                                         x4 = next_x4
                                                         x5 = next_x5
@@ -10030,16 +10033,16 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                                             }
                                         }
                                     }
-                                    let v28 = x5 == 0u8
-                                    let v29 = x4 || (x5 != 0u8)
-                                    let v30 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                                    let v31 = v30 || x4
-                                    let v32 = if v17 { x2 } else { (v18 || (if v20 { (if v29 { x4 } else { v31 }) } else { x2 })) }
-                                    let v33 = if v30 { 0u8 } else { x5 }
-                                    way1 = if v22 { 1u8 } else if (!x2 && v21) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
+                                    let v31 = x5 == 0u8
+                                    let v32 = x4 || (x5 != 0u8)
+                                    let v33 = ark_row_u64((every_u_particle_lod_level.lookup(v19) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                                    let v34 = v33 || x4
+                                    let v35 = if v20 { x2 } else { (v21 || (if v23 { (if v32 { x4 } else { v34 }) } else { x2 })) }
+                                    let v36 = if v33 { 0u8 } else { x5 }
+                                    way1 = if v25 { 1u8 } else if (!x2 && v24) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
-                                    let next_x2 = v32
-                                    let next_x3 = if v17 { x3 } else { (if v18 { 0u8 } else { (if v20 { (if v29 { x5 } else { v33 }) } else { x3 }) }) }
+                                    let next_x2 = v35
+                                    let next_x3 = if v20 { x3 } else { (if v21 { 0u8 } else { (if v23 { (if v32 { x5 } else { v36 }) } else { x3 }) }) }
                                     let next_round2 = round2.wrapping_add(1u64)
                                     x2 = next_x2
                                     x3 = next_x3
@@ -10049,34 +10052,35 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                         }
                     }
                 } else {
-                    if (ark_row_u64(this_outer.emitters, round1) != 0u64) && ((v6.to_u32() != 0u32) && (!v8 && (if (way1 == 1u8) { v16 } else { (((if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { x2 } else { ((ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)) || (if (0i32 < ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count) { (if (x4 || (x5 != 0u8)) { x4 } else { ((ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)) || x4) }) } else { x2 })) }) || !(if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { (x3 == 0u8) } else { ((ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)) || (if (0i32 < ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count) { (if (x4 || (x5 != 0u8)) { (x5 == 0u8) } else { ((ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)) || (x5 == 0u8)) }) } else { (x3 == 0u8) })) })) && v16) }))) {
+                    if (ark_row_u64(this_outer.emitters, round1) != 0u64) && ((v6.to_u32() != 0u32) && (!v8 && (if (way1 == 1u8) { v18 } else { (((if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { x2 } else { (((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)) || (if (0i32 < (every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules_count) { (if (x4 || (x5 != 0u8)) { x4 } else { ((ark_row_u64((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)) || x4) }) } else { x2 })) }) || !(if (ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64) { (x3 == 0u8) } else { (((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)) || (if (0i32 < (every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules_count) { (if (x4 || (x5 != 0u8)) { (x5 == 0u8) } else { ((ark_row_u64((every_u_particle_lod_level.lookup(ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)) || (x5 == 0u8)) }) } else { (x3 == 0u8) })) })) && v18) }))) {
                         x2 = false
                         x3 = 0u8
                         round2 = 0u64
                         loop {
-                            let v34 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64
-                            let v35 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)
-                            let v36 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count
-                            let v37 = 0i32 < v36
-                            let v38 = x3 == 0u8
-                            let v39 = x2 || (x3 != 0u8)
-                            if !x2 && v38 {
-                                if ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) != 0u64 {
-                                    if ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module != ark_place(1, 0) {
-                                        if v37 {
+                            let v37 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)
+                            let v38 = v37 == 0u64
+                            let v39 = (every_u_particle_lod_level.lookup(v37) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)
+                            let v40 = (every_u_particle_lod_level.lookup(v37) ?? UParticleLODLevel {}).modules_count
+                            let v41 = 0i32 < v40
+                            let v42 = x3 == 0u8
+                            let v43 = x2 || (x3 != 0u8)
+                            if !x2 && v42 {
+                                if v37 != 0u64 {
+                                    if (every_u_particle_lod_level.lookup(v37) ?? UParticleLODLevel {}).required_module != ark_place(1, 0) {
+                                        if v41 {
                                             round3 = 0u64
                                             x4 = x2
                                             x5 = x3
                                             loop {
-                                                let v40 = x5 == 0u8
-                                                let v41 = x4 || (x5 != 0u8)
-                                                let v42 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                                                let v43 = v42 || x4
-                                                let v44 = if v42 { 0u8 } else { x5 }
-                                                if v41 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v36) { break }
+                                                let v44 = x5 == 0u8
+                                                let v45 = x4 || (x5 != 0u8)
+                                                let v46 = ark_row_u64((every_u_particle_lod_level.lookup(v37) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                                                let v47 = v46 || x4
+                                                let v48 = if v46 { 0u8 } else { x5 }
+                                                if v45 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v40) { break }
                                                 let next_round3 = round3.wrapping_add(1u64)
-                                                let next_x4 = v43
-                                                let next_x5 = v44
+                                                let next_x4 = v47
+                                                let next_x5 = v48
                                                 round3 = next_round3
                                                 x4 = next_x4
                                                 x5 = next_x5
@@ -10085,16 +10089,16 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                                     }
                                 }
                             }
-                            let v45 = x5 == 0u8
-                            let v46 = x4 || (x5 != 0u8)
-                            let v47 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                            let v48 = v47 || x4
-                            let v49 = if v34 { x2 } else { (v35 || (if v37 { (if v46 { x4 } else { v48 }) } else { x2 })) }
-                            let v50 = if v47 { 0u8 } else { x5 }
-                            way1 = if v39 { 1u8 } else if (!x2 && v38) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
+                            let v49 = x5 == 0u8
+                            let v50 = x4 || (x5 != 0u8)
+                            let v51 = ark_row_u64((every_u_particle_lod_level.lookup(v37) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                            let v52 = v51 || x4
+                            let v53 = if v38 { x2 } else { (v39 || (if v41 { (if v50 { x4 } else { v52 }) } else { x2 })) }
+                            let v54 = if v51 { 0u8 } else { x5 }
+                            way1 = if v43 { 1u8 } else if (!x2 && v42) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
-                            let next_x2 = v49
-                            let next_x3 = if v34 { x3 } else { (if v35 { 0u8 } else { (if v37 { (if v46 { x5 } else { v50 }) } else { x3 }) }) }
+                            let next_x2 = v53
+                            let next_x3 = if v38 { x3 } else { (if v39 { 0u8 } else { (if v41 { (if v50 { x5 } else { v54 }) } else { x3 }) }) }
                             let next_round2 = round2.wrapping_add(1u64)
                             x2 = next_x2
                             x3 = next_x3
@@ -10108,29 +10112,30 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                                     x3 = 0u8
                                     round2 = 0u64
                                     loop {
-                                        let v51 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64
-                                        let v52 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)
-                                        let v53 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count
-                                        let v54 = 0i32 < v53
-                                        let v55 = x3 == 0u8
-                                        let v56 = x2 || (x3 != 0u8)
-                                        if !x2 && v55 {
-                                            if ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) != 0u64 {
-                                                if ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module != ark_place(1, 0) {
-                                                    if v54 {
+                                        let v55 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)
+                                        let v56 = v55 == 0u64
+                                        let v57 = (every_u_particle_lod_level.lookup(v55) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)
+                                        let v58 = (every_u_particle_lod_level.lookup(v55) ?? UParticleLODLevel {}).modules_count
+                                        let v59 = 0i32 < v58
+                                        let v60 = x3 == 0u8
+                                        let v61 = x2 || (x3 != 0u8)
+                                        if !x2 && v60 {
+                                            if v55 != 0u64 {
+                                                if (every_u_particle_lod_level.lookup(v55) ?? UParticleLODLevel {}).required_module != ark_place(1, 0) {
+                                                    if v59 {
                                                         round3 = 0u64
                                                         x4 = x2
                                                         x5 = x3
                                                         loop {
-                                                            let v57 = x5 == 0u8
-                                                            let v58 = x4 || (x5 != 0u8)
-                                                            let v59 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                                                            let v60 = v59 || x4
-                                                            let v61 = if v59 { 0u8 } else { x5 }
-                                                            if v58 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v53) { break }
+                                                            let v62 = x5 == 0u8
+                                                            let v63 = x4 || (x5 != 0u8)
+                                                            let v64 = ark_row_u64((every_u_particle_lod_level.lookup(v55) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                                                            let v65 = v64 || x4
+                                                            let v66 = if v64 { 0u8 } else { x5 }
+                                                            if v63 || !(round3.to_u32().to_i32().wrapping_add(1i32) < v58) { break }
                                                             let next_round3 = round3.wrapping_add(1u64)
-                                                            let next_x4 = v60
-                                                            let next_x5 = v61
+                                                            let next_x4 = v65
+                                                            let next_x5 = v66
                                                             round3 = next_round3
                                                             x4 = next_x4
                                                             x5 = next_x5
@@ -10139,16 +10144,16 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                                                 }
                                             }
                                         }
-                                        let v62 = x5 == 0u8
-                                        let v63 = x4 || (x5 != 0u8)
-                                        let v64 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                                        let v65 = v64 || x4
-                                        let v66 = if v51 { x2 } else { (v52 || (if v54 { (if v63 { x4 } else { v65 }) } else { x2 })) }
-                                        let v67 = if v64 { 0u8 } else { x5 }
-                                        way1 = if v56 { 1u8 } else if (!x2 && v55) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
+                                        let v67 = x5 == 0u8
+                                        let v68 = x4 || (x5 != 0u8)
+                                        let v69 = ark_row_u64((every_u_particle_lod_level.lookup(v55) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                                        let v70 = v69 || x4
+                                        let v71 = if v56 { x2 } else { (v57 || (if v59 { (if v68 { x4 } else { v70 }) } else { x2 })) }
+                                        let v72 = if v69 { 0u8 } else { x5 }
+                                        way1 = if v61 { 1u8 } else if (!x2 && v60) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v6) { 2u8 } else { 0u8 }
                                         if way1 != 0u8 { break }
-                                        let next_x2 = v66
-                                        let next_x3 = if v51 { x3 } else { (if v52 { 0u8 } else { (if v54 { (if v63 { x5 } else { v67 }) } else { x3 }) }) }
+                                        let next_x2 = v71
+                                        let next_x3 = if v56 { x3 } else { (if v57 { 0u8 } else { (if v59 { (if v68 { x5 } else { v72 }) } else { x3 }) }) }
                                         let next_round2 = round2.wrapping_add(1u64)
                                         x2 = next_x2
                                         x3 = next_x3
@@ -10159,24 +10164,25 @@ pub fn UParticleModule.is_used_in_gpu_emitter(this: UParticleModule, this_outer:
                         }
                     }
                 }
-                let v68 = way1 == 1u8
-                let v69 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2) == 0u64
-                let v70 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).required_module == ark_place(1, 0)
-                let v71 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules_count
-                let v72 = 0i32 < v71
-                let v73 = x5 == 0u8
-                let v74 = x4 || (x5 != 0u8)
-                let v75 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels_, round2).modules__, round3) == ark_place(1, 0)
-                let v76 = v75 || x4
-                let v77 = if v69 { x2 } else { (v70 || (if v72 { (if v74 { x4 } else { v76 }) } else { x2 })) }
-                let v78 = x3 == 0u8
-                let v79 = if v69 { v78 } else { (v70 || (if v72 { (if v74 { v73 } else { (v75 || v73) }) } else { v78 })) }
-                let v80 = if v4 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v7 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v8 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v68 { v15 } else { (if (!v77 && v79) { !(v10.to_i32() < this_outer.emitters_count) } else { v15 }) }) }) }) }
-                let v81 = (ark_row_u64(this_outer.emitters, round1) != 0u64) && ((v6.to_u32() != 0u32) && (!v8 && (if v68 { v16 } else { ((v77 || !v79) && v16) })))
-                way2 = if v80 { 1u8 } else if v81 { 2u8 } else { 0u8 }
+                let v73 = way1 == 1u8
+                let v74 = ark_row_u64(ark_row_UParticleEmitter(this_outer_emitters_each_at, round1).lod_levels, round2)
+                let v75 = v74 == 0u64
+                let v76 = (every_u_particle_lod_level.lookup(v74) ?? UParticleLODLevel {}).required_module == ark_place(1, 0)
+                let v77 = (every_u_particle_lod_level.lookup(v74) ?? UParticleLODLevel {}).modules_count
+                let v78 = 0i32 < v77
+                let v79 = x5 == 0u8
+                let v80 = x4 || (x5 != 0u8)
+                let v81 = ark_row_u64((every_u_particle_lod_level.lookup(v74) ?? UParticleLODLevel {}).modules__, round3) == ark_place(1, 0)
+                let v82 = v81 || x4
+                let v83 = if v75 { x2 } else { (v76 || (if v78 { (if v80 { x4 } else { v82 }) } else { x2 })) }
+                let v84 = x3 == 0u8
+                let v85 = if v75 { v84 } else { (v76 || (if v78 { (if v80 { v79 } else { (v81 || v79) }) } else { v84 })) }
+                let v86 = if v4 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v7 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v8 { !(v5.to_i32() < this_outer.emitters_count) } else { (if v73 { v17 } else { (if (!v83 && v85) { !(v11.to_i32() < this_outer.emitters_count) } else { v17 }) }) }) }) }
+                let v87 = (ark_row_u64(this_outer.emitters, round1) != 0u64) && ((v6.to_u32() != 0u32) && (!v8 && (if v73 { v18 } else { ((v83 || !v85) && v18) })))
+                way2 = if v86 { 1u8 } else if v87 { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 let next_round1 = round1.wrapping_add(1u64)
-                let next_x1 = if v4 { v5 } else { (if v7 { v5 } else { (if v8 { v5 } else { v10 }) }) }
+                let next_x1 = if v4 { v5 } else { (if v7 { v5 } else { (if v8 { v5 } else { v11 }) }) }
                 round1 = next_round1
                 x1 = next_x1
             }
@@ -10452,6 +10458,473 @@ pub fn UParticleModuleMeshRotationRate.set_to_sensible_defaults(this: UParticleM
             }
         }
     }
+}
+
+/// @derived ShooterGame.exe UParticleModuleMeshRotationRateOverLife::SetToSensibleDefaults
+/// Holds where the allocator is initialized.
+pub fn UParticleModuleMeshRotationRateOverLife.set_to_sensible_defaults(this: UParticleModuleMeshRotationRateOverLife, arg0: u64, mut this_rot_rate_distribution: UDistributionVectorConstantCurve, mut heard: Heard) {
+    let was_constant_curve_points_count = this_rot_rate_distribution.constant_curve_points_count
+    let was_constant_curve_points_room = this_rot_rate_distribution.constant_curve_points_room
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let v1 = this.rot_rate_distribution == 0u64
+    let v2 = this_rot_rate_distribution.class == 0u64
+    let v3 = heard.is_a(this_rot_rate_distribution.class, "UDistributionVectorConstantCurve")
+    let v4 = was_constant_curve_points_count.to_u32().wrapping_add(1u32)
+    let v5 = was_constant_curve_points_room.to_u32() < v4
+    let v6 = v4.to_i32() < was_constant_curve_points_room
+    let v7 = was_constant_curve_points_room.to_u32().wrapping_sub(v4)
+    let v8 = v7.to_i32().to_i64().to_u64().wrapping_mul(44u64) < 16384u64
+    let v9 = v4.wrapping_add(((v4 & 0x7fffffffu32) << 1u32))
+    let v10 = v9.to_i32() < was_constant_curve_points_room.wrapping_add(was_constant_curve_points_room)
+    let v11 = 64i32 < v7.to_i32()
+    let v12 = was_constant_curve_points_count == (-1i32)
+    let v13 = if v12 { (v4 & 0x7fffffffu32) } else { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) }
+    let v14 = if v11 { (v4 & 0x7fffffffu32) } else { v13 }
+    let v15 = ((v4 & 0x80000000u32) != 0u32) || v12
+    let v16 = was_constant_curve_points_room == 0i32
+    let v17 = 4i32 < v4.to_i32()
+    let v18 = (((v9.wrapping_add((if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v4)
+    let v19 = v18.to_i32() < v4.to_i32()
+    let v20 = if v19 { 0x7fffffffu32 } else { (v18 & 0x7fffffffu32) }
+    let v21 = was_constant_curve_points_room.to_u32().wrapping_add(4u32)
+    let v22 = if v6 { (if v8 { (if v10 { v14 } else { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) }) } else { v14 }) } else { (if v15 { 0u32 } else { (if v16 { (if v17 { v20 } else { (v21 & 0x7fffffffu32) }) } else { v20 }) }) }
+    let v23 = if v5 { v22 } else { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) }
+    let v24 = if v12 { ((v4 & 0x80000000u32) != 0u32) } else { (was_constant_curve_points_room < 0i32) }
+    let v25 = if v11 { ((v4 & 0x80000000u32) != 0u32) } else { v24 }
+    let v26 = !v19 && ((v18 & 0x80000000u32) != 0u32)
+    let v27 = if v16 { (if v17 { v26 } else { ((v21 & 0x80000000u32) != 0u32) }) } else { v26 }
+    let v28 = if v6 { (if v8 { (if v10 { v25 } else { (was_constant_curve_points_room < 0i32) }) } else { v25 }) } else { (!v15 && v27) }
+    let v29 = if v5 { v28 } else { (was_constant_curve_points_room < 0i32) }
+    let v30 = was_constant_curve_points_count.to_u32().wrapping_add(2u32)
+    let v31 = (v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)) < v30
+    let v32 = v30.to_i32() < (v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    let v33 = (v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(v30)
+    let v34 = v33.to_i32().to_i64().to_u64().wrapping_mul(44u64) < 16384u64
+    let v35 = v30.wrapping_add(((v30 & 0x7fffffffu32) << 1u32))
+    let v36 = v35.to_i32() < (v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().wrapping_add((v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32())
+    let v37 = 64i32 < v33.to_i32()
+    let v38 = was_constant_curve_points_count == (-2i32)
+    let v39 = if v37 { (v30 & 0x7fffffffu32) } else { (if v38 { (v30 & 0x7fffffffu32) } else { v23 }) }
+    let v40 = ((v30 & 0x80000000u32) != 0u32) || v38
+    let v41 = if v11 { (((v4 & 0x7fffffffu32) == 0u32) && !((v4 & 0x80000000u32) != 0u32)) } else { ((v13 == 0u32) && !v24) }
+    let v42 = ((was_constant_curve_points_room.to_u32() & 0x7fffffffu32) == 0u32) && !(was_constant_curve_points_room < 0i32)
+    let v43 = if v8 { (if v10 { v41 } else { v42 }) } else { v41 }
+    let v44 = !v19 && ((v18 & 0x7fffffffu32) == 0u32)
+    let v45 = v15 || (if v16 { (if v17 { v44 } else { ((v21 & 0x7fffffffu32) == 0u32) }) } else { v44 })
+    let v46 = if v5 { (if v6 { v43 } else { (v45 && (v15 || !v27)) }) } else { v42 }
+    let v47 = 4i32 < v30.to_i32()
+    let v48 = (((v35.wrapping_add((if ((v35 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v30)
+    let v49 = v48.to_i32() < v30.to_i32()
+    let v50 = if v49 { 0x7fffffffu32 } else { (v48 & 0x7fffffffu32) }
+    let v51 = (v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add(4u32)
+    let v52 = if v32 { (if v34 { (if v36 { v39 } else { v23 }) } else { v39 }) } else { (if v40 { 0u32 } else { (if v46 { (if v47 { v50 } else { (v51 & 0x7fffffffu32) }) } else { v50 }) }) }
+    let v53 = if v37 { ((v30 & 0x80000000u32) != 0u32) } else { (if v38 { ((v30 & 0x80000000u32) != 0u32) } else { v29 }) }
+    let v54 = if v36 { v53 } else { v29 }
+    let v55 = if v34 { v54 } else { v53 }
+    let v56 = !v49 && ((v48 & 0x80000000u32) != 0u32)
+    let v57 = if v47 { v56 } else { ((v51 & 0x80000000u32) != 0u32) }
+    let v58 = if v46 { v57 } else { v56 }
+    let v59 = !v40 && v58
+    let v60 = if v32 { v55 } else { v59 }
+    let v61 = if v31 { v60 } else { v29 }
+    let v62 = this_rot_rate_distribution.constant_curve_points_data == 0u64
+    let v63 = (v22 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(44u64)
+    let v64 = v63 == 0u64
+    let v65 = v62 || v64
+    let v66 = if v5 { v65 } else { v62 }
+    let v67 = ((v30 & 0x7fffffffu32) == 0u32) && !((v30 & 0x80000000u32) != 0u32)
+    let v68 = if v37 { v67 } else { (if v38 { v67 } else { v46 }) }
+    let v69 = if v36 { v68 } else { v46 }
+    let v70 = if v34 { v69 } else { v68 }
+    let v71 = !v49 && ((v48 & 0x7fffffffu32) == 0u32)
+    let v72 = if v47 { v71 } else { ((v51 & 0x7fffffffu32) == 0u32) }
+    let v73 = v40 || (if v46 { v72 } else { v71 })
+    let v74 = v40 || !v58
+    let v75 = if v32 { v70 } else { (v73 && v74) }
+    let v76 = if v6 { v43 } else { (v45 && (v15 || !(if v16 { (if v17 { ((v18 & 0x80000000u32) != 0u32) } else { ((v21 & 0x80000000u32) != 0u32) }) } else { ((v18 & 0x80000000u32) != 0u32) }))) }
+    let v77 = if v64 { 0u64 } else { this_rot_rate_distribution.constant_curve_points_data }
+    let v78 = if v5 { (if v62 { (if v76 { this_rot_rate_distribution.constant_curve_points_data } else { v77 }) } else { v77 }) } else { this_rot_rate_distribution.constant_curve_points_data }
+    let v79 = (v52 | ((if v60 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(44u64)
+    let v80 = if (v79 == 0u64) { 0u64 } else { this_rot_rate_distribution.constant_curve_points_data }
+    let v81 = if v31 { (if v66 { (if v75 { v78 } else { v80 }) } else { v80 }) } else { v78 }
+    let v82 = (was_constant_curve_points_count < 0i32) || (was_constant_curve_points_count == 0i32)
+    let v83 = v5 && (this_rot_rate_distribution.constant_curve_points_data != 0u64)
+    let v84 = v5 && v62
+    let v85 = v84 && !v76
+    let v86 = v84 && v76
+    let v87 = !v31 && !v5
+    let v88 = !v31 && v5
+    let v89 = v88 && (this_rot_rate_distribution.constant_curve_points_data != 0u64)
+    let v90 = v88 && v62
+    let v91 = v90 && !v76
+    let v92 = v90 && v76
+    let v93 = v31 && !v66
+    let v94 = v31 && v66
+    let v95 = v94 && !v75
+    let v96 = v94 && v75
+    let v97 = v96 && !v5
+    let v98 = v96 && v5
+    let v99 = v98 && (this_rot_rate_distribution.constant_curve_points_data != 0u64)
+    let v100 = v98 && v62
+    let v101 = v100 && !v76
+    let v102 = v100 && v76
+    let v103 = this.rot_rate_distribution.wrapping_add(56u64)
+    let v104 = if v11 { (v4.to_u8() & 0x7u8) } else { (if v12 { (v4.to_u8() & 0x7u8) } else { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) }) }
+    let v105 = if v19 { 7u8 } else { (v18.to_u8() & 0x7u8) }
+    let v106 = if v5 { (if v6 { (if v8 { (if v10 { v104 } else { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) }) } else { v104 }) } else { (if v15 { 0u8 } else { (if v16 { (if v17 { v105 } else { (v21.to_u8() & 0x7u8) }) } else { v105 }) }) }) } else { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) }
+    let v107 = if v11 { ((v4 >> 3u32) & 0xfffffffu32) } else { (if v12 { ((v4 >> 3u32) & 0xfffffffu32) } else { ((was_constant_curve_points_room.to_u32() >> 3u32) & 0xfffffffu32) }) }
+    let v108 = if v19 { 0xfffffffu32 } else { ((v18 >> 3u32) & 0xfffffffu32) }
+    let v109 = if v5 { (if v6 { (if v8 { (if v10 { v107 } else { ((was_constant_curve_points_room.to_u32() >> 3u32) & 0xfffffffu32) }) } else { v107 }) } else { (if v15 { 0u32 } else { (if v16 { (if v17 { v108 } else { ((v21 >> 3u32) & 0xfffffffu32) }) } else { v108 }) }) }) } else { ((was_constant_curve_points_room.to_u32() >> 3u32) & 0xfffffffu32) }
+    let v110 = if v34 { ((v35 & 0x80000000u32) != 0u32) } else { v29 }
+    let v111 = if v40 { v29 } else { (v46 && (!v47 && v29)) }
+    if this.rot_rate_distribution != 0u64 {
+        if this_rot_rate_distribution.class != 0u64 {
+            if v3 {
+                if !v82 {
+                    round1 = 0u64
+                    loop {
+                        let v112 = (this_rot_rate_distribution.constant_curve_points.get_cloned(round1) ?? FInterpCurvePoint_FVector {}).in_val < 0.0f32
+                        let v113 = round1.to_u32().wrapping_add(1u32)
+                        if !v112 || !(v113.to_i32() < was_constant_curve_points_count) { break }
+                        round1 = round1.wrapping_add(1u64)
+                    }
+                }
+                let v114 = (this_rot_rate_distribution.constant_curve_points.get_cloned(round1) ?? FInterpCurvePoint_FVector {}).in_val
+                let v115 = v114 < 0.0f32
+                let v116 = round1.to_u32().wrapping_add(1u32)
+                let v117 = if v82 { 0u32 } else { (if v115 { v116 } else { round1.to_u32() }) }
+                let v118 = v117.to_i32().to_i64().to_u64().wrapping_add(1u64)
+                let v119 = v118.wrapping_add(was_constant_curve_points_count.wrapping_sub(v117.to_i32()).to_i64().to_u64())
+                let v120 = !(v117.to_i32().to_i64().to_u64() < v118) && (v117.to_i32().to_i64().to_u64() < v119)
+                let v121 = v117.to_i32().to_i64().to_u64().wrapping_add(v117.to_i32().to_i64().to_u64().wrapping_sub(v118))
+                let v122 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).in_val
+                let v123 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).in_val
+                let v124 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v122 } else { v123 }) }) }) }) } else { 0.0f32 }
+                let v125 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).out_val_x
+                let v126 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_x
+                let v127 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v125 } else { v126 }) }) }) }) } else { 0.0f32 }
+                let v128 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).out_val_y
+                let v129 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_y
+                let v130 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v128 } else { v129 }) }) }) }) } else { 0.0f32 }
+                let v131 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).out_val_z
+                let v132 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_z
+                let v133 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v131 } else { v132 }) }) }) }) } else { 0.0f32 }
+                let v134 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+                let v135 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+                let v136 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v134 } else { v135 }) }) }) }) } else { 0.0f32 }
+                let v137 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+                let v138 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+                let v139 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v137 } else { v138 }) }) }) }) } else { 0.0f32 }
+                let v140 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+                let v141 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+                let v142 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v140 } else { v141 }) }) }) }) } else { 0.0f32 }
+                let v143 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+                let v144 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+                let v145 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v143 } else { v144 }) }) }) }) } else { 0.0f32 }
+                let v146 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+                let v147 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+                let v148 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v146 } else { v147 }) }) }) }) } else { 0.0f32 }
+                let v149 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+                let v150 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+                let v151 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v120 { v149 } else { v150 }) }) }) }) } else { 0.0f32 }
+                let v152 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v121) ?? FInterpCurvePoint_FVector {}).interp_mode
+                let v153 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v117.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).interp_mode
+                let v154 = if v5 { (if v83 { 0u8 } else { (if v85 { 0u8 } else { (if v86 { 0u8 } else { (if v120 { v152 } else { v153 }) }) }) }) } else { 0u8 }
+                let v155 = v78.wrapping_add(v117.to_i32().to_i64().to_u64().wrapping_mul(44u64))
+                if v5 {
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${v4.to_i32()}"},${"${was_constant_curve_points_room}"},${"${44u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v103)},${"${((if v6 { (if v8 { (v9.to_u8() & 0x7u8) } else { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) }) } else { (if v15 { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) } else { (if v16 { (if v17 { (if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { (was_constant_curve_points_room.to_u32().to_u8() & 0x7u8) }) } else { (if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() }) }) }).to_u32() | ((if v6 { (if v8 { (v9 >> 3u32) } else { (was_constant_curve_points_room.to_u32() >> 3u32) }) } else { (if v15 { (was_constant_curve_points_room.to_u32() >> 3u32) } else { (if v16 { (if v17 { 0u32 } else { (was_constant_curve_points_room.to_u32() >> 3u32) }) } else { 0u32 }) }) }) << 3u32)).to_i32()}"},${"${(v22 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${44u64}"})")
+                    if this_rot_rate_distribution.constant_curve_points_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this_rot_rate_distribution.constant_curve_points_data)},${"${v63}"},${"${0u32}"})")
+                    } else {
+                        if !v76 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this_rot_rate_distribution.constant_curve_points_data)},${"${v63}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">MSVCR120%21memmove(${heard.thing(v155.wrapping_add(44u64))},${heard.thing(v155)},${"${was_constant_curve_points_count.wrapping_sub(v117.to_i32()).to_i64().to_u64().wrapping_mul(44u64)}"})")
+                let mm_dst_1 = v118
+                let mm_src_1 = v117.to_i32().to_i64().to_u64()
+                let mm_n_1 = was_constant_curve_points_count.wrapping_sub(v117.to_i32()).to_i64().to_u64()
+                if mm_dst_1 <= mm_src_1 {
+                    let mm_i_1 = 0u64
+                    while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_rot_rate_distribution.constant_curve_points.len() && mm_dst_1 + mm_i_1 < this_rot_rate_distribution.constant_curve_points.len() {
+                        this_rot_rate_distribution.constant_curve_points[mm_dst_1 + mm_i_1] = this_rot_rate_distribution.constant_curve_points[mm_src_1 + mm_i_1].clone()
+                        mm_i_1 += 1u64
+                    }
+                } else {
+                    let mm_i_1 = mm_n_1
+                    while mm_i_1 > 0u64 {
+                        mm_i_1 -= 1u64
+                        if mm_src_1 + mm_i_1 < this_rot_rate_distribution.constant_curve_points.len() && mm_dst_1 + mm_i_1 < this_rot_rate_distribution.constant_curve_points.len() {
+                            this_rot_rate_distribution.constant_curve_points[mm_dst_1 + mm_i_1] = this_rot_rate_distribution.constant_curve_points[mm_src_1 + mm_i_1].clone()
+                        }
+                    }
+                }
+                if !v15 {
+                    round2 = 0u64
+                    loop {
+                        let v156 = (if (round2 == v117.to_i32().to_i64().to_u64()) { v124 } else { (this_rot_rate_distribution.constant_curve_points.get_cloned(round2) ?? FInterpCurvePoint_FVector {}).in_val }) < 1.0f32
+                        let v157 = round2.to_u32().wrapping_add(1u32)
+                        let v158 = !v156 || !(v157.to_i32() < v4.to_i32())
+                        if v158 { break }
+                        round2 = round2.wrapping_add(1u64)
+                    }
+                }
+                let v159 = (this_rot_rate_distribution.constant_curve_points.get_cloned(round2) ?? FInterpCurvePoint_FVector {}).in_val
+                let v160 = (if (round2 == v117.to_i32().to_i64().to_u64()) { v124 } else { v159 }) < 1.0f32
+                let v161 = round2.to_u32().wrapping_add(1u32)
+                let v162 = if v15 { 0u32 } else { (if v160 { v161 } else { round2.to_u32() }) }
+                let v163 = v162.to_i32().to_i64().to_u64().wrapping_add(1u64)
+                let v164 = v81.wrapping_add(v162.to_i32().to_i64().to_u64().wrapping_mul(44u64))
+                if v31 {
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${v30.to_i32()}"},${"${(v23 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${44u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v103)},${"${((if v32 { (if v34 { (v35.to_u8() & 0x7u8) } else { v106 }) } else { (if v40 { v106 } else { (if v46 { (if v47 { (if ((v35 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { v106 }) } else { (if ((v35 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() }) }) }).to_u32() | ((if v32 { (if v34 { ((v35 >> 3u32) & 0xfffffffu32) } else { v109 }) } else { (if v40 { v109 } else { (if v46 { (if v47 { 0u32 } else { v109 }) } else { 0u32 }) }) }) << 3u32) | ((if (if v32 { v110 } else { v111 }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${(v52 | ((if v60 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${44u64}"})")
+                    if !v66 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v78)},${"${v79}"},${"${0u32}"})")
+                    } else {
+                        if !v75 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v78)},${"${v79}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].arrive_tangent_x = v136 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].arrive_tangent_y = v139 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].out_val_x = v127 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].out_val_y = v130 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].leave_tangent_x = v142 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].leave_tangent_y = v145 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].in_val = v124 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].out_val_z = v133 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].arrive_tangent_z = v148 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].leave_tangent_z = v151 }
+                while this_rot_rate_distribution.constant_curve_points.len() <= v117.to_i32().to_i64().to_u64() && v117.to_i32().to_i64().to_u64() < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+                if v117.to_i32().to_i64().to_u64() < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[v117.to_i32().to_i64().to_u64()].interp_mode = v154 }
+                heard.call(">MSVCR120%21memmove(${heard.thing(v164.wrapping_add(44u64))},${heard.thing(v164)},${"${v4.to_i32().wrapping_sub(v162.to_i32()).to_i64().to_u64().wrapping_mul(44u64)}"})")
+                let mm_dst_2 = v163
+                let mm_src_2 = v162.to_i32().to_i64().to_u64()
+                let mm_n_2 = v4.to_i32().wrapping_sub(v162.to_i32()).to_i64().to_u64()
+                if mm_dst_2 <= mm_src_2 {
+                    let mm_i_2 = 0u64
+                    while mm_i_2 < mm_n_2 && mm_src_2 + mm_i_2 < this_rot_rate_distribution.constant_curve_points.len() && mm_dst_2 + mm_i_2 < this_rot_rate_distribution.constant_curve_points.len() {
+                        this_rot_rate_distribution.constant_curve_points[mm_dst_2 + mm_i_2] = this_rot_rate_distribution.constant_curve_points[mm_src_2 + mm_i_2].clone()
+                        mm_i_2 += 1u64
+                    }
+                } else {
+                    let mm_i_2 = mm_n_2
+                    while mm_i_2 > 0u64 {
+                        mm_i_2 -= 1u64
+                        if mm_src_2 + mm_i_2 < this_rot_rate_distribution.constant_curve_points.len() && mm_dst_2 + mm_i_2 < this_rot_rate_distribution.constant_curve_points.len() {
+                            this_rot_rate_distribution.constant_curve_points[mm_dst_2 + mm_i_2] = this_rot_rate_distribution.constant_curve_points[mm_src_2 + mm_i_2].clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v165 = (this_rot_rate_distribution.constant_curve_points.get_cloned(round1) ?? FInterpCurvePoint_FVector {}).in_val
+    let v166 = v165 < 0.0f32
+    let v167 = round1.to_u32().wrapping_add(1u32)
+    let v168 = if v82 { 0u32 } else { (if v166 { v167 } else { round1.to_u32() }) }
+    let v169 = v168.to_i32().to_i64().to_u64().wrapping_add(1u64)
+    let v170 = v169.wrapping_add(was_constant_curve_points_count.wrapping_sub(v168.to_i32()).to_i64().to_u64())
+    let v171 = !(v168.to_i32().to_i64().to_u64() < v169) && (v168.to_i32().to_i64().to_u64() < v170)
+    let v172 = v168.to_i32().to_i64().to_u64().wrapping_add(v168.to_i32().to_i64().to_u64().wrapping_sub(v169))
+    let v173 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).in_val
+    let v174 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).in_val
+    let v175 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v173 } else { v174 }) }) }) }) } else { 0.0f32 }
+    let v176 = (this_rot_rate_distribution.constant_curve_points.get_cloned(round2) ?? FInterpCurvePoint_FVector {}).in_val
+    let v177 = (if (round2 == v168.to_i32().to_i64().to_u64()) { v175 } else { v176 }) < 1.0f32
+    let v178 = round2.to_u32().wrapping_add(1u32)
+    let v179 = if v15 { 0u32 } else { (if v177 { v178 } else { round2.to_u32() }) }
+    let v180 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v181 = v179.to_i32().to_i64().to_u64().wrapping_add(1u64)
+    let v182 = !(v179.to_i32().to_i64().to_u64() < v181) && (v179.to_i32().to_i64().to_u64() < v181.wrapping_add(v4.to_i32().wrapping_sub(v179.to_i32()).to_i64().to_u64()))
+    let v183 = v179.to_i32().to_i64().to_u64().wrapping_add(v179.to_i32().to_i64().to_u64().wrapping_sub(v181))
+    let v184 = v168.to_i32().to_i64().to_u64() == v183
+    let v185 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v186 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v187 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v185 } else { v186 }) }) }) }) } else { 0.0f32 }
+    let v188 = !(v183 < v169) && (v183 < v170)
+    let v189 = v168.to_i32().to_i64().to_u64().wrapping_add(v183.wrapping_sub(v169))
+    let v190 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v191 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v192 = v168.to_i32().to_i64().to_u64() == v179.to_i32().to_i64().to_u64()
+    let v193 = !(v179.to_i32().to_i64().to_u64() < v169) && (v179.to_i32().to_i64().to_u64() < v170)
+    let v194 = v168.to_i32().to_i64().to_u64().wrapping_add(v179.to_i32().to_i64().to_u64().wrapping_sub(v169))
+    let v195 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).out_val_x
+    let v196 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v197 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v198 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v199 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v197 } else { v198 }) }) }) }) } else { 0.0f32 }
+    let v200 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v201 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v202 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).out_val_y
+    let v203 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).in_val
+    let v204 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).in_val
+    let v205 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).in_val
+    let v206 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).in_val
+    let v207 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v208 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v209 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v210 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v208 } else { v209 }) }) }) }) } else { 0.0f32 }
+    let v211 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v212 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v213 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).out_val_z
+    let v214 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v215 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v216 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v217 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v215 } else { v216 }) }) }) }) } else { 0.0f32 }
+    let v218 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v219 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v220 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).arrive_tangent_x
+    let v221 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v222 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v223 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v224 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v222 } else { v223 }) }) }) }) } else { 0.0f32 }
+    let v225 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v226 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v227 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).arrive_tangent_y
+    let v228 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v229 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v230 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v231 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v229 } else { v230 }) }) }) }) } else { 0.0f32 }
+    let v232 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v233 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v234 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).leave_tangent_x
+    let v235 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v236 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v237 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v238 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v236 } else { v237 }) }) }) }) } else { 0.0f32 }
+    let v239 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v240 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v241 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).leave_tangent_y
+    let v242 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v243 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v244 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v245 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v243 } else { v244 }) }) }) }) } else { 0.0f32 }
+    let v246 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v247 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v248 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).arrive_tangent_z
+    let v249 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v250 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v251 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v252 = if v5 { (if v83 { 0.0f32 } else { (if v85 { 0.0f32 } else { (if v86 { 0.0f32 } else { (if v171 { v250 } else { v251 }) }) }) }) } else { 0.0f32 }
+    let v253 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v254 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v255 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).leave_tangent_z
+    let v256 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v179.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let v257 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v172) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let v258 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v168.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let v259 = if v5 { (if v83 { 0u8 } else { (if v85 { 0u8 } else { (if v86 { 0u8 } else { (if v171 { v257 } else { v258 }) }) }) }) } else { 0u8 }
+    let v260 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v189) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let v261 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v183) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let v262 = (this_rot_rate_distribution.constant_curve_points.get_cloned(v194) ?? FInterpCurvePoint_FVector {}).interp_mode
+    let which1 = v179.to_i32().to_i64().to_u64()
+    let left1 = if v1 { v180 } else { (if v2 { v180 } else { (if v3 { (if v87 { 1.0f32 } else { (if v89 { 1.0f32 } else { (if v91 { 1.0f32 } else { (if v92 { 1.0f32 } else { (if v93 { 1.0f32 } else { (if v95 { 1.0f32 } else { (if v97 { 1.0f32 } else { (if v99 { 1.0f32 } else { (if v101 { 1.0f32 } else { (if v102 { 1.0f32 } else { (if v182 { (if v184 { v187 } else { (if v188 { v190 } else { v191 }) }) } else { (if v192 { v187 } else { (if v193 { v195 } else { v180 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v180 }) }) }
+    let which2 = v179.to_i32().to_i64().to_u64()
+    let left2 = if v1 { v196 } else { (if v2 { v196 } else { (if v3 { (if v87 { 1.0f32 } else { (if v89 { 1.0f32 } else { (if v91 { 1.0f32 } else { (if v92 { 1.0f32 } else { (if v93 { 1.0f32 } else { (if v95 { 1.0f32 } else { (if v97 { 1.0f32 } else { (if v99 { 1.0f32 } else { (if v101 { 1.0f32 } else { (if v102 { 1.0f32 } else { (if v182 { (if v184 { v199 } else { (if v188 { v200 } else { v201 }) }) } else { (if v192 { v199 } else { (if v193 { v202 } else { v196 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v196 }) }) }
+    let which3 = v179.to_i32().to_i64().to_u64()
+    let left3 = if v1 { v203 } else { (if v2 { v203 } else { (if v3 { (if v87 { 1.0f32 } else { (if v89 { 1.0f32 } else { (if v91 { 1.0f32 } else { (if v92 { 1.0f32 } else { (if v93 { 1.0f32 } else { (if v95 { 1.0f32 } else { (if v97 { 1.0f32 } else { (if v99 { 1.0f32 } else { (if v101 { 1.0f32 } else { (if v102 { 1.0f32 } else { (if v182 { (if v184 { v175 } else { (if v188 { v204 } else { v205 }) }) } else { (if v192 { v175 } else { (if v193 { v206 } else { v203 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v203 }) }) }
+    let which4 = v179.to_i32().to_i64().to_u64()
+    let left4 = if v1 { v207 } else { (if v2 { v207 } else { (if v3 { (if v87 { 1.0f32 } else { (if v89 { 1.0f32 } else { (if v91 { 1.0f32 } else { (if v92 { 1.0f32 } else { (if v93 { 1.0f32 } else { (if v95 { 1.0f32 } else { (if v97 { 1.0f32 } else { (if v99 { 1.0f32 } else { (if v101 { 1.0f32 } else { (if v102 { 1.0f32 } else { (if v182 { (if v184 { v210 } else { (if v188 { v211 } else { v212 }) }) } else { (if v192 { v210 } else { (if v193 { v213 } else { v207 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v207 }) }) }
+    let which5 = v179.to_i32().to_i64().to_u64()
+    let left5 = if v1 { v214 } else { (if v2 { v214 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v217 } else { (if v188 { v218 } else { v219 }) }) } else { (if v192 { v217 } else { (if v193 { v220 } else { v214 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v214 }) }) }
+    let which6 = v179.to_i32().to_i64().to_u64()
+    let left6 = if v1 { v221 } else { (if v2 { v221 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v224 } else { (if v188 { v225 } else { v226 }) }) } else { (if v192 { v224 } else { (if v193 { v227 } else { v221 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v221 }) }) }
+    let which7 = v179.to_i32().to_i64().to_u64()
+    let left7 = if v1 { v228 } else { (if v2 { v228 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v231 } else { (if v188 { v232 } else { v233 }) }) } else { (if v192 { v231 } else { (if v193 { v234 } else { v228 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v228 }) }) }
+    let which8 = v179.to_i32().to_i64().to_u64()
+    let left8 = if v1 { v235 } else { (if v2 { v235 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v238 } else { (if v188 { v239 } else { v240 }) }) } else { (if v192 { v238 } else { (if v193 { v241 } else { v235 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v235 }) }) }
+    let which9 = v179.to_i32().to_i64().to_u64()
+    let left9 = if v1 { v242 } else { (if v2 { v242 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v245 } else { (if v188 { v246 } else { v247 }) }) } else { (if v192 { v245 } else { (if v193 { v248 } else { v242 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v242 }) }) }
+    let which10 = v179.to_i32().to_i64().to_u64()
+    let left10 = if v1 { v249 } else { (if v2 { v249 } else { (if v3 { (if v87 { 0.0f32 } else { (if v89 { 0.0f32 } else { (if v91 { 0.0f32 } else { (if v92 { 0.0f32 } else { (if v93 { 0.0f32 } else { (if v95 { 0.0f32 } else { (if v97 { 0.0f32 } else { (if v99 { 0.0f32 } else { (if v101 { 0.0f32 } else { (if v102 { 0.0f32 } else { (if v182 { (if v184 { v252 } else { (if v188 { v253 } else { v254 }) }) } else { (if v192 { v252 } else { (if v193 { v255 } else { v249 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v249 }) }) }
+    let which11 = v179.to_i32().to_i64().to_u64()
+    let left11 = if v1 { v256 } else { (if v2 { v256 } else { (if v3 { (if v87 { 0u8 } else { (if v89 { 0u8 } else { (if v91 { 0u8 } else { (if v92 { 0u8 } else { (if v93 { 0u8 } else { (if v95 { 0u8 } else { (if v97 { 0u8 } else { (if v99 { 0u8 } else { (if v101 { 0u8 } else { (if v102 { 0u8 } else { (if v182 { (if v184 { v259 } else { (if v188 { v260 } else { v261 }) }) } else { (if v192 { v259 } else { (if v193 { v262 } else { v256 }) }) }) }) }) }) }) }) }) }) }) }) }) } else { v256 }) }) }
+    this_rot_rate_distribution.constant_curve_points_room = ((if v1 { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) } else { (if v2 { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) } else { (if v3 { (if v31 { v52 } else { v23 }) } else { (was_constant_curve_points_room.to_u32() & 0x7fffffffu32) }) }) }) | ((if (if v1 { (was_constant_curve_points_room < 0i32) } else { (if v2 { (was_constant_curve_points_room < 0i32) } else { (if v3 { v61 } else { (was_constant_curve_points_room < 0i32) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if this.rot_rate_distribution != 0u64 {
+        if this_rot_rate_distribution.class != 0u64 {
+            this_rot_rate_distribution.b_is_dirty = (v3 || this_rot_rate_distribution.b_is_dirty)
+            if v3 {
+                this_rot_rate_distribution.constant_curve_points_count = v30.to_i32()
+                if v31 {
+                    if v66 {
+                        if v75 {
+                            if v5 {
+                                if v62 {
+                                    if !v76 {
+                                        if v64 {
+                                            this_rot_rate_distribution.constant_curve_points_data = 0u64
+                                        }
+                                    }
+                                } else {
+                                    if v64 {
+                                        this_rot_rate_distribution.constant_curve_points_data = 0u64
+                                    }
+                                }
+                            }
+                        } else {
+                            if v79 == 0u64 {
+                                this_rot_rate_distribution.constant_curve_points_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v79 == 0u64 {
+                            this_rot_rate_distribution.constant_curve_points_data = 0u64
+                        }
+                    }
+                } else {
+                    if v5 {
+                        if v62 {
+                            if !v76 {
+                                if v64 {
+                                    this_rot_rate_distribution.constant_curve_points_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v64 {
+                                this_rot_rate_distribution.constant_curve_points_data = 0u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which1 && which1 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which1 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which1].out_val_x = left1 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which2 && which2 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which2 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which2].out_val_y = left2 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which3 && which3 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which3 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which3].in_val = left3 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which4 && which4 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which4 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which4].out_val_z = left4 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which5 && which5 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which5 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which5].arrive_tangent_x = left5 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which6 && which6 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which6 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which6].arrive_tangent_y = left6 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which7 && which7 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which7 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which7].leave_tangent_x = left7 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which8 && which8 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which8 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which8].leave_tangent_y = left8 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which9 && which9 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which9 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which9].arrive_tangent_z = left9 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which10 && which10 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which10 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which10].leave_tangent_z = left10 }
+    while this_rot_rate_distribution.constant_curve_points.len() <= which11 && which11 < 65536u64 { this_rot_rate_distribution.constant_curve_points.push(FInterpCurvePoint_FVector {}) }
+    if which11 < this_rot_rate_distribution.constant_curve_points.len() { this_rot_rate_distribution.constant_curve_points[which11].interp_mode = left11 }
 }
 
 /// @derived ShooterGame.exe UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance
@@ -10847,7 +11320,7 @@ pub fn UParticleModuleVectorFieldRotationRate.compile_module(this: UParticleModu
 
 /// @derived ShooterGame.exe UParticleSystem::ComputeCanTickInAnyThread
 /// Holds where a `UParticleModule` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UParticleSystem.compute_can_tick_in_any_thread(mut this: UParticleSystem, this_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) {
+pub fn UParticleSystem.compute_can_tick_in_any_thread(mut this: UParticleSystem, every_u_particle_lod_level: Map<u64, UParticleLODLevel>, this_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) {
     let round1: u64 = 0
     let round2: u64 = 0
     let round3: u64 = 0
@@ -10861,62 +11334,63 @@ pub fn UParticleSystem.compute_can_tick_in_any_thread(mut this: UParticleSystem,
                     if 0i32 < v2 {
                         round2 = 0u64
                         loop {
-                            let v3 = ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) == 0u64
-                            let v4 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules_count
+                            let v3 = ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels_, round2)
+                            let v4 = v3 == 0u64
+                            let v5 = (every_u_particle_lod_level.lookup(v3) ?? UParticleLODLevel {}).modules_count
                             if !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) {
-                                if ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) != 0u64 {
-                                    if 0i32 < v4 {
+                                if v3 != 0u64 {
+                                    if 0i32 < v5 {
                                         round3 = 0u64
                                         loop {
-                                            let v5 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules___, round3)
-                                            let v6 = v5 == 0u64
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v4) {
-                                                if v5 != 0u64 {
-                                                    if v6 {
+                                            let v6 = ark_row_u64((every_u_particle_lod_level.lookup(v3) ?? UParticleLODLevel {}).modules__, round3)
+                                            let v7 = v6 == 0u64
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v5) {
+                                                if v6 != 0u64 {
+                                                    if v7 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v5)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v6)})")
                                                     }
                                                 }
                                             } else {
-                                                if v5 != 0u64 {
-                                                    if v6 {
+                                                if v6 != 0u64 {
+                                                    if v7 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v5)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v6)})")
                                                     }
                                                 }
                                             }
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v4) { break }
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v5) { break }
                                             round3 = round3.wrapping_add(1u64)
                                         }
                                     }
                                 }
                             } else {
-                                if ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) != 0u64 {
-                                    if 0i32 < v4 {
+                                if v3 != 0u64 {
+                                    if 0i32 < v5 {
                                         round3 = 0u64
                                         loop {
-                                            let v7 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules___, round3)
-                                            let v8 = v7 == 0u64
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v4) {
-                                                if v7 != 0u64 {
-                                                    if v8 {
+                                            let v8 = ark_row_u64((every_u_particle_lod_level.lookup(v3) ?? UParticleLODLevel {}).modules__, round3)
+                                            let v9 = v8 == 0u64
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v5) {
+                                                if v8 != 0u64 {
+                                                    if v9 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v7)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v8)})")
                                                     }
                                                 }
                                             } else {
-                                                if v7 != 0u64 {
-                                                    if v8 {
+                                                if v8 != 0u64 {
+                                                    if v9 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v7)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v8)})")
                                                     }
                                                 }
                                             }
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v4) { break }
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v5) { break }
                                             round3 = round3.wrapping_add(1u64)
                                         }
                                     }
@@ -10932,62 +11406,63 @@ pub fn UParticleSystem.compute_can_tick_in_any_thread(mut this: UParticleSystem,
                     if 0i32 < v2 {
                         round2 = 0u64
                         loop {
-                            let v9 = ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) == 0u64
-                            let v10 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules_count
+                            let v10 = ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels_, round2)
+                            let v11 = v10 == 0u64
+                            let v12 = (every_u_particle_lod_level.lookup(v10) ?? UParticleLODLevel {}).modules_count
                             if !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) {
-                                if ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) != 0u64 {
-                                    if 0i32 < v10 {
+                                if v10 != 0u64 {
+                                    if 0i32 < v12 {
                                         round3 = 0u64
                                         loop {
-                                            let v11 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules___, round3)
-                                            let v12 = v11 == 0u64
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v10) {
-                                                if v11 != 0u64 {
-                                                    if v12 {
+                                            let v13 = ark_row_u64((every_u_particle_lod_level.lookup(v10) ?? UParticleLODLevel {}).modules__, round3)
+                                            let v14 = v13 == 0u64
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) {
+                                                if v13 != 0u64 {
+                                                    if v14 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v11)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
                                                     }
                                                 }
                                             } else {
-                                                if v11 != 0u64 {
-                                                    if v12 {
+                                                if v13 != 0u64 {
+                                                    if v14 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v11)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
                                                     }
                                                 }
                                             }
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v10) { break }
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) { break }
                                             round3 = round3.wrapping_add(1u64)
                                         }
                                     }
                                 }
                             } else {
-                                if ark_row_u64(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels__, round2) != 0u64 {
-                                    if 0i32 < v10 {
+                                if v10 != 0u64 {
+                                    if 0i32 < v12 {
                                         round3 = 0u64
                                         loop {
-                                            let v13 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_emitters_each_at, round1).lod_levels___, round2).modules___, round3)
-                                            let v14 = v13 == 0u64
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v10) {
-                                                if v13 != 0u64 {
-                                                    if v14 {
+                                            let v15 = ark_row_u64((every_u_particle_lod_level.lookup(v10) ?? UParticleLODLevel {}).modules__, round3)
+                                            let v16 = v15 == 0u64
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) {
+                                                if v15 != 0u64 {
+                                                    if v16 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
                                                     }
                                                 }
                                             } else {
-                                                if v13 != 0u64 {
-                                                    if v14 {
+                                                if v15 != 0u64 {
+                                                    if v16 {
                                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                     } else {
-                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
+                                                        heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
                                                     }
                                                 }
                                             }
-                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v10) { break }
+                                            if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) { break }
                                             round3 = round3.wrapping_add(1u64)
                                         }
                                     }
@@ -11445,7 +11920,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
 
 /// @derived ShooterGame.exe UParticleSystemComponent::ComputeCanTickInAnyThread
 /// Holds where a `UParticleModule` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UParticleSystemComponent.compute_can_tick_in_any_thread(mut this: UParticleSystemComponent, mut this_template: UParticleSystem, this_template_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) {
+pub fn UParticleSystemComponent.compute_can_tick_in_any_thread(mut this: UParticleSystemComponent, every_u_particle_lod_level: Map<u64, UParticleLODLevel>, mut this_template: UParticleSystem, this_template_emitters_each_at: Vec<UParticleEmitter>, mut heard: Heard) {
     let was_b_is_elligible_for_async_tick = this_template.b_is_elligible_for_async_tick
     let was_b_is_elligible_for_async_tick_computed = this_template.b_is_elligible_for_async_tick_computed
     let round1: u64 = 0
@@ -11466,62 +11941,63 @@ pub fn UParticleSystemComponent.compute_can_tick_in_any_thread(mut this: UPartic
                             if 0i32 < v4 {
                                 round2 = 0u64
                                 loop {
-                                    let v5 = ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) == 0u64
-                                    let v6 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules_count
+                                    let v5 = ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels__, round2)
+                                    let v6 = v5 == 0u64
+                                    let v7 = (every_u_particle_lod_level.lookup(v5) ?? UParticleLODLevel {}).modules_count
                                     if !(round2.to_u32().to_i32().wrapping_add(1i32) < v4) {
-                                        if ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) != 0u64 {
-                                            if 0i32 < v6 {
+                                        if v5 != 0u64 {
+                                            if 0i32 < v7 {
                                                 round3 = 0u64
                                                 loop {
-                                                    let v7 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules____, round3)
-                                                    let v8 = v7 == 0u64
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v6) {
-                                                        if v7 != 0u64 {
-                                                            if v8 {
+                                                    let v8 = ark_row_u64((every_u_particle_lod_level.lookup(v5) ?? UParticleLODLevel {}).modules__, round3)
+                                                    let v9 = v8 == 0u64
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v7) {
+                                                        if v8 != 0u64 {
+                                                            if v9 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v7)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v8)})")
                                                             }
                                                         }
                                                     } else {
-                                                        if v7 != 0u64 {
-                                                            if v8 {
+                                                        if v8 != 0u64 {
+                                                            if v9 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v7)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v8)})")
                                                             }
                                                         }
                                                     }
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v6) { break }
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v7) { break }
                                                     round3 = round3.wrapping_add(1u64)
                                                 }
                                             }
                                         }
                                     } else {
-                                        if ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) != 0u64 {
-                                            if 0i32 < v6 {
+                                        if v5 != 0u64 {
+                                            if 0i32 < v7 {
                                                 round3 = 0u64
                                                 loop {
-                                                    let v9 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules____, round3)
-                                                    let v10 = v9 == 0u64
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v6) {
-                                                        if v9 != 0u64 {
-                                                            if v10 {
+                                                    let v10 = ark_row_u64((every_u_particle_lod_level.lookup(v5) ?? UParticleLODLevel {}).modules__, round3)
+                                                    let v11 = v10 == 0u64
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v7) {
+                                                        if v10 != 0u64 {
+                                                            if v11 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v9)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v10)})")
                                                             }
                                                         }
                                                     } else {
-                                                        if v9 != 0u64 {
-                                                            if v10 {
+                                                        if v10 != 0u64 {
+                                                            if v11 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v9)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v10)})")
                                                             }
                                                         }
                                                     }
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v6) { break }
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v7) { break }
                                                     round3 = round3.wrapping_add(1u64)
                                                 }
                                             }
@@ -11537,62 +12013,63 @@ pub fn UParticleSystemComponent.compute_can_tick_in_any_thread(mut this: UPartic
                             if 0i32 < v4 {
                                 round2 = 0u64
                                 loop {
-                                    let v11 = ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) == 0u64
-                                    let v12 = ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules_count
+                                    let v12 = ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels__, round2)
+                                    let v13 = v12 == 0u64
+                                    let v14 = (every_u_particle_lod_level.lookup(v12) ?? UParticleLODLevel {}).modules_count
                                     if !(round2.to_u32().to_i32().wrapping_add(1i32) < v4) {
-                                        if ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) != 0u64 {
-                                            if 0i32 < v12 {
+                                        if v12 != 0u64 {
+                                            if 0i32 < v14 {
                                                 round3 = 0u64
                                                 loop {
-                                                    let v13 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules____, round3)
-                                                    let v14 = v13 == 0u64
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) {
-                                                        if v13 != 0u64 {
-                                                            if v14 {
+                                                    let v15 = ark_row_u64((every_u_particle_lod_level.lookup(v12) ?? UParticleLODLevel {}).modules__, round3)
+                                                    let v16 = v15 == 0u64
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v14) {
+                                                        if v15 != 0u64 {
+                                                            if v16 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
                                                             }
                                                         }
                                                     } else {
-                                                        if v13 != 0u64 {
-                                                            if v14 {
+                                                        if v15 != 0u64 {
+                                                            if v16 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v13)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
                                                             }
                                                         }
                                                     }
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) { break }
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v14) { break }
                                                     round3 = round3.wrapping_add(1u64)
                                                 }
                                             }
                                         }
                                     } else {
-                                        if ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels____, round2) != 0u64 {
-                                            if 0i32 < v12 {
+                                        if v12 != 0u64 {
+                                            if 0i32 < v14 {
                                                 round3 = 0u64
                                                 loop {
-                                                    let v15 = ark_row_u64(ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, round1).lod_levels_____, round2).modules____, round3)
-                                                    let v16 = v15 == 0u64
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) {
-                                                        if v15 != 0u64 {
-                                                            if v16 {
+                                                    let v17 = ark_row_u64((every_u_particle_lod_level.lookup(v12) ?? UParticleLODLevel {}).modules__, round3)
+                                                    let v18 = v17 == 0u64
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v14) {
+                                                        if v17 != 0u64 {
+                                                            if v18 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v17)})")
                                                             }
                                                         }
                                                     } else {
-                                                        if v15 != 0u64 {
-                                                            if v16 {
+                                                        if v17 != 0u64 {
+                                                            if v18 {
                                                                 heard.call(">folded%5bFSocket::Recv/+2149%5d()")
                                                             } else {
-                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v15)})")
+                                                                heard.call(">UParticleModule::CanTickInAnyThread(${heard.thing(v17)})")
                                                             }
                                                         }
                                                     }
-                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v12) { break }
+                                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v14) { break }
                                                     round3 = round3.wrapping_add(1u64)
                                                 }
                                             }
@@ -11864,10 +12341,12 @@ pub fn UParticleSystemComponent.get_lod_level(this: UParticleSystemComponent) ->
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetMaterial
-pub fn UParticleSystemComponent.get_material(this: UParticleSystemComponent, arg0: i32, this_template: UParticleSystem, this_template_emitters_each_at: Vec<UParticleEmitter>) -> u64 {
-    let v1 = if (this.template == 0u64) { 0u64 } else { (if (arg0 < 0i32) { 0u64 } else { (if (arg0 < this_template.emitters_count) { (if (ark_row_u64(this_template.emitters__, arg0.to_i64().to_u64()) == 0u64) { 0u64 } else { (if (0i32 < ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels_count) { (if (ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels____, 0u64) == 0u64) { 0u64 } else { (if (ark_row_UParticleLODLevel(ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels_____, 0u64).required_module == 0u64) { 0u64 } else { ark_row_UParticleModuleRequired(ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels_required_module, 0u64).material }) }) } else { 0u64 }) }) } else { 0u64 }) }) }
-    let v2 = ark_row_u64(this.emitter_materials_, arg0.to_i64().to_u64())
-    (if (arg0 < 0i32) { v1 } else { (if (arg0 < this.emitter_materials_count) { (if (v2 == 0u64) { v1 } else { v2 }) } else { v1 }) })
+pub fn UParticleSystemComponent.get_material(this: UParticleSystemComponent, arg0: i32, every_u_particle_lod_level: Map<u64, UParticleLODLevel>, every_u_particle_module_required: Map<u64, UParticleModuleRequired>, this_template: UParticleSystem, this_template_emitters_each_at: Vec<UParticleEmitter>) -> u64 {
+    let v1 = ark_row_u64(ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels__, 0u64)
+    let v2 = (every_u_particle_lod_level.lookup(v1) ?? UParticleLODLevel {}).required_module
+    let v3 = if (this.template == 0u64) { 0u64 } else { (if (arg0 < 0i32) { 0u64 } else { (if (arg0 < this_template.emitters_count) { (if (ark_row_u64(this_template.emitters__, arg0.to_i64().to_u64()) == 0u64) { 0u64 } else { (if (0i32 < ark_row_UParticleEmitter(this_template_emitters_each_at, arg0.to_i64().to_u64()).lod_levels_count) { (if (v1 == 0u64) { 0u64 } else { (if (v2 == 0u64) { 0u64 } else { (every_u_particle_module_required.lookup(v2) ?? UParticleModuleRequired {}).material }) }) } else { 0u64 }) }) } else { 0u64 }) }) }
+    let v4 = ark_row_u64(this.emitter_materials_, arg0.to_i64().to_u64())
+    (if (arg0 < 0i32) { v3 } else { (if (arg0 < this.emitter_materials_count) { (if (v4 == 0u64) { v3 } else { v4 }) } else { v3 }) })
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetMaterialParameter
@@ -11938,7 +12417,7 @@ pub fn UParticleSystemComponent.get_named_material(this: UParticleSystemComponen
     if !v1 {
         round1 = 0u64
         loop {
-            let v2 = (this_template.named_material_slots_.get_cloned(round1) ?? FNamedEmitterMaterial {}).name
+            let v2 = ark_row_FNamedEmitterMaterial(this_template.named_material_slots_, round1).name
             let v3 = arg0.to_u32() == v2.to_u32()
             let v4 = (arg0 >> 32u64).to_u32() == (v2 >> 32u64).to_u32()
             way1 = if if v3 { (((arg0 >> 32u64).to_u32() != (v2 >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this_template.named_material_slots_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this_template.named_material_slots_count) } { 1u8 } else if v3 && v4 { 2u8 } else { 0u8 }
@@ -11948,8 +12427,8 @@ pub fn UParticleSystemComponent.get_named_material(this: UParticleSystemComponen
     }
     let v5 = way1 == 1u8
     let v6 = if v1 { 0xffffffffu32 } else { (if v5 { 0xffffffffu32 } else { round1.to_u32() }) }
-    let v7 = (this_template.named_material_slots_.get_cloned(v6.to_i32().to_i64().to_u64()) ?? FNamedEmitterMaterial {}).material
-    let v8 = this.emitter_materials_.get_cloned(v6.to_i32().to_i64().to_u64()) ?? 0u64
+    let v7 = ark_row_FNamedEmitterMaterial(this_template.named_material_slots_, v6.to_i32().to_i64().to_u64()).material
+    let v8 = ark_row_u64(this.emitter_materials_, v6.to_i32().to_i64().to_u64())
     (if (v1 || (v5 || (round1.to_u32() == 0xffffffffu32))) { 0u64 } else { (if (v1 || (v5 || ((round1 & 0x80000000u64) != 0u64))) { v7 } else { (if (v6.to_i32() < this.emitter_materials_count) { (if (v8 == 0u64) { v8 } else { v7 }) } else { v7 }) }) })
 }
 
@@ -12643,7 +13122,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                                 loop {
                                     let v44 = ark_row_FNamedNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round2.to_u32().to_i32().to_i64().to_u64()).active_net_drivers, round3).net_driver
                                     let v45 = v44 == 0u64
-                                    let v46 = ark_row_UNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round2.to_u32().to_i32().to_i64().to_u64()).active_net_drivers_net_driver, round3).net_driver_name
+                                    let v46 = (every_u_net_driver.lookup(v44) ?? UNetDriver {}).net_driver_name
                                     let v47 = v46.to_u32() == v33.to_u32()
                                     let v48 = (v46 >> 32u64).to_u32() == (v33 >> 32u64).to_u32()
                                     let v49 = if v47 { (((v46 >> 32u64).to_u32() != (v33 >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < v42)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < v42) }
@@ -12672,7 +13151,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                                     loop {
                                         let v54 = ark_row_FNamedNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round4.to_u32().to_i32().to_i64().to_u64()).active_net_drivers, round5).net_driver
                                         let v55 = v54 == 0u64
-                                        let v56 = ark_row_UNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round4.to_u32().to_i32().to_i64().to_u64()).active_net_drivers_net_driver, round5).net_driver_name
+                                        let v56 = (every_u_net_driver.lookup(v54) ?? UNetDriver {}).net_driver_name
                                         let v57 = v56.to_u32() == v33.to_u32()
                                         let v58 = (v56 >> 32u64).to_u32() == (v33 >> 32u64).to_u32()
                                         let v59 = if v57 { (((v56 >> 32u64).to_u32() != (v33 >> 32u64).to_u32()) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v52)) } else { !(round5.to_u32().to_i32().wrapping_add(1i32) < v52) }
@@ -12709,7 +13188,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                     let v79 = ark_row_FNamedNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round2.to_u32().to_i32().to_i64().to_u64()).active_net_drivers, round3).net_driver
                     let v80 = v79 == 0u64
                     let v81 = if v34 { (if v36 { (v37 == 0u64) } else { (v74 || (v75 || v77)) }) } else { (v72 || (v78 || v80)) }
-                    let v82 = if v34 { ((if v36 { (every_u_net_driver.lookup(v37) ?? UNetDriver {}).server_connection } else { ark_row_UNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round4.to_u32().to_i32().to_i64().to_u64()).active_net_drivers_net_driver, round5).server_connection }) == 0u64) } else { (ark_row_UNetDriver(ark_row_FWorldContext(program_g_engine_world_list_array_each_at, round2.to_u32().to_i32().to_i64().to_u64()).active_net_drivers_net_driver, round3).server_connection == 0u64) }
+                    let v82 = if v34 { ((if v36 { (every_u_net_driver.lookup(v37) ?? UNetDriver {}).server_connection } else { (every_u_net_driver.lookup(v76) ?? UNetDriver {}).server_connection }) == 0u64) } else { ((every_u_net_driver.lookup(v79) ?? UNetDriver {}).server_connection == 0u64) }
                     if v32 || (v81 || (!v82 || program.g_is_client)) {
                         if v38 != 0u64 {
                             heard.call(">UPlayer::IsLocalPlayer(${heard.thing(v38)})")
@@ -12942,7 +13421,7 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v57 = 0.0f32 * this.relative_location_y
     let v58 = (((v21 * v49) + (v51 * v53)) + (v54 * v56)) + v57
     let v59 = arg1_at.master_pose_component_object_index.to_u32().wrapping_add((if (arg1_at.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
-    let v60 = program.gu_object_array_obj_objects_objects.get_cloned((v59 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v60 = ark_row_u64(program.gu_object_array_obj_objects_objects, (v59 >> 16u32).to_u16().to_i16().to_i64().to_u64())
     let v61 = v60.wrapping_add(((v59 & 0xffffu32).to_i32().wrapping_sub((if (arg1_at.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
     let v62 = (every_fu_object_item.lookup(v61) ?? FUObjectItem {}).object
     let v63 = (every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).object_flags
@@ -13025,7 +13504,7 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v140 = arg1_at.skeletal_mesh.wrapping_add(344u64)
     let v141 = arg1_at.skeletal_mesh.wrapping_add(400u64)
     let v142 = arg1.wrapping_add(1728u64)
-    let v143 = if (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data == 0u64) { arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_inline_data_0.to_u32() } else { (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data____.get_cloned((this.bone_name.to_u32() & arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)).to_i32().to_i64().to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v143 = if (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data == 0u64) { arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data____, (this.bone_name.to_u32() & arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)).to_i32().to_i64().to_u64()).index.to_u32() }
     heard.call(">USkinnedMeshComponent::GetBoneIndex(${heard.thing(arg1)},${heard.name(this.bone_name)})")
     if this.bone_name.to_u32() != 0u32 {
         if arg1_at.skeletal_mesh != 0u64 {
@@ -13037,10 +13516,10 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
                     x1 = v143
                     loop {
                         let v144 = x1 == 0xffffffffu32
-                        let v145 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                        let v145 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x1.to_i32().to_i64().to_u64()).value_key
                         way1 = if v144 { 1u8 } else if (x1 != 0xffffffffu32) && ((v145.to_u32() == this.bone_name.to_u32()) && ((v145 >> 32u64).to_u32() == (this.bone_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
-                        x1 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                        x1 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x1.to_i32().to_i64().to_u64()).hash_next_id_index.to_u32()
                     }
                 }
                 let v146 = way1 == 1u8
@@ -13059,10 +13538,10 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
                         x2 = v143
                         loop {
                             let v150 = x2 == 0xffffffffu32
-                            let v151 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                            let v151 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x2.to_i32().to_i64().to_u64()).value_key
                             way2 = if v150 { 1u8 } else if (x2 != 0xffffffffu32) && ((v151.to_u32() == this.bone_name.to_u32()) && ((v151 >> 32u64).to_u32() == (this.bone_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
-                            x2 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                            x2 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x2.to_i32().to_i64().to_u64()).hash_next_id_index.to_u32()
                         }
                     }
                     let v152 = way2 == 1u8
@@ -13086,10 +13565,10 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
                         x3 = v143
                         loop {
                             let v156 = x3 == 0xffffffffu32
-                            let v157 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                            let v157 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x3.to_i32().to_i64().to_u64()).value_key
                             way3 = if v156 { 1u8 } else if (x3 != 0xffffffffu32) && ((v157.to_u32() == this.bone_name.to_u32()) && ((v157 >> 32u64).to_u32() == (this.bone_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
-                            x3 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                            x3 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x3.to_i32().to_i64().to_u64()).hash_next_id_index.to_u32()
                         }
                     }
                     let v158 = way3 == 1u8
@@ -13108,10 +13587,10 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
                             x4 = v143
                             loop {
                                 let v162 = x4 == 0xffffffffu32
-                                let v163 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                let v163 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x4.to_i32().to_i64().to_u64()).value_key
                                 way4 = if v162 { 1u8 } else if (x4 != 0xffffffffu32) && ((v163.to_u32() == this.bone_name.to_u32()) && ((v163 >> 32u64).to_u32() == (this.bone_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
                                 if way4 != 0u8 { break }
-                                x4 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                x4 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, x4.to_i32().to_i64().to_u64()).hash_next_id_index.to_u32()
                             }
                         }
                         let v164 = way4 == 1u8
@@ -13133,7 +13612,7 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v172 = arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add(v171.to_i32().to_i64().to_u64().wrapping_mul(20u64))
     let v173 = v172 == 0u64
     let v174 = v172 == 0xfffffffffffffff8u64
-    let v175 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(v171.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value
+    let v175 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, v171.to_i32().to_i64().to_u64()).value_value
     let v176 = way1 == 1u8
     let v177 = x1 == 0xffffffffu32
     let v178 = v4 || (v176 || v177)
@@ -13141,7 +13620,7 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v180 = arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add(v179.to_i32().to_i64().to_u64().wrapping_mul(20u64))
     let v181 = v180 == 0u64
     let v182 = v180 == 0xfffffffffffffff8u64
-    let v183 = (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(v179.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value
+    let v183 = ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, v179.to_i32().to_i64().to_u64()).value_value
     let v184 = if v1 { (v2 || (v3 || (v170 || (v173 || (v174 || (v175.to_u32() == 0xffffffffu32)))))) } else { (v3 || (v178 || (v181 || (v182 || (v183.to_u32() == 0xffffffffu32))))) }
     let v185 = way3 == 1u8
     let v186 = x3 == 0xffffffffu32
@@ -13153,55 +13632,55 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v192 = v4 || (v190 || v191)
     let v193 = if v4 { 0xffffffffu32 } else { (if v190 { 0xffffffffu32 } else { x2 }) }
     let v194 = arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add(v193.to_i32().to_i64().to_u64().wrapping_mul(20u64))
-    let v195 = if v1 { (if v2 { 0xffffffffu32 } else { (if v3 { 0xffffffffu32 } else { (if v1 { (if v2 { 0xffffffffu32 } else { (if v170 { 0xffffffffu32 } else { (if v173 { 0xffffffffu32 } else { (if v174 { 0xffffffffu32 } else { v175.to_u32() }) }) }) }) } else { (if v187 { 0xffffffffu32 } else { (if (v189 == 0u64) { 0xffffffffu32 } else { (if (v189 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(v188.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) }) }) } else { (if v3 { 0xffffffffu32 } else { (if v1 { (if v2 { 0xffffffffu32 } else { (if v192 { 0xffffffffu32 } else { (if (v194 == 0u64) { 0xffffffffu32 } else { (if (v194 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____.get_cloned(v193.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) } else { (if v178 { 0xffffffffu32 } else { (if v181 { 0xffffffffu32 } else { (if v182 { 0xffffffffu32 } else { v183.to_u32() }) }) }) }) }) }
+    let v195 = if v1 { (if v2 { 0xffffffffu32 } else { (if v3 { 0xffffffffu32 } else { (if v1 { (if v2 { 0xffffffffu32 } else { (if v170 { 0xffffffffu32 } else { (if v173 { 0xffffffffu32 } else { (if v174 { 0xffffffffu32 } else { v175.to_u32() }) }) }) }) } else { (if v187 { 0xffffffffu32 } else { (if (v189 == 0u64) { 0xffffffffu32 } else { (if (v189 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, v188.to_i32().to_i64().to_u64()).value_value.to_u32() }) }) }) }) }) }) } else { (if v3 { 0xffffffffu32 } else { (if v1 { (if v2 { 0xffffffffu32 } else { (if v192 { 0xffffffffu32 } else { (if (v194 == 0u64) { 0xffffffffu32 } else { (if (v194 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { ark_row_TSetElement_TPair_FName_int(arg1_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data____, v193.to_i32().to_i64().to_u64()).value_value.to_u32() }) }) }) }) } else { (if v178 { 0xffffffffu32 } else { (if v181 { 0xffffffffu32 } else { (if v182 { 0xffffffffu32 } else { v183.to_u32() }) }) }) }) }) }
     let v196 = v195.to_i32() < arg1_at.space_bases_count
-    let v197 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).rotation_z
+    let v197 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).rotation_z
     let v198 = v197 + v197
     let v199 = v197 * v198
-    let v200 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).rotation_x
+    let v200 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).rotation_x
     let v201 = v200 + v200
     let v202 = v200 * v201
-    let v203 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).scale3_d_y
+    let v203 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).scale3_d_y
     let v204 = (1.0f32 - (v199 + v202)) * v203
-    let v205 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).rotation_y
+    let v205 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).rotation_y
     let v206 = v205 + v205
     let v207 = v200 * v206
-    let v208 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).rotation_w
+    let v208 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).rotation_w
     let v209 = v208 * v198
     let v210 = v203 * (v207 - v209)
     let v211 = v208 * v201
     let v212 = v205 * v198
     let v213 = (v211 + v212) * v203
     let v214 = v195.to_i32() < arg1_at.master_bone_map_count
-    let v215 = arg1_at.master_bone_map.get_cloned(v195.to_i32().to_i64().to_u64()) ?? 0i32
+    let v215 = ark_row_i32(arg1_at.master_bone_map, v195.to_i32().to_i64().to_u64())
     let v216 = v215.to_u32() == 0xffffffffu32
     let v217 = v215 < (every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_count
-    let v218 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).rotation_z
+    let v218 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).rotation_z
     let v219 = v218 + v218
     let v220 = v218 * v219
-    let v221 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).rotation_x
+    let v221 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).rotation_x
     let v222 = v221 + v221
     let v223 = v221 * v222
-    let v224 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).scale3_d_y
+    let v224 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).scale3_d_y
     let v225 = (1.0f32 - (v220 + v223)) * v224
-    let v226 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).rotation_y
+    let v226 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).rotation_y
     let v227 = v226 + v226
     let v228 = v221 * v227
-    let v229 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).rotation_w
+    let v229 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).rotation_w
     let v230 = v229 * v219
     let v231 = v224 * (v228 - v230)
     let v232 = v229 * v222
     let v233 = v226 * v219
     let v234 = (v232 + v233) * v224
     let v235 = if arg1_at.b_registered { (if v64 { (if v65 { 0.0f32 } else { (if v196 { ((((v204 * v70) + (v210 * v73)) + (v213 * v76)) + v77) } else { 0.0f32 }) }) } else { (if v214 { (if v216 { 0.0f32 } else { (if v217 { ((((v225 * v70) + (v231 * v80)) + (v234 * v76)) + v77) } else { 0.0f32 }) }) } else { 0.0f32 }) }) } else { 0.0f32 }
-    let v236 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).scale3_d_x
+    let v236 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).scale3_d_x
     let v237 = (v209 + v207) * v236
     let v238 = v205 * v206
     let v239 = (1.0f32 - (v199 + v238)) * v236
     let v240 = v200 * v198
     let v241 = v208 * v206
     let v242 = v236 * (v240 - v241)
-    let v243 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).scale3_d_x
+    let v243 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).scale3_d_x
     let v244 = (v230 + v228) * v243
     let v245 = v226 * v227
     let v246 = (1.0f32 - (v220 + v245)) * v243
@@ -13209,21 +13688,21 @@ pub fn USkeletalMeshSocket.get_socket_matrix_with_offset(this: USkeletalMeshSock
     let v248 = v229 * v227
     let v249 = v243 * (v247 - v248)
     let v250 = if arg1_at.b_registered { (if v64 { (if v65 { 1.0f32 } else { (if v196 { ((((v237 * v70) + (v239 * v73)) + (v242 * v76)) + v77) } else { 1.0f32 }) }) } else { (if v214 { (if v216 { 1.0f32 } else { (if v217 { ((((v244 * v70) + (v246 * v80)) + (v249 * v76)) + v77) } else { 1.0f32 }) }) } else { 1.0f32 }) }) } else { 1.0f32 }
-    let v251 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).scale3_d_z
+    let v251 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).scale3_d_z
     let v252 = v251 * (v212 - v211)
     let v253 = (v241 + v240) * v251
     let v254 = (1.0f32 - (v238 + v202)) * v251
-    let v255 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).scale3_d_z
+    let v255 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).scale3_d_z
     let v256 = v255 * (v233 - v232)
     let v257 = (v248 + v247) * v255
     let v258 = (1.0f32 - (v245 + v223)) * v255
     let v259 = if arg1_at.b_registered { (if v64 { (if v65 { 0.0f32 } else { (if v196 { ((((v252 * v70) + (v253 * v73)) + (v254 * v76)) + v77) } else { 0.0f32 }) }) } else { (if v214 { (if v216 { 0.0f32 } else { (if v217 { ((((v256 * v70) + (v257 * v80)) + (v258 * v76)) + v77) } else { 0.0f32 }) }) } else { 0.0f32 }) }) } else { 0.0f32 }
-    let v260 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).translation_y
-    let v261 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).translation_x
-    let v262 = (arg1_at.space_bases.get_cloned(v195.to_i32().to_i64().to_u64()) ?? FTransform {}).translation_z
-    let v263 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).translation_y
-    let v264 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).translation_x
-    let v265 = ((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_.get_cloned(v215.to_i64().to_u64()) ?? FTransform {}).translation_z
+    let v260 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).translation_y
+    let v261 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).translation_x
+    let v262 = ark_row_FTransform(arg1_at.space_bases, v195.to_i32().to_i64().to_u64()).translation_z
+    let v263 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).translation_y
+    let v264 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).translation_x
+    let v265 = ark_row_FTransform((every_u_skinned_mesh_component.lookup(v62) ?? USkinnedMeshComponent {}).space_bases_, v215.to_i64().to_u64()).translation_z
     let v266 = if arg1_at.b_registered { (if v64 { (if v65 { 0.0f32 } else { (if v196 { ((((v260 * v70) + (v261 * v73)) + (v262 * v76)) + v92) } else { 0.0f32 }) }) } else { (if v214 { (if v216 { 0.0f32 } else { (if v217 { ((((v263 * v70) + (v264 * v80)) + (v265 * v76)) + v92) } else { 0.0f32 }) }) } else { 0.0f32 }) }) } else { 0.0f32 }
     let v267 = if arg1_at.b_registered { (if v64 { (if v65 { 1.0f32 } else { (if v196 { ((((v204 * v95) + (v210 * v96)) + (v213 * v99)) + v100) } else { 1.0f32 }) }) } else { (if v214 { (if v216 { 1.0f32 } else { (if v217 { ((((v225 * v102) + (v231 * v96)) + (v234 * v99)) + v100) } else { 1.0f32 }) }) } else { 1.0f32 }) }) } else { 1.0f32 }
     let v268 = if arg1_at.b_registered { (if v64 { (if v65 { 0.0f32 } else { (if v196 { ((((v237 * v95) + (v239 * v96)) + (v242 * v99)) + v100) } else { 0.0f32 }) }) } else { (if v214 { (if v216 { 0.0f32 } else { (if v217 { ((((v244 * v102) + (v246 * v96)) + (v249 * v99)) + v100) } else { 0.0f32 }) }) } else { 0.0f32 }) }) } else { 0.0f32 }

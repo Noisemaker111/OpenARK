@@ -154,10 +154,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            for who in f.holders() {
-                every_u_class.insert(f.holder(who), UClass { class: f.thing(["$who.Class"]) })
-            }
             let every_u_level: Map<u64, ULevel> = Map.new()
             for who in f.holders() {
                 every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), owning_world: f.thing(["$who.OwningWorld"]) })
@@ -198,7 +194,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
-            AShooterPlayerController.server_remove_pawn_item(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            AShooterPlayerController.server_remove_pawn_item(mut this, arg0, arg1, every_a_actor, every_a_shooter_character, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_primal_item, every_u_world, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.put(["this.LastServerRemovePawnItemTime"], f.heard.f64(this.last_server_remove_pawn_item_time))
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
@@ -6030,12 +6026,8 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let this = UUI_PreviewWidget {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = USkeletalMeshComponent { class: f.thing(["arg0*.Class"]), forced_lod_model: f.number(["arg0*.ForcedLodModel"]).to_i32() }
-            let arg0_at_u_static_mesh_component = UStaticMeshComponent { forced_lod_model: f.number(["arg0*~UStaticMeshComponent.ForcedLodModel"]).to_i32() }
-            let was_0 = arg0_at.forced_lod_model
-            let was_1 = arg0_at_u_static_mesh_component.forced_lod_model
-            UUI_PreviewWidget.force_lod0(this, arg0, mut arg0_at, mut arg0_at_u_static_mesh_component, mut f.heard)
-            if arg0_at.forced_lod_model != was_0 { f.put(["arg0*.ForcedLodModel"], "${arg0_at.forced_lod_model}") }
-            if arg0_at_u_static_mesh_component.forced_lod_model != was_1 { f.put(["arg0*~UStaticMeshComponent.ForcedLodModel"], "${arg0_at_u_static_mesh_component.forced_lod_model}") }
+            UUI_PreviewWidget.force_lod0(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ForcedLodModel"], "${arg0_at.forced_lod_model}")
             f.give("-")
         }
         "UUI_PreviewWidget::GetCaptureComponent" => {
@@ -6741,6 +6733,10 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg1 = TSubclassOf_AMissionType { class: f.thing(["arg1.Class"]) }
             let arg2 = f.bool(["arg2"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { class: f.thing(["$who.Class"]) })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
                 every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
@@ -6751,13 +6747,9 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26") {
                     row1.push(f.thing(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26.$i2"]))
                 }
-                let row2: Vec<AActor> = []
-                for i2 in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26") {
-                    row2.push(AActor { class: f.thing(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26.$i2*.Class"]) })
-                }
-                arg0_at_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { actor_lists_26: row1, actor_lists_26_: row2, actor_lists_26_count: f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26#num"]).to_i32() })
+                arg0_at_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { actor_lists_26: row1, actor_lists_26_count: f.number(["arg0*.PersistentLevel.Actors.Items.Data.$i*.ActorLists.26#num"]).to_i32() })
             }
-            let given = UVictoryCore.get_mission_actor_of_type(arg0, arg1, arg2, every_u_class, arg0_at_persistent_level_actors_items_data_each_at, mut f.heard)
+            let given = UVictoryCore.get_mission_actor_of_type(arg0, arg1, arg2, every_a_actor, every_u_class, arg0_at_persistent_level_actors_items_data_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
         _ => return false

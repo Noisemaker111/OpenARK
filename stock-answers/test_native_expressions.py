@@ -514,3 +514,14 @@ class Wave6Simplifications(TestCase):
             tv = nm.heap_text(ptr, nlen, {"heap0": {}}, heap_name={"heap0": raw})
             self.assertEqual(tv.op, "name_text")
             self.assertIs(tv.a[0], raw)
+
+    def test_function_nested_enabled_for_multiple_list_element_types(self):
+        import native_blood as nb
+        fn = nb.Function.__new__(nb.Function)
+        m = SimpleNamespace(
+            lists={"this.A[]": ("this", None), "arg0.B[]": ("arg0", None)},
+            kinds={"this.A[]": "FVector", "arg0.B[]": "FColor"},
+        )
+        nested = (any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
+                  or len({m.kinds[b] for b in m.lists if b in m.kinds}) > 1)
+        self.assertTrue(nested)

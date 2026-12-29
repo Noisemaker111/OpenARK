@@ -466,7 +466,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
     if this.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 20))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
@@ -474,7 +474,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         if this.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 20))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")
@@ -518,7 +518,7 @@ pub fn FNetGUIDCache.is_guid_broken(this: FNetGUIDCache, arg0: FNetworkGUID, arg
     let way1: u8 = 0
     let v1 = arg0.value == 1u32
     let v2 = this.object_lookup_pairs_hash_size == 0i32
-    let v3 = if (this.object_lookup_pairs_hash_secondary_data_data == 0u64) { this.object_lookup_pairs_hash_inline_data_0.to_u32() } else { (this.object_lookup_pairs_hash_secondary_data_data_.get_cloned((arg0.value.to_i32().to_i64().to_u64() & this.object_lookup_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v3 = if (this.object_lookup_pairs_hash_secondary_data_data == 0u64) { this.object_lookup_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.object_lookup_pairs_hash_secondary_data_data_, (arg0.value.to_i32().to_i64().to_u64() & this.object_lookup_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
     if arg0.value != 0u32 {
         if arg0.value != 1u32 {
@@ -526,9 +526,9 @@ pub fn FNetGUIDCache.is_guid_broken(this: FNetGUIDCache, arg0: FNetworkGUID, arg
                 if v3 != 0xffffffffu32 {
                     x1 = v3
                     loop {
-                        let v5 = (this.object_lookup_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {}).value_key_value == arg0.value
-                        let v6 = (this.object_lookup_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {}).hash_next_id_index
-                        way1 = if v5 { 1u8 } else if ((this.object_lookup_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {}).value_key_value != arg0.value) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        let v5 = ark_row_TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject(this.object_lookup_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key_value == arg0.value
+                        let v6 = ark_row_TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject(this.object_lookup_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                        way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject(this.object_lookup_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key_value != arg0.value) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v6.to_u32()
                     }
@@ -537,7 +537,7 @@ pub fn FNetGUIDCache.is_guid_broken(this: FNetGUIDCache, arg0: FNetworkGUID, arg
         }
     }
     let v7 = x1.to_i32().to_i64().to_u64().wrapping_mul(60u64).wrapping_add(this.object_lookup_pairs_elements_data_data)
-    !((arg0.value == 0u32) || (v1 || !(if v2 { arg1 } else { (if v4 { arg1 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { arg1 } else { (if (v7 == 0u64) { arg1 } else { (if (v7 == 0xfffffffffffffffcu64) { arg1 } else { (this.object_lookup_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject {}).value_value_b_is_broken }) }) }) } else { arg1 }) }) })))
+    !((arg0.value == 0u32) || (v1 || !(if v2 { arg1 } else { (if v4 { arg1 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { arg1 } else { (if (v7 == 0u64) { arg1 } else { (if (v7 == 0xfffffffffffffffcu64) { arg1 } else { ark_row_TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject(this.object_lookup_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_value_b_is_broken }) }) }) } else { arg1 }) }) })))
 }
 
 /// @derived ShooterGame.exe FNetGUIDCache::IsNetGUIDAuthority
@@ -922,14 +922,14 @@ pub fn FRepLayout.get_lifetime_custom_delta_properties(this: FRepLayout, mut arg
             let v32 = if v7 { (if v9 { (if v11 { v30 } else { (v17 && !max2) }) } else { v30 }) } else { ((v16 || (if v18 { v31 } else { (if v22 { v31 } else { ((v23 & 0x7fffffffu32) == 0u32) }) })) && (v16 || !(if v18 { ((v19 & 0x80000000u32) != 0u32) } else { (if v22 { ((v19 & 0x80000000u32) != 0u32) } else { ((v23 & 0x80000000u32) != 0u32) }) }))) }
             let v33 = if ((v24 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
             let v34 = if v6 { (if v29 { (if v32 { data1 } else { v33 }) } else { v33 }) } else { data1 }
-            let v35 = (if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { x1 } else { round1.to_u32() }).wrapping_add(1u32)
-            if ((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32 {
+            let v35 = (if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { x1 } else { round1.to_u32() }).wrapping_add(1u32)
+            if (ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32 {
                 heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUniqueImpl<const int &%3e/+3%5d(${heard.thing(ark_place(16, 0))},${"@stack65528;"})")
                 heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/+3%5d(${heard.thing(ark_place(16, 0))},${"@stack65528;"})")
                 x2 = data1
                 loop {
                     let v36 = x2 == data1.wrapping_add((num1.to_i32().to_i64().to_u64() << 2u64))
-                    way1 = if v36 { 1u8 } else if (x2 != data1.wrapping_add((num1.to_i32().to_i64().to_u64() << 2u64))) && ((arg0.items_.get_cloned(0u64) ?? 0i32).to_u32() == x1) { 2u8 } else { 0u8 }
+                    way1 = if v36 { 1u8 } else if (x2 != data1.wrapping_add((num1.to_i32().to_i64().to_u64() << 2u64))) && (ark_row_i32(arg0.items_, 0u64).to_u32() == x1) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x2 = x2.wrapping_add(4u64)
                 }
@@ -953,10 +953,10 @@ pub fn FRepLayout.get_lifetime_custom_delta_properties(this: FRepLayout, mut arg
                 }
             }
             let v38 = (way1 == 1u8) || ((x2.wrapping_sub(data1) >> 2u64).to_u32() == 0xffffffffu32)
-            let v39 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v38 { v5 } else { num1 }) } else { num1 }
-            let v40 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v38 { (if v6 { v24 } else { max1 }) } else { max1 }) } else { max1 }
-            let v41 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v38 { (if v6 { v28 } else { max2 }) } else { max2 }) } else { max2 }
-            let v42 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v38 { v34 } else { data1 }) } else { data1 }
+            let v39 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v38 { v5 } else { num1 }) } else { num1 }
+            let v40 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v38 { (if v6 { v24 } else { max1 }) } else { max1 }) } else { max1 }
+            let v41 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v38 { (if v6 { v28 } else { max2 }) } else { max2 }) } else { max2 }
+            let v42 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v38 { v34 } else { data1 }) } else { data1 }
             if !(v35.to_i32() < this.parents_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
             let next_num1 = v39
@@ -974,7 +974,7 @@ pub fn FRepLayout.get_lifetime_custom_delta_properties(this: FRepLayout, mut arg
     }
     let v43 = (way1 == 1u8) || ((x2.wrapping_sub(data1) >> 2u64).to_u32() == 0xffffffffu32)
     let v44 = num1.wrapping_add(1u32)
-    let v45 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v43 { v44 } else { num1 }) } else { num1 }
+    let v45 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v43 { v44 } else { num1 }) } else { num1 }
     let v46 = (max1 | ((if max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(num1) == 0u32
     let v47 = v44.to_i32() < (max1 | ((if max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
     let v48 = (max1 | ((if max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(v44)
@@ -994,19 +994,19 @@ pub fn FRepLayout.get_lifetime_custom_delta_properties(this: FRepLayout, mut arg
     let v62 = 4i32 < v44.to_i32()
     let v63 = (max1 | ((if max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_add(4u32)
     let v64 = if v47 { (if v49 { (if v51 { v55 } else { max1 }) } else { v55 }) } else { (if v56 { 0u32 } else { (if v58 { v61 } else { (if v62 { v61 } else { (v63 & 0x7fffffffu32) }) }) }) }
-    let v65 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v43 { (if v46 { v64 } else { max1 }) } else { max1 }) } else { max1 }
+    let v65 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v43 { (if v46 { v64 } else { max1 }) } else { max1 }) } else { max1 }
     let v66 = if v53 { ((v44 & 0x80000000u32) != 0u32) } else { max2 }
     let v67 = if v52 { ((v44 & 0x80000000u32) != 0u32) } else { v66 }
     let v68 = !v60 && ((v59 & 0x80000000u32) != 0u32)
     let v69 = if v47 { (if v49 { (if v51 { v67 } else { max2 }) } else { v67 }) } else { (!v56 && (if v58 { v68 } else { (if v62 { v68 } else { ((v63 & 0x80000000u32) != 0u32) }) })) }
-    let v70 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v43 { (if v46 { v69 } else { max2 }) } else { max2 }) } else { max2 }
+    let v70 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v43 { (if v46 { v69 } else { max2 }) } else { max2 }) } else { max2 }
     let v71 = data1 == 0u64
     let v72 = if v52 { (((v44 & 0x7fffffffu32) == 0u32) && !((v44 & 0x80000000u32) != 0u32)) } else { ((v54 == 0u32) && !v66) }
     let v73 = !v60 && ((v59 & 0x7fffffffu32) == 0u32)
     let v74 = if v47 { (if v49 { (if v51 { v72 } else { (v57 && !max2) }) } else { v72 }) } else { ((v56 || (if v58 { v73 } else { (if v62 { v73 } else { ((v63 & 0x7fffffffu32) == 0u32) }) })) && (v56 || !(if v58 { ((v59 & 0x80000000u32) != 0u32) } else { (if v62 { ((v59 & 0x80000000u32) != 0u32) } else { ((v63 & 0x80000000u32) != 0u32) }) }))) }
     let v75 = if ((v64 | ((if v69 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { arg0.data }
     let v76 = if v46 { (if v71 { (if v74 { data1 } else { v75 }) } else { v75 }) } else { data1 }
-    let v77 = if (((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32) { (if v43 { v76 } else { data1 }) } else { data1 }
+    let v77 = if ((ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32) { (if v43 { v76 } else { data1 }) } else { data1 }
     arg0.room = ((if v1 { 0u32 } else { v65 }) | ((if (!v1 && v70) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
     if v1 {
         arg0.count = 0i32
@@ -1016,7 +1016,7 @@ pub fn FRepLayout.get_lifetime_custom_delta_properties(this: FRepLayout, mut arg
             }
         }
     } else {
-        if ((this.parents.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FRepParentCmd {}).flags & 0x8u32) != 0u32 {
+        if (ark_row_FRepParentCmd(this.parents, round1.to_u32().to_i32().to_i64().to_u64()).flags & 0x8u32) != 0u32 {
             if v43 {
                 arg0.count = v44.to_i32()
                 if v46 {
@@ -1120,7 +1120,7 @@ pub fn FRepLayout.init_changed_tracker(this: FRepLayout, arg0: u64, mut arg0_at:
                 x1 = v5
                 loop {
                     let v56 = arg0_at.parents_data.wrapping_add((this.parents_count.to_i64().to_u64().wrapping_add((this.parents_count.to_i64().to_u64() << 1u64)) << 3u64)).wrapping_add(round1.wrapping_mul(24u64))
-                    let v57 = (arg0_at.parents.get_cloned(round1.wrapping_add(this.parents_count.to_i64().to_u64())) ?? FRepChangedParent {}).changed_data
+                    let v57 = ark_row_FRepChangedParent(arg0_at.parents, round1.wrapping_add(this.parents_count.to_i64().to_u64())).changed_data
                     heard.call(">TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::~TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v56)})")
                     heard.call(">TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::DebugGet(${heard.thing(v56)},${"${0i32}"})")
                     if v57 != 0u64 {
@@ -2986,16 +2986,16 @@ pub fn UNetConnection.actor_channels_find_ref(this: UNetConnection, arg0: u64, a
     let v23 = (v19.to_u8() & 0x7fu8) ^ (v20 >> 25u32).to_u8()
     let v24 = (v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)).wrapping_sub(((v20 & 0x3ffu32) | (v21.to_u32() << 10u32) | (v22.to_u32() << 18u32) | (v23.to_u32() << 25u32))).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32)))
     let v25 = this.actor_channels_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v26 = if (this.actor_channels_pairs_hash_secondary_data_data == 0u64) { this.actor_channels_pairs_hash_inline_data_0.to_u32() } else { (this.actor_channels_pairs_hash_secondary_data_data_.get_cloned(((((v21 >> 5u8) ^ (v24.to_u8() & 0x7u8)) & (v25.to_u8() & 0x7u8)).to_u64() | (((v22 ^ ((v24 >> 3u32).to_u8() & 0x7fu8)) & ((v25 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v23 ^ ((v24 >> 10u32).to_u8() & 0x7fu8)) & ((v25 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v24 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v26 = if (this.actor_channels_pairs_hash_secondary_data_data == 0u64) { this.actor_channels_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.actor_channels_pairs_hash_secondary_data_data_, ((((v21 >> 5u8) ^ (v24.to_u8() & 0x7u8)) & (v25.to_u8() & 0x7u8)).to_u64() | (((v22 ^ ((v24 >> 3u32).to_u8() & 0x7fu8)) & ((v25 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v23 ^ ((v24 >> 10u32).to_u8() & 0x7fu8)) & ((v25 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v24 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))).index.to_u32() }
     let v27 = v26 == 0xffffffffu32
     heard.call(">folded%5bTSet<TPair<FShaderType *%2cFString%3e%2cTDefaultMapKeyFuncs<FShaderType *%2cFString%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+48%5d(${heard.thing(ark_place(1, 213072))},${"@stack65528;"},${heard.thing(arg0)})")
     if this.actor_channels_pairs_hash_size != 0i32 {
         if v26 != 0xffffffffu32 {
             x1 = v26
             loop {
-                let v28 = (this.actor_channels_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).value_key == arg0
-                let v29 = (this.actor_channels_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).hash_next_id_index
-                way1 = if v28 { 1u8 } else if ((this.actor_channels_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).value_key != arg0) && (v29.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v28 = ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                let v29 = ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v28 { 1u8 } else if (ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v29.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v29.to_u32()
             }
@@ -3008,11 +3008,11 @@ pub fn UNetConnection.actor_channels_find_ref(this: UNetConnection, arg0: u64, a
     let v34 = (v33.to_i32().to_i64().to_u64() << 5u64).wrapping_add(this.actor_channels_pairs_elements_data_data)
     let v35 = v34 == 0u64
     let v36 = v34 == 0xfffffffffffffff8u64
-    let v37 = (this.actor_channels_pairs_elements_data.get_cloned(v33.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).value_value_channel_soft_object_serial_number
-    let v38 = (this.actor_channels_pairs_elements_data.get_cloned(v33.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).value_value_channel_soft_object_index
+    let v37 = ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, v33.to_i32().to_i64().to_u64()).value_value_channel_soft_object_serial_number
+    let v38 = ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, v33.to_i32().to_i64().to_u64()).value_value_channel_soft_object_index
     let v39 = v38 < program.gu_object_array_obj_objects_num_elements
     let v40 = v38.to_u32().wrapping_add((if ((v38.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
-    let v41 = program.gu_object_array_obj_objects_objects.get_cloned((v40 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v41 = ark_row_u64(program.gu_object_array_obj_objects_objects, (v40 >> 16u32).to_u16().to_i16().to_i64().to_u64())
     let v42 = v41.wrapping_add(((v40 & 0xffffu32).to_i32().wrapping_sub((if ((v38.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
     let v43 = ((v40 & 0xffffu32).to_i32().wrapping_sub((if ((v38.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v41) == 0u64
     let v44 = ((every_fu_object_item.lookup(v42) ?? FUObjectItem {}).serial_number.to_u32() != v37.to_u32()) || v43
@@ -3032,7 +3032,7 @@ pub fn UNetConnection.actor_channels_find_ref(this: UNetConnection, arg0: u64, a
             }
         }
     }
-    (if v32 { 0u64 } else { (if v35 { 0u64 } else { (if v36 { 0u64 } else { (if arg1 { (if (v47 || v51) { 0u64 } else { (if v39 { (if v43 { 0u64 } else { (if v49 { v48 } else { (if ((v50 & 0x4000u32) != 0u32) { 0u64 } else { v48 }) }) }) } else { 0u64 }) }) } else { (this.actor_channels_pairs_elements_data.get_cloned(v33.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_AActor_const_FActorChannelData {}).value_value_channel }) }) }) })
+    (if v32 { 0u64 } else { (if v35 { 0u64 } else { (if v36 { 0u64 } else { (if arg1 { (if (v47 || v51) { 0u64 } else { (if v39 { (if v43 { 0u64 } else { (if v49 { v48 } else { (if ((v50 & 0x4000u32) != 0u32) { 0u64 } else { v48 }) }) }) } else { 0u64 }) }) } else { ark_row_TSetElement_TPair_AActor_const_FActorChannelData(this.actor_channels_pairs_elements_data, v33.to_i32().to_i64().to_u64()).value_value_channel }) }) }) })
 }
 
 /// @derived ShooterGame.exe UNetConnection::BattlEye_GetAddrAsInt
@@ -3061,6 +3061,157 @@ pub fn UNetConnection.is_net_ready(mut this: UNetConnection, arg0: bool) -> i32 
 
 /// @derived ShooterGame.exe UNetConnection::ValidateSendBuffer
 pub fn UNetConnection.validate_send_buffer(this: UNetConnection) {}
+
+/// @derived ShooterGame.exe UNetDriver::CheckReadyConnection
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UNetDriver.check_ready_connection(this: UNetDriver, mut arg0: u64, mut arg1: i32, mut every_u_child_connection: Map<u64, UChildConnection>, every_u_level: Map<u64, ULevel>, arg0_at: UWorld, arg0_at_levels_each_at: Vec<ULevel>, mut this_client_connections_each_at: Vec<UNetConnection>, this_client_connections_each_at_owning_actor_at: Vec<AActor>, this_client_connections_each_at_owning_actor_at_outer_at: Vec<ULevel>, this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at: Vec<UWorld>, mut heard: Heard) -> bool {
+    let was_arg0 = arg0
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let round3: u64 = 0
+    let way1: u8 = 0
+    let round4: u64 = 0
+    let x1: u32 = 0
+    let v1 = 0i32 < this.client_connections_count
+    let v2 = was_arg0 == 0u64
+    if v1 {
+        round1 = 0u64
+        loop {
+            let v3 = ark_row_UNetConnection(this_client_connections_each_at, round1).owning_actor
+            let v4 = ark_row_UNetConnection(this_client_connections_each_at, round1).player_controller
+            let v5 = v4 == 0u64
+            let v6 = v3 == 0u64
+            let v7 = ark_row_UNetConnection(this_client_connections_each_at, round1).state
+            let v8 = v7 == 3u32
+            let v9 = if v5 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.client_connections_count) } else { (if v6 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.client_connections_count) } else { ((v7 != 3u32) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.client_connections_count)) }) }
+            let v10 = (v4 != 0u64) && ((v3 != 0u64) && v8)
+            let v11 = ark_row_UNetConnection(this_client_connections_each_at, round1).children_count
+            if v9 {
+                if v4 != 0u64 {
+                    if v6 {
+                        if round1 < this_client_connections_each_at.len() { this_client_connections_each_at[round1].viewer = 0u64 }
+                        if 0i32 < v11 {
+                            round2 = 0u64
+                            loop {
+                                if every_u_child_connection.lookup(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round2)) is .Some(found) {
+                                    let thing = found.clone()
+                                    thing.viewer = 0u64
+                                    every_u_child_connection.insert(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round2), move thing)
+                                }
+                                if !(round2.to_u32().to_i32().wrapping_add(1i32) < v11) { break }
+                                round2 = round2.wrapping_add(1u64)
+                            }
+                        }
+                    } else {
+                        if round1 < this_client_connections_each_at.len() { this_client_connections_each_at[round1].viewer = 0u64 }
+                        if 0i32 < v11 {
+                            round3 = 0u64
+                            loop {
+                                if every_u_child_connection.lookup(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round3)) is .Some(found) {
+                                    let thing = found.clone()
+                                    thing.viewer = 0u64
+                                    every_u_child_connection.insert(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round3), move thing)
+                                }
+                                if !(round3.to_u32().to_i32().wrapping_add(1i32) < v11) { break }
+                                round3 = round3.wrapping_add(1u64)
+                            }
+                        }
+                    }
+                }
+            } else {
+                if v5 || (v6 || (v7 != 3u32)) {
+                    if v4 != 0u64 {
+                        if v6 {
+                            if round1 < this_client_connections_each_at.len() { this_client_connections_each_at[round1].viewer = 0u64 }
+                            if 0i32 < v11 {
+                                round2 = 0u64
+                                loop {
+                                    if every_u_child_connection.lookup(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round2)) is .Some(found) {
+                                        let thing = found.clone()
+                                        thing.viewer = 0u64
+                                        every_u_child_connection.insert(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round2), move thing)
+                                    }
+                                    if !(round2.to_u32().to_i32().wrapping_add(1i32) < v11) { break }
+                                    round2 = round2.wrapping_add(1u64)
+                                }
+                            }
+                        } else {
+                            if round1 < this_client_connections_each_at.len() { this_client_connections_each_at[round1].viewer = 0u64 }
+                            if 0i32 < v11 {
+                                round3 = 0u64
+                                loop {
+                                    if every_u_child_connection.lookup(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round3)) is .Some(found) {
+                                        let thing = found.clone()
+                                        thing.viewer = 0u64
+                                        every_u_child_connection.insert(ark_row_u64(ark_row_UNetConnection(this_client_connections_each_at, round1).children, round3), move thing)
+                                    }
+                                    if !(round3.to_u32().to_i32().wrapping_add(1i32) < v11) { break }
+                                    round3 = round3.wrapping_add(1u64)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            way1 = if v9 { 1u8 } else if v10 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+        let v12 = way1 == 1u8
+        let v13 = ark_row_ULevel(this_client_connections_each_at_owning_actor_at_outer_at, round1).object_flags
+        let v14 = if v2 { (if ((ark_row_AActor(this_client_connections_each_at_owning_actor_at, round1).object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((v13 & 0x100u32) != 0u32) || ((v13 & 0x8000u32) != 0u32)) { 0u64 } else { ark_row_ULevel(this_client_connections_each_at_owning_actor_at_outer_at, round1).owning_world }) }) } else { was_arg0 }
+        let v15 = ark_row_UWorld(this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at, round1).levels_count
+        let v16 = if v2 { v15.to_u32() } else { arg0_at.levels_count.to_u32() }
+        let v17 = (if v2 { ((v15.to_u32() & 0x80000000u32) != 0u32) } else { (arg0_at.levels_count < 0i32) }) || (v16 == 0u32)
+        let v18 = ark_row_UNetConnection(this_client_connections_each_at, round1).owning_actor
+        if way1 != 1u8 {
+            if was_arg0 != 0u64 {
+                heard.call(">AActor::GetWorld(${heard.thing(v18)})")
+            } else {
+                heard.call(">AActor::GetWorld(${heard.thing(v18)})")
+            }
+            heard.call(">UWorld::GetNetRelevantActorCount(${heard.thing(v14)})")
+            if !v17 {
+                round4 = 0u64
+                x1 = 0u32
+                loop {
+                    let v19 = ark_row_u64(ark_row_UWorld(this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at, round1).levels_, round4)
+                    let v20 = x1.wrapping_add((if v2 { (every_u_level.lookup(v19) ?? ULevel {}).actors_items_data_count.to_u32() } else { ark_row_ULevel(arg0_at_levels_each_at, round4).actors_items_data_count.to_u32() }).wrapping_sub((if v2 { (every_u_level.lookup(v19) ?? ULevel {}).i_first_net_relevant_actor.to_u32() } else { ark_row_ULevel(arg0_at_levels_each_at, round4).i_first_net_relevant_actor.to_u32() })))
+                    if !(round4.to_u32().to_i32().wrapping_add(1i32) < v16.to_i32()) { break }
+                    let next_round4 = round4.wrapping_add(1u64)
+                    let next_x1 = v20
+                    round4 = next_round4
+                    x1 = next_x1
+                }
+            }
+        }
+    }
+    let v21 = way1 == 1u8
+    let v22 = ark_row_ULevel(this_client_connections_each_at_owning_actor_at_outer_at, round1).object_flags
+    let v23 = if v2 { (if ((ark_row_AActor(this_client_connections_each_at_owning_actor_at, round1).object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((v22 & 0x100u32) != 0u32) || ((v22 & 0x8000u32) != 0u32)) { 0u64 } else { ark_row_ULevel(this_client_connections_each_at_owning_actor_at_outer_at, round1).owning_world }) }) } else { was_arg0 }
+    let v24 = ark_row_UWorld(this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at, round1).levels_count
+    let v25 = if v2 { v24.to_u32() } else { arg0_at.levels_count.to_u32() }
+    let v26 = (if v2 { ((v24.to_u32() & 0x80000000u32) != 0u32) } else { (arg0_at.levels_count < 0i32) }) || (v25 == 0u32)
+    let v27 = ark_row_u64(ark_row_UWorld(this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at, round1).levels_, round4)
+    let v28 = x1.wrapping_add((if v2 { (every_u_level.lookup(v27) ?? ULevel {}).actors_items_data_count.to_u32() } else { ark_row_ULevel(arg0_at_levels_each_at, round4).actors_items_data_count.to_u32() }).wrapping_sub((if v2 { (every_u_level.lookup(v27) ?? ULevel {}).i_first_net_relevant_actor.to_u32() } else { ark_row_ULevel(arg0_at_levels_each_at, round4).i_first_net_relevant_actor.to_u32() })))
+    if v1 {
+        if way1 != 1u8 {
+            arg1 = (if v26 { 0i32 } else { v28.to_i32() }).wrapping_add(2i32)
+            if v2 {
+                if (ark_row_AActor(this_client_connections_each_at_owning_actor_at, round1).object_flags & 0x10u32) != 0u32 {
+                    arg0 = 0u64
+                } else {
+                    if ((v22 & 0x100u32) != 0u32) || ((v22 & 0x8000u32) != 0u32) {
+                        arg0 = 0u64
+                    } else {
+                        arg0 = ark_row_ULevel(this_client_connections_each_at_owning_actor_at_outer_at, round1).owning_world
+                    }
+                }
+            }
+        }
+    }
+    (v1 && (way1 != 1u8))
+}
 
 /// @derived ShooterGame.exe UNetDriver::IsServer
 pub fn UNetDriver.is_server(this: UNetDriver) -> bool {
@@ -3318,7 +3469,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
                 let v21 = v19.to_i32().to_i64().to_u64() == 1u64
                 let v22 = v19.to_i32().to_i64().to_u64() == 2u64
                 let v23 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-                let v24 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v19.to_i32().to_i64().to_u64()) ?? 0u32
+                let v24 = ark_row_u32(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_, v19.to_i32().to_i64().to_u64())
                 let v25 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
                 let v26 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
                 let v27 = if v22 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
@@ -3339,7 +3490,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
     let v33 = v31.to_i32().to_i64().to_u64() == 1u64
     let v34 = v31.to_i32().to_i64().to_u64() == 2u64
     let v35 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-    let v36 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v31.to_i32().to_i64().to_u64()) ?? 0u32
+    let v36 = ark_row_u32(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_, v31.to_i32().to_i64().to_u64())
     let v37 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v35 }) }) } else { v36.to_u8() }
     let v38 = if v34 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
     let v39 = if v2 { (if v32 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v33 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v38 }) }) } else { (v36 >> 8u32).to_u8() }
@@ -3372,7 +3523,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
         x14 = 255u8
         x15 = if v1 { 0u32 } else { (if v7 { v30 } else { 0u32 }) }
         loop {
-            let v53 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v53 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
             let v54 = v53.to_u32() == 0xfffffffeu32
             let v55 = v53.to_u32() == 0xffffffffu32
             let v56 = if v54 { x5 } else { (if v55 { x5 } else { x5.wrapping_add(1u32) }) }
@@ -3382,7 +3533,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
             let v60 = x6.to_i32().to_i64().to_u64() == 0u64
             let v61 = x6.to_i32().to_i64().to_u64() == 1u64
             let v62 = x6.to_i32().to_i64().to_u64() == 2u64
-            let v63 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u32
+            let v63 = ark_row_u32(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_, x6.to_i32().to_i64().to_u64())
             let v64 = v59 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }) }) }) } else { v63.to_u8() })
             let v65 = x12 & (255u8 ^ x8)
             let v66 = v65 & (if v2 { (if v60 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v61 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { (if v62 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }) }) }) } else { (v63 >> 8u32).to_u8() })
@@ -3410,7 +3561,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
                     let v79 = v77.to_i32().to_i64().to_u64() == 1u64
                     let v80 = v77.to_i32().to_i64().to_u64() == 2u64
                     let v81 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-                    let v82 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v77.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v82 = ark_row_u32(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_, v77.to_i32().to_i64().to_u64())
                     let v83 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
                     let v84 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
                     let v85 = if v80 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
@@ -3438,7 +3589,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
             let v91 = v89.to_i32().to_i64().to_u64() == 1u64
             let v92 = v89.to_i32().to_i64().to_u64() == 2u64
             let v93 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-            let v94 = this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v89.to_i32().to_i64().to_u64()) ?? 0u32
+            let v94 = ark_row_u32(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data_, v89.to_i32().to_i64().to_u64())
             let v95 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v93 }) }) } else { v94.to_u8() }
             let v96 = if v92 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
             let v97 = if v2 { (if v90 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v91 { this.net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v96 }) }) } else { (v94 >> 8u32).to_u8() }
@@ -3484,7 +3635,7 @@ pub fn UPackageMapClient.get_net_guid_stats(this: UPackageMapClient, mut arg0: i
             x15 = next_x15
         }
     }
-    let v109 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v109 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
     let v110 = v109.to_u32() == 0xfffffffeu32
     let v111 = v109.to_u32() == 0xffffffffu32
     let v112 = if v110 { x5 } else { (if v111 { x5 } else { x5.wrapping_add(1u32) }) }
@@ -3985,20 +4136,20 @@ pub fn UPackageMapClient.received_ack(mut this: UPackageMapClient, arg0: i32, mu
             let v14 = if v4 { (if v5 { v13 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v13 }
             let v15 = if (v10.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
             let v16 = x1.wrapping_add(0xffffffffu32)
-            let v17 = (this.pending_ack_gui_ds.get_cloned(round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())) ?? FNetworkGUID {}).value
+            let v17 = ark_row_FNetworkGUID(this.pending_ack_gui_ds, round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())).value
             let v18 = pending_ack_gui_ds_num1.wrapping_sub(x1)
             let v19 = x1.wrapping_add(1u32)
             let v20 = v18.wrapping_add(0xffffffffu32)
             let v21 = ((v2 & 0x80000000u32) != 0u32) || v7
-            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { (this.net_guid_ack_status_pairs_hash_secondary_data_data_.get_cloned((this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.net_guid_ack_status_pairs_hash_secondary_data_data_, (this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())).index.to_u32() }
             loop {
-                let v22 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value == v17
-                let v23 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).hash_next_id_index
-                way1 = if v22 { 1u8 } else if ((this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v22 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key_value == v17
+                let v23 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v22 { 1u8 } else if (ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x2 = v23.to_u32()
             }
-            let v24 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v24 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
             let v25 = arg0 < v24
             let v26 = if v25 { pending_ack_gui_ds_num1 } else { v2 }
             let v27 = if v25 { pending_ack_gui_ds_max1 } else { (if v11 { pending_ack_gui_ds_max1 } else { v10 }) }
@@ -4078,7 +4229,7 @@ pub fn UPackageMapClient.received_ack(mut this: UPackageMapClient, arg0: i32, mu
             pending_ack_gui_ds_data1 = next_pending_ack_gui_ds_data1
         }
     }
-    let v29 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v29 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
     let v30 = arg0 < v29
     let v31 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
     let v32 = if v30 { pending_ack_gui_ds_num1 } else { v31 }
@@ -4186,20 +4337,20 @@ pub fn UPackageMapClient.received_nak(mut this: UPackageMapClient, arg0: i32, mu
             let v14 = if v4 { (if v5 { v13 } else { (pending_ack_gui_ds_max1 == 0u32) }) } else { v13 }
             let v15 = if (v10.to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.pending_ack_gui_ds_data }
             let v16 = x1.wrapping_add(0xffffffffu32)
-            let v17 = (this.pending_ack_gui_ds.get_cloned(round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())) ?? FNetworkGUID {}).value
+            let v17 = ark_row_FNetworkGUID(this.pending_ack_gui_ds, round1.wrapping_mul(0xffffffffffffffffu64).wrapping_add(v1.to_i32().to_i64().to_u64())).value
             let v18 = pending_ack_gui_ds_num1.wrapping_sub(x1)
             let v19 = x1.wrapping_add(1u32)
             let v20 = v18.wrapping_add(0xffffffffu32)
             let v21 = ((v2 & 0x80000000u32) != 0u32) || v7
-            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { (this.net_guid_ack_status_pairs_hash_secondary_data_data_.get_cloned((this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+            x2 = if (this.net_guid_ack_status_pairs_hash_secondary_data_data == 0u64) { this.net_guid_ack_status_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.net_guid_ack_status_pairs_hash_secondary_data_data_, (this.net_guid_ack_status_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64())).index.to_u32() }
             loop {
-                let v22 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value == v17
-                let v23 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).hash_next_id_index
-                way1 = if v22 { 1u8 } else if ((this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v22 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key_value == v17
+                let v23 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v22 { 1u8 } else if (ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key_value != v17) && (v23.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x2 = v23.to_u32()
             }
-            let v24 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+            let v24 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
             let v25 = v24 == arg0
             let v26 = if v25 { v2 } else { pending_ack_gui_ds_num1 }
             let v27 = if v25 { (if v11 { pending_ack_gui_ds_max1 } else { v10 }) } else { pending_ack_gui_ds_max1 }
@@ -4279,7 +4430,7 @@ pub fn UPackageMapClient.received_nak(mut this: UPackageMapClient, arg0: i32, mu
             pending_ack_gui_ds_data1 = next_pending_ack_gui_ds_data1
         }
     }
-    let v29 = (this.net_guid_ack_status_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FNetworkGUID_int {}).value_value
+    let v29 = ark_row_TSetElement_TPair_FNetworkGUID_int(this.net_guid_ack_status_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_value
     let v30 = v29 == arg0
     let v31 = pending_ack_gui_ds_num1.wrapping_add(0xffffffffu32)
     let v32 = if v30 { v31 } else { pending_ack_gui_ds_num1 }
@@ -4374,7 +4525,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
     if arg3_at.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 20))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
@@ -4382,7 +4533,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         if arg3_at.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 21))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 20))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")

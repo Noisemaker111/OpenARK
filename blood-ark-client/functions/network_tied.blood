@@ -634,6 +634,62 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             UNetConnection.validate_send_buffer(this)
             f.give("-")
         }
+        "UNetDriver::CheckReadyConnection" => {
+            let this = UNetDriver { client_connections_count: f.number(["this.ClientConnections#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let every_u_child_connection: Map<u64, UChildConnection> = Map.new()
+            for who in f.holders() {
+                every_u_child_connection.insert(f.holder(who), UChildConnection { viewer: f.thing(["$who.Viewer"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { actors_items_data_count: f.number(["$who.Actors.Items.Data#num"]).to_i32(), i_first_net_relevant_actor: f.number(["$who.iFirstNetRelevantActor"]).to_i32() })
+            }
+            let arg0_at = UWorld { levels_count: f.number(["arg0*.Levels#num"]).to_i32() }
+            let arg0_at_levels_each_at: Vec<ULevel> = []
+            for i in 0..f.count("arg0*.Levels") {
+                arg0_at_levels_each_at.push(ULevel { actors_items_data_count: f.number(["arg0*.Levels.$i*.Actors.Items.Data#num"]).to_i32(), i_first_net_relevant_actor: f.number(["arg0*.Levels.$i*.iFirstNetRelevantActor"]).to_i32() })
+            }
+            let this_client_connections_each_at: Vec<UNetConnection> = []
+            for i in 0..f.count("this.ClientConnections") {
+                let row1: Vec<u64> = []
+                for i2 in 0..f.count("this.ClientConnections.$i*.Children") {
+                    row1.push(f.thing(["this.ClientConnections.$i*.Children.$i2"]))
+                }
+                this_client_connections_each_at.push(UNetConnection { player_controller: f.thing(["this.ClientConnections.$i*.PlayerController"]), children: row1, children_count: f.number(["this.ClientConnections.$i*.Children#num"]).to_i32(), viewer: f.thing(["this.ClientConnections.$i*.Viewer"]), owning_actor: f.thing(["this.ClientConnections.$i*.OwningActor"]), state: f.number(["this.ClientConnections.$i*.State"]).to_u32() })
+            }
+            let this_client_connections_each_at_owning_actor_at: Vec<AActor> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_owning_actor_at.push(AActor { object_flags: f.number(["this.ClientConnections.$i*.OwningActor*.ObjectFlags"]).to_u32() })
+            }
+            let this_client_connections_each_at_owning_actor_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_owning_actor_at_outer_at.push(ULevel { object_flags: f.number(["this.ClientConnections.$i*.OwningActor*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.ClientConnections.$i*.OwningActor*.Outer*.OwningWorld"]) })
+            }
+            let this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.ClientConnections") {
+                let row2: Vec<u64> = []
+                for i2 in 0..f.count("this.ClientConnections.$i*.OwningActor*.Outer*.OwningWorld*.Levels") {
+                    row2.push(f.thing(["this.ClientConnections.$i*.OwningActor*.Outer*.OwningWorld*.Levels.$i2"]))
+                }
+                this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at.push(UWorld { levels_: row2, levels_count: f.number(["this.ClientConnections.$i*.OwningActor*.Outer*.OwningWorld*.Levels#num"]).to_i32() })
+            }
+            let was_0 = arg0
+            let was_1 = arg1
+            let given = UNetDriver.check_ready_connection(this, mut arg0, mut arg1, mut every_u_child_connection, every_u_level, arg0_at, arg0_at_levels_each_at, mut this_client_connections_each_at, this_client_connections_each_at_owning_actor_at, this_client_connections_each_at_owning_actor_at_outer_at, this_client_connections_each_at_owning_actor_at_outer_at_owning_world_at, mut f.heard)
+            if arg0 != was_0 { f.put(["arg0"], f.heard.thing(arg0)) }
+            if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
+            for who in f.holders() {
+                if every_u_child_connection.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Viewer"], f.heard.thing(left.viewer))
+                }
+            }
+            for i in 0..this_client_connections_each_at.len() {
+                f.put(["this.ClientConnections.$i*.Viewer"], f.heard.thing(this_client_connections_each_at[i].viewer))
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UNetDriver::IsServer" => {
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
             let given = UNetDriver.is_server(this)
