@@ -71,6 +71,72 @@ class Objects(TestCase):
             with self.assertRaises(Unanswered):
                 fixed_arguments([*frames, different], 2)
 
+    def test_secondary_tables_must_match_the_base_and_remain_immutable(self):
+        from native_questions import secondary_table
+        bases = [(0, "Root"), (16, "Face")]
+        symbols = [(120, 8, "data", "??_7Actor@@6BFace@@@")]
+        layouts = SimpleNamespace(known=lambda k: k == "Actor", of=lambda k: (64, {}, bases))
+        a = SimpleNamespace(layouts=layouts, by_name={"Actor::`vftable'": symbols}, u64=lambda p: BASE + 120)
+        def observed(offset=16, size=8, writes=()):
+            return secondary_table(a, "Actor", 100, 100 + offset, size, writes)
+        self.assertTrue(observed(writes=[(108, 8), (124, 8)]))
+        self.assertFalse(observed(size=4))
+        self.assertFalse(observed(offset=8))
+        self.assertFalse(observed(writes=[(115, 2)]))
+        self.assertFalse(observed(writes=[(123, 1)]))
+        bases.append((32, "Face"))
+        self.assertFalse(observed())
+        bases.pop()
+        symbols.append((128, 8, "data", "??_7Actor@@6BFace@@@"))
+        self.assertFalse(observed())
+        symbols.pop()
+        a.u64 = lambda p: BASE + 128
+        self.assertFalse(observed())
+
+    def test_retained_component_requires_the_same_export_object(self):
+        from setting_questions import retained_component
+        layout = {"Part": (8, 8, 0, 0, "TSubobjectPtr<UMove> Part"), "Name": (24, 8, 0, 0, "FName Name")}
+        fields = {"Class": 301, "Outer": 100}
+        a = SimpleNamespace(layouts=SimpleNamespace(field=lambda k, n: layout[n]),
+                            objects=[(200, 40, "UMove", "")], classes={"UMove": 301},
+                            u64=lambda p: 200, get=lambda p, k, n: fields[n],
+                            read=lambda p, n: bytes(8), name_of_index={0: "Movement"})
+        def verified(value="Movement (Move)", index=0):
+            return retained_component(a, 100, "Actor", "Part", index, value)
+        self.assertTrue(verified())
+        self.assertFalse(verified("Other (Move)"))
+        self.assertFalse(verified("Movement (Other)"))
+        self.assertFalse(verified(index=1))
+        fields["Outer"] = 101
+        self.assertFalse(verified())
+        fields.update(Outer=100, Class=302)
+        self.assertFalse(verified())
+        fields["Class"] = 301
+        a.objects.clear()
+        self.assertFalse(verified())
+
+    def test_new_setting_batches_keep_old_trials_and_select_sibling_fields(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from setting_effect_sheet import questions_for, publish
+        fn = SimpleNamespace(m=SimpleNamespace(name="Actor::Use"))
+        prior = "class.effect.Actor::Use.Options.A"
+        batch = list(questions_for(fn, {"Options.A": "bool", "Options.B": "i32"},
+                                   ["Actor::Options"], True, {prior}))
+        self.assertEqual(batch, [("Actor::Options", "Options", "Options.B", "class.effect.Actor::Use.Options.B")])
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "answers").mkdir()
+            (base / "files").mkdir()
+            path = base / "answers/test.tsv"
+            files = base / "files/test.txt"
+            previous = f"# {prior}\tx\n{prior}\t/Game/A\tq\ta\n& {prior}\t/Game/A\tOptions\n"
+            path.write_text(previous)
+            files.write_text("previous-parent\n")
+            publish(base, ["# next\tx", "next\t/Game/B\tq\tb"], {"new-parent"}, "test", True)
+            self.assertEqual(path.read_text(), previous + "# next\tx\nnext\t/Game/B\tq\tb\n")
+            self.assertEqual(files.read_text(), "new-parent\nprevious-parent\n")
+
     def test_setting_refresh_retains_whole_unselected_batches_only(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
