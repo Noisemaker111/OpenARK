@@ -1260,6 +1260,7 @@ pub fn ArkNativeHost.hides_from_hud(host: ArkNativeHost, buff: ObjectId) -> bool
 
 /// Whether a buff is good (1), bad (2) or neither: a Tek bed takes the bad ones off whoever lies in it.
 /// @derived ShooterGameServer.pdb APrimalBuff::GetBuffType_Implementation (0x0043e340)
+/// @runs APrimalBuff::GetBuffDescription
 pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
     let told: Option<Value> = if host.held_flag(buff, "bOverrideBuffType") { host.raise(buff, "GetBuffDescription", []) } else { .None }
     (told ?? host.held(buff, "BuffDescription")).get_struct_field("BuffType").as_i32()

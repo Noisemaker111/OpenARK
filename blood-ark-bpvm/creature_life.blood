@@ -139,8 +139,8 @@ pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, 
 }
 
 /// Nobody is near it any more, or somebody is again.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis
-/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
+/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
     host.keep(who, "bStasised", .Bool(rests))
     if host.get_controller_of(who) is .Some(mind) { host.keep(mind, "bStasised", .Bool(rests)) }

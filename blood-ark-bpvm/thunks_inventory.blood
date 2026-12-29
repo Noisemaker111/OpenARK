@@ -647,7 +647,33 @@ pub fn call_inventory_thunk(
         }
         "canfullycraft" | "bpcanuse" => .Some(.Bool(target.is_some()))
         "getcraftingresourcerequirement" => .Some(.Int(0i32))
-        "staticgetcolorforitemcolorid" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        // @derived ShooterGameServer.pdb UPrimalItem::StaticGetColorForItemColorID (0x7f26f0) ColorDefinitions, MasterItemList
+        "staticgetcolorforitemcolorid" => {
+            let cid = arg_at(args, 0).as_i32()
+            let gd = host.singleton_game_data
+            if cid < 0i32 {
+                let idx = (-cid - 1i32).to_u64()
+                if host.held(gd, "ColorDefinitions") is .Array(defs) {
+                    if idx < defs.len() {
+                        let cv = defs[idx].get_struct_field("ColorValue")
+                        if !(cv is .None) { return .Some(.Some(cv)) }
+                    }
+                }
+            } else if cid >= 1i32 {
+                let idx = (cid - 1i32).to_u64()
+                if host.held(gd, "MasterItemList") is .Array(items) {
+                    if idx < items.len() {
+                        let cls = class_arg_name(items[idx])
+                        if !cls.is_empty() {
+                            let cdo = host.default_object(cls)
+                            let dc = host.held(cdo, "DyeColor")
+                            if !(dc is .None) { return .Some(.Some(dc)) }
+                        }
+                    }
+                }
+            }
+            .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        }
         "getweapontemplateharvestdamagemultiplier" => .Some(.Float(0.0f32))
         "getinitializeitemownerinventory" | "getownerinventory" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))

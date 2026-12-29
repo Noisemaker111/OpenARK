@@ -20,7 +20,35 @@ fn has_world_answer(lower: str) -> bool {
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
         | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
         | "vtraceshapebp" | "getdinosetupgroup_byname" | "netaddfloatingtext" | "multifireprojectiles"
-        | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex" => true
+        | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex"
+        | "applyprimalitemsettingstostructure" | "setworldsplinepointsandtype" | "getfallbackseed" | "missionai_setreverspathfordino"
+        | "lockemote" | "bpdestroylikedamage" | "adjustattenuation" | "getplayerviewpointnomodifiers" | "isinsideorintersectsbox"
+        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino"
+        | "adddamagestatusvaluemodifier" | "transferallitemsofclasstoinventory" | "prepareasplacementpreview"
+        | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether"
+        | "bpcreatedropiteminventoryempty" | "allowtoggleactivation" | "setrider"
+        | "bpencompassespoint" | "unclaimdino" | "consumefuel" | "setharvestingactive"
+        | "bpwatersurfacejump" | "unequipweapon" | "getdinolevelupanimation" | "staticspawnimpacteffects"
+        | "setarrowcolor_new" | "bpgetelevatorplatform" | "hasdriver" | "setlastattacktimetonow"
+        | "finishstate" | "getcurrentattackindex" | "projectworldtoscreenposition" | "stopfire"
+        | "haspaintingtexture" | "montage_getcurrenttime" | "setlastinventoryretrievaltime"
+        | "semaphore_release" | "addworldrotation" | "drawdebugplane"
+        | "isinfrustum" | "getdinoentry" | "setcharactermeshesmaterialscalarparamvalue"
+        | "ispointinvacuumbase" | "addcontrolleryawinput" | "setouterconeangle"
+        | "setitemcolors" | "unloadextrapaintingcomponent" | "addinstance" | "drawdebugcircle"
+        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onplayerdeath" | "onspawnedforplayer"
+        | "stopcompanionmontage" | "playcompanionmontage" | "tick_companionevents" | "tick_updatecompanionstate"
+        | "stopcompanionreaction" | "stopcompanionevent" | "setcinematicmodeadvanced" | "allowmissioncreation"
+        | "getscreenpercentlocation" | "getallavailablemissions" | "getallmissiondispatcherpoints"
+        | "showmissionalert" | "hideitem"
+        | "playweightedattackanimation" | "dealmeleedamage" | "dofireprojectilecustom"
+        | "tameddinocheckautoimprint" | "getplacementorigin" | "allowgrappling"
+        | "bpishidden" | "interruptlatching" | "dinoshouldermountedlaunch"
+        | "applyskin" | "removeskin" | "craftitem" | "useitemontoitem" | "addbufftogiveownercharacter"
+        | "handlebedfasttravel" | "bpturretpreventstargeting" | "adjustharvestingdamage"
+        | "canbebaseforcharacter" | "cantargetcorpse" | "getdragsocketdinoname"
+        | "getsocketformeleetraceforhitblockers" | "allowstructureactivation" | "allowweaponfiring"
+        | "attemptweaponfiring" | "treatasfoundationforsnappedstructure" | "clienthandleitemnetexeccommand" => true
         _ => false
     }
 }
@@ -546,6 +574,1010 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 eases_out: arg_at(args, 3).as_bool(), eases_in: arg_at(args, 4).as_bool(),
             }
             host.latent_manager.glide(back, uuid, function, linkage, arg_at(args, 5).as_f32(), arg_at(args, 6).as_u8(), glide)
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::ApplyPrimalItemSettingsToStructure (0x8e96f0)
+        "applyprimalitemsettingstostructure" => {
+            if target is .Some(id) {
+                let mesh = first.as_object()
+                let item = arg_at(args, 1).as_object()
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if mesh.is_some() && item is .Some(it) && role == 3i32 {
+                    let use_arr = match host.held(it, "bUseItemColor") { .Array(v) => v, _ => [] }
+                    let id_arr = match host.held(it, "ItemColorID") { .Array(v) => v, _ => [] }
+                    let allow_arr = match host.held(id, "AllowStructureColorSets") { .Array(v) => v, _ => [] }
+                    let cur_arr: Vec<Value> = match host.held(id, "StructureColors") { .Array(v) => v, _ => [.Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8)] }
+                    let changed = false
+                    for i in 0..6u64 {
+                        let used = if i < use_arr.len() { use_arr[i].as_bool() } else { false }
+                        let cid = if i < id_arr.len() { id_arr[i].as_u8() } else { 0u8 }
+                        let allowed = if i < allow_arr.len() { allow_arr[i].as_bool() } else { false }
+                        if used && cid != 0u8 && allowed && i < cur_arr.len() && cur_arr[i].as_u8() != cid {
+                            cur_arr[i] = .Byte(cid)
+                            changed = true
+                        }
+                    }
+                    if changed { host.keep(id, "StructureColors", .Array(move cur_arr)) }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::SetWorldSplinePointsAndType (0x26d6530)
+        "setworldsplinepointsandtype" => {
+            if target is .Some(id) {
+                host.keep(id, "Points", first.clone())
+                host.keep(id, "SplinePointType", .Byte(arg_at(args, 1).as_u8()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionDispatcher::GetFallbackSeed (0x3562a0)
+        "getfallbackseed" => {
+            let cls = class_arg_name(first)
+            if cls.is_empty() || !host.class_is_child_of(cls, "MissionType") { return .Some(.Some(.Int(0i32))) }
+            let found = 0i32
+            if target is .Some(id) {
+                if host.held(id, "FallbackMissionSeeds") is .Array(rows) {
+                    let remove = arg_at(args, 1).as_bool()
+                    let keep = Vec.new<Value>()
+                    for i in 0..rows.len() {
+                        let mc = class_arg_name(rows[i].get_struct_field("MissionClass"))
+                        if found == 0i32 && eq_ignore_ascii_case(mc, cls) {
+                            found = rows[i].get_struct_field("Seed").as_i32()
+                            if !remove { keep.push(rows[i].clone()) }
+                        } else {
+                            keep.push(rows[i].clone())
+                        }
+                    }
+                    if remove { host.keep(id, "FallbackMissionSeeds", .Array(move keep)) }
+                }
+            }
+            .Some(.Int(found))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::MissionAI_SetReversPathForDino (0x386f20)
+        "missionai_setreverspathfordino" => {
+            if first.as_object() is .Some(dino) {
+                host.keep(dino, "bReverseMissionPathAtEnd", .Bool(arg_at(args, 1).as_bool()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::LockEmote (0xeb9070)
+        "lockemote" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    let emote = first.as_str_value()
+                    if host.held(id, "PlayerState").as_object() is .Some(ps) {
+                        if host.held(ps, "MyPlayerData").as_object() is .Some(pd) {
+                            if host.held(pd, "EmoteUnlocks") is .Array(arr) {
+                                let out = Vec.new<Value>()
+                                for i in 0..arr.len() {
+                                    if !eq_ignore_ascii_case(arr[i].as_str_value(), emote) { out.push(arr[i].clone()) }
+                                }
+                                host.keep(pd, "EmoteUnlocks", .Array(move out))
+                            }
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::BPDestroyLikeDamage (0xf2f980)
+        "bpdestroylikedamage" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 && host.held_flag(id, "bCanBeDamaged") && !host.held_flag(id, "bTornOff") {
+                    if host.held_flag(id, "bDontFragmentOnDamage") { host.keep(id, "bFragmentate", .Bool(false)) }
+                    host.keep(id, "bDestroyedByDamage", .Bool(true))
+                    let at = host.get_actor_location(id)
+                    host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UAudioComponent::AdjustAttenuation (0x2483a20)
+        "adjustattenuation" => {
+            if target is .Some(id) {
+                host.keep(id, "bOverrideAttenuation", .Bool(true))
+                if !args.is_empty() { host.keep(id, "AttenuationOverrides", first.clone()) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetPlayerViewPointNoModifiers (0xe779b0)
+        "getplayerviewpointnomodifiers" => {
+            let loc = Vec3.zero()
+            let rot = Rotator.zero()
+            if target is .Some(id) {
+                if host.held(id, "PlayerCameraManager").as_object() is .Some(cm) {
+                    let pov = host.held(cm, "CameraCache").get_struct_field("POV")
+                    if pov.get_struct_field("Location") is .Vector(v) { loc = v }
+                    if pov.get_struct_field("Rotation") is .Rotator(r) { rot = r }
+                } else {
+                    let vt = host.get_controlled_pawn(id) ?? id
+                    loc = plus(host.get_actor_location(vt), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(vt, "BaseEyeHeight"))
+                    rot = host.get_actor_rotation(vt)
+                }
+            }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1u64 { args[1] = .Rotator(rot) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsInsideOrIntersectsBox (0x12df130)
+        "isinsideorintersectsbox" => {
+            let origin = first.as_vector()
+            let extents = arg_at(args, 1).as_vector()
+            let .Some(shape) = arg_at(args, 2).as_object() else { return .Some(.Some(.Bool(false))) }
+            let at = host.get_actor_location(shape)
+            let r = host.held_num(shape, "SphereRadius")
+            let h = host.held_num(shape, "CapsuleHalfHeight")
+            let box_ext = host.held(shape, "BoxExtent").as_vector()
+            let pad_x = if r > 0.0f32 { r } else if box_ext.x > 0.0f32 { box_ext.x } else { host.held_num(shape, "CapsuleRadius") }
+            let pad_y = if r > 0.0f32 { r } else if box_ext.y > 0.0f32 { box_ext.y } else { host.held_num(shape, "CapsuleRadius") }
+            let pad_z = if r > 0.0f32 { r } else if h > 0.0f32 { h } else { box_ext.z }
+            let hit = std.f32.abs(at.x - origin.x) <= extents.x + pad_x
+                && std.f32.abs(at.y - origin.y) <= extents.y + pad_y
+                && std.f32.abs(at.z - origin.z) <= extents.z + pad_z
+            .Some(.Bool(hit))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetDynamicMobility (0x8ef6c0)
+        "setdynamicmobility" => {
+            if target is .Some(id) {
+                host.keep(id, "Mobility", .Byte(2u8))
+                if host.held(id, "RootComponent").as_object() is .Some(rc) { host.keep(rc, "Mobility", .Byte(2u8)) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBotCharacter::AttachToDino (0x425d30)
+        "attachtodino" => {
+            if target is .Some(id) && first.as_object() is .Some(dino) {
+                host.keep(id, "DinoBeingRidden", .Object(.Some(dino)))
+                host.keep(id, "bIsRiding", .Bool(true))
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    let team = actor_targeting_team(host, id)
+                    host.keep(dino, "TargetingTeam", .Int(team))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetRedirectedClass (0x732320)
+        "getredirectedclass" => {
+            let key = first.as_str_value()
+            let gd = match target { .Some(t) => t, .None => host.singleton_game_data }
+            if host.held(gd, "InvalidReferenceRedirectors") is .Array(rows) {
+                for i in 0..rows.len() {
+                    if eq_ignore_ascii_case(rows[i].get_struct_field("Key").as_str_value(), key) {
+                        return .Some(.Some(rows[i].get_struct_field("RedirectedClass")))
+                    }
+                }
+            }
+            .Some(.Class(.None))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ResetOwnerVars_Implementation (0x485340)
+        "resetownervars" => {
+            if target is .Some(id) {
+                if host.held(id, "MyOwner").as_object() is .Some(owner) {
+                    if host.held(id, "MyOwnerCDO").as_object() is .Some(cdo) {
+                        if host.held(owner, "CharacterMovement").as_object() is .Some(omc) && host.held(cdo, "CharacterMovement").as_object() is .Some(cmc) {
+                            let fields: [str; 4] = ["GravityScale", "AirControl", "MaxFlySpeed", "BrakingDecelerationFlying"]
+                            for i in 0..fields.len() {
+                                let v = host.held(cmc, fields[i])
+                                if !(v is .None) { host.keep(omc, fields[i], v) }
+                            }
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0)
+        "spawncustomdino" => {
+            if first.as_object().is_none() { return .Some(.Some(.Object(.None))) }
+            let loc = arg_at(args, 1).as_vector()
+            let rot = arg_at(args, 2).as_rotator()
+            let setup = arg_at(args, 3)
+            let owner_pc = arg_at(args, 4).as_object()
+            let use_exact = arg_at(args, 6).as_bool()
+            let rot_offset = arg_at(args, 7).as_bool()
+            let mission = arg_at(args, 10).as_object()
+            if setup.get_struct_field("bTamed").as_bool() && owner_pc.is_none() { return .Some(.Some(.Object(.None))) }
+            let dino_cls = class_arg_name(setup.get_struct_field("DinoType"))
+            if dino_cls.is_empty() { dino_cls = class_arg_name(setup.get_struct_field("DinoTypeClass")) }
+            if dino_cls.is_empty() || !host.class_is_child_of(dino_cls, "PrimalDinoCharacter") { return .Some(.Some(.Object(.None))) }
+            let spawn_loc = loc
+            if !use_exact {
+                let off = setup.get_struct_field("SpawnOffset").as_vector()
+                let delta = if rot_offset { rotate_vector_by_rotator(off, rot) } else { off }
+                spawn_loc = plus(loc, delta, 1.0f32)
+            }
+            let spawned = host.spawn_actor_at(dino_cls, spawn_loc, .None)
+            host.set_actor_rotation(spawned, rot)
+            if mission is .Some(m) {
+                host.keep(spawned, "OwnerMission", .Object(.Some(m)))
+                host.keep(spawned, "bIsMissionDino", .Bool(true))
+            }
+            if owner_pc is .Some(pc) {
+                host.keep(spawned, "TamingTeamID", .Int(actor_targeting_team(host, pc)))
+            }
+            .Some(.Object(.Some(spawned)))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff::AddDamageStatusValueModifier (0x42da70)
+        "adddamagestatusvaluemodifier" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    if first.as_object() is .Some(ch) {
+                        if host.held(ch, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+                            let stat = arg_at(args, 1).as_u8()
+                            let by_secs = arg_at(args, 2).as_bool()
+                            let use_pct = arg_at(args, 11).as_bool()
+                            let amt = if use_pct {
+                                let max_v = match host.held(sc, "MaxStatusValues") {
+                                    .Array(rows) => if stat.to_u64() < rows.len() { rows[stat.to_u64()].as_f32() } else { 0.0f32 }
+                                    _ => 0.0f32
+                                }
+                                arg_at(args, 13).as_f32() * max_v
+                            } else {
+                                arg_at(args, 8).as_f32()
+                            }
+                            let spd_raw = arg_at(args, 9).as_f32()
+                            let spd = if by_secs && spd_raw != 0.0f32 { std.f32.abs(amt) / spd_raw } else { spd_raw }
+                            let _ = host.try_native(sc, "AddStatusValueModifier", [.Byte(stat), .Float(amt), .Float(spd), arg_at(args, 3), arg_at(args, 4), arg_at(args, 5), arg_at(args, 6), arg_at(args, 7), arg_at(args, 10)])
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::TransferAllItemsOfClassToInventory (0x7979a0)
+        "transferallitemsofclasstoinventory" => {
+            if target is .Some(src_id) && first.as_object() is .Some(dst_id) {
+                let cls = class_arg_name(arg_at(args, 1))
+                if !cls.is_empty() && src_id.id != dst_id.id {
+                    let src = host.take_or_init_inventory(src_id)
+                    let dst = host.take_or_init_inventory(dst_id)
+                    let kept: Vec<PrimalItemEntry> = []
+                    for i in 0..src.items.len() {
+                        if eq_ignore_ascii_case(src.items[i].class_name, cls) || host.class_is_child_of(src.items[i].class_name, cls) {
+                            let _ = dst.add_item(src.items[i].clone())
+                        } else {
+                            kept.push(src.items[i].clone())
+                        }
+                    }
+                    src.items = move kept
+                    host.inventories.insert(src_id.id, move src)
+                    host.inventories.insert(dst_id.id, move dst)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::PrepareAsPlacementPreview (0x8efb60)
+        "prepareasplacementpreview" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsPlacementPreview", .Bool(true))
+                host.keep(id, "bActorEnableCollision", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropNewItemWithInfo (0x7580c0)
+        "staticdropnewitemwithinfo" => {
+            let .Some(for_actor) = first.as_object() else { return .Some(.Some(.Object(.None))) }
+            let info = arg_at(args, 1)
+            let arch = class_arg_name(info.get_struct_field("ItemArchetype"))
+            if arch.is_empty() || !host.class_is_child_of(arch, "PrimalItem") { return .Some(.Some(.Object(.None))) }
+            let tpl = class_arg_name(arg_at(args, 2))
+            let drop_cls = if !tpl.is_empty() && host.class_is_child_of(tpl, "DroppedItem") { tpl } else { "DroppedItem" }
+            let override_xf = arg_at(args, 4).as_bool()
+            let loc = if override_xf { arg_at(args, 5).as_vector() } else { host.get_actor_location(for_actor) }
+            let rot = if override_xf { arg_at(args, 6).as_rotator() } else { host.get_actor_rotation(for_actor) }
+            let dropped = host.spawn_actor_at(drop_cls, loc, .None)
+            host.set_actor_rotation(dropped, rot)
+            .Some(.Object(.Some(dropped)))
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0xf1dd70)
+        "onimpact" => {
+            if target is .Some(id) {
+                let hr = first
+                let loc = hr.get_struct_field("Location").as_vector()
+                let imp = hr.get_struct_field("ImpactPoint").as_vector()
+                let nrm = hr.get_struct_field("Normal").as_vector()
+                let inrm = hr.get_struct_field("ImpactNormal").as_vector()
+                let hit_actor = hr.get_struct_field("Actor").as_object()
+                host.shot_explodes(id, PhysicsHitResult { blocking_hit: hr.get_struct_field("bBlockingHit").as_bool(), start_penetrating: hr.get_struct_field("bStartPenetrating").as_bool(), time: hr.get_struct_field("Time").as_f32(), distance: hr.get_struct_field("Distance").as_f32(), location: loc, impact_point: imp, normal: nrm, impact_normal: inrm, user_id: 0u32, face_index: hr.get_struct_field("FaceIndex").as_i32() }, hit_actor)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::BreakGrappleTether (0x4711a0)
+        // @runs APrimalBuff_Grappled::OnGrappleTethersChanged
+        "breakgrappletether" => {
+            let broke = false
+            if target is .Some(id) {
+                if host.held(id, "CurrentGrappleTethers") is .Array(tethers) {
+                    let at_idx = first.as_i32()
+                    let with_tag = arg_at(args, 1).as_str_value()
+                    let with_master = arg_at(args, 2).as_object()
+                    let break_all = arg_at(args, 3).as_bool()
+                    let kept = Vec.new<Value>()
+                    for i in 0..tethers.len() {
+                        let matches = (at_idx >= 0i32 && i == at_idx.to_u64())
+                            || (!with_tag.is_empty() && eq_ignore_ascii_case(tethers[i].get_struct_field("TetherTag").as_str_value(), with_tag))
+                            || (with_master.is_some() && tethers[i].get_struct_field("MasterGrappleBuff").as_object() == with_master)
+                        if matches && (!broke || break_all) {
+                            broke = true
+                        } else {
+                            kept.push(tethers[i].clone())
+                        }
+                    }
+                    if broke {
+                        host.keep(id, "CurrentGrappleTethers", .Array(move kept))
+                        let _ = host.raise(id, "OnGrappleTethersChanged", [])
+                    }
+                }
+            }
+            .Some(.Bool(broke))
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPCreateDropItemInventoryEmpty (0x79a7e0)
+        "bpcreatedropiteminventoryempty" => {
+            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held_flag(inv_id, "bPreventDropInventory") { return .Some(.Some(.Object(.None))) }
+            let owner: Option<ObjectId> = match host.get_owner(inv_id) { .Some(o) => .Some(o), .None => host.held(inv_id, "Owner").as_object() }
+            let .Some(own) = owner else { return .Some(.Some(.Object(.None))) }
+            let ov_cls = class_arg_name(arg_at(args, 1))
+            let cls = if !ov_cls.is_empty() && host.class_is_child_of(ov_cls, "PrimalStructureItemContainer") {
+                ov_cls
+            } else {
+                let def_cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
+                if !def_cls.is_empty() { def_cls } else { "PrimalStructureItemContainer" }
+            }
+            let override_loc = arg_at(args, 6).as_bool()
+            let loc = if override_loc { arg_at(args, 7).as_vector() } else { host.get_actor_location(own) }
+            let bag = host.spawn_actor_at(cls, loc, .None)
+            host.keep(bag, "DestroyAtTime", .Double(first.as_f64()))
+            host.keep(bag, "DeadPlayerID", .Int(arg_at(args, 4).as_i32()))
+            .Some(.Object(.Some(bag)))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x9ab8f0)
+        // @runs APrimalStructureItemContainer::BPOverrideAllowToggleActivation
+        "allowtoggleactivation" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "bCanBeActivated") is .Bool(false) { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsActivated") { return .Some(.Some(.Bool(true))) }
+            if host.raise(id, "BPOverrideAllowToggleActivation", [first.clone()]) is .Some(v) {
+                return .Some(.Some(.Bool(v.as_bool())))
+            }
+            let can_fuel = match host.try_native(id, "CanConsumeFuel", []) { .Some(v) => v.as_bool(), .None => true }
+            .Some(.Bool(can_fuel))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850)
+        // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
+        "setrider" => {
+            if target is .Some(id) {
+                if first.as_object() is .Some(rider) {
+                    let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
+                    host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
+                    let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
+                    let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
+                    let _ = host.raise(id, "BPNotifySetRider", [.Object(.Some(rider))])
+                } else {
+                    let _ = host.try_native(id, "ClearRider", [])
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AVolume::EncompassesPoint (0x2745790)
+        "bpencompassespoint" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let pt = first.as_vector()
+            let radius = arg_at(args, 1).as_f32()
+            let origin = host.get_actor_location(id)
+            let ext = host.held(id, "BoxExtent").as_vector()
+            let inside = if ext.x > 0.0f32 || ext.y > 0.0f32 || ext.z > 0.0f32 {
+                std.f32.abs(pt.x - origin.x) <= ext.x + radius
+                    && std.f32.abs(pt.y - origin.y) <= ext.y + radius
+                    && std.f32.abs(pt.z - origin.z) <= ext.z + radius
+            } else {
+                false
+            }
+            if args.len() > 2u64 {
+                let d = minus(pt, origin).len()
+                args[2] = .Float(if inside { 0.0f32 } else { d })
+            }
+            .Some(.Bool(inside))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::UnclaimDino (0x672960)
+        "unclaimdino" => {
+            if target is .Some(id) {
+                host.keep(id, "TamingTeamID", .Int(0i32))
+                host.keep(id, "TargetingTeam", .Int(0i32))
+                host.keep(id, "TribeName", .Str(""))
+                host.keep(id, "TamerString", .Str(""))
+                host.keep(id, "OwningPlayerID", .Int(0i32))
+                host.keep(id, "OwningPlayerName", .Str(""))
+                if first.as_bool() {
+                    if host.held(id, "Controller").as_object() is .Some(ctrl) {
+                        if host.is_a(ctrl, "PrimalDinoAIController") {
+                            host.leave_world(ctrl)
+                            host.keep(id, "Controller", .Object(.None))
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x9bc500), BPOnContainerActiveHealthDecrease
+        // @runs APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease
+        "consumefuel" => {
+            if target is .Some(id) {
+                host.keep(id, "LastFuelConsumeTime", .Double(host.world_time_seconds()))
+                if host.held_num(id, "ContainerActiveHealthDecreasePerSecond") > 0.0f32 {
+                    let _ = host.raise(id, "BPOnContainerActiveHealthDecrease", [.Float(host.held_num(id, "ContainerActiveHealthDecreasePerSecond"))])
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetHarvestingActive (0x96b060)
+        "setharvestingactive" => {
+            if target is .Some(id) {
+                host.keep(id, "bHarvestingActive", .Bool(first.as_bool()))
+                if arg_at(args, 3).as_bool() {
+                    host.keep(id, "AssignedToTribeID", .Int(arg_at(args, 4).as_i32()))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPWaterSurfaceJump (0x65dda0)
+        "bpwatersurfacejump" => {
+            if target is .Some(id) {
+                host.keep(id, "LastWaterSurfaceJumpTime", .Double(host.world_time_seconds()))
+                if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
+                    host.keep(mc, "MovementMode", .Byte(3u8))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::UnequipWeapon (0x7e9190)
+        "unequipweapon" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsEquipped", .Bool(false))
+                if host.held(id, "OwnerInventory").as_object() is .Some(inv) {
+                    if host.get_owner(inv) is .Some(ch) {
+                        host.keep(ch, "CurrentWeapon", .Object(.None))
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation (0x6d9270)
+        "getdinolevelupanimation" => {
+            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
+            let ov = host.held(id, "DinoLevelUpAnimationOverride")
+            if !(ov is .None) && ov.as_object().is_some() { return .Some(.Some(ov)) }
+            let swim = host.held(id, "BabySwimmingCuddledAnimation")
+            if !(swim is .None) && swim.as_object().is_some() {
+                if host.try_native(id, "IsSubmerged", []) is .Some(v) {
+                    if v.as_bool() { return .Some(.Some(swim)) }
+                }
+            }
+            let cuddle = host.held(id, "BabyCuddledAnimation")
+            .Some(if cuddle is .None { .Object(.None) } else { cuddle })
+        }
+        // @derived ShooterGameServer.pdb AShooterImpactEffect::StaticSpawnImpactEffects (0xdf8930)
+        "staticspawnimpacteffects" => {
+            if host.is_dedicated_server { return .Some(.Some(.Object(.None))) }
+            let cls = class_arg_name(arg_at(args, 1))
+            if first.as_object().is_none() || cls.is_empty() || !host.class_is_child_of(cls, "ShooterImpactEffect") {
+                return .Some(.Some(.Object(.None)))
+            }
+            .Some(.Object(.None))
+        }
+        // @derived ShooterGameServer.pdb UArrowComponent::SetArrowColor_New (0x2481ac0)
+        "setarrowcolor_new" => {
+            if target is .Some(id) && !args.is_empty() { host.keep(id, "ArrowColor", first.clone()) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureElevatorTrack::BPGetElevatorPlatform (0x9a0ee0)
+        "bpgetelevatorplatform" => {
+            .Some(.Object(match target { .Some(id) => host.held(id, "ElevatorPlatform").as_object(), .None => .None }))
+        }
+        // @derived ShooterGameServer.pdb APrimalShip::HasDriver (0x8b4c50)
+        "hasdriver" => {
+            let has = match target {
+                .Some(id) => host.held(id, "Driver").as_object().is_some() || host.held(id, "Rider").as_object().is_some()
+                .None => false
+            }
+            .Some(.Bool(has))
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::SetLastAttackTimeToNow (0x3f6450)
+        "setlastattacktimetonow" => {
+            if target is .Some(id) {
+                host.keep(id, "LastAttackTime", .Double(host.world_time_seconds() + first.as_f32().to_f64()))
+                host.keep(id, "bUpdatedLastAttackTime", .Bool(true))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::FinishState (0x3f5400)
+        // @runs UPrimalAIState::OnEndEvent
+        "finishstate" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "OnEndEvent", [])
+                if host.held(id, "Pawn").as_object() is .Some(pawn) {
+                    if host.held(pawn, "ActiveState").as_object() == .Some(id) {
+                        host.keep(pawn, "ActiveState", .Object(.None))
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetCurrentAttackIndex (0x5b8a70)
+        "getcurrentattackindex" => {
+            let idx = match target {
+                .Some(id) => match host.held(id, "Pawn").as_object() {
+                    .Some(p) => host.held(p, "CurrentAttackIndex").as_u8()
+                    .None => host.held(id, "CurrentAttackIndex").as_u8()
+                }
+                .None => 0u8
+            }
+            .Some(.Byte(idx))
+        }
+        // @derived ShooterGameServer.pdb ACustomGameState::ProjectWorldToScreenPosition (0x23a500)
+        "projectworldtoscreenposition" => .Some(make_vector2d(0.0f32, 0.0f32))
+        // @derived ShooterGameServer.pdb APrimalStructureTurretBallista::StopFire (0xa47f30)
+        "stopfire" => {
+            if target is .Some(id) { host.keep(id, "bIsShooting", .Bool(false)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UStructurePaintingComponent::HasPaintingTexture (0xfe28f0)
+        "haspaintingtexture" => {
+            let has = match target { .Some(id) => host.held(id, "PaintingTexture").as_object().is_some(), .None => false }
+            .Some(.Bool(has))
+        }
+        // @derived ShooterGameServer.pdb UAnimInstance::Montage_GetCurrentTime (0x27cfee0)
+        "montage_getcurrenttime" => {
+            if args.len() > 1u64 { args[1] = .Float(0.0f32) }
+            if args.len() > 2u64 { args[2] = .Float(0.0f32) }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::SetLastInventoryRetrievalTime (0xedbed0)
+        "setlastinventoryretrievaltime" => {
+            if target is .Some(id) {
+                if host.held(id, "PlayerState").as_object() is .Some(ps) {
+                    if host.held(ps, "MyPlayerData").as_object() is .Some(pd) {
+                        host.keep(pd, "LastInventoryRetrievalUTCTime", .Double(host.world_time_seconds()))
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AGameState::Semaphore_Release (0x254c420)
+        "semaphore_release" => {
+            let released = false
+            if target is .Some(id) {
+                let key = "Semaphore_${first.as_str_value()}"
+                let obj = arg_at(args, 1).as_object()
+                if host.held(id, key) is .Array(arr) {
+                    let kept = Vec.new<Value>()
+                    for i in 0..arr.len() {
+                        if !released && arr[i].as_object() == obj {
+                            released = true
+                        } else {
+                            kept.push(arr[i].clone())
+                        }
+                    }
+                    if released { host.keep(id, key, .Array(move kept)) }
+                }
+            }
+            .Some(.Bool(released))
+        }
+        // @derived ShooterGameServer.pdb USceneComponent::K2_AddWorldRotation
+        "addworldrotation" => {
+            if target is .Some(id) {
+                let cur = host.get_actor_rotation(id)
+                let add = first.as_rotator()
+                host.set_actor_rotation(id, Rotator.new(cur.pitch + add.pitch, cur.yaw + add.yaw, cur.roll + add.roll))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::DrawDebugPlane, DrawDebugCircle: no-op on dedicated server
+        "drawdebugplane" | "drawdebugcircle" => .None
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::IsInFrustum (0xe07f50)
+        "isinfrustum" => {
+            let ok = match target { .Some(id) => host.held(id, "PCOwner").as_object().is_some() && !host.is_dedicated_server, .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetDinoEntry (0x732130)
+        "getdinoentry" => {
+            let cls = class_arg_name(first)
+            let gd = match target { .Some(t) => t, .None => host.singleton_game_data }
+            if !cls.is_empty() {
+                if host.held(gd, "DinoEntries") is .Array(entries) {
+                    for i in 0..entries.len() {
+                        let ec = class_arg_name(entries[i])
+                        if !ec.is_empty() {
+                            let cdo = host.default_object(ec)
+                            if eq_ignore_ascii_case(class_arg_name(host.held(cdo, "DinoClass")), cls) {
+                                return .Some(.Some(.Class(.Some(ec))))
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Class(.None))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::SetCharacterMeshesMaterialScalarParamValue (0x4eae10)
+        "setcharactermeshesmaterialscalarparamvalue" => {
+            if target is .Some(id) {
+                let param = first.as_str_value()
+                if host.held(id, "Mesh").as_object() is .Some(m) {
+                    host.keep(m, "ScalarParam_$param", .Float(arg_at(args, 1).as_f32()))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb ABiomeZoneVolume::IsPointInVacuumBase (0x2032e0)
+        "ispointinvacuumbase" => {
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
+            let pt = arg_at(args, 1).as_vector()
+            let bases = host.find_actors_by_class("PrimalStructureUnderwaterBase")
+            let inside = false
+            for i in 0..bases.len() {
+                if host.held_flag(bases[i], "bIsFlooded") { continue }
+                let at = host.get_actor_location(bases[i])
+                if minus(pt, at).len_sq() <= 22500.0f32 { inside = true; break }
+            }
+            .Some(.Bool(inside))
+        }
+        // @derived ShooterGameServer.pdb APawn::AddControllerYawInput (0x261da50)
+        "addcontrolleryawinput" => {
+            if target is .Some(id) && first.as_f32() != 0.0f32 {
+                if host.get_controller_of(id) is .Some(ctrl) {
+                    let cur = host.get_actor_rotation(ctrl)
+                    host.set_actor_rotation(ctrl, Rotator.new(cur.pitch, cur.yaw + first.as_f32(), cur.roll))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USpotLightComponent::SetOuterConeAngle (0x26dae90)
+        "setouterconeangle" => {
+            if target is .Some(id) {
+                let mob = host.held(id, "Mobility").as_u8()
+                if mob != 0u8 && mob != 1u8 { host.keep(id, "OuterConeAngle", .Float(first.as_f32())) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::SetItemColors (0x832e70)
+        "setitemcolors" => {
+            if target is .Some(id) {
+                if first is .Array(ids) {
+                    let use_arr = match host.held(id, "bUseItemColor") { .Array(v) => v, _ => [] }
+                    let cur: Vec<Value> = match host.held(id, "ItemColorID") { .Array(v) => v, _ => [.Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8)] }
+                    for i in 0..6u64 {
+                        let used = if i < use_arr.len() { use_arr[i].as_bool() } else { true }
+                        if used && i < ids.len() && i < cur.len() { cur[i] = .Byte(ids[i].as_i32().to_u8()) }
+                    }
+                    host.keep(id, "ItemColorID", .Array(move cur))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UStructurePaintingComponent::UnloadExtraPaintingComponent (0xfe7a70)
+        "unloadextrapaintingcomponent" => {
+            if target is .Some(id) { host.keep(id, "PaintingTexture", .Object(.None)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::AddInstance (0x2566410)
+        "addinstance" => {
+            let idx = -1i32
+            if target is .Some(id) {
+                let arr: Vec<Value> = match host.held(id, "PerInstanceSMData") { .Array(v) => v, _ => [] }
+                idx = arr.len().to_i32()
+                arr.push(first.clone())
+                host.keep(id, "PerInstanceSMData", .Array(move arr))
+            }
+            .Some(.Int(idx))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanStartCompanionEvent_Implementation (0x45b440)
+        "canstartcompanionevent" => {
+            if host.is_dedicated_server { return .Some(.Some(.Bool(false))) }
+            let ev = arg_at(args, 1)
+            let valid = match ev.get_struct_field("EventSegmentArray") { .Array(a) => !a.is_empty(), _ => false }
+            .Some(.Bool(valid))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnCompanionReactionStopped_Implementation (0x45eb70)
+        "oncompanionreactionstopped" => {
+            if target is .Some(id) {
+                host.fire_delegate(id, "OnReactionStopped_Delegate", [.Object(.Some(id)), arg_at(args, 0), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
+        "onplayerdeath" => {
+            if target is .Some(id) { host.keep(id, "ReactionExplorerNotesToUnlock", .Array([])) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer_Implementation
+        "onspawnedforplayer" => {
+            if target is .Some(id) && first.as_object() is .Some(pc) { host.keep(id, "MyPC", .Object(.Some(pc))) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionMontage (0x462440)
+        "stopcompanionmontage" => {
+            if target is .Some(id) {
+                if host.held(id, "CompanionMeshComp").as_object() is .Some(m) {
+                    if host.animation_of(m) is .Some(anim) { host.stop_montage(anim, first.as_object(), arg_at(args, 1).as_f32()) }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::PlayCompanionMontage (0x462380)
+        "playcompanionmontage" => {
+            let dur = -1.0f32
+            if target is .Some(id) {
+                if host.held(id, "CompanionMeshComp").as_object() is .Some(m) {
+                    if host.animation_of(m) is .Some(anim) {
+                        if first.as_object() is .Some(_) { dur = 0.0f32 }
+                    }
+                }
+            }
+            .Some(.Float(dur))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::Tick_CompanionEvents_Implementation (0x445400), Tick_UpdateCompanionState_Implementation (0x444be0)
+        "tick_companionevents" | "tick_updatecompanionstate" => .None
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionReaction (0x45df30)
+        "stopcompanionreaction" => {
+            if target is .Some(id) {
+                if host.held(id, "ReactionStack") is .Array(stack) {
+                    if !stack.is_empty() {
+                        let popped = stack[stack.len() - 1u64].clone()
+                        let next = Vec.new<Value>()
+                        for i in 0..(stack.len() - 1u64) { next.push(stack[i].clone()) }
+                        host.keep(id, "ReactionStack", .Array(move next))
+                        let _ = host.raise(id, "OnCompanionReactionStopped", [move popped, .Int(0i32)])
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionEvent
+        "stopcompanionevent" => {
+            if target is .Some(id) { host.keep(id, "CompanionState_Current", .Byte(0u8)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::SetCinematicModeAdvanced (0xed9d50)
+        "setcinematicmodeadvanced" => {
+            if target is .Some(id) { host.keep(id, "bCinematicMode", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionDispatcher::AllowMissionCreation
+        "allowmissioncreation" => {
+            let disabled = match host.memory.resolve_object("GameMode") { .Some(gm) => host.held_flag(gm, "bDisableMissions"), .None => false }
+            .Some(.Bool(!disabled))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::GetScreenPercentLocation
+        "getscreenpercentlocation" => .Some(make_vector2d(0.0f32, 0.0f32))
+        // @derived ShooterGameServer.pdb AMissionDispatcher::GetAllAvailableMissions, GetAllMissionDispatcherPoints
+        "getallavailablemissions" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "AvailableMissions") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        "getallmissiondispatcherpoints" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "MissionDispatcherPoints") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ShowMissionAlert, UPrimalItem::HideItem
+        "showmissionalert" => .None
+        "hideitem" => {
+            if target is .Some(id) { host.keep(id, "bHideFromInventoryDisplay", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayWeightedAttackAnimation (0x60e150)
+        "playweightedattackanimation" => {
+            if target is .Some(id) {
+                let idx = host.held(id, "CurrentAttackIndex").as_u8()
+                host.keep(id, "LastAttackTime", .Double(host.world_time_seconds()))
+                if host.held(id, "ActiveState").as_object() is .Some(st) {
+                    let _ = host.raise(st, "OnTickEvent", [.Float(0.033f32)])
+                    if (host.raise(st, "BPShouldEndAttack", []) ?? .Bool(false)).as_bool() {
+                        let _ = host.try_native(st, "FinishState", [])
+                    }
+                }
+                host.keep(id, "CurrentAttackIndex", .Byte(idx))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalAIStateBPBase::DealMeleeDamage (0x3f65d0)
+        "dealmeleedamage" => {
+            if target is .Some(id) && first.as_object() is .Some(victim) {
+                let pawn = host.held(id, "Pawn").as_object()
+                let base_dmg = match pawn {
+                    .Some(p) => {
+                        let d = host.held_num(p, "MeleeDamageAmount")
+                        if d > 0.0f32 { d } else { 10.0f32 }
+                    }
+                    .None => 10.0f32
+                }
+                let _ = host.deal_blow(victim, base_dmg, Blow.plain(pawn))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalWeaponGrenade::DoFireProjectileCustom, BPTryFireWeapon
+        // @runs APrimalWeaponGrenade::DoFireProjectileCustom APrimalWeaponGrenade::BPTryFireWeapon
+        "dofireprojectilecustom" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "BPTryFireWeapon", [])
+                let _ = host.raise(id, "DoFireProjectileCustom", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedDinoCheckAutoImprint (0x6a9720)
+        "tameddinocheckautoimprint" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bIsBaby") && host.held_num(id, "DinoImprintingQuality") < 1.0f32, .None => false }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon_Placer::GetPlacementOrigin (0xfaf050)
+        "getplacementorigin" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1u64 { args[1] = .Rotator(rot) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowGrappling
+        // @runs APrimalDinoCharacter::AllowGrappling
+        "allowgrappling" => {
+            let allow = match target {
+                .Some(id) => (host.raise(id, "AllowGrappling", []) ?? .Bool(!host.held_flag(id, "bPreventGrappling"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(allow))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPIsHidden
+        // @runs APrimalDinoCharacter::BPIsHidden
+        "bpishidden" => {
+            let hidden = match target {
+                .Some(id) => (host.raise(id, "BPIsHidden", []) ?? .Bool(host.held_flag(id, "bHidden"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(hidden))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::InterruptLatching
+        // @runs APrimalDinoCharacter::InterruptLatching
+        "interruptlatching" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsLatching", .Bool(false))
+                let _ = host.raise(id, "InterruptLatching", [])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoShoulderMountedLaunch
+        // @runs APrimalDinoCharacter::DinoShoulderMountedLaunch
+        "dinoshouldermountedlaunch" => {
+            if target is .Some(id) {
+                let _ = host.raise(id, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UseItemOntoItem, AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        "applyskin" => {
+            if target is .Some(id) {
+                host.keep(id, "ItemSkinTemplate", first.clone())
+                let _ = host.raise(id, "ApplyingSkinOntoItem", [first.clone(), arg_at(args, 1)])
+            }
+            .None
+        }
+        "removeskin" => {
+            if target is .Some(id) {
+                let prev = host.held(id, "ItemSkinTemplate")
+                host.keep(id, "ItemSkinTemplate", .Class(.None))
+                let _ = host.raise(id, "RemovedSkinFromItem", [move prev])
+            }
+            .None
+        }
+        "craftitem" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPCrafted", [first.clone()]) }
+            .None
+        }
+        "useitemontoitem" => {
+            if target is .Some(id) {
+                let ok = (host.raise(id, "BPSupportUseOntoItem", [first.clone()]) ?? .Bool(true)).as_bool()
+                if ok { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
+            }
+            .None
+        }
+        "addbufftogiveownercharacter" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPPostAddBuffToGiveOwnerCharacter", [first.clone()]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::HandleBedFastTravel
+        // @runs APrimalStructureItemContainer::BPHandleBedFastTravel
+        "handlebedfasttravel" => {
+            let handled = match target {
+                .Some(id) => (host.raise(id, "BPHandleBedFastTravel", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(handled))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting
+        "bpturretpreventstargeting" => {
+            let prev = match target {
+                .Some(id) => (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(prev))
+        }
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage
+        "adjustharvestingdamage" => {
+            let amt = first.as_f32()
+            let out = match target {
+                .Some(id) => (host.raise(id, "BPAdjustHarvestingDamage", [.Float(amt), arg_at(args, 1), arg_at(args, 2)]) ?? .Float(amt)).as_f32()
+                .None => amt
+            }
+            .Some(.Float(out))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, GetSocketForMeleeTraceForHitBlockers
+        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+        "canbebaseforcharacter" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPCanBeBaseForCharacter", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "cantargetcorpse" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPCanTargetCorpse", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "getdragsocketdinoname" => {
+            let sock = match target {
+                .Some(id) => (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                .None => "None"
+            }
+            .Some(.Name(move sock))
+        }
+        "getsocketformeleetraceforhitblockers" => {
+            let sock = match target {
+                .Some(id) => (host.raise(id, "GetSocketForMeleeTraceForHitBlockers", [first.clone()]) ?? .Name("None")).as_str_value()
+                .None => "None"
+            }
+            .Some(.Name(move sock))
+        }
+        // @derived ShooterGameServer.pdb ADayCycleManager::AllowStructureActivation, AllowWeaponFiring, AttemptWeaponFiring
+        // @runs ADayCycleManager::AllowStructureActivation ADayCycleManager::AllowWeaponFiring ADayCycleManager::AttemptWeaponFiring
+        "allowstructureactivation" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "AllowStructureActivation", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => true
+            }
+            .Some(.Bool(ok))
+        }
+        "allowweaponfiring" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "AllowWeaponFiring", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => true
+            }
+            .Some(.Bool(ok))
+        }
+        "attemptweaponfiring" => {
+            if target is .Some(id) { let _ = host.raise(id, "AttemptWeaponFiring", [first.clone()]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::BPTreatAsFoundationForSnappedStructure
+        // @runs APrimalStructure::BPTreatAsFoundationForSnappedStructure
+        "treatasfoundationforsnappedstructure" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPTreatAsFoundationForSnappedStructure", [first.clone()]) ?? .Bool(host.held_flag(id, "bIsFoundation"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::BPClientHandleItemNetExecCommand
+        // @runs UPrimalItem::BPClientHandleItemNetExecCommand
+        "clienthandleitemnetexeccommand" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPClientHandleItemNetExecCommand", [first.clone(), arg_at(args, 1), arg_at(args, 2)]) }
             .None
         }
         _ => return .None

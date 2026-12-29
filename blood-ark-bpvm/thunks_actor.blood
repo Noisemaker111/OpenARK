@@ -659,9 +659,12 @@ pub fn call_actor_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APlayerController::GetViewportSize: 0x0 on dedicated server / without ULocalPlayer
         "getviewportsize" => {
-            if !args.is_empty() { args[0] = .Int(1920i32) }
-            if args.len() > 1 { args[1] = .Int(1080i32) }
+            let sx = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeX") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
+            let sy = match target { .Some(id) => match host_get_prop_opt(host, id, "ViewportSizeY") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
+            if !args.is_empty() { args[0] = .Int(sx) }
+            if args.len() > 1 { args[1] = .Int(sy) }
             .None
         }
         "getcamerarotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
