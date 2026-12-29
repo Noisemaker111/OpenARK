@@ -385,6 +385,7 @@ pub fn run_live(function: str, frame: str) -> Option<str> { run_frame(function, 
 priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
     let parts = frame.split("|")
     // `^2` picks the second of several functions of one name.
+    let maths = Vec.new<str>()
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
@@ -396,7 +397,15 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
         // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which
         // thread it is on, and what the C library says of a number.
         if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].starts_with("!MSVCR120%21_isnan(") || parts[i].starts_with("!MSVCR120%21_finite(") { continue }
-        if parts[i].starts_with("!") { return .None }
+        // Generated Blood computes these imports. Check the recorded
+        // arguments against the calls it actually made, never use the supplied result.
+        if parts[i].starts_with("!") {
+            let eq = parts[i].find(")=") catch { NotFound => return .None }
+            let call = parts[i][1u64..eq + 1u64].clone()
+            if !native_math(call) { return .None }
+            maths.push(">$call")
+            continue
+        }
         if i == 1u64 && picked { continue }
         let label = "arg$n="
         let path = "arg$n"
@@ -438,6 +447,16 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
         }
     }
     if f.odd || !tied(name, mut f) || f.odd { return .None }
+    if !maths.is_empty() {
+        let called = Vec.new<str>()
+        for k in 0..f.heard.said.len() {
+            let call = f.heard.said[k]
+            if call.starts_with(">MSVCR120%21") && native_math(call[1u64..call.len()].clone()) {
+                called.push(call.clone())
+            }
+        }
+        if called != maths { return .None }
+    }
     let changed: Vec<str> = []
     for i in 0..f.parts.len() {
         let now = f.parts[i].written()
@@ -448,4 +467,11 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
     for i in 0..changed.len() { out.push("|${changed[i]}") }
     for i in 0..f.heard.said.len() { out.push("|${f.heard.said[i]}") }
     .Some(out)
+}
+
+priv fn native_math(call: str) -> bool {
+    match call.split("(")[0] {
+        "MSVCR120%21acos" | "MSVCR120%21acosf" | "MSVCR120%21asin" | "MSVCR120%21asinf" | "MSVCR120%21atan" | "MSVCR120%21atan2" | "MSVCR120%21atan2f" | "MSVCR120%21atanf" | "MSVCR120%21ceil" | "MSVCR120%21cos" | "MSVCR120%21cosf" | "MSVCR120%21exp" | "MSVCR120%21expf" | "MSVCR120%21floor" | "MSVCR120%21floorf" | "MSVCR120%21fmod" | "MSVCR120%21fmodf" | "MSVCR120%21log" | "MSVCR120%21log10" | "MSVCR120%21log10f" | "MSVCR120%21logf" | "MSVCR120%21pow" | "MSVCR120%21powf" | "MSVCR120%21sin" | "MSVCR120%21sinf" | "MSVCR120%21sqrt" | "MSVCR120%21sqrtf" | "MSVCR120%21tan" | "MSVCR120%21tanf" => true
+        _ => false
+    }
 }

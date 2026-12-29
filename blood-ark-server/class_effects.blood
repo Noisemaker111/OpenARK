@@ -21,10 +21,12 @@ priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
 /// @derived ShooterGameServer.pdb UClass::IsChildOf and the generated native member layouts
 pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) -> Option<str> {
     let (owner, arity, fields) = blood_ark_server_functions.setting_inputs(function) ?? return .None
-    if !s.is_a(owner) { return .None }
+    if !s.is_a(owner) || function.contains("@") { return .None }
+    let body = blood_ark_server_functions.setting_body(function, s.native) ?? return .None
+    let (source, _, required) = blood_ark_server_functions.setting_inputs(body) ?? (owner.clone(), arity, fields.clone())
     let parts = frame.split("|")
     if parts.is_empty() || (parts[0] != "member" && parts[0] != "exec") { return .None }
-    let names = Set.new<str>()
+    let names = Map.new<str, str>()
     let args = 0u64
     for i in 1..parts.len() {
         let p = parts[i]
@@ -32,7 +34,8 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
         if p.starts_with("!") { continue }
         if p.starts_with(".") {
             let eq = p.find("=") catch { NotFound => return .None }
-            if eq <= 1u64 || !names.insert(p[1u64..eq].clone()) { return .None }
+            if eq <= 1u64 || names.contains(p[1u64..eq].clone()) { return .None }
+            names.insert(p[1u64..eq].clone(), p[eq + 1u64..p.len()].clone())
         } else {
             args += 1u64
         }
@@ -40,13 +43,19 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
     if args != arity { return .None }
     let given = frame.clone()
     for i in 0..fields.len() {
-        let (key, kind) = fields[i]
-        if names.contains(key) { return .None }
+        if names.contains(fields[i].0) { return .None }
+    }
+    for i in 0..required.len() {
+        let (key, kind) = required[i]
         let value = s.property(key) ?? return .None
         let word = if value is .Text { v: label } {
-            blood_ark_server_functions.setting_enum(owner, key, label) ?? return .None
+            blood_ark_server_functions.setting_enum(source, key, label) ?? return .None
         } else { value.effect_input(kind) ?? return .None }
-        given.push("|.$key=$word")
+        // The base frame can include extra state used only by the override.
+        // Accept it only when the independently loaded value agrees.
+        if names.lookup(key) is .Some(state) {
+            if state != word { return .None }
+        } else { given.push("|.$key=$word") }
     }
-    blood_ark_server_functions.answer(function, given)
+    blood_ark_server_functions.answer(body, given)
 }
