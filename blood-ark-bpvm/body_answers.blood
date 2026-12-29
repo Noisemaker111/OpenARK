@@ -564,11 +564,15 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb APawn::GetMovementBase, ACharacter::GetBasedMovement BasedMovement
         "getbasedmovementcomponent" => .Some(.Object(host.held(id, "BasedMovement").get_struct_field("MovementBase").as_object()))
-        // @derived ShooterGameServer.pdb APrimalCharacter::execGetAimedActor (0x17238e0): nothing stands in an empty world
+        // @derived ShooterGameServer.pdb APrimalCharacter::execGetAimedActor (0x17238e0), GetAimedActor (0x4f0ff0): trace from eyes in an empty world
         "getaimedactor" => {
             if !host.lists_nobody { return .None }
             if !args.is_empty() {
-                args[0] = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+                let (start, rot) = host.eyes_of(id)
+                let dist_arg = arg_at(args, 2).as_f32()
+                let dist = if dist_arg == 0.0f32 { 24000.0f32 } else { dist_arg }
+                let end = plus(start, rotator_axes(rot).0, dist)
+                args[0] = missed(start, end)
             }
             .None
         }

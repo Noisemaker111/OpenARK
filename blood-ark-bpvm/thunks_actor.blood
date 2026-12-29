@@ -721,14 +721,14 @@ pub fn call_actor_thunk(
             host.keep(id, "StaticMesh", to.clone())
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode (0x24b3f10): requires CharacterOwner != null; clears CustomMovementMode unless MOVE_Custom (6)
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode (0x24b3f10): requires CharacterOwner != null; clears CustomMovementMode unless MOVE_Custom (5)
         "setmovementmode" => {
             if target is .Some(id) {
                 if host.lists_nobody && host.held(id, "CharacterOwner").as_object().is_none() {
                     return .Some(.None)
                 }
                 let m = arg_at(args, 0).as_u8()
-                let cm = if m == 6u8 { arg_at(args, 1).as_u8() } else { 0u8 }
+                let cm = if m == MOVE_CUSTOM { arg_at(args, 1).as_u8() } else { 0u8 }
                 let mv = host.take_or_init_movement(id)
                 mv.movement_mode = m
                 mv.custom_mode = cm

@@ -1239,15 +1239,12 @@ pub fn call_primal_thunk(
             .None => false
         }))
         "isprimalcharwalking" => .Some(.Bool(match target {
-            .Some(id) => match host.movement.get_view(id.id) {
-                .Some(m) => m.movement_mode == MOVE_WALKING
-                .None => true
-            }
-            .None => true
+            .Some(id) => host.way_of_moving(id) == MOVE_WALKING
+            .None => !host.lists_nobody
         }))
         "getprimalcharmovementmode" => .Some(.Byte(match target {
-            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode, .None => MOVE_WALKING }
-            .None => MOVE_WALKING
+            .Some(id) => host.way_of_moving(id)
+            .None => if host.lists_nobody { MOVE_NONE } else { MOVE_WALKING }
         }))
         "getrole" => .Some(.Byte(if host.is_server { 3u8 } else { 2u8 }))
         "forceupdateaimedcharacters" | "applycustomfalldamage"
@@ -1281,7 +1278,21 @@ pub fn call_primal_thunk(
         }
         "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
         "staticgetsnapshotposecount" | "getfacialhairindex" | "getheadhairindex" => .Some(.Int(0i32))
-        "bpgetcurrentattackindex" => .Some(.Int(-1i32))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPGetCurrentAttackIndex (0x64edb0)
+        "bpgetcurrentattackindex" => {
+            let idx = match target {
+                .Some(id) => {
+                    let cur = match host.held(id, "CurrentAttackIndex") {
+                        .None => 255i32
+                        v => v.as_i32()
+                    }
+                    let count = match host.held(id, "AttackInfos") { .Array(l) => l.len().to_i32(), _ => 0i32 }
+                    if cur == 255i32 || cur < 0i32 || cur >= count { -1i32 } else { cur }
+                }
+                .None => -1i32
+            }
+            .Some(.Int(idx))
+        }
         "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
         | "getaffinityincreaseforfooditem" => .Some(.Float(0.0f32))
         "getdragweight" => {

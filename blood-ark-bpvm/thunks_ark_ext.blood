@@ -150,12 +150,13 @@ priv fn call_ark_ext_char_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- APrimalDinoCharacter::CanAttack(int AttackIndex) -> bool ---
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack (0x60cc40)
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack (0x60cc40), PreventInputType (0x544e70)
         "canattack" => {
             let can = match target {
                 .Some(id) => {
                     let conscious = match host.statuses.get_view(id.id) { .Some(st) => !st.unconscious, .None => true }
-                    actor_is_alive(host, id) && conscious && !flag_of(host, id, "bIsAttacking", false) && attack_is_open(host, id, arg_at(args, 0).as_i32())
+                    let open = actor_is_alive(host, id) && conscious && !flag_of(host, id, "bIsAttacking", false) && attack_is_open(host, id, arg_at(args, 0).as_i32())
+                    open && (!host.lists_nobody || !host.buffs_stop_input(id, 9u8))
                 }
                 .None => false
             }
