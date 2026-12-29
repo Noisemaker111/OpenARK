@@ -35,6 +35,15 @@ priv fn Placing.link(mut p: Placing, mut save: ArkSave, mut r: SaveReader, data:
     write_i32_le(mut out, if to < 0i32 { -1i32 } else { p.first.to_i32() + to })
 }
 
+/// A 4-byte `WeakObjectProperty` index as `FObjectReader` (`UsingSaveOverride() == false`) reads it,
+/// widened back to the 8-byte `(0, index)` world-save link form.
+priv fn Placing.weak_link(mut p: Placing, mut r: SaveReader, data: [u8], mut out: std.bytes.Bytes) fails { SaveError } {
+    let to = r.i32(data)?
+    if to >= 0i32 && to.to_u64() >= p.parts { fail serr("link to part $to of ${p.parts}") }
+    write_i32_le(mut out, 0i32)
+    write_i32_le(mut out, if to < 0i32 { -1i32 } else { p.first.to_i32() + to })
+}
+
 priv fn Placing.properties(mut p: Placing, mut save: ArkSave, mut r: SaveReader, data: [u8]) -> Vec<SaveProperty> fails { SaveError } {
     let out = Vec.new<SaveProperty>()
     loop () {
@@ -57,7 +66,11 @@ priv fn Placing.properties(mut p: Placing, mut save: ArkSave, mut r: SaveReader,
         let end = r.pos + size.to_u64()
         let v = std.bytes.Bytes.new()
         if ty == "ObjectProperty" {
-            p.link(mut save, mut r, data, mut v)?
+            if size == 4i32 {
+                p.weak_link(mut r, data, mut v)?
+            } else {
+                p.link(mut save, mut r, data, mut v)?
+            }
         } else if ty == "NameProperty" || (ty == "ByteProperty" && size != 1i32) {
             write_name_le(mut v, p.name(mut save, mut r, data)?)
         } else if ty == "StructProperty" && is_one_of(sub, FIELD_STRUCTS) {
@@ -66,8 +79,11 @@ priv fn Placing.properties(mut p: Placing, mut save: ArkSave, mut r: SaveReader,
         } else if ty == "ArrayProperty" && (sub == "ObjectProperty" || sub == "NameProperty" || sub == "StructProperty") {
             let elem_count = r.count(data)?
             write_i32_le(mut v, elem_count.to_i32())
+            let weak_array = sub == "ObjectProperty" && size.to_u64() == 4u64 + elem_count * 4u64
             for _ in 0..elem_count {
-                if sub == "ObjectProperty" {
+                if weak_array {
+                    p.weak_link(mut r, data, mut v)?
+                } else if sub == "ObjectProperty" {
                     p.link(mut save, mut r, data, mut v)?
                 } else if sub == "NameProperty" {
                     write_name_le(mut v, p.name(mut save, mut r, data)?)
