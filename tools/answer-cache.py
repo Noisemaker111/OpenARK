@@ -16,15 +16,17 @@ CLIENT_STEAM_GROUPS = {
 }
 
 
-def is_frame_tsv(path: Path) -> bool:
-    try:
-        with path.open("r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                if line.startswith("# "):
-                    return "\tframe...\t" in line
-    except OSError:
-        pass
-    return False
+def client_inputs(path: Path) -> set[str]:
+    """Mirror compare_every's per-header branches. A sheet may use both."""
+    kinds = set()
+    with path.open("rb") as lines:
+        for line in lines:
+            if line.startswith(b"# "):
+                function, inputs, _ = line.split(b"\t", 2)
+                kinds.add("frame" if inputs == b"frame..." else "ordinary")
+                if function.startswith(b"# TShaderMap<FGlobalShaderType>::GetShader<"):
+                    kinds.add("shader")
+    return kinds
 
 
 def tsv_needs_server_content(path: Path) -> bool:
@@ -106,33 +108,39 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
     if diff_files is None:
         return set(names)
     affected: set[str] = set()
-    frame_names: set[str] | None = None
+    inputs = None
 
-    def get_frames() -> set[str]:
-        nonlocal frame_names
-        if frame_names is None:
-            frame_names = {p.name for p in all_tsvs if is_frame_tsv(p)}
-        return frame_names
+    def sheets(kind: str) -> set[str]:
+        nonlocal inputs
+        if inputs is None:
+            inputs = {p.name: client_inputs(p) for p in all_tsvs}
+        return {name for name, kinds in inputs.items() if kind in kinds}
 
     for path in diff_files:
-        if path in ("workspace.blood", "package.lock") or path.startswith(("blood-ark-core/", "blood-ark-bpvm/")):
+        if path in ("workspace.blood", "package.lock", "tools/answer-cache.py", ".github/actions/setup-blood/action.yml") or path.startswith(("blood-ark-core/", "blood-ark-bpvm/")):
             return set(names)
         if side == "client":
-            if path in ("blood-ark-client/stock_answers.blood", "blood-ark-client/native_compare.blood"):
+            if path in (
+                "tools/client-answers.sh", "blood-ark-client/package.blood",
+                "blood-ark-client/stock_answers.blood", "blood-ark-client/native_compare.blood",
+                "blood-ark-client/shader_map.blood", "blood-ark-client/shader_types.blood",
+                "blood-ark-client/stock_answers_shaders.blood",
+            ):
                 return set(names)
             if path.startswith("client-answers/answers/") and path.endswith(".tsv"):
                 base = os.path.basename(path)
                 if base in names:
                     affected.add(base)
-            elif path.startswith("blood-ark-client/functions/"):
-                affected.update(get_frames())
+            elif path.startswith(("blood-ark-client/functions/", "blood-ark-client/compare/")) or path == "client-answers/private-calls.tsv":
+                affected.update(sheets("frame"))
             elif path.startswith("blood-ark-client/"):
-                # Non-functions client code: affects all non-frame files (native frames only call native_own -> functions/bpvm).
-                affected.update(names - get_frames())
+                affected.update(sheets("ordinary"))
             elif path.startswith("client-answers/"):
-                if path in ("client-answers/shader-verdicts.tsv", "client-answers/shader-map.tsv"):
-                    continue  # Handled directly during merge via SHADERS_KEPT / SHADERS_CODE
-                if path == "client-answers/card-moves.tsv":
+                if path == "client-answers/shader-map.tsv":
+                    affected.update(sheets("shader"))
+                elif path == "client-answers/shader-verdicts.tsv":
+                    continue  # Read directly at merge.
+                elif path == "client-answers/card-moves.tsv":
                     affected.update(CLIENT_STEAM_GROUPS["effects"] & names)
                 elif path == "client-answers/material-parts.txt":
                     affected.update(CLIENT_STEAM_GROUPS["materials"] & names)

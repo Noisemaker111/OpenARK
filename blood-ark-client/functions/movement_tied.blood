@@ -229,6 +229,59 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.adjust_upper_hemisphere_impact(this, arg0, arg1)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        "UCharacterMovementComponent::ApplyRequestedMove" => {
+            let this = UCharacterMovementComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), landed_prevent_requested_move_interval: f.f32(["this.LandedPreventRequestedMoveInterval"]), landed_prevent_requested_move_min_velocity_magnitude: f.f32(["this.LandedPreventRequestedMoveMinVelocityMagnitude"]), last_landed_time: f.f64(["this.LastLandedTime"]), b_only_forwards_input_acceleration: f.bool(["this.bOnlyForwardsInputAcceleration"]), b_only_forwards_input_acceleration_walking: f.bool(["this.bOnlyForwardsInputAccelerationWalking"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]), b_requested_move_use_acceleration: f.bool(["this.bRequestedMoveUseAcceleration"]), b_acceleration_follows_rotation: f.bool(["this.bAccelerationFollowsRotation"]), acceleration_follows_rotation_min_dot: f.f32(["this.AccelerationFollowsRotationMinDot"]), swimming_accel_z_multiplier: f.f32(["this.SwimmingAccelZMultiplier"]), b_last_has_requested_velocity: f.bool(["this.bLastHasRequestedVelocity"]), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), b_requested_move_with_max_speed: f.bool(["this.bRequestedMoveWithMaxSpeed"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = FVector { x: f.f32(["arg5.X"]), y: f.f32(["arg5.Y"]), z: f.f32(["arg5.Z"]) }
+            let arg6 = f.f32(["arg6"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), root_component: f.thing(["$who.RootComponent"]), default_actor_location_x: f.f32(["$who.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["$who.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["$who.DefaultActorLocation.Z"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { time_seconds: f.f64(["this.CachedOwner.Outer.OwningWorld.TimeSeconds"]) }
+            let this_character_owner = ACharacter { controller: f.thing(["this.CharacterOwner.Controller"]), tether_actor_object_index: f.number(["this.CharacterOwner.TetherActor.ObjectIndex"]).to_i32(), tether_actor_object_serial_number: f.number(["this.CharacterOwner.TetherActor.ObjectSerialNumber"]).to_i32(), tether_radius: f.f32(["this.CharacterOwner.TetherRadius"]), tether_height: f.f32(["this.CharacterOwner.TetherHeight"]), character_movement_object: f.thing(["this.CharacterOwner.CharacterMovement.Object"]), b_override_new_fall_velocity: f.bool(["this.CharacterOwner.bOverrideNewFallVelocity"]) }
+            let this_character_owner_character_movement_object = UCharacterMovementComponent { updated_component: f.thing(["this.CharacterOwner.CharacterMovement.Object.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner.CharacterMovement.Object.CharacterOwner"]), movement_mode: f.number(["this.CharacterOwner.CharacterMovement.Object.MovementMode"]).to_u8() }
+            let this_character_owner_character_movement_object_updated_component = UPrimitiveComponent { component_to_world_translation_x: f.f32(["this.CharacterOwner.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CharacterOwner.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.CharacterOwner.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let this_character_owner_controller = AController { object_flags: f.number(["this.CharacterOwner.Controller.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CharacterOwner.Controller.RemoteRole"]).to_u8(), role: f.number(["this.CharacterOwner.Controller.Role"]).to_u8() }
+            let this_character_owner_controller_outer = ULevel { object_flags: f.number(["this.CharacterOwner.Controller.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld"]) }
+            let this_character_owner_controller_outer_owning_world = UWorld { net_driver: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld.NetDriver"]) }
+            let this_character_owner_controller_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.CharacterOwner.Controller.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer = UWorld { time_seconds: f.f64(["this.Outer.TimeSeconds"]) }
+            let this_updated_component = UPrimitiveComponent { component_to_world_rotation_x: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.UpdatedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.UpdatedComponent.ComponentToWorld.Translation.Z"]) }
+            let this_world = UWorld { time_seconds: f.f64(["this.World.TimeSeconds"]) }
+            let given = UCharacterMovementComponent.apply_requested_move(mut this, arg0, arg1, arg2, arg3, arg4, mut arg5, mut arg6, every_a_actor, every_fu_object_item, every_u_object, every_u_scene_component, program, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_character_owner, this_character_owner_character_movement_object, this_character_owner_character_movement_object_updated_component, this_character_owner_controller, this_character_owner_controller_outer, this_character_owner_controller_outer_owning_world, this_character_owner_controller_outer_owning_world_net_driver, this_outer, this_updated_component, this_world, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.LastLandedTime"], f.heard.f64(this.last_landed_time))
+            f.put(["this.bLastHasRequestedVelocity"], if this.b_last_has_requested_velocity { "T" } else { "F" })
+            f.put(["this.bHasRequestedVelocity"], if this.b_has_requested_velocity { "T" } else { "F" })
+            f.put(["arg5.X"], f.heard.f32(arg5.x))
+            f.put(["arg5.Y"], f.heard.f32(arg5.y))
+            f.put(["arg5.Z"], f.heard.f32(arg5.z))
+            f.put(["arg6"], f.heard.f32(arg6))
+            f.give(if given { "T" } else { "F" })
+        }
         "UCharacterMovementComponent::BoostAirControl" => {
             let this = UCharacterMovementComponent { velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), air_control_boost_multiplier: f.f32(["this.AirControlBoostMultiplier"]), air_control_boost_velocity_threshold: f.f32(["this.AirControlBoostVelocityThreshold"]) }
             let arg0 = f.f32(["arg0"])

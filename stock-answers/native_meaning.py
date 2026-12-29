@@ -96,10 +96,15 @@ STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and
 
 
 def node(op, w, *a):
-    if op in STRICT and any(isinstance(x, Node) and x.op == "unk" for x in a):
-        # What is worked out from something undefined is undefined.
-        op, a = "unk", ()
-    key = (op, w, *((id(x) if isinstance(x, Node) else x) for x in a))
+    if op in STRICT:
+        for x in a:
+            if isinstance(x, Node) and x.op == "unk":
+                # What is worked out from something undefined is undefined.
+                op, a = "unk", ()
+                break
+    # Nodes already compare and hash by identity. Keep the argument tuple
+    # intact, including the distinction between an integer and a node.
+    key = (op, w, a)
     found = Node.made.get(key)
     if found is None:
         found = Node()
@@ -131,7 +136,7 @@ def is_const(n, v=None):
 def cat(*parts):
     """Low bits first."""
     # Kept with the nodes, since it is made of them: a choice of choices would be put together again at every level.
-    key = ("cat of", *(id(p) for p in parts))
+    key = ("cat of", parts)
     if key not in Node.made:
         Node.made[key] = joined(parts)
     return Node.made[key]
@@ -823,6 +828,27 @@ def has_put(told, base, idx, leaf):
     return False
 
 
+def latest_put(told, base, idx, leaf, fallback=None):
+    """Value of `(base, idx, leaf)` after `told` if every path wrote it at `idx` without a later aliasing write; else `None`."""
+    for i in range(len(told) - 1, -1, -1):
+        c = told[i]
+        if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
+            if is_const(same(c[2], idx), 1):
+                return c[4]
+            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+                return None
+        elif len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
+            before = latest_put(told[:i], base, idx, leaf, fallback)
+            va = latest_put(c[1], base, idx, leaf, before) if has_put(c[1], base, idx, leaf) else before
+            vb = latest_put(c[2], base, idx, leaf, before) if has_put(c[2], base, idx, leaf) else before
+            if va is None or vb is None:
+                return None
+            return ite(c[0], va, vb)
+        elif len(c) == 1 and has_put(c[0].calls, base, idx, leaf):
+            return None
+    return fallback
+
+
 def both_calls(c, a, b):
     """What is told on two ways: what they share, then each its own."""
     n = 0
@@ -1071,12 +1097,29 @@ class Reader:
                     return start, label, kind
         raise NotPlain("reads the global " + name)
 
+    @cached_property
+    def public_spellings(self):
+        # llvm-undname echoes each input. Resolve unique data symbols in one
+        # invocation, keeping ambiguous names on the private-symbol path.
+        symbols = set()
+        for entries in self.a.by_name.values():
+            symbol = None
+            for _, _, kind, spelling in entries:
+                if kind == "data" and spelling.startswith("?"):
+                    if symbol is not None:
+                        break
+                    symbol = spelling
+            else:
+                if symbol is not None:
+                    symbols.add(symbol)
+        return demangle([*sorted(symbols), ""])
+
     def globe(self, lo, hi):
         """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
         name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(BASE + lo // 8))
         if name not in self.public_types:
             places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
-            text = demangle([places[0][1], ""]).get(places[0][1], "") if len(places) == 1 else ""
+            text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
             self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
         start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
@@ -1154,7 +1197,7 @@ class Reader:
         if len(self.bodies) > 1500:
             # Read again where needed: instructions taken apart are large.
             self.bodies.clear()
-        self.lists = {}
+        self.lists, self.addrs = {}, {}
         self.kinds, self.reads, self.steps, self.inside, self.widths = {"program": "ArkProgram"}, {}, 0, [], {}
         self.called_on, self.assumed = [], set()
         self.setting, self.statics, self.ready = None, {}, set()
@@ -1166,6 +1209,7 @@ class Reader:
         given = []
         if sig.member:
             self.kinds["this"] = kind
+            self.addrs["this"] = node("ptr", 64, "this", 0)
             given.append(node("ptr", 64, "this", 0))
         result = sig.result
         stored = self.stored(sig)
@@ -1181,6 +1225,7 @@ class Reader:
                 given.append(self.leaf(base, Leaf(0, 64, "obj", ("",), to)))
             elif t.endswith("&"):
                 self.kinds[base] = t[:-1].strip()
+                self.addrs[base] = node("ptr", 64, base, 0)
                 given.append(node("ptr", 64, base, 0))
             else:
                 self.kinds[base] = t
@@ -2025,11 +2070,8 @@ class Reader:
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
         if r not in self.p.folded:
             return self.p.names[r]
-        spelled = {(n.replace(" __ptr64", ""), m) for n, m in self.p.folded[r] if m}
-        if len(spelled) == 1:
-            one, m = next(iter(spelled))
-            if all(n.replace(" __ptr64", "") == one for n, _ in self.p.folded[r]):
-                return one, m
+        if single := self.p.single_symbol(r):
+            return single
         this, kinds = self.reg(s, "rcx"), set()
         if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
@@ -2303,7 +2345,7 @@ class Reader:
                     picked = picked or ext(self.reg(s, picks), 0, 32)
                     continue
                 self.steps += 1
-                if self.steps > 20000:
+                if self.steps > 30000:
                     raise NotPlain("too many ways through")
                 if insn.mnemonic.startswith("j") or insn.mnemonic == "ret":
                     break
@@ -2696,6 +2738,31 @@ class Reader:
                 self.lines[kind] = frozenset((kind,))
         return self.lines[kind]
 
+    def addr_of(self, base):
+        if isinstance(base, tuple):
+            return base[1] if base[0][0] == "*" else None
+        return self.addrs.get(base)
+
+    def resolve_aliases(self, s, base, leaf, orig):
+        """Fold at most one statically-comparable aliasing write into `orig`, or raise if unresolvable."""
+        aliases = []
+        a1 = self.addr_of(base)
+        for (other, written), wval in s.mem.items():
+            if other != base and written.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                if written != leaf:
+                    raise NotPlain("may read what it has just written through another name")
+                if isinstance(base, tuple) and isinstance(other, tuple) and base[0] == other[0] and base[1].op != "pair" and other[1].op != "pair":
+                    eq = same(base[1], other[1])
+                elif a1 is not None and (a2 := self.addr_of(other)) is not None:
+                    eq = same(a1, a2)
+                else:
+                    raise NotPlain("may read what it has just written through another name")
+                if not is_const(eq, 0):
+                    aliases.append((eq, wval))
+        if len(aliases) > 1:
+            raise NotPlain("may read what it has just written through another name")
+        return ite(aliases[0][0], aliases[0][1], orig) if aliases else orig
+
     def load(self, s, base, off, n):
         if base == "stack":
             return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
@@ -2711,12 +2778,16 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
+                if (put := latest_put(s.calls, base, index, leaf)) is not None:
+                    out.append(ext(put, lo - leaf.at, hi - lo))
+                    continue
                 if has_put(s.calls, base, index, leaf):
                     raise NotPlain("writes into a list")
-                self.unwritten(s, whole, leaf)
-                self.reads[base, leaf] = True
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
-                out.append(ext(cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v, lo - leaf.at, hi - lo))
+                v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
+                v = self.resolve_aliases(s, whole, leaf, v)
+                self.reads[base, leaf] = True
+                out.append(ext(v, lo - leaf.at, hi - lo))
             return cat(*out)
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
@@ -2727,9 +2798,8 @@ class Reader:
             if now is None:
                 now = self.initial(base, leaf)
                 if base != "result":
+                    now = self.resolve_aliases(s, base, leaf, now)
                     self.reads[base, leaf] = True
-                if base != "result":
-                    self.unwritten(s, base, leaf)
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
 
@@ -2776,7 +2846,13 @@ class Reader:
                                 and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
                             continue
                         raise NotPlain(f"writes {self.kinds[base[0]]}+{lo // 8:#x}, which no field names")
-                    was = s.mem.get((base, leaf)) or self.initial(base, leaf)
+                    was = s.mem.get((base, leaf))
+                    if was is None:
+                        was = latest_put(s.calls, base[0], base[1], leaf)
+                    if was is None:
+                        if hi - lo < leaf.width and has_put(s.calls, base[0], base[1], leaf):
+                            raise NotPlain("writes into a list")
+                        was = self.initial(base, leaf)
                     full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
                         if hi - lo < leaf.width else piece
                     s.calls += (("put", base[0], base[1], leaf, full),)
@@ -3069,6 +3145,7 @@ class Reader:
             at = self.is_of(at, self.really(p, leaf.to, held, s), p)
             if at.count(".") - leaf.paths[0].count(".") > 6:
                 raise NotPlain("an object of an object")
+            self.addrs[at] = p
             return at, off
         elif leaf.kind == "obj" and rest:
             # A row that something in a list points at: each of its things is known by where it lies.
