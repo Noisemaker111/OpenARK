@@ -462,6 +462,7 @@ export const REGISTRY: Delegation[] = [
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   commands: { blurb: "list commands and their engine targets", usage: "openark commands [--json]" },
   asset: { blurb: "dump a cooked .uasset/.umap: every tagged value, bones, material params, references (native Blood, read-only)", usage: "openark asset dump <file.uasset|/Game/Path|Name>... [--filter <substr>] [--inherit] [--json] [--content <dir>]" },
+  "mod-pack": { blurb: "pack a mod directory into a .zip archive (native Blood)", usage: "openark mod-pack <input_dir> <output.zip>" },
   pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--engine=ase] [--json]" },
   handoff: { blurb: "list/read ephemeral handoff docs (%TEMP%/opencode/openark-handoffs; quick same-repo jobs use concise inline prompts)", usage: handoffUsage },
   symbols: { blurb: "pub fn/struct/enum/const map for .rs files", usage: "openark symbols <path...> [--max=N] [--json]" },
@@ -928,6 +929,15 @@ export async function main(argv: string[]): Promise<number> {
     const code = await execBloodCli(["asset", ...args], process.cwd(), repoRoot);
     if (code !== null) return code;
     return commandError("asset needs the native openark-cli (from the repo root: blood build --release blood/cli -o ~/.local/bin/openark-cli)", wantsJson(args));
+  }
+  if (cmd === "mod-pack") {
+    if (isHelpRequest(args)) {
+      console.log(`Usage: ${INTERNAL["mod-pack"]?.usage}`);
+      return 0;
+    }
+    const code = await execBloodCli(["mod-pack", ...args], process.cwd(), repoRoot);
+    if (code !== null) return code;
+    return commandError("mod-pack needs the native openark-cli (from the repo root: blood build --release blood/cli -o ~/.local/bin/openark-cli)", wantsJson(args));
   }
   if (cmd === "status") {
     if (isHelpRequest(args)) {

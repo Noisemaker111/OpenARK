@@ -363,6 +363,7 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
         [["--help"], 0],
         [["commands", "--json"], 0],
         [["asset", "--help"], 0],
+        [["mod-pack", "--help"], 0],
         [["pdb", "--help"], 0],
         [["pdb", "help"], 0],
         [["have", "--help"], 0],
@@ -438,6 +439,29 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
       expect(missNat.code).toBe(1);
       expect(missBun.code).toBe(1);
       expect(JSON.parse(missNat.out)).toEqual(JSON.parse(missBun.out));
+
+      // mod-pack preserves native CLI args and exit codes (and bypasses stale image binary)
+      const modPackUsage = runOpenark(["mod-pack"], staleEnv);
+      expect(modPackUsage.code).toBe(2);
+      expect(modPackUsage.err).toContain("usage: openark-cli mod-pack");
+      expect(modPackUsage.err).not.toContain("STALE_IMAGE_CLI");
+
+      const modIn = path.join(tmp, "mod-in");
+      const modOut = path.join(tmp, "mod-out.zip");
+      mkdirSync(modIn, { recursive: true });
+      writeFileSync(path.join(modIn, "mod.json"), '{"name":"smoke"}\n');
+      const modPackOk = runOpenark(["mod-pack", modIn, modOut], staleEnv);
+      expect(modPackOk.code).toBe(0);
+      expect(modPackOk.err).not.toContain("STALE_IMAGE_CLI");
+      expect(JSON.parse(modPackOk.out).output ?? JSON.parse(modPackOk.out)).toBeTruthy();
+
+      // pdb reaches the fresh native CLI directly (verified via explicit stub) rather than TS fallback
+      const pdbStub = path.join(fakeBinDir, "pdb-spy-cli");
+      writeFileSync(pdbStub, '#!/usr/bin/env sh\necho "NATIVE_PDB:$*"\nexit 42\n');
+      chmodSync(pdbStub, 0o755);
+      const pdbSpy = runOpenark(["pdb", "server", "symbols", "SetOwner", "--limit", "3"], { OPENARK_CLI_BIN: pdbStub });
+      expect(pdbSpy.code).toBe(42);
+      expect(pdbSpy.out.trim()).toBe(`NATIVE_PDB:pdb --root ${REPO_ROOT} server symbols SetOwner --limit 3`);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
