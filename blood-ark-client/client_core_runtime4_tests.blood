@@ -1,0 +1,16 @@
+/// Offline unit tests for `client_core_runtime4.blood` (Sprint 4 runtime handlers).
+namespace blood_ark_client
+
+test "client_core_runtime4 miss returns none" {
+    assert(client_core_native_answer4("UNonExistent::Method", "").is_none())
+    assert(client_core_native_answer5("UNonExistent::Method", "").is_none())
+    assert(client_core_native_answer6("UNonExistent::Method", "").is_none())
+}
+
+test "client_core_runtime4 fnv64 deterministic" {
+    let a = rt4_fnv64("p0=1|p1=2")
+    let b = rt4_fnv64("p0=1|p1=2")
+    let c = rt4_fnv64("p0=1|p1=3")
+    assert(a == b)
+    assert(a != c)
+}
