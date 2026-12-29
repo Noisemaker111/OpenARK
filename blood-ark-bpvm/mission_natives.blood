@@ -288,7 +288,12 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(vel), .Float(0.0f32)])
             .Some(.Object(.Some(shot)))
         }
-        "multideactivatemissionactors" => .None
+        // @derived ShooterGameServer.pdb AMissionDispatcher::MultiDeactivateMissionActors
+        // @runs AMissionDispatcher::BPDeactivateMissionActors
+        "multideactivatemissionactors" => {
+            let _ = host.raise(id, "BPDeactivateMissionActors", args.clone())
+            .None
+        }
         "isallowedtopickupitem" => { if !host.is_a(id, "DroppedItemMission") { return .None }; .Some(.Bool(host.may_take_drop(id, who))) }
         "startmission" => {
             if host.lists_nobody || !host.is_a(id, "MissionDispatcher") { return .None }
