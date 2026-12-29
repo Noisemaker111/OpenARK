@@ -242,4 +242,22 @@ test "shared client and server VM operations match ARK" {
     host_set_prop_quiet(mut host, comp, "ReactionStack", .Array([move react]))
     let got_r = host.call_native(.Some(comp), .None, "GetCurrentCompanionReactionData", mut empty) catch { _ => .None }
     assert got_r is .Some(v) && v.get_struct_field("ChanceToOccur") == .Float(0.75f32)
+    // StaticGetColorForItemColorID reads PrimalGameData.ColorDefinitions for negative IDs
+    let col_def = Value.Struct { type_name: "ColorDefinition", fields: [StructFieldEntry { name: "ColorValue", val: make_linear_color(0.25f32, 0.5f32, 0.75f32, 1.0f32) }] }
+    host_set_prop_quiet(mut host, host.singleton_game_data, "ColorDefinitions", .Array([move col_def]))
+    let cid_args: Vec<Value> = [.Int(-1i32)]
+    let got_c = host.call_native(.None, .None, "StaticGetColorForItemColorID", mut cid_args) catch { _ => .None }
+    assert got_c is .Some(v) && v.get_struct_field("R") == .Float(0.25f32) && v.get_struct_field("G") == .Float(0.5f32)
+    // GetDinoLevelUpAnimation falls back to BabyCuddledAnimation when override is unset
+    let anim = host.spawn_actor_at("AnimMontage", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, dino, "BabyCuddledAnimation", .Object(.Some(anim)))
+    assert (host.call_native(.Some(dino), .None, "GetDinoLevelUpAnimation", mut empty) catch { _ => .None }) == .Some(.Object(.Some(anim)))
+    // PlayCompanionMontage returns -1.0 when CompanionMeshComp has no AnimInstance
+    let pm_args: Vec<Value> = [.Object(.Some(anim))]
+    assert (host.call_native(.Some(comp), .None, "PlayCompanionMontage", mut pm_args) catch { _ => .None }) == .Some(.Float(-1.0f32))
+    // AddInstance returns sequential indices on HISM
+    let hism = host.spawn_actor_at("HierarchicalInstancedStaticMeshComponent", Vec3.zero(), .None)
+    let xf_args: Vec<Value> = [.Transform(Transform.identity())]
+    assert (host.call_native(.Some(hism), .None, "AddInstance", mut xf_args) catch { _ => .None }) == .Some(.Int(0i32))
+    assert (host.call_native(.Some(hism), .None, "AddInstance", mut xf_args) catch { _ => .None }) == .Some(.Int(1i32))
 }

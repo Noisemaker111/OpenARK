@@ -408,7 +408,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // What it was at ends, and the other begins.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150)
-        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack
         "setstate" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
             if host.held(id, "ActiveState").as_object() is .Some(was) {

@@ -44,7 +44,11 @@ fn has_world_answer(lower: str) -> bool {
         | "playweightedattackanimation" | "dealmeleedamage" | "dofireprojectilecustom"
         | "tameddinocheckautoimprint" | "getplacementorigin" | "allowgrappling"
         | "bpishidden" | "interruptlatching" | "dinoshouldermountedlaunch"
-        | "applyskin" | "removeskin" | "craftitem" | "useitemontoitem" | "addbufftogiveownercharacter" => true
+        | "applyskin" | "removeskin" | "craftitem" | "useitemontoitem" | "addbufftogiveownercharacter"
+        | "handlebedfasttravel" | "bpturretpreventstargeting" | "adjustharvestingdamage"
+        | "canbebaseforcharacter" | "cantargetcorpse" | "getdragsocketdinoname"
+        | "getsocketformeleetraceforhitblockers" | "allowstructureactivation" | "allowweaponfiring"
+        | "attemptweaponfiring" | "treatasfoundationforsnappedstructure" | "clienthandleitemnetexeccommand" => true
         _ => false
     }
 }
@@ -999,10 +1003,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x9bc500)
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x9bc500), BPOnContainerActiveHealthDecrease
+        // @runs APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease
         "consumefuel" => {
             if target is .Some(id) {
                 host.keep(id, "LastFuelConsumeTime", .Double(host.world_time_seconds()))
+                if host.held_num(id, "ContainerActiveHealthDecreasePerSecond") > 0.0f32 {
+                    let _ = host.raise(id, "BPOnContainerActiveHealthDecrease", [.Float(host.held_num(id, "ContainerActiveHealthDecreasePerSecond"))])
+                }
             }
             .None
         }
@@ -1447,7 +1455,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UseItemOntoItem, AddBuffToGiveOwnerCharacter
-        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
             if target is .Some(id) {
                 host.keep(id, "ItemSkinTemplate", first.clone())
@@ -1468,11 +1476,107 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         "useitemontoitem" => {
-            if target is .Some(id) { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
+            if target is .Some(id) {
+                let ok = (host.raise(id, "BPSupportUseOntoItem", [first.clone()]) ?? .Bool(true)).as_bool()
+                if ok { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
+            }
             .None
         }
         "addbufftogiveownercharacter" => {
             if target is .Some(id) { let _ = host.raise(id, "BPPostAddBuffToGiveOwnerCharacter", [first.clone()]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::HandleBedFastTravel
+        // @runs APrimalStructureItemContainer::BPHandleBedFastTravel
+        "handlebedfasttravel" => {
+            let handled = match target {
+                .Some(id) => (host.raise(id, "BPHandleBedFastTravel", [first.clone(), arg_at(args, 1)]) ?? .Bool(false)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(handled))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting
+        "bpturretpreventstargeting" => {
+            let prev = match target {
+                .Some(id) => (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(prev))
+        }
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage
+        "adjustharvestingdamage" => {
+            let amt = first.as_f32()
+            let out = match target {
+                .Some(id) => (host.raise(id, "BPAdjustHarvestingDamage", [.Float(amt), arg_at(args, 1), arg_at(args, 2)]) ?? .Float(amt)).as_f32()
+                .None => amt
+            }
+            .Some(.Float(out))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, GetSocketForMeleeTraceForHitBlockers
+        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+        "canbebaseforcharacter" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPCanBeBaseForCharacter", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "cantargetcorpse" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPCanTargetCorpse", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "getdragsocketdinoname" => {
+            let sock = match target {
+                .Some(id) => (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                .None => "None"
+            }
+            .Some(.Name(move sock))
+        }
+        "getsocketformeleetraceforhitblockers" => {
+            let sock = match target {
+                .Some(id) => (host.raise(id, "GetSocketForMeleeTraceForHitBlockers", [first.clone()]) ?? .Name("None")).as_str_value()
+                .None => "None"
+            }
+            .Some(.Name(move sock))
+        }
+        // @derived ShooterGameServer.pdb ADayCycleManager::AllowStructureActivation, AllowWeaponFiring, AttemptWeaponFiring
+        // @runs ADayCycleManager::AllowStructureActivation ADayCycleManager::AllowWeaponFiring ADayCycleManager::AttemptWeaponFiring
+        "allowstructureactivation" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "AllowStructureActivation", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => true
+            }
+            .Some(.Bool(ok))
+        }
+        "allowweaponfiring" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "AllowWeaponFiring", [first.clone()]) ?? .Bool(true)).as_bool()
+                .None => true
+            }
+            .Some(.Bool(ok))
+        }
+        "attemptweaponfiring" => {
+            if target is .Some(id) { let _ = host.raise(id, "AttemptWeaponFiring", [first.clone()]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::BPTreatAsFoundationForSnappedStructure
+        // @runs APrimalStructure::BPTreatAsFoundationForSnappedStructure
+        "treatasfoundationforsnappedstructure" => {
+            let ok = match target {
+                .Some(id) => (host.raise(id, "BPTreatAsFoundationForSnappedStructure", [first.clone()]) ?? .Bool(host.held_flag(id, "bIsFoundation"))).as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::BPClientHandleItemNetExecCommand
+        // @runs UPrimalItem::BPClientHandleItemNetExecCommand
+        "clienthandleitemnetexeccommand" => {
+            if target is .Some(id) { let _ = host.raise(id, "BPClientHandleItemNetExecCommand", [first.clone(), arg_at(args, 1), arg_at(args, 2)]) }
             .None
         }
         _ => return .None
