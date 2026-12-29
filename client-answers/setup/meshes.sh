@@ -6,7 +6,7 @@ else
     how=--release
     [[ UStaticMesh::Serialize != *"${1:-}"* ]] || bash tools/mesh-files.sh
     # Asked about these by name, a T3 box fetches the player's copy as well.
-    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh
+    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh --compare
     # The players' copies may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box.
     export SHAPES_KEPT=$PWD/client-answers/mesh-shapes.tsv
     source tools/player-answer-stamps.sh

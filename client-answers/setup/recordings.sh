@@ -3,7 +3,7 @@ if [[ $phase != ask ]]; then
     how=--release
     # The players' recordings may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box. Asked about
     # everything, nothing is fetched for them either.
-    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh
+    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh --compare
     export RECORDINGS_KEPT=$PWD/client-answers/recording-samples.tsv
     source tools/player-answer-stamps.sh
     RECORDINGS_CODE=$(recording_reader_stamp)

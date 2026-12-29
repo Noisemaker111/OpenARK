@@ -99,10 +99,17 @@ def member_key(name):
     return ""
 
 
-def collect(archive, files, dest, budget, limit):
+def collect(archive, files, dest, budget, limit, scan=1 << 30):
     selected = {}
     used = 0
+    # A full install can contain gigabytes of unrelated packages between
+    # matches. Checkpoint even an empty scan, at the next complete header.
+    start = None
     while member := archive.next():
+        if start is None:
+            start = member.offset
+        elif member.offset - start >= scan:
+            return selected, member.offset
         if not member.isfile() or member.issparse():
             continue
         entry = files.get(member_key(member.name))

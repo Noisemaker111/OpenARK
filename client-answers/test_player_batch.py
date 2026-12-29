@@ -26,10 +26,17 @@ class Batches(TestCase):
                 member.size = len(data)
                 tar.addfile(member, BytesIO(data))
 
-    def batch(self, at, budget=5, limit=10):
+    def batch(self, at, budget=5, limit=10, scan=1 << 30):
         self.archive.seek(at)
         with tarfile.open(fileobj=self.archive, mode="r:") as archive:
-            return index.collect(archive, self.files, self.root, budget, limit)
+            return index.collect(archive, self.files, self.root, budget, limit, scan)
+
+    def test_unrelated_packages_also_checkpoint_and_resume(self):
+        first, after = self.batch(0, scan=2048)
+        self.assertEqual((first, after), ({}, 2048))
+        picked, end = self.batch(after, budget=8)
+        self.assertEqual(picked, {"/Game/Tree": "StaticMesh", "/Game/Bird": "SoundWave"})
+        self.assertIsNone(end)
 
     def test_byte_limit_leaves_the_next_header_for_resume(self):
         picked, after = self.batch(0)

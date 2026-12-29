@@ -42,6 +42,9 @@ command reads a local copy instead. Use a box without an existing player copy mo
 `/var/tmp/openark-player-copy/files`. The tool refuses to overwrite one. The default batch holds
 at most 256 MiB and 6,000 packages. Set `--mib` or `--limit` to change these. A single file
 larger than the byte limit stops the run with its size. Increase the limit and resume.
+The scan also saves progress after crossing 1 GiB of archive headers and data, even with no
+matching package. The small-copy downloader checks space before unpacking. A comparison
+without room for both copies uses the stamped numbers when no copy is mounted.
 
 Repeat the same command to continue from the next tar header. Each completed batch has both the
 ARK answers and Blood's numbers, a verdict for each comparison and a private list of unasked
