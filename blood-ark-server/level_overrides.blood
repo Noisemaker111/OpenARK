@@ -1,0 +1,70 @@
+/// Game.ini arrays carried on the game state. The server keeps the owner's rows
+/// separate from the cooked curves so an empty row still selects the class default.
+namespace blood_ark_server
+
+/// A reflected float array written either as Field=(a,b) or Field[0]=a,Field[1]=b.
+/// The array count and its running element handles are 16-bit on the wire.
+/// @derived ShooterGameServer.pdb UStructProperty::ImportText_Internal, UArrayProperty::ImportText_Internal
+fn indexed_floats(text: str, field: str) -> Option<Vec<f32>> {
+    if !text.starts_with("(") || !text.ends_with(")") { return .None }
+    let body = text[1u64..text.len() - 1u64].clone().trim()
+    let out = Vec.new<f32>()
+    if body.is_empty() { return .Some(move out) }
+    let first = body.find("=") catch { std.NotFound { .. } => return .None }
+    let grouped = ascii_lower_str(body[0u64..first].clone().trim()) == field
+    if grouped {
+        body = body[first + 1u64..body.len()].clone().trim()
+        if !body.starts_with("(") || !body.ends_with(")") { return .None }
+        body = body[1u64..body.len() - 1u64].clone().trim()
+        if body.is_empty() { return .Some(move out) }
+    }
+    let parts = body.split(",")
+    for i in 0..parts.len() {
+        let word = parts[i].trim()
+        let index = i
+        if !grouped {
+            let at = word.find("=") catch { std.NotFound { .. } => return .None }
+            let key = ascii_lower_str(word[0u64..at].clone().trim())
+            if !key.starts_with("$field[") || !key.ends_with("]") { return .None }
+            index = std.num.parse_u64(key[field.len() + 1u64..key.len() - 1u64].clone()) catch {
+                std.Malformed { .. } => return .None
+                std.Overflow { .. } => return .None
+            }
+            word = word[at + 1u64..word.len()].clone().trim()
+        }
+        if index >= 65535u64 { return .None }
+        let value = (rcon_parse_f64(word) ?? return .None).to_f32()
+        if !std.f32.is_finite(value) { return .None }
+        while out.len() <= index { out.push(0.0f32) }
+        out[index] = value
+    }
+    .Some(move out)
+}
+
+/// Each repeated line is the next ELevelExperienceRampType. The first line of a
+/// later file replaces the previous file's overrides without losing cooked rows.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetLevelExperienceRamp (0x00733f40), AShooterGameMode::InitGameState (0x00d071e0)
+fn ArkServer.take_level_row(mut srv: ArkServer, section: str, key: str, value: str, mut seen: Set<str>) -> bool {
+    let .Some((file, owner, kind, _)) = declared_property("shootergamemode", key) else { return false }
+    if file != "Game" || ascii_lower_str(owner) != section || kind != "ArrayProperty" { return false }
+    let .Some(points) = indexed_floats(value, "experiencepointsforlevel") else { return false }
+    if seen.insert(key.clone()) {
+        if srv.game_facts.cooked_ramps is .Some(original) {
+            srv.engrams.ramps = original.clone()
+        } else {
+            srv.game_facts.cooked_ramps = .Some(srv.engrams.ramps.clone())
+        }
+        srv.game_facts.level_rows.clear()
+    }
+    let index = srv.game_facts.level_rows.len()
+    if index >= 65535u64 { return false }
+    if !points.is_empty() {
+        while srv.engrams.ramps.len() <= index { srv.engrams.ramps.push(Vec.new<f32>()) }
+        srv.engrams.ramps[index] = points.clone()
+    }
+    if index == 0u64 && !srv.engrams.ramps.is_empty() { srv.engrams.level_xp = srv.engrams.ramps[0].clone() }
+    let items = Vec.new<RepPropValue>()
+    for j in 0..points.len() { items.push(.Float { v: points[j] }) }
+    srv.game_facts.level_rows.push(.Struct { fields: [RepPropValue.Array { items: move items }].to_vec() })
+    true
+}

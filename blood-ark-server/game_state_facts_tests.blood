@@ -62,3 +62,41 @@ test "a joining player gets the configured creature lists in order followed by t
     assert srv.layout_gs.get_by_name(vals, "PreventTransferForClassNames") == .Some(.Array { items: [rex.dup()].to_vec() })
     assert srv.layout_gs.get_by_name(vals, "PreventDinoTameClassNames") == .Some(.Array { items: [dodo.dup(), RepPropValue.Str { v: "Easter" }].to_vec() })
 }
+
+test "configured XP rows reach joining players and level checks without replacing empty rows" {
+    let srv = ArkServer.new("Levels", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    let mode = "[/Script/ShooterGame.ShooterGameMode]"
+    let key = "LevelExperienceRampOverrides"
+    srv.engrams.ramps = [[25.0f32].to_vec(), [40.0f32].to_vec(), [50.0f32].to_vec()].to_vec()
+    srv.engrams.level_xp = srv.engrams.ramps[0].clone()
+    let config = "$mode\n$key=(ExperiencePointsForLevel[2]=32,ExperiencePointsForLevel[0]=5,ExperiencePointsForLevel[1]=15.5)\n$key=()\n$key=(ExperiencePointsForLevel=(17,22))"
+    assert apply_dynamic_config_ini(mut srv, config, true, false) == 3u64
+    assert srv.engrams.has_experience_for_level_up(1u16, 15.5f32)
+    assert !srv.engrams.has_experience_for_level_up(1u16, 15.0f32)
+    assert srv.engrams.ramps[1] == [40.0f32].to_vec()
+    assert srv.engrams.ramps[2] == [17.0f32, 22.0f32].to_vec()
+    let vals = srv.layout_gs.default_values()
+    srv.tell_game_facts(mut vals)
+    let .Some(.Array { items }) = srv.layout_gs.get_by_name(vals, key) else { assert false; return }
+    assert items.len() == 3u64
+    let .Struct { fields } = items[1] else { assert false; return }
+    assert fields[0] == .Array { items: Vec.new<RepPropValue>() }
+    let .Some(i) = srv.layout_gs.property_index(key) else { assert false; return }
+    let .DynamicArray { elem } = srv.layout_gs.properties[i].ty else { assert false; return }
+    let w = BitWriter.new()
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    write_rep_array(mut w, elem, items.clone(), Vec.new<RepPropValue>(), false, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    // ARK sends outer count, two child handles, two counts, five float entries,
+    // two child terminators and one outer terminator. No handle for the empty row.
+    assert w.num_bits == 16u64 + 2u64 * (8u64 + 16u64 + 8u64) + 5u64 * (8u64 + 32u64) + 8u64
+    let reader = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let decoded = read_rep_array(mut reader, w.buf.view_of(), elem, Vec.new<RepPropValue>(), false, pm) catch { NetError { .. } => { assert false; return } }
+    assert decoded == items && reader.bits_left() == 0u64
+    assert apply_dynamic_config_ini(mut srv, "[Other]\n$key=()", true, false) == 0u64
+    assert apply_dynamic_config_ini(mut srv, "$mode\n$key=(ExperiencePointsForLevel[65535]=9)", true, false) == 0u64
+    assert srv.engrams.ramps[2][0] == 17.0f32
+    assert apply_dynamic_config_ini(mut srv, "$mode\n$key=()", true, false) == 1u64
+    assert srv.engrams.level_xp == [25.0f32].to_vec()
+    assert srv.engrams.ramps[2] == [50.0f32].to_vec()
+}

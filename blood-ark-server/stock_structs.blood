@@ -15,7 +15,8 @@ pub enum ArrayElemType {
     Object
     VectorQuantizeWhole
     RotatorBytes
-    FlattenedStruct { field_count: u8 }
+    /// The native serializer writes the entire element under one handle.
+    Serialized { kind: StockStructKind }
     /// A replicated array of a stock struct whose fields are known.
     Struct { kind: StockStructKind }
     SpawnPointInfo
@@ -57,8 +58,17 @@ pub enum StockStructKind {
     ItemCraftQueueEntry
     HitMarkerSettings
     InterpGroupActorInfo
+    // tools/gen-game-state-arrays.py reads the registered layout and the nested array commands.
+    // Begin generated game-state arrays
+    ItemCraftingCostOverride
+    ItemMaxItemQuantityOverride
+    LevelExperienceRamp
     EngramEntryOverride
-    InventoryComponentAppend
+    InventoryComponentDefaultItemsAppend
+    DinoDownloadData
+    DataSet
+    WorldBuffPersistantData
+    // End generated game-state arrays
     /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
     RotatorBytes
     /// `FText`, the one plain value written in parts: flags, its kind of history, then namespace, key and words.
@@ -98,7 +108,7 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .Object => .Object
         .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
         .RotatorBytes => .RotatorBytes
-        .FlattenedStruct { .. } => .Byte
+        .Serialized { kind } => .Struct { kind }
         .Struct { kind } => .Struct { kind }
         .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
         .NormalVector => .NormalVector
@@ -143,22 +153,52 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Name)
             f.push(.DynamicArray { elem: .Object })
         }
+        // Begin generated game-state arrays
+        .ItemCraftingCostOverride => {
+            f.push(.Object) // ItemClass
+            f.push(.DynamicArray { elem: .Serialized { kind: .Listed { index: 2u32 } } }) // BaseCraftingResourceRequirements
+        }
+        .ItemMaxItemQuantityOverride => {
+            f.push(.Object) // ItemClass
+            f.push(.Int32) // MaxItemQuantity
+            f.push(.Bool) // bIgnoreMultiplier
+        }
+        .LevelExperienceRamp => {
+            f.push(.DynamicArray { elem: .Float }) // ExperiencePointsForLevel
+        }
         .EngramEntryOverride => {
-            // FEngramEntryOverride: name, index, hidden, cost, level, whether it drops what it requires.
-            f.push(.Str)
-            f.push(.Int32)
-            f.push(.Bool)
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Bool)
+            f.push(.Str) // EngramClassName
+            f.push(.Int32) // EngramIndex
+            f.push(.Bool) // EngramHidden
+            f.push(.Int32) // EngramPointsCost
+            f.push(.Int32) // EngramLevelRequirement
+            f.push(.Bool) // RemoveEngramPreReq
         }
-        .InventoryComponentAppend => {
-            // InventoryComponentClasses, AddItems, RemoveItems, bAddToForceAllowCrafting.
-            f.push(.DynamicArray { elem: .Object })
-            f.push(.DynamicArray { elem: .Object })
-            f.push(.DynamicArray { elem: .Object })
-            f.push(.Bool)
+        .InventoryComponentDefaultItemsAppend => {
+            f.push(.DynamicArray { elem: .Object }) // InventoryComponentClasses
+            f.push(.DynamicArray { elem: .Object }) // AddItems
+            f.push(.DynamicArray { elem: .Object }) // RemoveItems
+            f.push(.Bool) // bAddToForceAllowCrafting
         }
+        .DinoDownloadData => {
+            f.push(.UInt32) // AllowDownloadTimeUTC
+            f.push(.Object) // UniqueDino
+        }
+        .DataSet => {
+            f.push(.Name) // DataSetName
+            f.push(.DynamicArray { elem: .Name }) // ListNames
+            f.push(.DynamicArray { elem: .Str }) // ListStrings
+            f.push(.DynamicArray { elem: .Int32 }) // ListInts
+            f.push(.DynamicArray { elem: .Float }) // ListFloats
+            f.push(.DynamicArray { elem: .Object }) // ListObjects
+            f.push(.DynamicArray { elem: .Object }) // ListActors
+        }
+        .WorldBuffPersistantData => {
+            f.push(.Name) // WorldBuffIdentifier
+            f.push(.Int32) // StackCount
+            f.push(.Double) // WorldBuffStartTime
+        }
+        // End generated game-state arrays
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.
             f.push(.Str)

@@ -561,6 +561,10 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
             applied += 1u64
             continue
         }
+        if game && key == "levelexperiencerampoverrides" && section is .Some(owner) {
+            if srv.take_level_row(owner, key, val_s, mut seen) { applied += 1u64 }
+            continue
+        }
         if rule_line_in(mut srv.game_rules, key, val_s, section, mut seen) {
             applied += 1u64
             continue
