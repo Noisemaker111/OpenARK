@@ -65,6 +65,12 @@ The generated methods follow the native class of the cooked receiver. An overrid
 
 The call comparison distinguishes an unused register from a zero argument. A frame can supply the incoming value of a mutable program scalar as `.global.<symbol>` when the symbol and full width agree with the write. The answer includes only changes to that value. Run `blood test class_effects_tests.blood native_functions_tests.blood` in the server package. A generated method also needs a server dispatch path and a complete comparison to count.
 
+## Saved values on creature and structure channels
+
+In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the scalar bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers and floating-point fields with a single element. References, enums, arrays and composite values need their own codecs.
+
+On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
+
 ## Game settings on join
 
 Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.

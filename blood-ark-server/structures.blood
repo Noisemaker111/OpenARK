@@ -548,6 +548,8 @@ pub struct PlacedStructure {
     pub look: i32
     /// What its class's scripts made of its own values since the world was loaded (`structure_bodies.blood`).
     pub scripted: Vec<ScriptedValue> = []
+    /// Native saved properties that also belong to this piece's wire layout.
+    pub restored: Vec<(str, RepPropValue)> = []
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.

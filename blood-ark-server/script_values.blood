@@ -34,11 +34,13 @@ pub struct ScriptValues {
     pub unsent: Vec<Vec<u64>>
     /// What the save says of each creature (`DinoID1`, `DinoID2`), by property name.
     pub saved: Map<u64, Vec<(str, RepPropValue)>>
+    /// Native properties form the starting state, separate from script overrides.
+    pub native_saved: Map<u64, Vec<(str, RepPropValue)>>
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
 pub fn ScriptValues.empty() -> ScriptValues {
-    ScriptValues { species: Vec.new<Option<ScriptProps>>(), unsent: Vec.new<Vec<u64>>(), saved: Map.new<u64, Vec<(str, RepPropValue)>>() }
+    ScriptValues { species: Vec.new<Option<ScriptProps>>(), unsent: Vec.new<Vec<u64>>(), saved: Map.new(), native_saved: Map.new() }
 }
 
 /// How a Blueprint property goes over the wire; nothing for a kind this server cannot write yet.
@@ -272,13 +274,18 @@ fn saved_value(save: ArkSave, p: SaveProperty, ty: RepPropType) -> Option<RepPro
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
 fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.script_values.saved.clear()
+    srv.script_values.native_saved.clear()
+    let names = saved_native_names(saved_name_indices(save), srv.layout_dino, "PrimalDinoCharacter")
     srv.creature_scripts.forget_world()
     srv.shot_scripts.live.clear()
     srv.weapon_scripts.live.clear()
     for i in 0..srv.actors.len() {
         let at = srv.gameplay.save_object_index[i]
         let slot = srv.gameplay.species_id[i].to_u64()
-        if srv.actors.kind[i] == KIND_PLAYER || at < 0i64 || at.to_u64() >= save.objects.len() || slot >= srv.script_values.species.len() { continue }
+        if srv.actors.kind[i] == KIND_PLAYER || at < 0i64 || at.to_u64() >= save.objects.len() { continue }
+        let fields = restored_native_fields(save, save.objects[at.to_u64()], names)
+        if !fields.is_empty() { srv.script_values.native_saved.insert(srv.script_key(i), move fields) }
+        if slot >= srv.script_values.species.len() { continue }
         let kept = Vec.new<(str, RepPropValue)>()
         if srv.script_values.species[slot] is .Some(facts) {
             let native = facts.layout.properties.len() - facts.defaults.len()
