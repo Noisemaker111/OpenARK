@@ -359,9 +359,11 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UVictoryCore::GetControllerMovementInputs
         "getcontrollermovementinputs" => .Some(.Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(0.0f32) }, StructFieldEntry { name: "Y", val: .Float(0.0f32) }] })
         // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetColorCodedStencil
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetColorCodedStencil (0xdff180)
         "getcolorcodedstencil" => {
             let step = (arg_at(args, 1).as_f32() * 31.0f32).to_i32()
-            .Some(.Byte(((first.as_u8() & 7u8) | ((if step > 30i32 { 31i32 } else { std.num.max(step, 0i32) }).to_u8() << 3u8))))
+            let clamped: u8 = if step < 0i32 || step > 30i32 { 31u8 } else { step.to_u8() }
+            .Some(.Byte((first.as_u8() & 7u8) | (clamped << 3u8)))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::ECC_TO_BITFIELD_BP
         "ecc_to_bitfield_bp" => .Some(.Int(int_of(1u32 << (first.as_u8().to_u32() & 31u32))))
