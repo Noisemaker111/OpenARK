@@ -57,4 +57,21 @@ test "shared world and body script operations match ARK" {
     // StaticCheckForCommand returns false
     let cmd: Vec<Value> = [.Str("NoSuchFlag")]
     assert (host.call_native(.None, .None, "StaticCheckForCommand", mut cmd) catch { _ => .None }) == .Some(.Bool(false))
+    // Core C++ UEnum ByteProperty names and arrays resolve to their ordinals
+    assert host.memory.resolve_choice(.Name("EPrimalCharacterStatusValue::MeleeDamageMultiplier")) == .Byte(8u8)
+    assert host.memory.resolve_choice(.Array([.Name("EPrimalCharacterStatusValue::MeleeDamageMultiplier"), .Name("EPrimalCharacterStatusValue::SpeedMultiplier")])) == .Array([.Byte(8u8), .Byte(9u8)])
+    // GetPhysicsVolume creates a DefaultPhysicsVolume with a BrushComponent
+    let empty: Vec<Value> = []
+    let vol_opt = host.call_native(.Some(mover), .None, "GetPhysicsVolume", mut empty) catch { _ => .None }
+    assert vol_opt is .Some(.Object(.Some(vol))) && host.held(vol, "BrushComponent").as_object().is_some()
+    // K2_GetWorld returns world on live actors and None on null
+    let none_world = host.call_native(.None, .None, "K2_GetWorld", mut empty) catch { _ => .None }
+    assert none_world == .Some(.Object(.None))
+    let live_world = host.call_native(.Some(mover), .None, "K2_GetWorld", mut empty) catch { _ => .None }
+    assert live_world == .Some(.Object(.Some(host.singleton_world)))
+    // MultiplyMultiply_IntInt matches UE4 powf + FloorToInt overflow semantics
+    let pow31: Vec<Value> = [.Int(2i32), .Int(31i32)]
+    assert (host.call_native(.None, .None, "MultiplyMultiply_IntInt", mut pow31) catch { _ => .None }) == .Some(.Int(-1073741824i32))
+    let pow3: Vec<Value> = [.Int(2i32), .Int(3i32)]
+    assert (host.call_native(.None, .None, "MultiplyMultiply_IntInt", mut pow3) catch { _ => .None }) == .Some(.Int(8i32))
 }

@@ -326,13 +326,23 @@ pub fn call_primal_thunk(
         }
         "isshootercharacter" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
         "isowningclient" | "islocallycontrolledbyplayer" | "islocallyowned" => .Some(.Bool(!host.is_dedicated_server))
-        "isalliedwithotherteam" | "isalliedwith" => {
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsAlliedWithOtherTeam (0x545030)
+        "isalliedwithotherteam" => {
             let other_team = arg_at(args, 0).as_i32()
             let my_team = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") { .Some(pv) => pv.as_i32(), .None => 0i32 }
                 .None => 0i32
             }
             .Some(.Bool(my_team == other_team || host.tribes.is_same_or_allied(my_team, other_team)))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerState::IsAlliedWith (0xf044b0)
+        "isalliedwith" => {
+            let other_team = arg_at(args, 0).as_i32()
+            let my_team = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Bool(other_team > 1_000_050_000i32 && my_team != other_team && host.tribes.is_same_or_allied(my_team, other_team)))
         }
         "getdinovelocity" => .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
         "getdefaultmovementspeed" => .Some(.Float(match target { .Some(id) => host.speed_by_nature(id), .None => 0.0f32 }))

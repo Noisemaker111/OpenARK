@@ -302,7 +302,10 @@ pub fn call_actor_thunk(
         // --- World / Root / Ownership / Lifecycle ---
         // @derived ShooterGameServer.pdb AActor::K2_GetWorld
         "k2_getworld" => .Some(.Object(match target {
-            .Some(id) => if host.lists_nobody && host.held(id, "Outer").as_object().is_none() { .None } else { .Some(host.singleton_world) }
+            .Some(id) => {
+                let name = host.memory.get_object_name(id) ?? ""
+                if name.starts_with("Default__") { .None } else { .Some(host.singleton_world) }
+            }
             .None => .None
         }))
         "k2_getrootcomponent" => {
@@ -632,6 +635,9 @@ pub fn call_actor_thunk(
             let world = host.singleton_world
             if host.held(world, "DefaultPhysicsVolume").as_object() is .Some(of) { return .Some(.Some(.Object(.Some(of)))) }
             let of = host.memory.spawn_object("DefaultPhysicsVolume", "DefaultPhysicsVolume")
+            let brush = host.memory.spawn_object("BrushComponent", "BrushComponent")
+            host.keep(of, "BrushComponent", .Object(.Some(brush)))
+            host.keep(of, "RootComponent", .Object(.Some(brush)))
             host.keep(world, "DefaultPhysicsVolume", .Object(.Some(of)))
             .Some(.Object(.Some(of)))
         }

@@ -550,11 +550,23 @@ def _find_function(of_class):
         if found:
             return found
         if name not in a.functions:
-            a.functions[name] = a.alloc(0x100, note=f"function {name}", zero=False, keep=True)
-            a.no_code.add(a.functions[name])
+            fn = a.functions[name] = a.alloc(max(0x100, a.layouts.size("UFunction")), note=f"function {name}", zero=False, keep=True)
+            a.no_code.add(fn)
+            a.write(fn, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
+            a.set(fn, "UFunction", "Class", class_of(a, "UFunction"))
+            a.set(fn, "UFunction", "Name", name_bytes(a, name))
+            a.set(fn, "UFunction", "Outer", kind)
+            a.set(fn, "UFunction", "FunctionFlags", 0)
+            a.set(fn, "UFunction", "PropertiesSize", 0)
+            a.set(fn, "UFunction", "Children", 0)
+            a.set(fn, "UFunction", "FirstPropertyToInit", 0)
+            a.set(fn, "UFunction", "Script", bytes(16))
+            a.set(fn, "UFunction", "NumParms", 0)
+            a.set(fn, "UFunction", "ReturnValueOffset", 0xFFFF)
+            a.set(fn, "UFunction", "Func", BASE + a.rva("UObject::ProcessInternal"))
             if not any(n.endswith(f"_event{name}_Parms") for n in a.layouts.places):
                 # A class without such a function is asked for it by name too: like one that takes nothing, it stops nobody.
-                a.set(a.functions[name], "UFunction", "ParmsSize", 0)
+                a.set(fn, "UFunction", "ParmsSize", 0)
         return a.functions[name]
     return find
 
