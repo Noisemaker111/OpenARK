@@ -104,6 +104,7 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         "UntamedWalkingSpeedModifier", "TamedWalkingSpeedModifier", "UntamedRunningSpeedModifier", "TamedRunningSpeedModifier",
     ]
     for i in 0..pdc_ones.len() { pdc.defaults.push(PropertyEntry { name: pdc_ones[i].clone(), val: .Float(1.0f32) }) }
+    pdc.defaults.push(PropertyEntry { name: "bCanBeOrdered", val: .Bool(true) })
     host.register_class(move pdc)
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
     // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
