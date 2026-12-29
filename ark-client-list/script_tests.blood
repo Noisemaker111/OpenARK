@@ -295,3 +295,21 @@ test "an incoming script needs a real actor channel, exact package, network slot
     let _ = runs.remove("AActor::UserConstructionScript")
     assert(network_starts(client, runs, rows).is_empty())
 }
+
+test "dying calls require the matching receiver, event and enabled flag on the client" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BlueprintPlayDying", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPInstigatorDied", "APrimalBuff", true),
+        client_entry("/Game/Parent::BPInstigatorDied", "APrimalBuff", true),
+    ] }
+    let rows = "/Game/Dino\tbUseBPPlayDying\t/Game/Dino::BlueprintPlayDying\n/Game/Buff\tbUsesInstigator\t/Game/Buff::BPInstigatorDied\n/Game/Dino\tbUsesInstigator\t/Game/Parent::BPInstigatorDied"
+    let runs: Set<str> = Set.new()
+    for name in ["AActor::UserConstructionScript", "APrimalBuff::bUsesInstigator", "APrimalDinoCharacter::bUseBPPlayDying"] { let _ = runs.insert(name.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalCharacter::PlayDying")
+    let both = actor_starts(client, runs, rows)
+    assert(both.len() == 2u64 && !both.contains("/Game/Parent::BPInstigatorDied"))
+    assert(actor_starts(client, runs, rows.replace("bUseBPPlayDying", "bUsesInstigator")).len() == 1u64)
+    let _ = runs.remove("APrimalBuff::bUsesInstigator")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+}
