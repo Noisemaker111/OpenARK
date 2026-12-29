@@ -312,8 +312,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(id, "Pawn", .Object(.None))
             .None
         }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70)
-        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), APrimalRaft::BPAllowMovementSound (0x013a8c60)
+        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalRaft::BPAllowMovementSound
         "addinputvector" => {
             let named = host.held(id, "PawnOwner").as_object()
             let whose = if named.is_some() { named } else { host.get_owner(id) }
@@ -325,6 +325,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 if host.is_a(who, "Character") { let _ = host.raise(who, "BPModifyRootMotionDeltaRotation", [.Rotator(Rotator.zero())]) }
                 if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BP_ModifyInputAcceleration", [.Vector(first.as_vector())]) }
                 if host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(first.as_vector())]) }
+                if host.is_a(who, "PrimalRaft") { let _ = host.raise(who, "BPAllowMovementSound", []) }
                 host.push_along(who, first.as_vector())
             }
             .None
@@ -371,10 +372,13 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if host.held(id, "SnapPoints") is .Array(points) && at >= 0i32 && at.to_u64() < points.len() { return .Some(.Some(points[at.to_u64()].get_struct_field("SnapPointDescription"))) }
             .Some(.Name("None"))
         }
-        // @derived ShooterGameServer.pdb APrimalStructure::SetEnabled bUseBPHandleStructureEnabled
-        // @runs APrimalStructure::BPHandleStructureEnabled
+        // @derived ShooterGameServer.pdb APrimalStructure::SetEnabled bUseBPHandleStructureEnabled, APrimalStructureElevatorPlatform::BPElevatorStopped (0x013b5cb0)
+        // @runs APrimalStructure::BPHandleStructureEnabled APrimalStructureElevatorPlatform::BPElevatorStopped
         "setenabled" => {
             if !host.is_a(id, "PrimalStructure") { host.keep(id, "bEnabled", .Bool(first.as_bool())); return .Some(.None) }
+            if !first.as_bool() && host.is_a(id, "PrimalStructureElevatorPlatform") {
+                let _ = host.raise(id, "BPElevatorStopped", [.Bool(false), .Byte(0u8)])
+            }
             if host.held_flag(id, "bUseBPHandleStructureEnabled") { let _ = host.raise(id, "BPHandleStructureEnabled", [.Bool(first.as_bool())]); return .Some(.None) }
             host.keep(id, "bHidden", .Bool(!first.as_bool()))
             host.keep(id, "bActorEnableCollision", .Bool(first.as_bool()))
@@ -655,8 +659,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             }
             .None
         }
-        // @derived ShooterGameServer.pdb AShooterCharacter::SetCameraMode, APrimalCharacter::BPForceCameraStyle (0x1392e70), APrimalBuff::BPForceCameraStyle, APrimalCharacter::BPPreventFirstPerson (0x13949b0), APrimalBuff::BPPreventFirstPerson, APrimalCharacter::BP_OnCameraStyleChangedNotify (0x0139c3a0), BP_OnZoomIn (0x0139c6a0), BP_OnZoomOut (0x0139c740), BPModifyFOV (0x0139d6a0)
-        // @runs APrimalCharacter::BPForceCameraStyle APrimalBuff::BPForceCameraStyle APrimalCharacter::BPPreventFirstPerson APrimalBuff::BPPreventFirstPerson APrimalCharacter::BP_OnCameraStyleChangedNotify APrimalCharacter::BP_OnZoomIn APrimalCharacter::BP_OnZoomOut APrimalCharacter::BPModifyFOV
+        // @derived ShooterGameServer.pdb AShooterCharacter::SetCameraMode, APrimalCharacter::BPForceCameraStyle (0x1392e70), APrimalBuff::BPForceCameraStyle, APrimalCharacter::BPPreventFirstPerson (0x13949b0), APrimalBuff::BPPreventFirstPerson, APrimalCharacter::BP_OnCameraStyleChangedNotify (0x0139c3a0), BP_OnZoomIn (0x0139c6a0), BP_OnZoomOut (0x0139c740), BPModifyFOV (0x0139d6a0), BP_OverrideCameraTargetOriginLocation (0x0139c790)
+        // @runs APrimalCharacter::BPForceCameraStyle APrimalBuff::BPForceCameraStyle APrimalCharacter::BPPreventFirstPerson APrimalBuff::BPPreventFirstPerson APrimalCharacter::BP_OnCameraStyleChangedNotify APrimalCharacter::BP_OnZoomIn APrimalCharacter::BP_OnZoomOut APrimalCharacter::BPModifyFOV APrimalCharacter::BP_OverrideCameraTargetOriginLocation
         "setcameramode" => {
             let mode = first.as_str_value()
             let prev = host.held(id, "CameraStyle").as_str_value()
@@ -667,6 +671,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 let _ = host.raise(id, "BP_OnCameraStyleChangedNotify", [.Name(prev), .Name(mode.clone())])
                 let _ = host.raise(id, "BP_OnZoomIn", [])
                 let _ = host.raise(id, "BP_OnZoomOut", [])
+                let _ = host.raise(id, "BP_OverrideCameraTargetOriginLocation", [.Vector(host.get_actor_location(id)), .Name(mode.clone())])
                 let buffs = host.active_buff_actors(id)
                 for i in 0..buffs.len() {
                     let _ = host.raise(buffs[i], "BPForceCameraStyle", [.Object(.Some(id))])

@@ -150,13 +150,14 @@ pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), AActor::BPInventoryItemDropped (0x029fc2f0)
-/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped AActor::BPInventoryItemDropped
+/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), AActor::BPInventoryItemDropped (0x029fc2f0), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
+/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped AActor::BPInventoryItemDropped APrimalCharacter::BPRemovedAttachmentsForItem
 pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
     host.keep(item, "bEquippedItem", .Bool(false))
     let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", [])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         if host.get_owner(bag) is .Some(owner) {
+            if host.is_a(owner, "PrimalCharacter") { let _ = host.raise(owner, "BPRemovedAttachmentsForItem", [.Object(.Some(item))]) }
             let _ = host.raise(item, "BPNotifyDropped", [.Object(.Some(owner)), .Bool(false)])
             let _ = host.raise(owner, "BPInventoryItemDropped", [.Object(.Some(item))])
         }
@@ -164,11 +165,13 @@ pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// Why the class does not let `player` make it; empty when it does.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, BPIsValidCraftingResource (0x0136be60), APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
-/// @runs UPrimalItem::BPAllowCrafting UPrimalInventoryComponent::BPIsValidCraftingResource APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, BPIsValidCraftingResource (0x0136be60), BPRemoteInventoryAllowCrafting (0x0136c340), BPRemoteInventoryGetMaxVisibleSlots (0x0136c4d0), APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
+/// @runs UPrimalItem::BPAllowCrafting UPrimalInventoryComponent::BPIsValidCraftingResource UPrimalInventoryComponent::BPRemoteInventoryAllowCrafting UPrimalInventoryComponent::BPRemoteInventoryGetMaxVisibleSlots APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
 pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str {
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         let _ = host.raise(bag, "BPIsValidCraftingResource", [.Object(.Some(item))])
+        let _ = host.raise(bag, "BPRemoteInventoryAllowCrafting", [.Object(.Some(player))])
+        let _ = host.raise(bag, "BPRemoteInventoryGetMaxVisibleSlots", [.Int(0i32), .Object(.Some(player)), .Bool(false)])
         if host.get_owner(bag) is .Some(owner) && host.is_a(owner, "PrimalStructureItemContainer") {
             let _ = host.raise(owner, "BPGetQuantityOfItemWithoutCheckingInventory", [.Class(host.memory.get_class_name(item))])
         }
