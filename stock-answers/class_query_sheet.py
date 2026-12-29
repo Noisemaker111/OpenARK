@@ -137,11 +137,10 @@ def record():
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in sorted(queries(program, pairs, expanded=True)):
-        made.add(name)
+    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True))]
     if made.why or not made.functions:
         raise ValueError("could not reproduce the translated methods")
-    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in made.functions}
+    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in methods}
     content = cooked.Cooked()
     content.read(sorted({p for keys in wanted.values() for key in keys for p in pairs[key]}))
     for package in content.packages:
@@ -154,7 +153,7 @@ def record():
     engine_calls.name_index(a, "None")
     ask = ClassAsk(Program(a))
     objects, lines, counts = {}, [], Counter()
-    for fn in made.functions:
+    for fn in methods:
         name = fn.m.name
         label = "class." + name
         lines.append(f"# {label}\tpart native field type change arguments...\tdefault cooked changed")

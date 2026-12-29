@@ -57,8 +57,8 @@ def queries(program, settings, expanded=False):
                 continue
         except image.Unanswered:
             continue
-        made.add(name)
-        if name not in made.why and fields(made.functions[-1], settings, expanded):
+        fn = made.add(name)
+        if fn is not None and fields(fn, settings, expanded):
             yield name
 
 
@@ -128,10 +128,9 @@ def generate():
     made = Made(Reader(program))
     adapters, cases, members = [], [], {}
     for name in names:
-        made.add(name)
-        if name in made.why:
+        fn = made.add(name)
+        if fn is None:
             raise ValueError(name + ": " + made.why[name])
-        fn = made.functions[-1]
         used = fields(fn, settings, expanded=True)
         if not used:
             raise ValueError("changed inputs of " + name)

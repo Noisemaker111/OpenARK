@@ -903,8 +903,10 @@ class Made:
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
-            # Once it is written, only its words are kept: what it was worked out of is large.
+            # Keep only emitted code in a whole-program run. Setting readers can
+            # inspect the returned function while they need its typed inputs.
             self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding))
+            return fn
         except (NotPlain, Unanswered) as e:
             self.why[name] = str(e)
             self.fields = defaultdict(dict, before)

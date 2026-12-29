@@ -193,9 +193,7 @@ def compare(table, rank, report):
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in wanted:
-        made.add(name)
-    by_name = {fn.m.name: fn for fn in made.functions}
+    by_name = {name: made.add(name) for name in wanted}
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")
