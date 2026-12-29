@@ -459,16 +459,27 @@ pub fn call_math_ext_thunk(
         "finterpto_constant" => .Some(.Float(finterp_constant(
             arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(),
         )))
+        // @derived ShooterGameServer.pdb FMath::VInterpTo: snaps to Target when InterpSpeed <= 0 or Dist.SizeSquared() < 1e-4f
         "vinterpto" => {
             let cur = arg_at(args, 0).as_vector()
             let tgt = arg_at(args, 1).as_vector()
             let dt = arg_at(args, 2).as_f32()
             let spd = arg_at(args, 3).as_f32()
-            .Some(.Vector(Vec3.new(
-                finterp_to(cur.x, tgt.x, dt, spd),
-                finterp_to(cur.y, tgt.y, dt, spd),
-                finterp_to(cur.z, tgt.z, dt, spd),
-            )))
+            let res = if spd <= 0.0f32 {
+                tgt
+            } else {
+                let dx = tgt.x - cur.x
+                let dy = tgt.y - cur.y
+                let dz = tgt.z - cur.z
+                if dx * dx + dy * dy + dz * dz < 0.0001f32 {
+                    tgt
+                } else {
+                    let raw = dt * spd
+                    let alpha = if raw < 0.0f32 { 0.0f32 } else if raw > 1.0f32 { 1.0f32 } else { raw }
+                    Vec3.new(cur.x + dx * alpha, cur.y + dy * alpha, cur.z + dz * alpha)
+                }
+            }
+            .Some(.Vector(res))
         }
         "vinterpto_constant" => {
             let cur = arg_at(args, 0).as_vector()

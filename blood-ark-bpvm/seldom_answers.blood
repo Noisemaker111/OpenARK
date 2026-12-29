@@ -10,8 +10,8 @@ fn has_seldom_answer(lower: str) -> bool {
         | "sortmissionworldindicatorarraybydistance" | "shouldorbitpointofinterest" | "setstructurecolorvalue" | "setgrapplestate" | "setcharacterstatustameable"
         | "setallowedpaintingcolorregion" | "resetgroundspeed" | "resetrotationuseacceleration" | "resetbraincomponent" | "stopbraincomponent" | "removeplantedcrop"
         | "netaddfloatingdamagetext" | "visuallog_linesegment" | "drawdebugcapsulewithextents" | "drawdebugcoordinatesystem"
-        | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugpoint" | "matcheswildcard" | "ismissiontypeactive" | "getrandomweighteddinosetup"
-        | "getplayerusableitems" | "getowningpawn" | "getnumbones" | "getbonename" | "getdinosetupdinotype" | "getdinostaticclass" | "getdinosetupcapsulesize"
+        | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugpoint" | "matcheswildcard" | "ismissiontypeactive"
+        | "getplayerusableitems" | "getowningpawn" | "getnumbones" | "getbonename" | "getdinostaticclass" | "getdinosetupcapsulesize"
         | "getbiomemissiontag" | "bpisallowedtobuildex" | "vinterpto_snappastdist" | "toggleactive" | "shouldreplicateownerinputs" | "setpreventequipallweapons"
         | "setmultiuseentrypriority" | "setclimbingtarget" | "serverrequestequipmissionitem" | "serverinterruptlanding" | "sp_getemptyinventoryslotcount"
         | "resetownerclientpositionerrortolerance" | "resetlifespan" | "randomboolfromstream" | "playercommand" | "orderedtoland" | "onfoundpoi"
@@ -135,7 +135,39 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination
         "staticgetrandomwanderdestination" => .Some(.Vector(Vec3.zero()))
         // @derived ShooterGameServer.pdb AMissionType::SortMissionWorldIndicatorArrayByDistance
-        "sortmissionworldindicatorarraybydistance" => match arg_at(args, 3) { .Array(l) => if l.len() < 2u64 { .None } else { return .None }, _ => return .None }
+        // @derived ShooterGameServer.pdb AMissionType::SortMissionWorldIndicatorArrayByDistance (0x368fd0)
+        "sortmissionworldindicatorarraybydistance" => {
+            if args.len() > 3u64 && args[3] is .Array(arr) {
+                let origin = first.as_vector()
+                let rev = arg_at(args, 2).as_bool()
+                let out = arr.clone()
+                for i in 1u64..out.len() {
+                    let cur = out[i].clone()
+                    let cur_loc = match cur.get_struct_field("TargetActor").as_object() {
+                        .Some(a) => host.get_actor_location(a)
+                        .None => cur.get_struct_field("WorldLocation").as_vector()
+                    }
+                    let cur_d = minus(cur_loc, origin)
+                    let cur_dsq = cur_d.x * cur_d.x + cur_d.y * cur_d.y + cur_d.z * cur_d.z
+                    let j = i
+                    while j > 0u64 {
+                        let prev_loc = match out[j - 1u64].get_struct_field("TargetActor").as_object() {
+                            .Some(a) => host.get_actor_location(a)
+                            .None => out[j - 1u64].get_struct_field("WorldLocation").as_vector()
+                        }
+                        let pd = minus(prev_loc, origin)
+                        let pdsq = pd.x * pd.x + pd.y * pd.y + pd.z * pd.z
+                        let swap = if rev { pdsq < cur_dsq } else { pdsq > cur_dsq }
+                        if !swap { break }
+                        out[j] = out[j - 1u64].clone()
+                        j -= 1u64
+                    }
+                    out[j] = move cur
+                }
+                args[3] = .Array(move out)
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb APrimalBuff_Companion::ShouldOrbitPointOfInterest MyPlayer, CompanionOrbitWithinRange
         "shouldorbitpointofinterest" => {
             let far = first.get_struct_field("PointCompanionBehavior").get_struct_field("CompanionOrbitWithinRange").as_f32()
@@ -224,8 +256,20 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Bool(!class.is_empty() && (if arg_at(args, 1).as_bool() { eq_ignore_ascii_case(own, class) } else { host.class_is_child_of(own, class) })))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup, UVictoryCore::GetDinoStaticClass, UVictoryCore::GetDinoSetupCapsuleSize
-        "getrandomweighteddinosetup" => match first { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => return .None }
-        "getdinosetupdinotype" | "getdinostaticclass" => if names_no_creature(first) { .Some(.Class(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoStaticClass (0x12ac780)
+        "getdinostaticclass" => {
+            let dt = class_arg_name(first.get_struct_field("DinoType"))
+            let cls = if !dt.is_empty() {
+                dt
+            } else {
+                let soft = first.get_struct_field("DinoSoftReference")
+                match soft {
+                    .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
+                    _ => class_arg_name(soft)
+                }
+            }
+            .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
+        }
         "getdinosetupcapsulesize" => if names_no_creature(first) { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb AMissionType::GetPlayerUsableItems PlayerUsableItems
         "getplayerusableitems" => {
@@ -338,7 +382,30 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .Some(.Array(move out))
         }
-        "vinterpto_snappastdist" => if first.as_vector() == arg_at(args, 1).as_vector() { .Some(arg_at(args, 1)) } else { return .None }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execVInterpTo_SnapPastDist (0x29b01e0)
+        "vinterpto_snappastdist" => {
+            let cur = first.as_vector()
+            let tgt = arg_at(args, 1).as_vector()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            let max_dist = arg_at(args, 4).as_f32()
+            let res = if spd <= 0.0f32 {
+                tgt
+            } else {
+                let dx = tgt.x - cur.x
+                let dy = tgt.y - cur.y
+                let dz = tgt.z - cur.z
+                let dist_sq = dx * dx + dy * dy + dz * dz
+                if dist_sq < 0.0001f32 || dist_sq >= max_dist * max_dist {
+                    tgt
+                } else {
+                    let raw = dt * spd
+                    let alpha = if raw < 0.0f32 { 0.0f32 } else if raw > 1.0f32 { 1.0f32 } else { raw }
+                    Vec3.new(cur.x + dx * alpha, cur.y + dy * alpha, cur.z + dz * alpha)
+                }
+            }
+            .Some(.Vector(res))
+        }
         // @derived ShooterGameServer.pdb UActorComponent::ToggleActive bIsActive
         "toggleactive" => { host.keep(id, "bIsActive", .Bool(!host.held_flag(id, "bIsActive"))); .None }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldReplicateOwnerInputs_Implementation, APrimalCharacter::IsOwningClient: never on a server
