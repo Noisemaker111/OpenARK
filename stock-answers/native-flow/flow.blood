@@ -44,15 +44,41 @@ pub fn flow(n: u64, start: u64, before: [u64], after: [u64], mut first: [u64], m
     paths(n, width, before, start, mut first)
     paths(n, width, after, n, mut last)
     let count = Vec.new<u64>()
+    let bucket_len = Vec.new<u64>()
+    for _ in 0u64..(n + 1u64) { bucket_len.push(0u64) }
     for b in 0u64..n {
         let total = 0u64
         for j in 0u64..width { total += last[b*width+j].popcount() }
         count.push(total)
+        bucket_len[total] += 1u64
+    }
+    let bucket_off = Vec.new<u64>()
+    let cursor = Vec.new<u64>()
+    let acc = 0u64
+    for c in 0u64..(n + 1u64) {
+        bucket_off.push(acc)
+        cursor.push(acc)
+        acc += bucket_len[c]
+    }
+    bucket_off.push(acc)
+    let order = Vec.new<u64>()
+    for _ in 0u64..n { order.push(0u64) }
+    for p in 0u64..n {
+        let c = count[p]
+        let pos = cursor[c]
+        order[pos] = p
+        cursor[c] = pos + 1u64
     }
     for b in 0u64..n {
         meet[b] = n
-        for p in 0u64..n {
-            if p == b || count[p]+1u64 != count[b] { continue }
+        let cb = count[b]
+        if cb == 0u64 { continue }
+        let want = cb - 1u64
+        let lo = bucket_off[want]
+        let hi = bucket_off[want + 1u64]
+        for idx in lo..hi {
+            let p = order[idx]
+            if p == b { continue }
             if (last[b*width+p/64u64] & (1u64 << (p%64u64))) != 0u64 {
                 if meet[b] < n { meet[b] = n+1u64; break }
                 meet[b] = p
@@ -60,4 +86,38 @@ pub fn flow(n: u64, start: u64, before: [u64], after: [u64], mut first: [u64], m
         }
     }
     1u64
+}
+
+/// Scans executable bytes at every 1-byte alignment for RIP-relative 32-bit
+/// signed displacements pointing into `[data, data + held)`.
+/// Returns the number of matches; when `targets` has capacity, writes `(target, site)` pairs.
+@export("ark_refs")
+pub fn scan_refs(code: [u8], first: i64, data: i64, held: i64, mut targets: [i64], mut sites: [i64]) -> u64 {
+    let n = code.len()
+    if n < 4u64 { return 0u64 }
+    let limit = n - 3u64
+    let end = data + held
+    let cap = targets.len()
+    let has_out = cap > 0u64 && sites.len() == cap
+    let found = 0u64
+    let i = 0u64
+    while i < limit {
+        let b0 = code[i].to_u32()
+        let b1 = code[i + 1u64].to_u32()
+        let b2 = code[i + 2u64].to_u32()
+        let b3 = code[i + 3u64].to_u32()
+        let far = (b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)).to_i32().to_i64()
+        let at = first + i.to_i64()
+        let key = at + far
+        let dest = key + 4i64
+        if dest >= data && dest < end {
+            if has_out && found < cap {
+                targets[found] = key
+                sites[found] = at
+            }
+            found += 1u64
+        }
+        i += 1u64
+    }
+    found
 }

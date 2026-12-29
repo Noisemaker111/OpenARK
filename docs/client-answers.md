@@ -34,17 +34,20 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 ```
 
 The command builds the small Blood program in `stock-answers/native-inputs/` on first use. It reads answer
-headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader
-materializes instructions only as each basic block needs them. A branch can end the block before the rest of the
-decoder window is needed. A retained instruction holds its address, size, mnemonic, prefix and operand fields,
+headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader decodes instructions lazily through Capstone's `cs_disasm_iter` into one reused C `_cs_insn` buffer,
+skipping Capstone's per-instruction Python wrapper and detail copies. A branch ends the block before the rest of the
+function is decoded. A retained instruction holds its address, size, mnemonic, prefix and operand fields,
 including the segment, base, index, scale and displacement of a memory operand. Blocks share the register name
 lookup. They can be revisited without holding Capstone’s full instruction and detail buffers.
 The compiled Blood library in `stock-answers/native-flow/` computes which blocks every route passes through,
-from the entry and back from all exits. It uses one bit per block and supplies the branch joins and loop checks.
+from the entry and back from all exits, using one bit per block and count-bucketed immediate post-dominator lookup
+for branch joins and loop checks. The same library exports `ark_refs` to scan executable bytes for RIP-relative
+data references in native code instead of a Python loop.
 The symbolic evaluation and source generation still run for every selected function.
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
-the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
+the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing
+(summarizing refusals instead of dumping the raw dict when more than 20 stop, or when `--why` already printed the summary). A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
 A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
 addresses is still read as a choice. A function with no returning path is left out.

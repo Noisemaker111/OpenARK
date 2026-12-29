@@ -1635,7 +1635,15 @@ def main():
         for f in made.functions:
             print(f.text)
             print("\n".join(f.binding))
-        print(made.why)
+        if not args.why:
+            if len(made.why) <= 20:
+                for fn_name, reason in made.why.items():
+                    print(f"{fn_name}: {reason}")
+            else:
+                said = Counter(re.sub(r"^(calls|reads the global|goes on in|a jump on something undefined in) .*", r"\1 ..", w) for w in made.why.values())
+                print(f"{len(made.why)} stopped (showing top 20; pass --why for top 40):")
+                for why, n in said.most_common(20):
+                    print(n, why)
 
 
 if __name__ == "__main__":
