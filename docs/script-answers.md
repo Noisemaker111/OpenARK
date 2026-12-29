@@ -76,7 +76,10 @@ A native function counts here by what it gives a script and leaves in its variab
 as an entry of its own (`stock-answers`).
 
 The first line printed is the count; the rest is what holds the most scripts back, largest first. `--ours` compares again after
-a change of ours in seconds; a name runs only the classes with it in their path.
+a change of ours in seconds; a name runs only the classes with it in their path. Per-class stock Unicorn traces are
+automatically cached under `/var/tmp/stock-answers/script-stock-cache/` keyed by the Python asker sources, target `.uasset`/`.umap`
+metadata, and `ShooterGameServer.exe` identity, so repeat runs only re-run our Blood BPVM half (pass `--refresh-stock` or set
+`STOCK_ANSWERS_REFRESH=1` to force re-emulation).
 
 ## Moving bodies
 

@@ -9,6 +9,7 @@
 #   bash tools/script-answers.sh --part 3 <folder>             one part of that plan: only ARK's half, into the folder
 #   bash tools/script-answers.sh --kept <folder> [since] [all] our half on what changed since `since` (or all) + kept ARK answers
 #   bash tools/script-answers.sh --ours                        only our half again, on what ARK's half wrote last time
+#   bash tools/script-answers.sh --refresh-stock <path>        bypass cached stock Unicorn traces (also STOCK_ANSWERS_REFRESH=1)
 # Verdicts go to stock-answers/script-verdicts.tsv; what differs, by the native function a fix would be in, is printed.
 # It starts no game: ARK's program runs in an emulator. What it lacks of ARK's files comes from the free server on Steam.
 set -euo pipefail
@@ -17,6 +18,19 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
 out=$cache/script-runs
 one=0 of=1 part="" ask=1 plan="" kept="" shelve_only="" run_kept="" number="" since="" all=""
+refresh_stock=${STOCK_ANSWERS_REFRESH:-}
+args=()
+for arg in "$@"; do
+  if [ "$arg" = "--refresh-stock" ]; then
+    refresh_stock=1
+  else
+    args+=("$arg")
+  fi
+done
+set -- "${args[@]}"
+if [ -n "$refresh_stock" ]; then
+  export STOCK_ANSWERS_REFRESH=1
+fi
 case "${1:-}" in
   --share) one=$2 of=$3 ;;
   --plan) plan=$(realpath -m "$2") all=${3:-} ;;
