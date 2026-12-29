@@ -1,0 +1,38 @@
+namespace blood_ark_bpvm
+
+// Wave 89 parity tests: BPNetSetCharacterMovementVelocity CharacterOwner guard
+// and deal_blow CanTeamDamage same-team dino friendly-fire guard.
+
+test "wave89 movement_character_owner_and_can_team_damage" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // BPNetSetCharacterMovementVelocity does not change MovementMode when CharacterMovement.CharacterOwner is null
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let cm = host.memory.spawn_object("CharMoveComp", "CharacterMovementComponent")
+    host.keep(dino, "CharacterMovement", .Object(.Some(cm)))
+    host.keep(cm, "MovementMode", .Byte(0u8))
+    let a1: Vec<Value> = [.Bool(true), .Vector(Vec3.new(0.0f32, 0.0f32, 1600.0f32)), .Bool(true), .Byte(2u8)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "BPNetSetCharacterMovementVelocity", mut a1) catch { _ => .None }
+    assert host.held(cm, "MovementMode") == .Byte(0u8)
+
+    host.keep(cm, "CharacterOwner", .Object(.Some(dino)))
+    let a2: Vec<Value> = [.Bool(true), .Vector(Vec3.new(0.0f32, 0.0f32, 1600.0f32)), .Bool(true), .Byte(2u8)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "BPNetSetCharacterMovementVelocity", mut a2) catch { _ => .None }
+    assert host.held(cm, "MovementMode") == .Byte(2u8)
+
+    // deal_blow returns 0.0 for same-team wild dinos (UPrimalGameData::CanTeamDamage)
+    let victim = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let sc = host.memory.spawn_object("StatusComp", "PrimalCharacterStatusComponent")
+    host.keep(victim, "MyCharacterStatusComponent", .Object(.Some(sc)))
+    host.keep(sc, "CurrentStatusValues", .Array([.Float(40.0f32)]))
+    host.keep(dino, "TargetingTeam", .Int(0i32))
+    host.keep(victim, "TargetingTeam", .Int(0i32))
+    assert host.deal_blow(victim, 80.0f32, Blow.plain(.Some(dino))) == 0.0f32
+    assert !host.held_flag(victim, "bIsDead")
+
+    // Different teams deal damage normally
+    host.keep(victim, "TargetingTeam", .Int(1i32))
+    assert host.deal_blow(victim, 80.0f32, Blow.plain(.Some(dino))) == 80.0f32
+    assert host.held_flag(victim, "bIsDead")
+}

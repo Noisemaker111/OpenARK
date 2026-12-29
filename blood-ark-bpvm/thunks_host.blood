@@ -1455,9 +1455,18 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
     // A body without its own health or already dead takes no harm.
-    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent, bIsDead
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x4bc940) MyCharacterStatusComponent, bIsDead, UPrimalGameData::CanTeamDamage (0x72f0b0)
     if base_damage <= 0.0f32 || !host.memory.has_object(victim) || host.held(victim, "bCanBeDamaged") is .Bool(false) || host.held_flag(victim, "bIsDead") || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
+    }
+    if host.lists_nobody && host.is_a(victim, "PrimalCharacter") {
+        if blow.causer is .Some(by) && by != victim && host.is_a(by, "PrimalDinoCharacter") {
+            let t_causer = host.held(by, "TargetingTeam").as_i32()
+            let t_victim = host.held(victim, "TargetingTeam").as_i32()
+            if t_causer == t_victim {
+                return 0.0f32
+            }
+        }
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
     let dmg = host.adjusted_damage(victim, base_damage, blow)

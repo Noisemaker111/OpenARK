@@ -446,9 +446,14 @@ pub fn call_primal_thunk(
                         }
                     }
                     if set_mode {
-                        mv.movement_mode = new_mode
                         if host.held(id, "CharacterMovement").as_object() is .Some(cm) {
-                            host_set_prop_quiet(mut host, cm, "MovementMode", .Byte(new_mode))
+                            // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode (0x24b3f10): requires CharacterOwner != null
+                            if !host.lists_nobody || host.held(cm, "CharacterOwner").as_object().is_some() {
+                                mv.movement_mode = new_mode
+                                host_set_prop_quiet(mut host, cm, "MovementMode", .Byte(new_mode))
+                            }
+                        } else if !host.lists_nobody {
+                            mv.movement_mode = new_mode
                         }
                     }
                     host.movement.insert(id.id, mv)
