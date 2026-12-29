@@ -582,6 +582,7 @@ priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_nam
         // @derived ShooterGameServer.pdb AActor::GetLifeSpan: what is left, 0 when nothing counts down
         "getlifespan" => { let left = host.named_timer_remaining(id, "__lifespan_destroy"); .Some(.Float(if left == -1.0f32 { 0.0f32 } else { left })) }
         // @derived ShooterGameServer.pdb AActor::ClientMultiUse
+        // @runs AActor::BPClientDoMultiUse
         "clientmultiuse" => { let _ = host.raise_if(id, "bBlueprintMultiUseEntries", "BPClientDoMultiUse", [first, arg_at(args, 1)]); .None }
         "forcedestroy" => { host.leave_world(id); .None }
         // @derived ShooterGameServer.pdb AActor::GetActorEyesViewPoint, APawn::GetPawnViewLocation BaseEyeHeight

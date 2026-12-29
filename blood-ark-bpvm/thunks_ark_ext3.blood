@@ -102,7 +102,7 @@ pub fn call_ark_ext3_thunk(
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider (0x627720)
-        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider
+        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnClearMountedDino
         "clearrider" => {
             if target is .Some(id) {
                 if !host.held_flag(id, "bIsDead") && (host.raise(id, "BP_PreventUnmounting", []) ?? .Bool(false)).as_bool() {
@@ -112,6 +112,10 @@ pub fn call_ark_ext3_thunk(
                 let prev = host.held(id, "Rider").as_object()
                 let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
                 host_set_prop_quiet(mut host, id, "bHasRider", .Bool(false))
+                if prev is .Some(r) {
+                    let _ = host.memory.try_set_property(r, "RidingDino", .Object(.None))
+                    let _ = host.raise(r, "BPOnClearMountedDino", [.Object(.Some(id))])
+                }
                 if prev is .Some(_) || had {
                     let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
                 }

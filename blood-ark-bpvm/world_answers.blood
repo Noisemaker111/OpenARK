@@ -25,7 +25,10 @@ fn has_world_answer(lower: str) -> bool {
         | "lockemote" | "bpdestroylikedamage" | "adjustattenuation" | "getplayerviewpointnomodifiers" | "isinsideorintersectsbox"
         | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino"
         | "adddamagestatusvaluemodifier" | "transferallitemsofclasstoinventory" | "prepareasplacementpreview"
-        | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether" => true
+        | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether"
+        | "bpcreatedropiteminventoryempty" | "allowtoggleactivation" | "setrider"
+        | "bpencompassespoint" | "unclaimdino" | "consumefuel" | "setharvestingactive"
+        | "bpwatersurfacejump" | "unequipweapon" => true
         _ => false
     }
 }
@@ -891,6 +894,133 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 }
             }
             .Some(.Bool(broke))
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPCreateDropItemInventoryEmpty (0x79a7e0)
+        "bpcreatedropiteminventoryempty" => {
+            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held_flag(inv_id, "bPreventDropInventory") { return .Some(.Some(.Object(.None))) }
+            let owner: Option<ObjectId> = match host.get_owner(inv_id) { .Some(o) => .Some(o), .None => host.held(inv_id, "Owner").as_object() }
+            let .Some(own) = owner else { return .Some(.Some(.Object(.None))) }
+            let ov_cls = class_arg_name(arg_at(args, 1))
+            let cls = if !ov_cls.is_empty() && host.class_is_child_of(ov_cls, "PrimalStructureItemContainer") {
+                ov_cls
+            } else {
+                let def_cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
+                if !def_cls.is_empty() { def_cls } else { "PrimalStructureItemContainer" }
+            }
+            let override_loc = arg_at(args, 6).as_bool()
+            let loc = if override_loc { arg_at(args, 7).as_vector() } else { host.get_actor_location(own) }
+            let bag = host.spawn_actor_at(cls, loc, .None)
+            host.keep(bag, "DestroyAtTime", .Double(first.as_f64()))
+            host.keep(bag, "DeadPlayerID", .Int(arg_at(args, 4).as_i32()))
+            .Some(.Object(.Some(bag)))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x9ab8f0)
+        // @runs APrimalStructureItemContainer::BPOverrideAllowToggleActivation
+        "allowtoggleactivation" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "bCanBeActivated") is .Bool(false) { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsActivated") { return .Some(.Some(.Bool(true))) }
+            if host.raise(id, "BPOverrideAllowToggleActivation", [first.clone()]) is .Some(v) {
+                return .Some(.Some(.Bool(v.as_bool())))
+            }
+            let can_fuel = match host.try_native(id, "CanConsumeFuel", []) { .Some(v) => v.as_bool(), .None => true }
+            .Some(.Bool(can_fuel))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850)
+        // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
+        "setrider" => {
+            if target is .Some(id) {
+                if first.as_object() is .Some(rider) {
+                    let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
+                    host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
+                    let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
+                    let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
+                    let _ = host.raise(id, "BPNotifySetRider", [.Object(.Some(rider))])
+                } else {
+                    let _ = host.try_native(id, "ClearRider", [])
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AVolume::EncompassesPoint (0x2745790)
+        "bpencompassespoint" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let pt = first.as_vector()
+            let radius = arg_at(args, 1).as_f32()
+            let origin = host.get_actor_location(id)
+            let ext = host.held(id, "BoxExtent").as_vector()
+            let inside = if ext.x > 0.0f32 || ext.y > 0.0f32 || ext.z > 0.0f32 {
+                std.f32.abs(pt.x - origin.x) <= ext.x + radius
+                    && std.f32.abs(pt.y - origin.y) <= ext.y + radius
+                    && std.f32.abs(pt.z - origin.z) <= ext.z + radius
+            } else {
+                false
+            }
+            if args.len() > 2u64 {
+                let d = minus(pt, origin).len()
+                args[2] = .Float(if inside { 0.0f32 } else { d })
+            }
+            .Some(.Bool(inside))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::UnclaimDino (0x672960)
+        "unclaimdino" => {
+            if target is .Some(id) {
+                host.keep(id, "TamingTeamID", .Int(0i32))
+                host.keep(id, "TargetingTeam", .Int(0i32))
+                host.keep(id, "TribeName", .Str(""))
+                host.keep(id, "TamerString", .Str(""))
+                host.keep(id, "OwningPlayerID", .Int(0i32))
+                host.keep(id, "OwningPlayerName", .Str(""))
+                if first.as_bool() {
+                    if host.held(id, "Controller").as_object() is .Some(ctrl) {
+                        if host.is_a(ctrl, "PrimalDinoAIController") {
+                            host.leave_world(ctrl)
+                            host.keep(id, "Controller", .Object(.None))
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x9bc500)
+        "consumefuel" => {
+            if target is .Some(id) {
+                host.keep(id, "LastFuelConsumeTime", .Double(host.world_time_seconds()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetHarvestingActive (0x96b060)
+        "setharvestingactive" => {
+            if target is .Some(id) {
+                host.keep(id, "bHarvestingActive", .Bool(first.as_bool()))
+                if arg_at(args, 3).as_bool() {
+                    host.keep(id, "AssignedToTribeID", .Int(arg_at(args, 4).as_i32()))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPWaterSurfaceJump (0x65dda0)
+        "bpwatersurfacejump" => {
+            if target is .Some(id) {
+                host.keep(id, "LastWaterSurfaceJumpTime", .Double(host.world_time_seconds()))
+                if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
+                    host.keep(mc, "MovementMode", .Byte(3u8))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::UnequipWeapon (0x7e9190)
+        "unequipweapon" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsEquipped", .Bool(false))
+                if host.held(id, "OwnerInventory").as_object() is .Some(inv) {
+                    if host.get_owner(inv) is .Some(ch) {
+                        host.keep(ch, "CurrentWeapon", .Object(.None))
+                    }
+                }
+            }
+            .None
         }
         _ => return .None
     }

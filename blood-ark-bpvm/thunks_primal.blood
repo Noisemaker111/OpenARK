@@ -259,7 +259,7 @@ pub fn call_primal_thunk(
             .Some(.Bool(running))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ForceClearRider (0x627070)
-        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider
+        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnClearMountedDino
         "forceclearrider" => {
             if target is .Some(id) {
                 let allow = !host.held_flag(id, "bPreventForceClearRider")
@@ -278,6 +278,10 @@ pub fn call_primal_thunk(
                     let prev = host.held(id, "Rider").as_object()
                     let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
                     host_set_prop_quiet(mut host, id, "bHasRider", .Bool(false))
+                    if prev is .Some(r) {
+                        let _ = host.memory.try_set_property(r, "RidingDino", .Object(.None))
+                        let _ = host.raise(r, "BPOnClearMountedDino", [.Object(.Some(id))])
+                    }
                     if prev is .Some(_) || had {
                         let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
                     }
