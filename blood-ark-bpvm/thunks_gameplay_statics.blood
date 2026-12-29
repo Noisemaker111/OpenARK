@@ -184,9 +184,9 @@ pub fn call_gameplay_statics_thunk(
             .Some(.Object(.Some(obj)))
         }
         "loadgamefromslot" => .Some(.Object(.None))
-        // @derived ShooterGame.pdb UGameplayStatics::SaveGameToSlot (0x142acd2b0)
+        // @derived ShooterGameServer.pdb UGameplayStatics::SaveGameToSlot (0x2547e50): headless server without save system returns false
         "savegametoslot" => {
-            let ok = arg_at(args, 0).as_object().is_some() && !arg_at(args, 1).as_str_value().is_empty()
+            let ok = !host.lists_nobody && arg_at(args, 0).as_object().is_some() && !arg_at(args, 1).as_str_value().is_empty()
             .Some(.Bool(ok))
         }
 

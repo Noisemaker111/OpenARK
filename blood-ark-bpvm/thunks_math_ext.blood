@@ -109,11 +109,12 @@ pub fn make_linear_color(r: f32, g: f32, b: f32, alpha: f32) -> Value {
 pub fn as_linear_color(v: Value) -> (f32, f32, f32, f32) {
     match v {
         .Vector(vec) => (vec.x, vec.y, vec.z, 1.0f32)
-        .Struct { .. } => {
-            let a_field = v.get_struct_field("A")
-            let alpha = if a_field is .None { 1.0f32 } else { a_field.as_f32() }
-            (v.get_struct_field("R").as_f32(), v.get_struct_field("G").as_f32(), v.get_struct_field("B").as_f32(), alpha)
-        }
+        .Struct { .. } => (
+            v.get_struct_field("R").as_f32(),
+            v.get_struct_field("G").as_f32(),
+            v.get_struct_field("B").as_f32(),
+            v.get_struct_field("A").as_f32(),
+        )
         _ => (0.0f32, 0.0f32, 0.0f32, 0.0f32)
     }
 }
