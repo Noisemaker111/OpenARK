@@ -75,6 +75,45 @@ if [ "${1:-}" = ask ]; then
   "$venv/bin/python" stock-answers/ask.py "$@"
   exit
 fi
+if [ "${1:-}" = --cached ]; then
+  cache_dir=$(realpath -m "${2:?usage: stock-answers.sh --cached <cache-dir> [prev-commit] [all]}")
+  prev=${3:-}
+  all=${4:-}
+  out=${TMPDIR:-/var/tmp}/stock-answers-lists
+  mkdir -p "$out" "$cache_dir/files"
+  python3 tools/answer-cache.py plan server "$cache_dir" "$prev" "$(nproc)" "$all"
+  need_steam=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["need_steam"]))' "$cache_dir/plan.json")
+  shard_count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["shards"]))' "$cache_dir/plan.json")
+  fetch_pid=""
+  if [ -n "$need_steam" ]; then
+    content & fetch_pid=$!
+  fi
+  if [ "$shard_count" -gt 0 ] || [ ! -s "$cache_dir/replication-verdicts.tsv" ]; then
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd stock-answers && "$out/compare" replication)
+    cp stock-answers/replication-verdicts.tsv "$cache_dir/replication-verdicts.tsv"
+  else
+    cp "$cache_dir/replication-verdicts.tsv" stock-answers/replication-verdicts.tsv
+  fi
+  if [ -n "$fetch_pid" ]; then wait "$fetch_pid"; fi
+  if [ "$shard_count" -gt 0 ]; then
+    pids=()
+    for idx in $(seq 0 $((shard_count - 1))); do
+      files_csv=$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["shards"][int(sys.argv[2])]))' "$cache_dir/plan.json" "$idx")
+      (
+        cd stock-answers
+        STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$cache_dir/files" "$out/compare" answers "$out" >"$out/shard-$idx.txt"
+      ) &
+      pids+=($!)
+    done
+    fail=0
+    for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+    for idx in $(seq 0 $((shard_count - 1))); do [ ! -f "$out/shard-$idx.txt" ] || cat "$out/shard-$idx.txt"; done
+    [ "$fail" = 0 ] || exit 1
+  fi
+  python3 tools/answer-cache.py merge server "$cache_dir" stock-answers/answers
+  exit
+fi
 out=${TMPDIR:-/var/tmp}/stock-answers-lists
 mkdir -p "$out"
 cd stock-answers

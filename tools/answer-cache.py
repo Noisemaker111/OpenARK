@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Content-hashed per-file verdict cache and size-balanced shard planner for stock-answers and client-answers."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CLIENT_STEAM_GROUPS = {
+    "effects": {"effects.tsv", "drawn.tsv", "steps.tsv"},
+    "materials": {"materials.tsv"},
+    "meshes": {"meshes.tsv", "skinned_meshes.tsv"},
+    "poses": {"poses.tsv", "slots.tsv", "spaces.tsv", "graphs.tsv", "graph_nodes.tsv"},
+    "screens": {"screens.tsv", "changes.tsv", "mouse.tsv", "keys.tsv"},
+}
+
+
+def is_frame_tsv(path: Path) -> bool:
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("# "):
+                    return "\tframe...\t" in line
+    except OSError:
+        pass
+    return False
+
+
+def tsv_needs_server_content(path: Path) -> bool:
+    if path.name in ("class_queries.tsv", "lifetime.tsv"):
+        return True
+    try:
+        with path.open("rb") as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    return False
+                if b"/Game/" in chunk:
+                    return True
+    except OSError:
+        return True
+
+
+def git_blob_hashes(answers_dir: Path) -> dict[str, str]:
+    """Fast content hashes from git index/HEAD; falls back to sha256 for dirty or non-git files."""
+    hashes: dict[str, str] = {}
+    try:
+        rel = answers_dir.as_posix()
+        out = subprocess.check_output(
+            ["git", "ls-tree", "HEAD", f"{rel}/"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        dirty = set(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--", rel],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).splitlines()
+        )
+        dirty_names = {os.path.basename(line[3:].strip().strip('"')) for line in dirty if len(line) > 3}
+        for line in out.splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) != 2:
+                continue
+            meta = parts[0].split()
+            name = os.path.basename(parts[1])
+            if name.endswith(".tsv") and name not in dirty_names and len(meta) >= 3:
+                hashes[name] = "git:" + meta[2]
+    except Exception:
+        pass
+    for p in sorted(answers_dir.glob("*.tsv")):
+        if p.name not in hashes:
+            h = hashlib.sha256()
+            with p.open("rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            hashes[p.name] = "sha256:" + h.hexdigest()
+    return hashes
+
+
+def changed_files_since(prev_commit: str) -> list[str] | None:
+    if not prev_commit:
+        return None
+    try:
+        out = subprocess.check_output(
+            ["git", "diff", "--name-only", prev_commit, "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        return [line.strip() for line in out.splitlines() if line.strip()]
+    except Exception:
+        return None
+
+
+def head_commit() -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+
+def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Path]) -> set[str]:
+    names = {p.name for p in all_tsvs}
+    if diff_files is None:
+        return set(names)
+    affected: set[str] = set()
+    frame_names: set[str] | None = None
+
+    def get_frames() -> set[str]:
+        nonlocal frame_names
+        if frame_names is None:
+            frame_names = {p.name for p in all_tsvs if is_frame_tsv(p)}
+        return frame_names
+
+    for path in diff_files:
+        if path in ("workspace.blood", "package.lock") or path.startswith(("blood-ark-core/", "blood-ark-bpvm/")):
+            return set(names)
+        if side == "client":
+            if path in ("blood-ark-client/stock_answers.blood", "blood-ark-client/native_compare.blood"):
+                return set(names)
+            if path.startswith("client-answers/answers/") and path.endswith(".tsv"):
+                base = os.path.basename(path)
+                if base in names:
+                    affected.add(base)
+            elif path.startswith("blood-ark-client/functions/"):
+                affected.update(get_frames())
+            elif path.startswith("blood-ark-client/"):
+                # Non-functions client code: affects all non-frame files (native frames only call native_own -> functions/bpvm).
+                affected.update(names - get_frames())
+            elif path.startswith("client-answers/"):
+                if path in ("client-answers/shader-verdicts.tsv", "client-answers/shader-map.tsv"):
+                    continue  # Handled directly during merge via SHADERS_KEPT / SHADERS_CODE
+                if path == "client-answers/card-moves.tsv":
+                    affected.update(CLIENT_STEAM_GROUPS["effects"] & names)
+                elif path == "client-answers/material-parts.txt":
+                    affected.update(CLIENT_STEAM_GROUPS["materials"] & names)
+                elif path == "client-answers/mesh-shapes.tsv":
+                    affected.update(CLIENT_STEAM_GROUPS["meshes"] & names)
+                elif path == "client-answers/skeletons.txt":
+                    affected.update(CLIENT_STEAM_GROUPS["poses"] & names)
+                elif path == "client-answers/recording-samples.tsv":
+                    affected.update({"recordings.tsv", "player_recordings.tsv"} & names)
+                elif path.startswith("client-answers/setup/"):
+                    return set(names)
+            elif path.startswith(("ark-client-list/", "ark-server-list/")):
+                continue  # Only affects `ark-client-list -- match`, not answer verdicts
+        else:  # server
+            if path.startswith("stock-answers/answers/") and path.endswith(".tsv"):
+                base = os.path.basename(path)
+                if base in names:
+                    affected.add(base)
+            elif path.startswith(("blood-ark-server/", "stock-answers/")):
+                if path.startswith("stock-answers/") and path.endswith(".py"):
+                    continue  # Python ask scripts don't change Blood comparison unless answers/*.tsv also changed
+                return set(names)
+            elif path.startswith(("ark-server-list/", "ark-client-list/")):
+                continue
+    return affected
+
+
+def shard_by_size(files: list[Path], num_shards: int) -> list[list[str]]:
+    if not files:
+        return []
+    n = max(1, min(num_shards, len(files)))
+    sized = sorted(((p.stat().st_size, p.name) for p in files), reverse=True)
+    loads = [0] * n
+    buckets: list[list[str]] = [[] for _ in range(n)]
+    for sz, name in sized:
+        idx = min(range(n), key=lambda i: loads[i])
+        buckets[idx].append(name)
+        loads[idx] += sz
+    return [b for b in buckets if b]
+
+
+def cached_file_valid(side: str, files_dir: Path, fname: str) -> bool:
+    if not (files_dir / f"{fname}.verdicts.tsv").is_file():
+        return False
+    if side == "server":
+        if not (files_dir / f"{fname}.subjects.tsv").is_file():
+            return False
+        if not (files_dir / f"{fname}.values.tsv").is_file():
+            return False
+    return True
+
+
+def cmd_plan(side: str, cache_dir: Path, prev_commit: str, num_shards: int, force_all: bool) -> int:
+    answers_dir = Path("stock-answers/answers" if side == "server" else "client-answers/answers")
+    all_tsvs = sorted(answers_dir.glob("*.tsv"))
+    hashes = git_blob_hashes(answers_dir)
+
+    index_path = cache_dir / "index.json"
+    files_dir = cache_dir / "files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+
+    prev_index: dict = {}
+    if index_path.is_file():
+        try:
+            prev_index = json.loads(index_path.read_text(encoding="utf-8"))
+        except Exception:
+            prev_index = {}
+
+    prev_hashes: dict[str, str] = prev_index.get("files", {})
+    if not prev_commit:
+        prev_commit = prev_index.get("commit", "")
+
+    if force_all or not prev_hashes:
+        to_run = {p.name for p in all_tsvs}
+        reason = "full sweep" if force_all else "cold cache"
+    else:
+        diff_files = changed_files_since(prev_commit)
+        to_run = affected_by_diff(side, diff_files, all_tsvs)
+        for p in all_tsvs:
+            if prev_hashes.get(p.name) != hashes.get(p.name) or not cached_file_valid(side, files_dir, p.name):
+                to_run.add(p.name)
+        reason = f"incremental since {prev_commit[:9] or 'none'}"
+
+    run_paths = [p for p in all_tsvs if p.name in to_run]
+    shards = shard_by_size(run_paths, num_shards)
+
+    need_steam: list[str] = []
+    if side == "client":
+        for group, members in CLIENT_STEAM_GROUPS.items():
+            if to_run & members:
+                need_steam.append(group)
+    else:
+        if any(tsv_needs_server_content(p) for p in run_paths):
+            need_steam.append("server")
+
+    plan = {
+        "side": side,
+        "reason": reason,
+        "total": len(all_tsvs),
+        "run_count": len(run_paths),
+        "cached_count": len(all_tsvs) - len(run_paths),
+        "run": sorted(to_run),
+        "need_steam": need_steam,
+        "shards": shards,
+    }
+    (cache_dir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"{side} answer plan ({reason}): run {len(run_paths)}/{len(all_tsvs)} files "
+        f"({len(all_tsvs) - len(run_paths)} cached), {len(shards)} shards, "
+        f"steam={','.join(need_steam) or 'none'}"
+    )
+    return 0
+
+
+def cmd_merge(side: str, cache_dir: Path, answers_dir: Path) -> int:
+    files_dir = cache_dir / "files"
+    parent = answers_dir.parent
+    all_tsvs = sorted(p.name for p in answers_dir.glob("*.tsv"))
+
+    missing = [f for f in all_tsvs if not cached_file_valid(side, files_dir, f)]
+    if missing:
+        print(f"error: missing cached per-file verdicts for {len(missing)} files: {missing[:5]}", file=sys.stderr)
+        return 1
+
+    with (parent / "verdicts.tsv").open("w", encoding="utf-8") as out:
+        out.write("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
+        for fname in all_tsvs:
+            out.write((files_dir / f"{fname}.verdicts.tsv").read_text(encoding="utf-8"))
+        if side == "client":
+            shaders_kept = os.environ.get("SHADERS_KEPT", "")
+            shaders_code = os.environ.get("SHADERS_CODE", "")
+            if shaders_kept and os.path.isfile(shaders_kept):
+                kept = Path(shaders_kept).read_text(encoding="utf-8")
+                if kept.startswith(f"# {shaders_code}\n"):
+                    out.write(kept)
+
+    if side == "server":
+        with (parent / "verdicts-by-subject.tsv").open("w", encoding="utf-8") as out:
+            out.write("subject\tfunction\tsame\tdiffer\tnot_asked\n")
+            for fname in all_tsvs:
+                out.write((files_dir / f"{fname}.subjects.tsv").read_text(encoding="utf-8"))
+        with (parent / "verdicts-by-value.tsv").open("w", encoding="utf-8") as out:
+            out.write("subject\tvalue\tfunction\tsame\tdiffer\tnot_asked\n")
+            for fname in all_tsvs:
+                out.write((files_dir / f"{fname}.values.tsv").read_text(encoding="utf-8"))
+
+    # Prune deleted .tsv files from cache
+    valid_set = set(all_tsvs)
+    for p in files_dir.glob("*.tsv"):
+        base = p.name
+        for suffix in (".verdicts.tsv", ".subjects.tsv", ".values.tsv"):
+            if base.endswith(suffix):
+                orig = base[: -len(suffix)]
+                if orig not in valid_set:
+                    p.unlink(missing_ok=True)
+                break
+
+    hashes = git_blob_hashes(answers_dir)
+    index = {"commit": head_commit(), "files": hashes}
+    (cache_dir / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("usage: answer-cache.py plan|merge ...", file=sys.stderr)
+        return 2
+    cmd = sys.argv[1]
+    if cmd == "plan":
+        side = sys.argv[2]
+        cache_dir = Path(sys.argv[3])
+        prev_commit = sys.argv[4] if len(sys.argv) > 4 else ""
+        num_shards = int(sys.argv[5]) if len(sys.argv) > 5 else (os.cpu_count() or 4)
+        force_all = len(sys.argv) > 6 and sys.argv[6] == "all"
+        return cmd_plan(side, cache_dir, prev_commit, num_shards, force_all)
+    if cmd == "merge":
+        side = sys.argv[2]
+        cache_dir = Path(sys.argv[3])
+        answers_dir = Path(sys.argv[4])
+        return cmd_merge(side, cache_dir, answers_dir)
+    print(f"unknown command: {cmd}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

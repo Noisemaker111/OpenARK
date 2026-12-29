@@ -39,7 +39,7 @@ fetch() { # <log> <argument>...
   done
   return 1
 }
-fetch /tmp/depot.log -app 376030 -os "${ARK_OS:-linux}" -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" &
+fetch "/tmp/depot-$$.log" -app 376030 -os "${ARK_OS:-linux}" -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" &
 waits=$!
 for id in $mods; do
   # Its `.mod` is written last: a fetch that was cut off had this one whole.
