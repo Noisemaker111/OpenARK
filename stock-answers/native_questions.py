@@ -120,6 +120,11 @@ class Ask:
         self.registry = getattr(self.a, "native_registry", None)
         self.event_depth = None
         if self.registry:
+            # The script host initializes these lists to empty. A native question
+            # can only use that value when registration really left the head null.
+            for kind, link in self.registry.incomplete:
+                off, n, *_ = self.a.layouts.field("UClass", link)
+                self.a.unfill(self.a.classes[kind] + off, n)
             from native_registry import event_startup
             self.event_depth = event_startup(p)
         self.default_errors = {}

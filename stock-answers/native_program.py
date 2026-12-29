@@ -67,6 +67,11 @@ def layout_key(name):
 
 
 def signature(text):
+    # llvm-undname includes the entire enclosing procedure in the name of a
+    # local type. Only its qualified name is part of the type. Leave other
+    # parentheses (e.g. a function pointer) for CodeView to resolve.
+    if "`" in text:
+        text = re.sub(r"`[^`'()]+ __cdecl ([^ ()`']+)\([^()`']*\)(?: const)?'::", r"`\1'::", text)
     # A constructor or destructor has no return type. Do not parse its access
     # specifier as a type, or put a hidden result pointer before its arguments.
     text = re.sub(r"^((?:public|private|protected): (?:virtual )?)__cdecl ", r"\1void __cdecl ", text)
@@ -131,6 +136,11 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
+        # Some public records have the decorated spelling in the name
+        # column alone. Let LLVM read it just like a separate mangled field.
+        self.signatures.update(image.cached("native-decorated-names", lambda: demangle(
+            sorted({k for k, items in ark.by_name.items() if k.startswith("?")
+                    and any(kind == "func" and size and not m for _, size, kind, m in items)}))))
         self.private = image.cached("native-codeview-member-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
@@ -394,7 +404,7 @@ class Program:
         if len({shape(s) for s in sigs}) != 1:
             return None
         # Prefer a decorated name, which can be read without a private name key.
-        symbol = next((m for k, m in candidates if m in self.signatures), None)
+        symbol = next((m or k for k, m in candidates if (m or k) in self.signatures), None)
         if not symbol:
             return None
         return self.folded_name(r), symbol
@@ -436,7 +446,7 @@ class Program:
         if isinstance(symbol, Signature):
             return symbol
         try:
-            return signature(self.signatures.get(symbol, ""))
+            return signature(self.signatures.get(symbol or name, ""))
         except Unanswered:
             private = self.private.get((r, name.replace(" ", "_")))
             if private is None and "<const " in name:

@@ -133,4 +133,15 @@ test "shared client and server VM operations match ARK" {
     // BPClientHandleNetExecCommand default returns false
     let net_cmd: Vec<Value> = [.Name("Test"), .None, .Object(.None)]
     assert (host.call_native(.Some(dino), .None, "BPClientHandleNetExecCommand", mut net_cmd) catch { _ => .None }) == .Some(.Bool(false))
+    // bCanBeDamaged == false blocks deal_blow damage
+    let invuln = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, invuln, "bCanBeDamaged", .Bool(false))
+    assert host.deal_blow(invuln, 100.0f32, Blow.plain(.None)) == 0.0f32
+    // IsLocallyControlled returns false on null target even on client
+    host.is_dedicated_server = false
+    assert (host.call_native(.None, .None, "IsLocallyControlled", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    // ProjectWorldLocationToScreenOrScreenEdgePosition returns false and zeros out-params when headless
+    let proj_args: Vec<Value> = [.Object(.None), .Vector(Vec3.zero()), .None, .Float(0.9f32), .Bool(false), .Bool(true), .Bool(false)]
+    assert (host.call_native(.None, .None, "ProjectWorldLocationToScreenOrScreenEdgePosition", mut proj_args) catch { _ => .None }) == .Some(.Bool(false))
+    assert proj_args[5] == .Bool(false)
 }

@@ -1,0 +1,309 @@
+/// Creature lifecycle, stasis, step-damage, cloning, water-movement and character metadata
+/// read from cooked `APrimalDinoCharacter`, `APrimalCharacter`, `ACharacter`, `UCharacterMovementComponent`
+/// and `USkeletalMeshComponent` defaults.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter (0x005ce5a0), APrimalCharacter::APrimalCharacter (0x004b4440), UCharacterMovementComponent::UCharacterMovementComponent
+namespace blood_ark_server
+
+/// Per-creature lifecycle, stasis, step-damage, cloning and movement rules.
+@derive(Copy, Eq, Show)
+pub struct CreatureLifecycle {
+    /// Stasis and rapid-death handling.
+    pub destroy_on_stasis: bool
+    pub allow_auto_unstasis_destroy: bool
+    pub stasis_force_distance_check: bool
+    pub ignore_destroy_on_rapid_death: bool
+    pub enable_multi_use: bool
+    pub auto_activate: bool
+    /// Corpse targeting & ragdoll collision.
+    pub allow_targeting_corpses: bool
+    pub use_bp_can_target_corpse: bool
+    pub ragdoll_ignores_pawn_capsules: bool
+    pub death_keep_capsule_collision: bool
+    pub death_dossier_index: i32
+    /// Water-boundary & flying movement rules.
+    pub prevent_entering_water: bool
+    pub force_prevent_exiting_water: bool
+    pub default_water_mode: u8
+    pub only_forwards_accel: bool
+    pub braking_decel_flying: f32
+    pub ignore_low_grav_disorient: bool
+    pub prevent_flyer_landing: bool
+    pub wild_prevent_teleporting: bool
+    pub attack_target_when_launched: bool
+    /// Footstep radial damage (foliage & general).
+    pub do_step_damage: bool
+    pub step_damage_general: f32
+    pub step_damage_harvestable: f32
+    pub step_damage_foliage_only: bool
+    pub step_damage_interval: f32
+    pub step_damage_extra_radius: f32
+    /// Corpse desirability, stasis-when-dead, saddle & carry weight rules.
+    pub dead_base_desirability: f32
+    pub destroy_on_stasis_when_dead: bool
+    pub rider_dont_require_saddle: bool
+    pub allow_wild_equipment: bool
+    pub allow_trapping: bool
+    pub include_based_carry_weight: bool
+    pub attack_no_stamina_torpor_mult: f32
+    pub add_forward_vel_on_jump: f32
+    pub max_out_of_water_step_height: f32
+    pub submerged_water_mode: u8
+    pub npc_zone_count_weight: f32
+    pub use_bp_notify_team_aggro: bool
+    pub handle_use_button_bp: bool
+    pub sp_freeze_physics_no_target: bool
+    pub half_leg_length: f32
+    pub ground_check_extent: f32
+    pub two_legged_vpoint_factor: f32
+    pub root_pitch_limit: f32
+    pub sleeping_disable_ik: bool
+    pub bot_use_alt_aim_offset: bool
+    pub bot_has_melee_weapon: bool
+    /// Tek Cloning Chamber element cost.
+    pub clone_base_cost: f32
+    pub clone_cost_per_level: f32
+    /// Breeding / mounting / rider metadata.
+    pub wild_baby_chance: f32
+    pub debug_baby: bool
+    pub last_valid_tame_version: i32
+    pub can_mount_on_humans: bool
+    pub passenger_uses_passenger_anim: bool
+    pub dedi_force_attack_anim_time: f32
+    /// Replication, HUD & visual metadata read by server helpers.
+    pub hide_floating_name: bool
+    pub bp_draw_floating_hud: bool
+    pub bp_tooltip_progress_bar: bool
+    pub use_heavy_combat_music: bool
+    pub use_bp_override_sound: bool
+    pub set_attachment_master_pose: bool
+    pub root_roll_limit: f32
+    pub colorization_intensity: f32
+    pub client_loc_interp_speed: f32
+    pub client_rot_interp_speed: f32
+    pub snapshot_scale: f32
+    pub tpv_camera_offset_mult: f32
+}
+
+/// Native constructor defaults from `APrimalCharacter` and `APrimalDinoCharacter`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter (0x004b4440), APrimalDinoCharacter::APrimalDinoCharacter (0x005ce5a0)
+pub fn CreatureLifecycle.native() -> CreatureLifecycle {
+    CreatureLifecycle {
+        destroy_on_stasis: false,
+        allow_auto_unstasis_destroy: false,
+        stasis_force_distance_check: false,
+        ignore_destroy_on_rapid_death: false,
+        enable_multi_use: true,
+        auto_activate: true,
+        allow_targeting_corpses: false,
+        use_bp_can_target_corpse: false,
+        ragdoll_ignores_pawn_capsules: false,
+        death_keep_capsule_collision: false,
+        death_dossier_index: -1i32,
+        prevent_entering_water: false,
+        force_prevent_exiting_water: false,
+        default_water_mode: MODE_SWIMMING,
+        only_forwards_accel: false,
+        braking_decel_flying: 0.0f32,
+        ignore_low_grav_disorient: false,
+        prevent_flyer_landing: false,
+        wild_prevent_teleporting: false,
+        attack_target_when_launched: false,
+        do_step_damage: false,
+        step_damage_general: 0.0f32,
+        step_damage_harvestable: 0.0f32,
+        step_damage_foliage_only: false,
+        step_damage_interval: 0.0f32,
+        step_damage_extra_radius: 0.0f32,
+        dead_base_desirability: 0.0f32,
+        destroy_on_stasis_when_dead: false,
+        rider_dont_require_saddle: false,
+        allow_wild_equipment: false,
+        allow_trapping: true,
+        include_based_carry_weight: false,
+        attack_no_stamina_torpor_mult: 1.0f32,
+        add_forward_vel_on_jump: 0.0f32,
+        max_out_of_water_step_height: 40.0f32,
+        submerged_water_mode: MODE_SWIMMING,
+        npc_zone_count_weight: 1.0f32,
+        use_bp_notify_team_aggro: false,
+        handle_use_button_bp: false,
+        sp_freeze_physics_no_target: false,
+        half_leg_length: 0.0f32,
+        ground_check_extent: 0.0f32,
+        two_legged_vpoint_factor: 0.0f32,
+        root_pitch_limit: 0.0f32,
+        sleeping_disable_ik: false,
+        bot_use_alt_aim_offset: false,
+        bot_has_melee_weapon: false,
+        clone_base_cost: 100.0f32,
+        clone_cost_per_level: 20.0f32,
+        wild_baby_chance: 0.0f32,
+        debug_baby: false,
+        last_valid_tame_version: 0i32,
+        can_mount_on_humans: false,
+        passenger_uses_passenger_anim: false,
+        dedi_force_attack_anim_time: 0.0f32,
+        hide_floating_name: false,
+        bp_draw_floating_hud: false,
+        bp_tooltip_progress_bar: false,
+        use_heavy_combat_music: false,
+        use_bp_override_sound: false,
+        set_attachment_master_pose: false,
+        root_roll_limit: 0.0f32,
+        colorization_intensity: 1.0f32,
+        client_loc_interp_speed: 10.0f32,
+        client_rot_interp_speed: 10.0f32,
+        snapshot_scale: 1.0f32,
+        tpv_camera_offset_mult: 1.0f32,
+    }
+}
+
+/// Asset/reference fields of a creature's class defaults (egg, taxidermy, step damage type, animations).
+pub struct CreatureAssetRefs {
+    pub base_egg_class: str
+    pub taxidermy_skin_class: str
+    pub step_harvestable_damage_type: str
+    pub death_achievement: str
+    pub passenger_bone_override: str
+    pub hurt_anim: str
+    pub poop_anim: str
+    pub pinned_anim: str
+    pub alternate_anim_bp: str
+    pub tpv_camera_offset: Vec3
+    pub rider_fpv_camera_offset: Vec3
+    pub color_set_intensity_count: u64
+    pub snapshot_poses_count: u64
+    pub fertilized_egg_weights_count: u64
+    pub drag_socket_name: str
+    pub target_pathfinding_offset: Vec3
+    pub targetable_damage_fx_phys_mat: str
+    pub ik_legs_count: u64
+    pub has_shape_color: bool
+}
+
+/// Reads cooked water movement mode (`DefaultWaterMovementMode`), defaulting to `MODE_SWIMMING`.
+priv fn water_move_mode(moves: ClassSettings) -> u8 {
+    let named = moves.text("DefaultWaterMovementMode")
+    for (name, mode) in [("MOVE_None", MODE_NONE), ("MOVE_Walking", MODE_WALKING), ("MOVE_Falling", MODE_FALLING), ("MOVE_Flying", MODE_FLYING), ("MOVE_Custom", MODE_OF_ITS_OWN)] {
+        if named == name { return mode }
+    }
+    MODE_SWIMMING
+}
+
+/// Loads `CreatureLifecycle` from a creature's cooked class chain and movement component settings.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter (0x005ce5a0), APrimalCharacter::APrimalCharacter (0x004b4440)
+pub fn read_creature_lifecycle(body: Vec<ChainLink>, movement: ClassSettings) -> CreatureLifecycle {
+    let n = CreatureLifecycle.native()
+    if body.is_empty() { return n }
+    CreatureLifecycle {
+        destroy_on_stasis: chain_mark(body, "bDestroyOnStasis", n.destroy_on_stasis),
+        allow_auto_unstasis_destroy: chain_mark(body, "bAllowAutoUnstasisDestroy", n.allow_auto_unstasis_destroy),
+        stasis_force_distance_check: chain_mark(body, "bStasisComponentRadiusForceDistanceCheck", n.stasis_force_distance_check),
+        ignore_destroy_on_rapid_death: chain_mark(body, "bIgnoreDestroyOnRapidDeath", n.ignore_destroy_on_rapid_death),
+        enable_multi_use: chain_mark(body, "bEnableMultiUse", n.enable_multi_use),
+        auto_activate: chain_mark(body, "bAutoActivate", n.auto_activate),
+        allow_targeting_corpses: chain_mark(body, "bAllowTargetingCorpses", n.allow_targeting_corpses),
+        use_bp_can_target_corpse: chain_mark(body, "bUseBPCanTargetCorpse", n.use_bp_can_target_corpse),
+        ragdoll_ignores_pawn_capsules: chain_mark(body, "bRagdollIgnoresPawnCapsules", n.ragdoll_ignores_pawn_capsules),
+        death_keep_capsule_collision: chain_mark(body, "bDeathKeepCapsuleCollision", n.death_keep_capsule_collision),
+        death_dossier_index: chain_count(body, "DeathGivesDossierIndex", n.death_dossier_index),
+        prevent_entering_water: movement.on("bPreventEnteringWater"),
+        force_prevent_exiting_water: movement.on("bForcePreventExitingWater"),
+        default_water_mode: water_move_mode(movement),
+        only_forwards_accel: movement.on("bOnlyForwardsInputAcceleration"),
+        braking_decel_flying: movement.number_or("BrakingDecelerationFlying", n.braking_decel_flying),
+        ignore_low_grav_disorient: chain_mark(body, "bIgnoreLowGravityDisorientation", n.ignore_low_grav_disorient),
+        prevent_flyer_landing: chain_mark(body, "bPreventFlyerLanding", n.prevent_flyer_landing),
+        wild_prevent_teleporting: chain_mark(body, "bWildPreventTeleporting", n.wild_prevent_teleporting),
+        attack_target_when_launched: chain_mark(body, "bAttackTargetWhenLaunched", n.attack_target_when_launched),
+        do_step_damage: chain_mark(body, "bDoStepDamage", n.do_step_damage),
+        step_damage_general: chain_f32(body, "StepDamageRadialDamageAmountGeneral", 0i32, n.step_damage_general),
+        step_damage_harvestable: chain_f32(body, "StepDamageRadialDamageAmountHarvestable", 0i32, n.step_damage_harvestable),
+        step_damage_foliage_only: chain_mark(body, "bStepDamageFoliageOnly", n.step_damage_foliage_only),
+        step_damage_interval: chain_f32(body, "StepDamageRadialDamageInterval", 0i32, n.step_damage_interval),
+        step_damage_extra_radius: chain_f32(body, "StepDamageRadialDamageExtraRadius", 0i32, n.step_damage_extra_radius),
+        dead_base_desirability: chain_f32(body, "DeadBaseTargetingDesirability", 0i32, n.dead_base_desirability),
+        destroy_on_stasis_when_dead: chain_mark(body, "bDestroyOnStasisWhenDead", n.destroy_on_stasis_when_dead),
+        rider_dont_require_saddle: chain_mark(body, "bRiderDontRequireSaddle", n.rider_dont_require_saddle),
+        allow_wild_equipment: chain_mark(body, "bAllowWildDinoEquipment", n.allow_wild_equipment),
+        allow_trapping: chain_mark(body, "bAllowTrapping", n.allow_trapping),
+        include_based_carry_weight: chain_mark(body, "bIncludeCarryWeightOfBasedPawns", n.include_based_carry_weight),
+        attack_no_stamina_torpor_mult: chain_f32(body, "AttackNoStaminaTorpidityMultiplier", 0i32, n.attack_no_stamina_torpor_mult),
+        add_forward_vel_on_jump: chain_f32(body, "AddForwardVelocityOnJump", 0i32, n.add_forward_vel_on_jump),
+        max_out_of_water_step_height: movement.number_or("MaxOutOfWaterStepHeight", n.max_out_of_water_step_height),
+        submerged_water_mode: if chain_count(body, "SubmergedWaterMovementMode", 3i32) == 1i32 { MODE_WALKING } else { MODE_SWIMMING },
+        npc_zone_count_weight: chain_f32(body, "NPCZoneVolumeCountWeight", 0i32, n.npc_zone_count_weight),
+        use_bp_notify_team_aggro: chain_mark(body, "bUseBPCanNotifyTeamAggroAI", n.use_bp_notify_team_aggro),
+        handle_use_button_bp: chain_mark(body, "bHandleUseButtonPressBP", n.handle_use_button_bp),
+        sp_freeze_physics_no_target: chain_mark(body, "bSingleplayerFreezePhysicsWhenNoTarget", n.sp_freeze_physics_no_target),
+        half_leg_length: chain_f32(body, "HalfLegLength", 0i32, n.half_leg_length),
+        ground_check_extent: chain_f32(body, "GroundCheckExtent", 0i32, n.ground_check_extent),
+        two_legged_vpoint_factor: chain_f32(body, "TwoLeggedVirtualPointDistFactor", 0i32, n.two_legged_vpoint_factor),
+        root_pitch_limit: chain_f32(body, "RootPitchRotationLimit", 0i32, n.root_pitch_limit),
+        sleeping_disable_ik: chain_mark(body, "bSleepingDisableIK", n.sleeping_disable_ik),
+        bot_use_alt_aim_offset: chain_mark(body, "UseAltAimOffsetAnimation", n.bot_use_alt_aim_offset),
+        bot_has_melee_weapon: chain_mark(body, "HasMeleeWeapon", n.bot_has_melee_weapon),
+        clone_base_cost: chain_f32(body, "CloneBaseElementCost", 0i32, n.clone_base_cost),
+        clone_cost_per_level: chain_f32(body, "CloneElementCostPerLevel", 0i32, n.clone_cost_per_level),
+        wild_baby_chance: chain_f32(body, "WildPercentageChanceOfBaby", 0i32, n.wild_baby_chance),
+        debug_baby: chain_mark(body, "bDebugBaby", n.debug_baby),
+        last_valid_tame_version: chain_count(body, "LastValidTameVersion", n.last_valid_tame_version),
+        can_mount_on_humans: chain_mark(body, "bCanMountOnHumans", n.can_mount_on_humans),
+        passenger_uses_passenger_anim: chain_mark(body, "bPassengerDinosUsePassengerAnim", n.passenger_uses_passenger_anim),
+        dedi_force_attack_anim_time: chain_f32(body, "DediForceAttackAnimTime", 0i32, n.dedi_force_attack_anim_time),
+        hide_floating_name: chain_mark(body, "bHideFloatingName", n.hide_floating_name),
+        bp_draw_floating_hud: chain_mark(body, "bBlueprintDrawFloatingHUD", n.bp_draw_floating_hud),
+        bp_tooltip_progress_bar: chain_mark(body, "bUseBPDinoTooltipCustomProgressBar", n.bp_tooltip_progress_bar),
+        use_heavy_combat_music: chain_mark(body, "bUseHeavyCombatMusic", n.use_heavy_combat_music),
+        use_bp_override_sound: chain_mark(body, "bUseBPOverrideCharacterSound", n.use_bp_override_sound),
+        set_attachment_master_pose: chain_mark(body, "bSetAttachmentMasterPoseComponent", n.set_attachment_master_pose),
+        root_roll_limit: chain_f32(body, "RootRollRotationLimit", 0i32, n.root_roll_limit),
+        colorization_intensity: chain_f32(body, "ColorizationIntensity", 0i32, n.colorization_intensity),
+        client_loc_interp_speed: chain_f32(body, "ClientLocationInterpSpeed", 0i32, n.client_loc_interp_speed),
+        client_rot_interp_speed: chain_f32(body, "ClientRotationInterpSpeed", 0i32, n.client_rot_interp_speed),
+        snapshot_scale: chain_f32(body, "SnapshotScale", 0i32, n.snapshot_scale),
+        tpv_camera_offset_mult: chain_f32(body, "TPVCameraOffsetMultiplier", 0i32, n.tpv_camera_offset_mult),
+    }
+}
+
+/// Loads asset reference properties from a creature's cooked class chain.
+pub fn read_creature_asset_refs(body: Vec<ChainLink>) -> CreatureAssetRefs {
+    let csi = match chain_value(body, "ColorSetIntensityMultipliers", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let sp = match chain_value(body, "SnapshotPoses", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let few = match chain_value(body, "FertilizedEggWeightsToSpawn", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    CreatureAssetRefs {
+        base_egg_class: chain_object(body, "BaseEggClass"),
+        taxidermy_skin_class: chain_object(body, "TaxidermySkinClass"),
+        step_harvestable_damage_type: chain_object(body, "StepHarvestableDamageType"),
+        death_achievement: match chain_value(body, "DeathGiveAchievement", 0i32) { .Some((_, .Str { v })) => v.to_string_lossy(), _ => "" },
+        passenger_bone_override: match chain_value(body, "PassengerBoneNameOverride", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        hurt_anim: chain_object(body, "HurtAnim"),
+        poop_anim: chain_object(body, "PoopAnimation"),
+        pinned_anim: chain_object(body, "PinnedAnim"),
+        alternate_anim_bp: chain_object(body, "AlternateAnimBP"),
+        tpv_camera_offset: chain_vec3(body, "TPVCameraOffset"),
+        rider_fpv_camera_offset: chain_vec3(body, "RiderFPVCameraOffset"),
+        color_set_intensity_count: csi,
+        snapshot_poses_count: sp,
+        fertilized_egg_weights_count: few,
+        drag_socket_name: match chain_value(body, "DragSocketName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        target_pathfinding_offset: chain_vec3(body, "TargetPathfindingLocationOffset"),
+        targetable_damage_fx_phys_mat: chain_object(body, "TargetableDamageFXDefaultPhysMaterial"),
+        ik_legs_count: match chain_value(body, "IkLegs", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        has_shape_color: chain_value(body, "ShapeColor", 0i32).is_some(),
+    }
+}
+
+/// Tek Cloning Chamber element cost for cloning a creature at `level`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter CloneBaseElementCost, CloneElementCostPerLevel
+@budget(max_heap_allocs: 0)
+pub fn CreatureLifecycle.clone_element_cost(c: CreatureLifecycle, level: i32) -> f32 {
+    c.clone_base_cost + c.clone_cost_per_level * std.num.max(level, 1i32).to_f32()
+}
+
+/// Whether this creature is allowed to cross into or out of water.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent bPreventEnteringWater, bForcePreventExitingWater
+@budget(max_heap_allocs: 0)
+pub fn CreatureLifecycle.may_cross_water(c: CreatureLifecycle, entering: bool) -> bool {
+    if entering { !c.prevent_entering_water } else { !c.force_prevent_exiting_water }
+}
