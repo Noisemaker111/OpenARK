@@ -1,0 +1,37 @@
+namespace blood_ark_bpvm
+
+// Wave 128 parity tests:
+// - APrimalBuff_Grappled::CanPullChar_Implementation (0x488540): reads PullableWeightLimit via CDO with 200.0 default
+// - APrimalBuff_Grappled::AddGrappleTether (0x46f2a0): defaults unset Role to ROLE_Authority (3)
+// - APrimalBuff_Grappled::MakeGrappleTether (0x48b8c0): unpacks CreateGrappleTetherData into GrappleTether
+
+test "wave128 can_pull_char_uses_cdo_and_200_default" {
+    let host = ArkNativeHost.new()
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    let heavy = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(heavy, "DragWeight", .Float(300.0f32))
+    let a1: Vec<Value> = [.Object(.Some(heavy)), .Bool(true)]
+    assert (host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "CanPullChar", mut a1) catch { _ => .None }) == .Some(.Bool(false))
+    let light = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(light, "DragWeight", .Float(150.0f32))
+    let a2: Vec<Value> = [.Object(.Some(light)), .Bool(true)]
+    assert (host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "CanPullChar", mut a2) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+test "wave128 add_grapple_tether_defaults_role_authority" {
+    let host = ArkNativeHost.new()
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(buff, "ReservedTetherTags", .Array([.Str("Web_Left"), .Str("Web_Right")]))
+    let data = Value.Struct {
+        type_name: "CreateGrappleTetherData",
+        fields: [
+            StructFieldEntry { name: "WithTag", val: .Str("Web_Right") },
+            StructFieldEntry { name: "WithMasterGrappleBuff", val: .Object(.Some(buff)) },
+        ],
+    }
+    let args: Vec<Value> = [data.clone(), .Bool(false), .Int(-1i32)]
+    assert (host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "AddGrappleTether", mut args) catch { _ => .None }) == .Some(.Int(1i32))
+    host.keep(buff, "Role", .Byte(0u8))
+    let args2: Vec<Value> = [data, .Bool(false), .Int(-1i32)]
+    assert (host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "AddGrappleTether", mut args2) catch { _ => .None }) == .Some(.Int(-1i32))
+}

@@ -1,0 +1,17 @@
+namespace blood_ark_bpvm
+
+// Wave 122 parity test: APrimalCharacter::DinoMountOnMe (0x534dd0) sets MountedDino /
+// PreviousMountedDino / MountedByCharacter, raises BPOnSetMountedDino, and returns true
+// (or false if already mounted as PreviousMountedDino).
+
+test "wave122 dino_mount_on_me" {
+    let host = ArkNativeHost.new()
+    let player = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let sino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(sino))]
+    assert (host.call_native(.Some(player), .Some("PrimalCharacter"), "DinoMountOnMe", mut args) catch { _ => .None }) == .Some(.Bool(true))
+    assert host.held(player, "MountedDino") == .Object(.Some(sino))
+    assert host.held(sino, "MountedByCharacter") == .Object(.Some(player))
+    // Calling again with same dino returns false (PreviousMountedDino == dino)
+    assert (host.call_native(.Some(player), .Some("PrimalCharacter"), "DinoMountOnMe", mut args) catch { _ => .None }) == .Some(.Bool(false))
+}

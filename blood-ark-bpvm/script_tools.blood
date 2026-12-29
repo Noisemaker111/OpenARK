@@ -364,7 +364,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
                 dist = dist + seg
                 prev = next
             }
-            if args.len() > 7u64 { args[7u64] = empty_hit_result_value().traced(start, prev) }
+            if args.len() > 7u64 { args[7u64] = empty_hit_result_value() }
             if args.len() > 8u64 { args[8u64] = .Vector(prev) }
             if args.len() > 9u64 { args[9u64] = .Float(t) }
             .Some(.Bool(false))
