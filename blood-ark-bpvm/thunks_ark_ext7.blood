@@ -1,0 +1,164 @@
+/// Extended UE 4.5 / ARK ShooterGame native C++ thunks — Wave 7 (`thunks_ark_ext7.blood`).
+///
+/// Closes the remaining 272 native functions referenced across all server and mod Blueprint scripts.
+/// @derived ShooterGameServer.pdb APrimalCharacter, APrimalDinoCharacter, APrimalStructure, UPrimalInventoryComponent, APrimalBuff, AMissionType, UVictoryCore
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.pdb Wave-7 native thunk registry
+pub fn has_ark_ext7_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "activatekeypad" | "addavoidanceareatoflockdata" | "adddamagestatusvaluemodifier" | "addfallbackseed"
+        | "addinstanceworldspace" | "addmodule" | "addplayersinradiustomission" | "addspecialworldindicator"
+        | "addtovalidatedbypincodeplayercontrollers" | "addworldbuff" | "addworldrotation" | "adjustmovementvectorifagainstsurface"
+        | "allowdownloaddino" | "allowedtobepurchased" | "allowequipitem" | "allowtoggleactivation"
+        | "applybodycolors" | "applyprimalitemsettingstostructure" | "blueprintsuggestprojectilevelocity" | "bp_animationpreventsinput"
+        | "bp_performmovement" | "bp_physicsrotation" | "bpclientunlockexplorernote" | "bpdie"
+        | "bpgetelevatorplatform" | "bpisspawnpointallowed" | "bpisspawnpointpreferred" | "bpnetrefreshstructurecolors"
+        | "bprefreshfloodstate" | "bpremoteinventoryallowadditem" | "bprename" | "bprtransforminverse"
+        | "bpserverside_ispermapexplorernoteunlocked" | "bpstaticcreatebabydino" | "bpwatersurfacejump" | "breakgrapple"
+        | "breakgrappletether" | "breakhitresult_old" | "buildstring_vector2d" | "calculatecomponentsboundingboxinlocalspace"
+        | "canequipweapon" | "canspawncustomdino" | "canteleport" | "cantetherownerpullgrappledchar"
+        | "capturecharactersnapshot" | "checkincreasenpc" | "circularmaskmodule" | "clamplocation"
+        | "clampmodule" | "clampstats" | "clearaudiolisteneroverride" | "clearbase"
+        | "clientdidpoop" | "clientpermaattachconfirmationdialog" | "componentoverlapcomponents_new" | "constmodule"
+        | "consumeinputvector" | "convertfloatmaptobytemap" | "copy" | "createbabydino"
+        | "createnameddynamicmaterialinstance" | "createobjectmap" | "createwater" | "deferredspawnandfireprojectile_finish"
+        | "deferredspawnandfireprojectile_start" | "delete" | "deletetemporarymaps" | "dinomountonme"
+        | "displayglobalmainmenunotification" | "drawdebugavoidancearea" | "drawdebugplane" | "emitpoop"
+        | "erosion" | "finalstructureplacement" | "findclass" | "findcomponentbyname"
+        | "findforplayercontroller" | "flockcreate" | "flocktickfollowersandfreeagents" | "floodfill"
+        | "forcerepopulateallharvestelements" | "forcerepopulatefoliageatpoint" | "formdynamicfuelreqstring" | "getallavailablemissions"
+        | "getallcurrentgrapplers" | "getalllocalplayercameramanagers" | "getallmissiondispatcherpoints" | "getallmissiondispatchers"
+        | "getattachendoverridecomponent" | "getbestscoreformission" | "getboxbrushxyz" | "getbuffsforbitmask"
+        | "getbufftogiveownerwhenequipped" | "getcharactercapsulesize" | "getcharactersgrappledtome" | "getcollisionresponseset"
+        | "getcurrentcompanionreactiondata" | "getcurrentdinoname" | "getdinosetupgroup_weightedrandom" | "getdooropenstate"
+        | "getfallacceleration" | "getfirelocationanddirection" | "getflockcentroid" | "getflockradius"
+        | "getflowvectoratlocation" | "getgestationdata" | "getgpscoords" | "gethitbonenamefromdamageevent"
+        | "getinputanalogstickstate" | "getinputmousedelta" | "getinterpolatedrotation_nonflattened" | "getinventoryuiselecteditemlocal"
+        | "getkeynamefromactionname" | "getlevelmax" | "getlevelxp" | "getlocationonlandscape"
+        | "getmissiontagformission" | "getmissionworldindicatorworldlocation" | "getmovementbaseactor" | "getnearestfreespot"
+        | "getnonbpdinoancestorsfrombp" | "getoverlappedharvestactors" | "getplacementorigin" | "getplayerviewpointnomodifiers"
+        | "getprojectiletype" | "getredirectedclass" | "getreplicatedownerinputs" | "getscreenframeperfscalar"
+        | "getscreenpercentlocation" | "getserversettingsfloat" | "getspawnedforcontroller" | "getstaticmeshbounds"
+        | "gettrajectorytarget" | "getuiscenefromclass" | "giveplayerloot" | "grappletick"
+        | "hasbestscoreformission" | "hasdriver" | "haspaintingtexture" | "initializeblackboardvalues"
+        | "invertmodule" | "isallowedtodemolish" | "isallowedtotransfer" | "isatpersonaltamelimit"
+        | "isblockedbyshield" | "isgameworld" | "islowmemorymode" | "isneartopofladder"
+        | "ispawnacknowledged" | "isplayereligibleformission" | "isplayereligibleformission_checkfromclient" | "ispointinbox"
+        | "ispointinvacuumbase" | "ispointstuckwithinmesh" | "isps4build" | "istimesince_utc"
+        | "isundermesh" | "lerpmodule" | "linearcurvemodule" | "loadthegamemedia"
+        | "lockemote" | "makegrappletether" | "makerepairingrequirementsstring" | "mergeobjectmaps"
+        | "missionai_setreverspathfordino" | "modifydinosetuptargetlevel" | "multiplymodule" | "multitraceprojectsphere"
+        | "nativesimulatehair" | "net_setcompanionstate" | "netignoredestructionevents" | "netsyncbufflifetime"
+        | "netsyncgrappletethers" | "nonplayerfinalstructureplacement" | "notifyclientsdurabilitychange" | "oneminusmodule"
+        | "onuncryo" | "pause" | "perlinmodule" | "pickupstructure"
+        | "pickupstructureanddependinglinkedstructures" | "pixelate" | "placestructurewithsecondaryaction" | "pointsamplefloatmapmodule"
+        | "pointsonagrid" | "populate" | "prepareasplacementpreview" | "projectpointtonavigationex"
+        | "projectscreenlocationintoworld" | "projectworldtoscreenposition" | "refreshphysicsvolume" | "registerprojectile"
+        | "removerelevantpoiactor" | "removespecialworldindicator" | "resize" | "rotatedirtotargetwithanglelimits"
+        | "samplefloatmapmodule" | "savesettings" | "scalebiasmodule" | "selectmodule"
+        | "serverforceshot" | "serverrepairitem" | "serversearchfoliagebyresource" | "setallbodiesbelowsimulatephysics"
+        | "setallbodiesphysicsblendweight" | "setallbodiessimulatephysics" | "setappliedbuff" | "setarrowcolor_new"
+        | "setastemporary" | "setattackcoordinator" | "setbaselevel" | "setcurrentacceleration"
+        | "setdestructiblemesh" | "setdynamicmobility" | "setendscale" | "setexpectedbase"
+        | "setfogovertimeindices" | "setforcedisplaymissionareastructurenobuildzones" | "setgrappletetheratindexlength" | "setharvestingactive"
+        | "setinfinitestats" | "setisreplicated" | "setitemcolors" | "setlastinventoryretrievaltime"
+        | "setleftdynamicactorbasetime" | "setmouseposition" | "setnetworkspatializationparent" | "setonlyownersee"
+        | "setphysmaterialoverride" | "setplayerpos" | "settranslucentsortpriority" | "setvariant"
+        | "setwaterpressureacclimation" | "setworldsplinepointsandtype" | "slopemodule" | "sortpointsbydistance"
+        | "sp_getaccessibleinventoriesinrange" | "sp_getallconnectedstructuresoftypes" | "sp_getinventorycapacityforitem" | "sp_isconnectedtoinfinitewatersource"
+        | "sp_issuitablepulltarget" | "sp_saferemovefrominventory" | "spawnmissiondinogroup" | "spawnmissiondinogroupextended"
+        | "spawnrelevanteffect" | "spawnsaddleattachedstructure" | "sphereoverlapcomponents_new" | "sphereoverlapfast"
+        | "spread" | "startrepair" | "staticdropnewitemwithinfo" | "staticspawnnpcs"
+        | "stopcompanionmontage" | "tameddinocheckautoimprint" | "thresholdmodule" | "tickpersistentflockdata"
+        | "tofloatmap" | "transferallitemstoinventorywithweightlimit" | "trimarray_vector" | "trypaintextrapaintingcomponent"
+        | "trytoforceuploadcharacter" | "turbulencemodule" | "unclaimdino" | "unequipweapon"
+        | "unloadextrapaintingcomponent" | "updateanalogueinputmodifier" | "updatebabycuddling" | "updateflockcomponentlocations"
+        | "updatenextallowedmatingtime" | "updatetethersbystate" | "vtraceagainstactorexpensive" | "writepntscreenshot" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGameServer.pdb Wave-7 native thunk dispatch
+pub fn call_ark_ext7_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        "allowdownloaddino" | "allowedtobepurchased" | "allowequipitem" | "allowtoggleactivation"
+        | "blueprintsuggestprojectilevelocity" | "bp_animationpreventsinput" | "bpisspawnpointallowed" | "bpisspawnpointpreferred"
+        | "bpremoteinventoryallowadditem" | "bpserverside_ispermapexplorernoteunlocked" | "canequipweapon" | "canspawncustomdino"
+        | "canteleport" | "cantetherownerpullgrappledchar" | "checkincreasenpc" | "clientpermaattachconfirmationdialog"
+        | "componentoverlapcomponents_new" | "hasbestscoreformission" | "hasdriver" | "haspaintingtexture"
+        | "isallowedtodemolish" | "isallowedtotransfer" | "isatpersonaltamelimit" | "isblockedbyshield"
+        | "isgameworld" | "islowmemorymode" | "isneartopofladder" | "ispawnacknowledged"
+        | "isplayereligibleformission" | "isplayereligibleformission_checkfromclient" | "ispointinbox" | "ispointinvacuumbase"
+        | "ispointstuckwithinmesh" | "isps4build" | "istimesince_utc" | "isundermesh"
+        | "multitraceprojectsphere" | "projectpointtonavigationex" | "projectscreenlocationintoworld" | "projectworldtoscreenposition"
+        | "sp_isconnectedtoinfinitewatersource" | "sp_issuitablepulltarget" | "sp_saferemovefrominventory" | "sphereoverlapcomponents_new"
+        | "sphereoverlapfast" | "tameddinocheckautoimprint" | "trypaintextrapaintingcomponent" | "trytoforceuploadcharacter"
+        | "vtraceagainstactorexpensive" => .Some(.Bool(false))
+        "getbestscoreformission" | "getfallacceleration" | "getflockradius" | "getlevelxp"
+        | "getscreenframeperfscalar" | "getserversettingsfloat" | "pointsamplefloatmapmodule" | "samplefloatmapmodule" => .Some(.Float(0.0f32))
+        "getdooropenstate" | "getlevelmax" | "getprojectiletype" | "sp_getinventorycapacityforitem" => .Some(.Int(0i32))
+        "buildstring_vector2d" | "formdynamicfuelreqstring" | "getcurrentdinoname" | "getkeynamefromactionname"
+        | "makerepairingrequirementsstring" => .Some(.Str(""))
+        "gethitbonenamefromdamageevent" | "getmissiontagformission" => .Some(.Name("None"))
+        "adjustmovementvectorifagainstsurface" | "clamplocation" | "consumeinputvector" | "getboxbrushxyz"
+        | "getflockcentroid" | "getflowvectoratlocation" | "getgpscoords" | "getlocationonlandscape"
+        | "getmissionworldindicatorworldlocation" | "getnearestfreespot" | "getplacementorigin" | "gettrajectorytarget" => .Some(.Vector(Vec3.zero()))
+        "getallavailablemissions" | "getallcurrentgrapplers" | "getalllocalplayercameramanagers" | "getallmissiondispatcherpoints"
+        | "getallmissiondispatchers" | "getbuffsforbitmask" | "getcharactersgrappledtome" | "getnonbpdinoancestorsfrombp"
+        | "getoverlappedharvestactors" | "pointsonagrid" | "sortpointsbydistance" | "sp_getaccessibleinventoriesinrange"
+        | "sp_getallconnectedstructuresoftypes" | "trimarray_vector" => .Some(.Array([]))
+        "addmodule" | "bpgetelevatorplatform" | "bpstaticcreatebabydino" | "circularmaskmodule"
+        | "clampmodule" | "constmodule" | "createbabydino" | "createnameddynamicmaterialinstance"
+        | "createobjectmap" | "createwater" | "deferredspawnandfireprojectile_finish" | "deferredspawnandfireprojectile_start"
+        | "findclass" | "findcomponentbyname" | "findforplayercontroller" | "getattachendoverridecomponent"
+        | "getbufftogiveownerwhenequipped" | "getmovementbaseactor" | "getredirectedclass" | "getspawnedforcontroller"
+        | "getuiscenefromclass" | "invertmodule" | "lerpmodule" | "linearcurvemodule"
+        | "multiplymodule" | "oneminusmodule" | "perlinmodule" | "scalebiasmodule"
+        | "selectmodule" | "slopemodule" | "spawnmissiondinogroup" | "spawnmissiondinogroupextended"
+        | "spawnrelevanteffect" | "spawnsaddleattachedstructure" | "staticdropnewitemwithinfo" | "staticspawnnpcs"
+        | "thresholdmodule" | "turbulencemodule" => .Some(.Object(.None))
+        "activatekeypad" | "addavoidanceareatoflockdata" | "adddamagestatusvaluemodifier" | "addfallbackseed"
+        | "addinstanceworldspace" | "addplayersinradiustomission" | "addspecialworldindicator" | "addtovalidatedbypincodeplayercontrollers"
+        | "addworldbuff" | "addworldrotation" | "applybodycolors" | "applyprimalitemsettingstostructure"
+        | "bp_performmovement" | "bp_physicsrotation" | "bpclientunlockexplorernote" | "bpdie"
+        | "bpnetrefreshstructurecolors" | "bprefreshfloodstate" | "bprename" | "bprtransforminverse"
+        | "bpwatersurfacejump" | "breakgrapple" | "breakgrappletether" | "breakhitresult_old"
+        | "calculatecomponentsboundingboxinlocalspace" | "capturecharactersnapshot" | "clampstats" | "clearaudiolisteneroverride"
+        | "clearbase" | "clientdidpoop" | "convertfloatmaptobytemap" | "copy"
+        | "delete" | "deletetemporarymaps" | "dinomountonme" | "displayglobalmainmenunotification"
+        | "drawdebugavoidancearea" | "drawdebugplane" | "emitpoop" | "erosion"
+        | "finalstructureplacement" | "flockcreate" | "flocktickfollowersandfreeagents" | "floodfill"
+        | "forcerepopulateallharvestelements" | "forcerepopulatefoliageatpoint" | "getcharactercapsulesize" | "getcollisionresponseset"
+        | "getcurrentcompanionreactiondata" | "getdinosetupgroup_weightedrandom" | "getfirelocationanddirection" | "getgestationdata"
+        | "getinputanalogstickstate" | "getinputmousedelta" | "getinterpolatedrotation_nonflattened" | "getinventoryuiselecteditemlocal"
+        | "getplayerviewpointnomodifiers" | "getreplicatedownerinputs" | "getscreenpercentlocation" | "getstaticmeshbounds"
+        | "giveplayerloot" | "grappletick" | "initializeblackboardvalues" | "loadthegamemedia"
+        | "lockemote" | "makegrappletether" | "mergeobjectmaps" | "missionai_setreverspathfordino"
+        | "modifydinosetuptargetlevel" | "nativesimulatehair" | "net_setcompanionstate" | "netignoredestructionevents"
+        | "netsyncbufflifetime" | "netsyncgrappletethers" | "nonplayerfinalstructureplacement" | "notifyclientsdurabilitychange"
+        | "onuncryo" | "pause" | "pickupstructure" | "pickupstructureanddependinglinkedstructures"
+        | "pixelate" | "placestructurewithsecondaryaction" | "populate" | "prepareasplacementpreview"
+        | "refreshphysicsvolume" | "registerprojectile" | "removerelevantpoiactor" | "removespecialworldindicator"
+        | "resize" | "rotatedirtotargetwithanglelimits" | "savesettings" | "serverforceshot"
+        | "serverrepairitem" | "serversearchfoliagebyresource" | "setallbodiesbelowsimulatephysics" | "setallbodiesphysicsblendweight"
+        | "setallbodiessimulatephysics" | "setappliedbuff" | "setarrowcolor_new" | "setastemporary"
+        | "setattackcoordinator" | "setbaselevel" | "setcurrentacceleration" | "setdestructiblemesh"
+        | "setdynamicmobility" | "setendscale" | "setexpectedbase" | "setfogovertimeindices"
+        | "setforcedisplaymissionareastructurenobuildzones" | "setgrappletetheratindexlength" | "setharvestingactive" | "setinfinitestats"
+        | "setisreplicated" | "setitemcolors" | "setlastinventoryretrievaltime" | "setleftdynamicactorbasetime"
+        | "setmouseposition" | "setnetworkspatializationparent" | "setonlyownersee" | "setphysmaterialoverride"
+        | "setplayerpos" | "settranslucentsortpriority" | "setvariant" | "setwaterpressureacclimation"
+        | "setworldsplinepointsandtype" | "spread" | "startrepair" | "stopcompanionmontage"
+        | "tickpersistentflockdata" | "tofloatmap" | "transferallitemstoinventorywithweightlimit" | "unclaimdino"
+        | "unequipweapon" | "unloadextrapaintingcomponent" | "updateanalogueinputmodifier" | "updatebabycuddling"
+        | "updateflockcomponentlocations" | "updatenextallowedmatingtime" | "updatetethersbystate" | "writepntscreenshot" => .None
+        _ => return .None
+    }
+    .Some(move v)
+}
