@@ -710,18 +710,34 @@ pub fn call_primal_thunk(
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x57b820)
         "canlevelup" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let check_xp = arg_at(args, 1).as_bool()
             let ok = match target {
                 .Some(id) => {
                     let from_prop = host.held_at(id, "CanLevelUpValue", si.to_i32())
-                    if !(from_prop is .None) {
+                    let stat_ok = if !(from_prop is .None) {
                         from_prop.as_bool()
                     } else {
                         let st = host.take_or_init_status(id)
                         let res = st.allow_level_ups && si != STAT_TORPIDITY && si != 6u64
                         host.statuses.insert(id.id, move st)
                         res
+                    }
+                    if !stat_ok {
+                        false
+                    } else if check_xp && host.held_num(id, "ExperiencePoints") <= 0.0f32 {
+                        false
+                    } else {
+                        let owner: Option<ObjectId> = match host.held(id, "Owner").as_object() {
+                            .Some(o) => .Some(o)
+                            .None => host.owners.lookup(id.id)
+                        }
+                        match owner {
+                            .Some(own) => !host.held_flag(own, "bIsDead") && !host.held_flag(own, "bIsSleeping")
+                            .None => true
+                        }
                     }
                 }
                 .None => false
@@ -970,15 +986,18 @@ pub fn call_primal_thunk(
                 .None => .Some(.Bool(false))
             }
         }
+        // @derived ShooterGameServer.pdb AShooterGameMode::InitOptionBool (0xcc3fb0): FConfigCacheIni::SetBool only writes when GGameUserSettingsIni is loaded
         "initoptionbool" => {
-            let sec = arg_at(args, 1).as_str_value()
-            let opt = arg_at(args, 2).as_str_value()
-            let def_v = arg_at(args, 3).as_bool()
-            if host.lookup_ini_str(sec, opt).is_none() {
-                host.runtime_ini_overrides.insert(
-                    "${ascii_lower(sec)}\u{0000}${ascii_lower(opt)}",
-                    if def_v { "True" } else { "False" },
-                )
+            if !host.lists_nobody {
+                let sec = arg_at(args, 1).as_str_value()
+                let opt = arg_at(args, 2).as_str_value()
+                let def_v = arg_at(args, 3).as_bool()
+                if host.lookup_ini_str(sec, opt).is_none() {
+                    host.runtime_ini_overrides.insert(
+                        "${ascii_lower(sec)}\u{0000}${ascii_lower(opt)}",
+                        if def_v { "True" } else { "False" },
+                    )
+                }
             }
             .None
         }
@@ -1477,6 +1496,8 @@ pub fn call_primal_thunk(
             let rot = arg_at(args, 3).as_rotator()
             let dino = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(dino, rot)
+            let _ = host.raise(dino, "ReceiveBeginPlay", [])
+            let _ = host.raise(dino, "BPDinoPostBeginPlay", [])
             .Some(.Object(.Some(dino)))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x65ffd0)
@@ -1546,7 +1567,35 @@ pub fn call_primal_thunk(
 
         // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
-        "getlevelexperienceramp" => .Some(.Int(0i32))
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetLevelExperienceRamp
+        "getlevelexperienceramp" => {
+            let idx = arg_at(args, 0).as_i32()
+            let gd = match target { .Some(id) => id, .None => host.singleton_game_data }
+            let ramp = match host.held(gd, "LevelExperienceRamps[$idx]") {
+                .Struct { .. } => host.held(gd, "LevelExperienceRamps[$idx]")
+                _ => match if idx == 0i32 { host.held(gd, "LevelExperienceRamps") } else { Value.None } {
+                    .Struct { .. } => host.held(gd, "LevelExperienceRamps")
+                    _ => match host.held_at(gd, "LevelExperienceRamps", idx) {
+                        .Struct { .. } => host.held_at(gd, "LevelExperienceRamps", idx)
+                        _ => match host.held(host.singleton_game_data, "LevelExperienceRamps[$idx]") {
+                            .Struct { .. } => host.held(host.singleton_game_data, "LevelExperienceRamps[$idx]")
+                            _ => match if idx == 0i32 { host.held(host.singleton_game_data, "LevelExperienceRamps") } else { Value.None } {
+                                .Struct { .. } => host.held(host.singleton_game_data, "LevelExperienceRamps")
+                                _ => host.held_at(host.singleton_game_data, "LevelExperienceRamps", idx)
+                            }
+                        }
+                    }
+                }
+            }
+            if ramp is .Struct { .. } {
+                .Some(ramp)
+            } else {
+                .Some(.Struct {
+                    type_name: "LevelExperienceRamp",
+                    fields: [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([]) }],
+                })
+            }
+        }
         "getdaycyclemanager" => .Some(.Object(if host.singleton_day_cycle.id == 0u64 { .None } else { .Some(host.singleton_day_cycle) }))
         // @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x289d40), ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd
         "isdaytime" => {

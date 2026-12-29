@@ -1922,8 +1922,19 @@ pub fn ArkNativeHost.named_timer_elapsed(host: ArkNativeHost, owner: ObjectId, f
     }
 }
 
+priv fn ensure_cdo_subobjects(mut host: ArkNativeHost, id: ObjectId, short: str) {
+    if host.is_a(id, "Character") || host.is_a(id, "PrimalCharacter") {
+        if host.held(id, "CharacterMovement").as_object().is_none() {
+            let cm = host.memory.spawn_object("${short}.CharacterMovement", "ShooterCharacterMovement")
+            let _ = host.memory.try_set_property(id, "CharacterMovement", .Object(.Some(cm)))
+        }
+    }
+}
+
 pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Option<ObjectId> {
     if host.memory.resolve_object(path) is .Some(id) {
+        let short = short_object_name(path)
+        if ascii_lower(short).starts_with("default__") { ensure_cdo_subobjects(mut host, id, short) }
         return .Some(id)
     }
     let short = short_object_name(path)
@@ -1943,6 +1954,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if low_short.starts_with("default__") { ensure_cdo_subobjects(mut host, id, short) }
     if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }

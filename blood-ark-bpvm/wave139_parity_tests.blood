@@ -1,0 +1,21 @@
+namespace blood_ark_bpvm
+
+// Wave 139 parity test: UPrimalGameData::GetLevelExperienceRamp returns the LevelExperienceRamp struct
+// from LevelExperienceRamps[idx] instead of stub 0.
+
+test "wave139 get_level_experience_ramp_reads_ramps_array" {
+    let host = ArkNativeHost.new()
+    let ramp0 = Value.Struct {
+        type_name: "LevelExperienceRamp",
+        fields: [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([.Float(5.0f32), .Float(20.0f32)]) }],
+    }
+    let ramp1 = Value.Struct {
+        type_name: "LevelExperienceRamp",
+        fields: [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([.Float(10.0f32), .Float(30.0f32)]) }],
+    }
+    host.keep(host.singleton_game_data, "LevelExperienceRamps", .Array([ramp0.clone(), ramp1.clone()]))
+    let a0: Vec<Value> = [.Int(0i32)]
+    let a1: Vec<Value> = [.Int(1i32)]
+    assert (host.call_native(.Some(host.singleton_game_data), .Some("PrimalGameData"), "GetLevelExperienceRamp", mut a0) catch { _ => .None }) == .Some(ramp0)
+    assert (host.call_native(.Some(host.singleton_game_data), .Some("PrimalGameData"), "GetLevelExperienceRamp", mut a1) catch { _ => .None }) == .Some(ramp1)
+}

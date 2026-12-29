@@ -1289,25 +1289,44 @@ priv fn take_array_arg(mut args: Vec<Value>, idx: u64) -> Vec<Value> {
     }
 }
 
+/// @derived ShooterGameServer.pdb UKismetArrayLibrary::execArray_Add (0x29aae30): NewItem is evaluated into
+/// a buffer initialized to ArrayProp->Inner's default, so EX_IntZero / None becomes the element type's zero value.
+priv fn coerce_array_elem(arr: Vec<Value>, move item: Value) -> Value {
+    match item {
+        .Int(0i32) | .None => {
+            for i in 0..arr.len() {
+                match arr[i] {
+                    .Str(_) | .Name(_) | .Text(_) | .Bool(_) | .Float(_) | .Byte(_) => return arr[i].zero_default()
+                    _ => {}
+                }
+            }
+            item
+        }
+        _ => item
+    }
+}
+
 priv fn call_array_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match f {
         "array_add" => {
-            let item = arg_at(args, 1)
+            let raw_item = arg_at(args, 1)
             if args.is_empty() {
                 return .Some(.Some(.Int(-1i32)))
             }
             let arr = take_array_arg(mut args, 0)
+            let item = coerce_array_elem(arr, move raw_item)
             arr.push(move item)
             let idx = (arr.len() - 1).to_i32()
             args[0] = .Array(move arr)
             .Some(.Some(.Int(idx)))
         }
         "array_addunique" => {
-            let item = arg_at(args, 1)
+            let raw_item = arg_at(args, 1)
             if args.is_empty() {
                 return .Some(.Some(.Int(-1i32)))
             }
             let arr = take_array_arg(mut args, 0)
+            let item = coerce_array_elem(arr, move raw_item)
             let found = for i in 0..arr.len() {
                 if arr[i].ue_eq(item) {
                     break true
