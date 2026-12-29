@@ -128,6 +128,41 @@ pub struct StructurePlacementRules {
     pub force_floor_collision_group: bool
     pub crop_allow_any_water_source: bool
     pub ladder_can_retract: bool
+    /// Wave-3 structure, turret, container fuel/damage, seating, ladder & water placement rules.
+    pub use_bp_prevent_basing: bool
+    pub portable_ladder_max_height: f32
+    pub unstasis_auto_destroy_after: f32
+    pub allow_load_bearing: bool
+    pub destroy_on_stasis_unless_prevented: bool
+    pub destroy_if_floor_destroyed: bool
+    pub bear_trap_notify_dead_unconscious: bool
+    pub bp_notify_remote_viewer_change: bool
+    pub use_ammo_container_buff: bool
+    pub prevent_seating_handcuffed: bool
+    pub trace_to_unboard_location: bool
+    pub life_span_after_death: f32
+    pub use_harvesting_component: bool
+    pub capture_desired_target_size: i32
+    pub force_tick_disabled: bool
+    pub forced_lod_model: i32
+    pub timeline_auto_play: bool
+    pub use_fade_in_effect: bool
+    pub prevent_preview_if_weapon_placed: bool
+    pub attach_to_static_mesh_socket: bool
+    pub requires_grounded_placement: bool
+    pub water_placement_min_height: f32
+    pub crop_avg_rain_water_mult: f32
+    pub placement_max_z_above_player: f32
+    pub allow_placing_on_other_team: bool
+    pub disable_snap_structure: bool
+    pub drop_inv_deposit_trace_dist: f32
+    pub turret_use_bp_prevent_target: bool
+    pub turret_range_check_ammo: f32
+    pub turret_only_use_ammo_on_dmg: bool
+    pub turret_ignore_projectiles: bool
+    pub turret_fire_projectiles: bool
+    pub based_char_damage_amount: f32
+    pub based_char_damage_interval: f32
 }
 
 /// Native defaults from `APrimalStructure` and subclasses.
@@ -248,6 +283,40 @@ pub fn StructurePlacementRules.native() -> StructurePlacementRules {
         force_floor_collision_group: false,
         crop_allow_any_water_source: false,
         ladder_can_retract: false,
+        use_bp_prevent_basing: false,
+        portable_ladder_max_height: 0.0f32,
+        unstasis_auto_destroy_after: 0.0f32,
+        allow_load_bearing: false,
+        destroy_on_stasis_unless_prevented: false,
+        destroy_if_floor_destroyed: false,
+        bear_trap_notify_dead_unconscious: false,
+        bp_notify_remote_viewer_change: false,
+        use_ammo_container_buff: false,
+        prevent_seating_handcuffed: false,
+        trace_to_unboard_location: false,
+        life_span_after_death: 0.0f32,
+        use_harvesting_component: false,
+        capture_desired_target_size: 0i32,
+        force_tick_disabled: false,
+        forced_lod_model: 0i32,
+        timeline_auto_play: false,
+        use_fade_in_effect: false,
+        prevent_preview_if_weapon_placed: false,
+        attach_to_static_mesh_socket: false,
+        requires_grounded_placement: false,
+        water_placement_min_height: 0.0f32,
+        crop_avg_rain_water_mult: 1.0f32,
+        placement_max_z_above_player: 0.0f32,
+        allow_placing_on_other_team: false,
+        disable_snap_structure: false,
+        drop_inv_deposit_trace_dist: 0.0f32,
+        turret_use_bp_prevent_target: false,
+        turret_range_check_ammo: 0.0f32,
+        turret_only_use_ammo_on_dmg: false,
+        turret_ignore_projectiles: false,
+        turret_fire_projectiles: false,
+        based_char_damage_amount: 0.0f32,
+        based_char_damage_interval: 0.0f32,
     }
 }
 
@@ -277,6 +346,18 @@ pub struct StructureAssetRefs {
     pub vector_tracks_count: u64
     pub prevent_build_reasons_count: u64
     pub has_arrow_color: bool
+    pub fast_decay_linked_classes: Vec<str>
+    pub alt_actor_class_attachments_count: u64
+    pub activate_container_str: str
+    pub deactivate_container_str: str
+    pub attach_socket_name_base: str
+    pub porthole_name_overrides_count: u64
+    pub watering_item_templates: Vec<str>
+    pub post_process_blendables_count: u64
+    pub alt_fuel_durability_count: u64
+    pub alt_fuel_interval_count: u64
+    pub alt_fuel_give_items_count: u64
+    pub turret_muzzle_offset: Vec3
 }
 
 /// Loads `StructurePlacementRules` from a cooked structure class chain.
@@ -399,6 +480,40 @@ pub fn read_structure_placement_rules(chain: Vec<ChainLink>) -> StructurePlaceme
         force_floor_collision_group: chain_mark(chain, "bForceFloorCollisionGroup", n.force_floor_collision_group),
         crop_allow_any_water_source: chain_mark(chain, "bAllowAnyWaterSource", n.crop_allow_any_water_source),
         ladder_can_retract: chain_mark(chain, "bCanRetract", n.ladder_can_retract),
+        use_bp_prevent_basing: chain_mark(chain, "bUseBPPreventCharacterBasing", n.use_bp_prevent_basing),
+        portable_ladder_max_height: chain_f32(chain, "MaximumHeightAllowedForLadder", 0i32, n.portable_ladder_max_height),
+        unstasis_auto_destroy_after: chain_f32(chain, "UnstasisAutoDestroyAfterTime", 0i32, n.unstasis_auto_destroy_after),
+        allow_load_bearing: chain_mark(chain, "bAllowLoadBearing", n.allow_load_bearing),
+        destroy_on_stasis_unless_prevented: chain_mark(chain, "bDestroyOnStasisUnlessPrevented", n.destroy_on_stasis_unless_prevented),
+        destroy_if_floor_destroyed: chain_mark(chain, "bDestroyStructureIfFloorDestroyed", n.destroy_if_floor_destroyed),
+        bear_trap_notify_dead_unconscious: chain_mark(chain, "bBPUseNotifyImmobilizedCharacterIsDeadOrInConscious", n.bear_trap_notify_dead_unconscious),
+        bp_notify_remote_viewer_change: chain_mark(chain, "bBPNotifyRemoteViewerChange", n.bp_notify_remote_viewer_change),
+        use_ammo_container_buff: chain_mark(chain, "bUseAmmoContainerBuff", n.use_ammo_container_buff),
+        prevent_seating_handcuffed: chain_mark(chain, "bPreventSeatingWhenHandcuffed", n.prevent_seating_handcuffed),
+        trace_to_unboard_location: chain_mark(chain, "bTraceToUnboardLocation", n.trace_to_unboard_location),
+        life_span_after_death: chain_f32(chain, "LifeSpanAfterDeath", 0i32, n.life_span_after_death),
+        use_harvesting_component: chain_mark(chain, "bUseHarvestingComponent", n.use_harvesting_component),
+        capture_desired_target_size: chain_count(chain, "DesiredTargetSize", n.capture_desired_target_size),
+        force_tick_disabled: chain_mark(chain, "bForceTickDisabled", n.force_tick_disabled),
+        forced_lod_model: chain_count(chain, "ForcedLodModel", n.forced_lod_model),
+        timeline_auto_play: chain_mark(chain, "bAutoPlay", n.timeline_auto_play),
+        use_fade_in_effect: chain_mark(chain, "bUseFadeInEffect", n.use_fade_in_effect),
+        prevent_preview_if_weapon_placed: chain_mark(chain, "bPreventPreviewIfWeaponPlaced", n.prevent_preview_if_weapon_placed),
+        attach_to_static_mesh_socket: chain_mark(chain, "bAttachToStaticMeshSocket", n.attach_to_static_mesh_socket),
+        requires_grounded_placement: chain_mark(chain, "bRequiresGroundedPlacement", n.requires_grounded_placement),
+        water_placement_min_height: chain_f32(chain, "WaterPlacementMinimumWaterHeight", 0i32, n.water_placement_min_height),
+        crop_avg_rain_water_mult: chain_f32(chain, "AverageRainWaterIncreaseMultiplier", 0i32, n.crop_avg_rain_water_mult),
+        placement_max_z_above_player: chain_f32(chain, "PlacementMaxZAbovePlayerHeight", 0i32, n.placement_max_z_above_player),
+        allow_placing_on_other_team: chain_mark(chain, "bAllowPlacingOnOtherTeamStructures", n.allow_placing_on_other_team),
+        disable_snap_structure: chain_mark(chain, "bDisableSnapStructure", n.disable_snap_structure),
+        drop_inv_deposit_trace_dist: chain_f32(chain, "DropInventoryDepositTraceDistance", 0i32, n.drop_inv_deposit_trace_dist),
+        turret_use_bp_prevent_target: chain_mark(chain, "bUseBPTurretPreventsTargeting", n.turret_use_bp_prevent_target),
+        turret_range_check_ammo: chain_f32(chain, "RangeToCheckForAmmo", 0i32, n.turret_range_check_ammo),
+        turret_only_use_ammo_on_dmg: chain_mark(chain, "bOnlyUseAmmoOnDamage", n.turret_only_use_ammo_on_dmg),
+        turret_ignore_projectiles: chain_mark(chain, "bTurretIgnoreProjectiles", n.turret_ignore_projectiles),
+        turret_fire_projectiles: chain_mark(chain, "bFireProjectiles", n.turret_fire_projectiles),
+        based_char_damage_amount: chain_f32(chain, "BasedCharacterDamageAmount", 0i32, n.based_char_damage_amount),
+        based_char_damage_interval: chain_f32(chain, "BasedCharacterDamageInterval", 0i32, n.based_char_damage_interval),
     }
 }
 
@@ -430,6 +545,18 @@ pub fn read_structure_asset_refs(chain: Vec<ChainLink>) -> StructureAssetRefs {
         vector_tracks_count: match chain_value(chain, "VectorTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         prevent_build_reasons_count: match chain_value(chain, "PreventBuildStructureReasonStringOverrides", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         has_arrow_color: chain_value(chain, "ArrowColor", 0i32).is_some(),
+        fast_decay_linked_classes: chain_packages(chain, "FastDecayLinkedStructureClasses"),
+        alt_actor_class_attachments_count: match chain_value(chain, "ItemsUseAlternateActorClassAttachment", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        activate_container_str: match chain_value(chain, "ActivateContainerString", 0i32) { .Some((_, .Str { v })) => v.to_string_lossy(), _ => "" },
+        deactivate_container_str: match chain_value(chain, "DeactivateContainerString", 0i32) { .Some((_, .Str { v })) => v.to_string_lossy(), _ => "" },
+        attach_socket_name_base: match chain_value(chain, "AttachToStaticMeshSocketNameBase", 0i32) { .Some((_, .Str { v })) => v.to_string_lossy(), _ => "" },
+        porthole_name_overrides_count: match chain_value(chain, "PortholeNameOverrides", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        watering_item_templates: chain_packages(chain, "WateringItemTemplates"),
+        post_process_blendables_count: match chain_value(chain, "PostProcessBlendables", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        alt_fuel_durability_count: match chain_value(chain, "AlternateFuelConsumeDecreaseDurabilityAmounts", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        alt_fuel_interval_count: match chain_value(chain, "AlternateFuelItemsConsumeInterval", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        alt_fuel_give_items_count: match chain_value(chain, "AlternateFuelItemsConsumedGiveItems", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        turret_muzzle_offset: chain_vec3(chain, "MuzzleLocOffset"),
     }
 }
 

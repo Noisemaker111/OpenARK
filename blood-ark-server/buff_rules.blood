@@ -71,6 +71,27 @@ pub struct BuffExtraRules {
     pub grapple_velocity_max: f32
     pub grapple_swing_speed: f32
     pub grapple_dir_dot_delta: f32
+    /// Grappled tether length, tension, pull and damping physics (`APrimalBuff_Grappled`).
+    pub tether_auto_detach_len: f32
+    pub tether_max_len: f32
+    pub tether_min_len: f32
+    pub tether_pull_accel: f32
+    pub tether_pull_accel_char: f32
+    pub tether_pull_max_vel: f32
+    pub tether_pull_max_vel_char: f32
+    pub tether_release_max_vel: f32
+    pub tether_tension_exp: f32
+    pub tether_tension_strength: f32
+    pub tether_tension_damping: f32
+    pub swing_damp_idle: f32
+    pub swing_damp_input: f32
+    pub swing_damp_pulling: f32
+    pub swing_damp_releasing: f32
+    pub swing_client_interp: f32
+    pub swing_err_dino_moving: f32
+    pub swing_err_dino_stopped: f32
+    pub swing_err_player: f32
+    pub valid_hit_dist_from_capsule: f32
 }
 
 /// Native defaults for `APrimalBuff` and `APrimalEmitterSpawnable`.
@@ -135,6 +156,26 @@ pub fn BuffExtraRules.native() -> BuffExtraRules {
         grapple_velocity_max: 0.0f32,
         grapple_swing_speed: 0.0f32,
         grapple_dir_dot_delta: 0.0f32,
+        tether_auto_detach_len: 0.0f32,
+        tether_max_len: 0.0f32,
+        tether_min_len: 0.0f32,
+        tether_pull_accel: 0.0f32,
+        tether_pull_accel_char: 0.0f32,
+        tether_pull_max_vel: 0.0f32,
+        tether_pull_max_vel_char: 0.0f32,
+        tether_release_max_vel: 0.0f32,
+        tether_tension_exp: 1.0f32,
+        tether_tension_strength: 0.0f32,
+        tether_tension_damping: 0.0f32,
+        swing_damp_idle: 0.0f32,
+        swing_damp_input: 0.0f32,
+        swing_damp_pulling: 0.0f32,
+        swing_damp_releasing: 0.0f32,
+        swing_client_interp: 0.0f32,
+        swing_err_dino_moving: 0.0f32,
+        swing_err_dino_stopped: 0.0f32,
+        swing_err_player: 0.0f32,
+        valid_hit_dist_from_capsule: 0.0f32,
     }
 }
 
@@ -154,6 +195,8 @@ pub struct BuffAssetRefs {
     pub final_boss_med: str
     pub final_boss_hard: str
     pub final_boss_flow_test: str
+    pub swing_damp_axis_mults_pulling: Vec3
+    pub has_valid_hit_up_angle_range: bool
 }
 
 /// Loads `BuffExtraRules` from a cooked `APrimalBuff` / `APrimalEmitterSpawnable` class chain.
@@ -220,6 +263,26 @@ pub fn read_buff_extra_rules(chain: Vec<ChainLink>) -> BuffExtraRules {
         grapple_velocity_max: chain_f32(chain, "GrappleVelocityMAX", 0i32, n.grapple_velocity_max),
         grapple_swing_speed: chain_f32(chain, "OwnerInput_SwingSpeed", 0i32, n.grapple_swing_speed),
         grapple_dir_dot_delta: chain_f32(chain, "RequiredDirToSurfaceDotDeltaToUpdate", 0i32, n.grapple_dir_dot_delta),
+        tether_auto_detach_len: chain_f32(chain, "TetherAutoDetachUnderLength", 0i32, n.tether_auto_detach_len),
+        tether_max_len: chain_f32(chain, "TetherMaxLength", 0i32, n.tether_max_len),
+        tether_min_len: chain_f32(chain, "TetherMinLength", 0i32, n.tether_min_len),
+        tether_pull_accel: chain_f32(chain, "TetherPullAcceleration", 0i32, n.tether_pull_accel),
+        tether_pull_accel_char: chain_f32(chain, "TetherPullAcceleration_GrappledChar", 0i32, n.tether_pull_accel_char),
+        tether_pull_max_vel: chain_f32(chain, "TetherPullMaxVelocity", 0i32, n.tether_pull_max_vel),
+        tether_pull_max_vel_char: chain_f32(chain, "TetherPullMaxVelocity_GrappledChar", 0i32, n.tether_pull_max_vel_char),
+        tether_release_max_vel: chain_f32(chain, "TetherReleaseMaxVelocity", 0i32, n.tether_release_max_vel),
+        tether_tension_exp: chain_f32(chain, "TetherTensionExponent", 0i32, n.tether_tension_exp),
+        tether_tension_strength: chain_f32(chain, "TetherTensionStrength", 0i32, n.tether_tension_strength),
+        tether_tension_damping: chain_f32(chain, "TetherTensionVelocityDampingRate", 0i32, n.tether_tension_damping),
+        swing_damp_idle: chain_f32(chain, "SwingingVelocityDampingRate_Idle", 0i32, n.swing_damp_idle),
+        swing_damp_input: chain_f32(chain, "SwingingVelocityDampingRate_OwnerInput", 0i32, n.swing_damp_input),
+        swing_damp_pulling: chain_f32(chain, "SwingingVelocityDampingRate_Pulling", 0i32, n.swing_damp_pulling),
+        swing_damp_releasing: chain_f32(chain, "SwingingVelocityDampingRate_Releasing", 0i32, n.swing_damp_releasing),
+        swing_client_interp: chain_f32(chain, "SwingingClientLocationInterpSpeed", 0i32, n.swing_client_interp),
+        swing_err_dino_moving: chain_f32(chain, "SwingingClientPositionErrorOverride_Dino_MovingFlying", 0i32, n.swing_err_dino_moving),
+        swing_err_dino_stopped: chain_f32(chain, "SwingingClientPositionErrorOverride_Dino_Stopped", 0i32, n.swing_err_dino_stopped),
+        swing_err_player: chain_f32(chain, "SwingingClientPositionErrorOverride_Player", 0i32, n.swing_err_player),
+        valid_hit_dist_from_capsule: chain_f32(chain, "ValidHitSurface_DistanceFromCapsuleEdge", 0i32, n.valid_hit_dist_from_capsule),
     }
 }
 
@@ -245,6 +308,8 @@ pub fn read_buff_asset_refs(chain: Vec<ChainLink>) -> BuffAssetRefs {
         final_boss_med: chain_object(chain, "FinalBossFightMed"),
         final_boss_hard: chain_object(chain, "FinalBossFightHard"),
         final_boss_flow_test: chain_object(chain, "FinalBossFightFlowTest"),
+        swing_damp_axis_mults_pulling: chain_vec3(chain, "SwingingVelocityDampingRateAxisMults_Pulling"),
+        has_valid_hit_up_angle_range: chain_value(chain, "ValidHitSurface_UpVectorAngleRange", 0i32).is_some(),
     }
 }
 

@@ -93,6 +93,38 @@ pub struct WeaponRules {
     pub attach_arrow_to_mesh_3p: bool
     pub placer_use_anim_notify: bool
     pub placer_consume_item_ammo: bool
+    /// Wave-3 weapon specialization (scope, bow crouch/prone, placer detonator, grapple, flamethrower, chainsaw, GPS).
+    pub grenade_hide_skel_mesh: bool
+    pub direct_primary_to_secondary: bool
+    pub consume_zoom_in_out: bool
+    pub use_bp_prevent_switch: bool
+    pub force_allow_passenger_tpv: bool
+    pub force_tpv_while_riding: bool
+    pub use_bp_tpv_camera_offset: bool
+    pub can_fire_flag: bool
+    pub use_custom_seated_anim: bool
+    pub min_durability_pct_for_shot: f32
+    pub colorize_muzzle_fx: bool
+    pub attempt_dye_with_melee: bool
+    pub gamepad_right_secondary: bool
+    pub force_tpv_camera_offset: bool
+    pub force_always_equip_anim: bool
+    pub allow_targeting_while_reloading: bool
+    pub use_targeting_reload_anim: bool
+    pub bow_disable_pull_crouch: bool
+    pub bow_disable_pull_prone: bool
+    pub gamepad_left_primary: bool
+    pub placer_hide_left_arm_no_ammo: bool
+    pub instant_use_bp_impact_fx: bool
+    pub placer_can_detonate: bool
+    pub placer_modify_detonator_mat: bool
+    pub ignore_reload_state: bool
+    pub hide_left_arm_fpv: bool
+    pub activated_damage_pawns: bool
+    pub find_camera_comp_view_target: bool
+    pub grapple_detach_on_unequip: bool
+    pub grapple_prevent_reeling: bool
+    pub melee_hit_colorizes_structures: bool
 }
 
 /// Native defaults for `AShooterWeapon` and subclasses.
@@ -178,6 +210,37 @@ pub fn WeaponRules.native() -> WeaponRules {
         attach_arrow_to_mesh_3p: false,
         placer_use_anim_notify: false,
         placer_consume_item_ammo: false,
+        grenade_hide_skel_mesh: false,
+        direct_primary_to_secondary: false,
+        consume_zoom_in_out: false,
+        use_bp_prevent_switch: false,
+        force_allow_passenger_tpv: false,
+        force_tpv_while_riding: false,
+        use_bp_tpv_camera_offset: false,
+        can_fire_flag: true,
+        use_custom_seated_anim: false,
+        min_durability_pct_for_shot: 0.0f32,
+        colorize_muzzle_fx: false,
+        attempt_dye_with_melee: false,
+        gamepad_right_secondary: false,
+        force_tpv_camera_offset: false,
+        force_always_equip_anim: false,
+        allow_targeting_while_reloading: false,
+        use_targeting_reload_anim: false,
+        bow_disable_pull_crouch: false,
+        bow_disable_pull_prone: false,
+        gamepad_left_primary: false,
+        placer_hide_left_arm_no_ammo: false,
+        instant_use_bp_impact_fx: false,
+        placer_can_detonate: false,
+        placer_modify_detonator_mat: false,
+        ignore_reload_state: false,
+        hide_left_arm_fpv: false,
+        activated_damage_pawns: false,
+        find_camera_comp_view_target: false,
+        grapple_detach_on_unequip: false,
+        grapple_prevent_reeling: false,
+        melee_hit_colorizes_structures: false,
     }
 }
 
@@ -231,6 +294,16 @@ pub struct WeaponAssetRefs {
     pub arrow_on_weapon_attach_3p: str
     pub explosive_bone_name: str
     pub item_attach_point_3p: str
+    pub scoped_buff: str
+    pub secondary_action_anim: str
+    pub unable_to_place_anim: str
+    pub display_gps_anim: str
+    pub display_map_anim: str
+    pub night_vision_buff: str
+    pub melee_hit_colorize_ui: str
+    pub has_flamethrower_default_color: bool
+    pub chainsaw_shoot_anims_count: u64
+    pub chainsaw_hit_anims_count: u64
 }
 
 /// Loads `WeaponRules` from a cooked `AShooterWeapon` class chain.
@@ -318,6 +391,37 @@ pub fn read_weapon_rules(chain: Vec<ChainLink>) -> WeaponRules {
         attach_arrow_to_mesh_3p: chain_mark(chain, "bAttachArrowToWeaponMesh3P", n.attach_arrow_to_mesh_3p),
         placer_use_anim_notify: chain_mark(chain, "bUseAnimNotifyToPlaceStructure", n.placer_use_anim_notify),
         placer_consume_item_ammo: chain_mark(chain, "bPlacingStructureConsumeItemAmmo", n.placer_consume_item_ammo),
+        grenade_hide_skel_mesh: chain_mark(chain, "bHideSkeletalMesh", n.grenade_hide_skel_mesh),
+        direct_primary_to_secondary: chain_mark(chain, "bDirectPrimaryFireToSecondaryAction", n.direct_primary_to_secondary),
+        consume_zoom_in_out: chain_mark(chain, "bConsumeZoomInOut", n.consume_zoom_in_out),
+        use_bp_prevent_switch: chain_mark(chain, "bUseBPPreventSwitchingWeapon", n.use_bp_prevent_switch),
+        force_allow_passenger_tpv: chain_mark(chain, "bForceAllowPassengerTPV", n.force_allow_passenger_tpv),
+        force_tpv_while_riding: chain_mark(chain, "bForceTPV_EquippedWhileRiding", n.force_tpv_while_riding),
+        use_bp_tpv_camera_offset: chain_mark(chain, "bUseBPGetTPVCameraOffset", n.use_bp_tpv_camera_offset),
+        can_fire_flag: chain_mark(chain, "bCanFire", n.can_fire_flag),
+        use_custom_seated_anim: chain_mark(chain, "bUseCustomSeatedAnim", n.use_custom_seated_anim),
+        min_durability_pct_for_shot: chain_f32(chain, "MinItemDurabilityPercentageForShot", 0i32, n.min_durability_pct_for_shot),
+        colorize_muzzle_fx: chain_mark(chain, "bColorizeMuzzleFX", n.colorize_muzzle_fx),
+        attempt_dye_with_melee: chain_mark(chain, "bAttemptToDyeWithMeleeAttack", n.attempt_dye_with_melee),
+        gamepad_right_secondary: chain_mark(chain, "bGamepadRightIsSecondaryAction", n.gamepad_right_secondary),
+        force_tpv_camera_offset: chain_mark(chain, "bForceTPVCameraOffset", n.force_tpv_camera_offset),
+        force_always_equip_anim: chain_mark(chain, "bForceAlwaysPlayEquipAnim", n.force_always_equip_anim),
+        allow_targeting_while_reloading: chain_mark(chain, "bAllowTargetingWhileReloading", n.allow_targeting_while_reloading),
+        use_targeting_reload_anim: chain_mark(chain, "bUseTargetingReloadAnim", n.use_targeting_reload_anim),
+        bow_disable_pull_crouch: chain_mark(chain, "bDisablePullingOnCrouch", n.bow_disable_pull_crouch),
+        bow_disable_pull_prone: chain_mark(chain, "bDisablePullingOnProne", n.bow_disable_pull_prone),
+        gamepad_left_primary: chain_mark(chain, "bGamepadLeftIsPrimaryFire", n.gamepad_left_primary),
+        placer_hide_left_arm_no_ammo: chain_mark(chain, "bHideLeftArmFPVWhenNoAmmo", n.placer_hide_left_arm_no_ammo),
+        instant_use_bp_impact_fx: chain_mark(chain, "bUseBPSpawnImpactEffects", n.instant_use_bp_impact_fx),
+        placer_can_detonate: chain_mark(chain, "bCanDetonateExplosives", n.placer_can_detonate),
+        placer_modify_detonator_mat: chain_mark(chain, "bModifyDetonatorMaterial", n.placer_modify_detonator_mat),
+        ignore_reload_state: chain_mark(chain, "bIgnoreReloadState", n.ignore_reload_state),
+        hide_left_arm_fpv: chain_mark(chain, "bHideLeftArmFPV", n.hide_left_arm_fpv),
+        activated_damage_pawns: chain_mark(chain, "bDamagePawns", n.activated_damage_pawns),
+        find_camera_comp_view_target: chain_mark(chain, "bFindCameraComponentWhenViewTarget", n.find_camera_comp_view_target),
+        grapple_detach_on_unequip: chain_mark(chain, "bDetachGrapHookOnUnequip", n.grapple_detach_on_unequip),
+        grapple_prevent_reeling: chain_mark(chain, "bPreventReeling", n.grapple_prevent_reeling),
+        melee_hit_colorizes_structures: chain_mark(chain, "bMeleeHitColorizesStructures", n.melee_hit_colorizes_structures),
     }
 }
 
@@ -372,6 +476,16 @@ pub fn read_weapon_asset_refs(chain: Vec<ChainLink>) -> WeaponAssetRefs {
         arrow_on_weapon_attach_3p: match chain_value(chain, "ArrowOnWeaponAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
         explosive_bone_name: match chain_value(chain, "ExplosiveBoneName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
         item_attach_point_3p: match chain_value(chain, "ItemAttachPoint3P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        scoped_buff: chain_object(chain, "ScopedBuff"),
+        secondary_action_anim: chain_object(chain, "SecondaryActionAnim"),
+        unable_to_place_anim: chain_object(chain, "UnableToPlaceAnim"),
+        display_gps_anim: chain_object(chain, "DisplayGPSAnim"),
+        display_map_anim: chain_object(chain, "DisplayMapAnim"),
+        night_vision_buff: chain_object(chain, "NightVisionBuff"),
+        melee_hit_colorize_ui: chain_object(chain, "MeleeHitColorizeStructuresUI"),
+        has_flamethrower_default_color: chain_value(chain, "FlameThrowerFXDefaultColor", 0i32).is_some(),
+        chainsaw_shoot_anims_count: match chain_value(chain, "ShootAnimList", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        chainsaw_hit_anims_count: match chain_value(chain, "ShootWithHitAnimList", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
     }
 }
 

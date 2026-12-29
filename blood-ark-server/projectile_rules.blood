@@ -77,6 +77,21 @@ pub struct ProjectileRules {
     pub flare_second_particle_time: f32
     pub particle_color_intensity: f32
     pub timeline_replicated: bool
+    /// Grappling pull flags & swarm projectile boids (`AShooterProjectile_Swarm`).
+    pub grapple_allow_pull_fleeing: bool
+    pub grapple_allow_pull_sleeping: bool
+    pub swarm_boid_collision_radius: f32
+    pub swarm_boid_init_disable_col: f32
+    pub swarm_boid_init_follow_time: f32
+    pub swarm_boid_spawn_interval: f32
+    pub swarm_craziness_mult: f32
+    pub swarm_use_craziness_mult: bool
+    pub swarm_delayed_start: f32
+    pub swarm_leader_count: i32
+    pub swarm_lifetime_after_primary: f32
+    pub swarm_helix_speed: f32
+    pub swarm_fade_out: bool
+    pub swarm_use_bp_boid_spawn: bool
 }
 
 /// Native defaults for `AShooterProjectile`.
@@ -147,6 +162,20 @@ pub fn ProjectileRules.native() -> ProjectileRules {
         flare_second_particle_time: 0.0f32,
         particle_color_intensity: 1.0f32,
         timeline_replicated: false,
+        grapple_allow_pull_fleeing: false,
+        grapple_allow_pull_sleeping: false,
+        swarm_boid_collision_radius: 0.0f32,
+        swarm_boid_init_disable_col: 0.0f32,
+        swarm_boid_init_follow_time: 0.0f32,
+        swarm_boid_spawn_interval: 0.0f32,
+        swarm_craziness_mult: 1.0f32,
+        swarm_use_craziness_mult: false,
+        swarm_delayed_start: 0.0f32,
+        swarm_leader_count: 0i32,
+        swarm_lifetime_after_primary: 0.0f32,
+        swarm_helix_speed: 0.0f32,
+        swarm_fade_out: false,
+        swarm_use_bp_boid_spawn: false,
     }
 }
 
@@ -158,6 +187,8 @@ pub struct ProjectileAssetRefs {
     pub has_custom_color: bool
     pub grapple_end_point_offset: Vec3
     pub event_tracks_count: u64
+    pub swarm_opacity_param: str
+    pub has_swarm_behavior: bool
 }
 
 /// Loads `ProjectileRules` from a cooked `AShooterProjectile` class chain.
@@ -230,6 +261,20 @@ pub fn read_projectile_rules(chain: Vec<ChainLink>) -> ProjectileRules {
         flare_second_particle_time: chain_f32(chain, "TimeToActivateSecondParticleComp", 0i32, n.flare_second_particle_time),
         particle_color_intensity: chain_f32(chain, "ParticleColorIntensity", 0i32, n.particle_color_intensity),
         timeline_replicated: chain_mark(chain, "bReplicated", n.timeline_replicated),
+        grapple_allow_pull_fleeing: chain_mark(chain, "bAllowPullFleeing", n.grapple_allow_pull_fleeing),
+        grapple_allow_pull_sleeping: chain_mark(chain, "bAllowPullSleeping", n.grapple_allow_pull_sleeping),
+        swarm_boid_collision_radius: chain_f32(chain, "BoidCollisionRadius", 0i32, n.swarm_boid_collision_radius),
+        swarm_boid_init_disable_col: chain_f32(chain, "BoidInitialDisableCollisionTime", 0i32, n.swarm_boid_init_disable_col),
+        swarm_boid_init_follow_time: chain_f32(chain, "BoidInitialFollowProjectileTime", 0i32, n.swarm_boid_init_follow_time),
+        swarm_boid_spawn_interval: chain_f32(chain, "BoidSpawnInterval", 0i32, n.swarm_boid_spawn_interval),
+        swarm_craziness_mult: chain_f32(chain, "CrazinessMultiplier", 0i32, n.swarm_craziness_mult),
+        swarm_use_craziness_mult: chain_mark(chain, "bUseCrazinessMultiplier", n.swarm_use_craziness_mult),
+        swarm_delayed_start: chain_f32(chain, "SwarmDelayedStartTime", 0i32, n.swarm_delayed_start),
+        swarm_leader_count: chain_count(chain, "SwarmLeaderCount", n.swarm_leader_count),
+        swarm_lifetime_after_primary: chain_f32(chain, "SwarmLifetimeAfterPrimaryProjectileDestruction", 0i32, n.swarm_lifetime_after_primary),
+        swarm_helix_speed: chain_f32(chain, "SwarmTargetHelixSpeed", 0i32, n.swarm_helix_speed),
+        swarm_fade_out: chain_mark(chain, "bFadeOutSwarmOverProjectileLife", n.swarm_fade_out),
+        swarm_use_bp_boid_spawn: chain_mark(chain, "bUseBPGetBoidSpawnLocationAndVelocity", n.swarm_use_bp_boid_spawn),
     }
 }
 
@@ -242,6 +287,8 @@ pub fn read_projectile_asset_refs(chain: Vec<ChainLink>) -> ProjectileAssetRefs 
         has_custom_color: chain_value(chain, "CustomColor", 0i32).is_some(),
         grapple_end_point_offset: chain_vec3(chain, "GrapHookEndPointOffset"),
         event_tracks_count: match chain_value(chain, "EventTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        swarm_opacity_param: match chain_value(chain, "SwarmOpacityParticleParamName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        has_swarm_behavior: chain_value(chain, "SwarmBehavior", 0i32).is_some(),
     }
 }
 
