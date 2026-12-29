@@ -109,6 +109,13 @@ The local world's `gaps` command reports script faults and outgoing script calls
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
 
+### Evidence for enabled actor events
+
+The client list joins `script-actor-events.tsv` to the shipped dispatch by package, native ancestry,
+enable flag and implementing event. Each timer also needs the frame hook. An inherited handler counts
+once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
+supplies no start. Calls from a started handler follow the same typed graph as other scripts.
+
 ## HUD and inventory script objects
 
 The connection opens the player HUD and inventory script objects only when the window mounts those
