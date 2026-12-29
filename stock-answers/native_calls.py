@@ -1,11 +1,29 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
 from functools import lru_cache
 
-from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, OpAccess, Register, RegisterExt
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
 from native_ranges import forwarding_slots
-from ark_image import HEAP, HEAP_SIZE
+from ark_image import HEAP, HEAP_SIZE, STACK, STACK_SIZE
+
+
+def spills_only(code):
+    """The x64 caller reserves one home slot per argument register. A variadic helper
+    which only saves registers there and returns never consumes any of the arguments.
+    Keep the call itself. A read, a branch, a result or any other write rules this out.
+    """
+    slots = {Register.RCX: 8, Register.RDX: 16, Register.R8: 24, Register.R9: 32}
+    for op in Decoder(64, code):
+        if op.is_invalid or op.has_segment_prefix or op.has_lock_prefix:
+            return False
+        if op.mnemonic == Mnemonic.RET:
+            return op.next_ip == len(code) and op.op_count == 0 and op.stack_pointer_increment == 8
+        if (op.mnemonic != Mnemonic.MOV or op.op0_kind != OpKind.MEMORY or op.op1_kind != OpKind.REGISTER
+                or op.memory_base != Register.RSP or op.memory_index != Register.NONE
+                or slots.get(op.op1_register) != op.memory_displacement):
+            return False
+    return False
 
 
 class Calls:
@@ -22,6 +40,8 @@ class Calls:
         self.entered = []
         self.parent = None
         self.service_reads = set()
+        self.fresh = self.a.top
+        self.released = {}
         self.pending = {}
 
     @lru_cache(maxsize=16)
@@ -31,6 +51,18 @@ class Calls:
         if len(possible) != 1:
             raise Unanswered("ambiguous allocator method " + name)
         return possible[0]
+
+    def release(self, ptr):
+        # Only a whole allocation made during this call can be temporary.
+        # Earlier storage is part of the input, even if the callee frees it.
+        if not self.fresh <= ptr < self.a.top:
+            return
+        size = next((size for p, size, _, note in reversed(self.a.objects)
+                     if p == ptr and note == "memory ARK allocated"), None)
+        if not size or ptr in self.released:
+            raise Unanswered("unknown or repeated free")
+        self.released[ptr] = size
+        self.a.unfill(ptr, size)
 
     def allocator(self, address, label):
         """Observe the emulator's existing heap service using the executable's FMalloc declaration."""
@@ -56,6 +88,8 @@ class Calls:
         self.frame.labels[obj] = "GMalloc"
         args = list(self.arguments(Signature(*sig), 4))
         self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
+        if name == "Free":
+            self.release(a.arg(1))
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -90,6 +124,8 @@ class Calls:
             if op.is_invalid:
                 return "unknown"
             uses = [r for r in factory.info(op).used_registers() if RegisterExt.full_register(r.register) == reg]
+            if any(r.access == OpAccess.READ and r.register == reg for r in uses):
+                return "read pointer width"
             if any(r.access != OpAccess.WRITE for r in uses):
                 return "read"
             if any(r.register == reg for r in uses) or op.flow_control == FlowControl.RETURN:
@@ -136,6 +172,8 @@ class Calls:
             if self.imported(address, length):
                 return
             raise Unanswered("no call signature for " + self.a.name_of(address))
+        if address - BASE == self.a.first_bytes.get("FMemory::Free", (None,))[0]:
+            self.release(self.a.arg(0))
         # The compiler's own checks have no C++ type records. They still run
         # inside the image. Keep their actual arguments without publishing the
         # runtime cookie, whose identity is verified against this image.
@@ -177,9 +215,12 @@ class Calls:
         try:
             sig = self.p.prototype(address-BASE, name, symbol)
         except Unanswered as error:
+            if address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
+                self.heard.append(">" + quoted(name) + "()")
+                return
             raise Unanswered(f"no call signature for {name}: {error}") from None
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
-        args = self.arguments(sig, self.forwarded(*last), watched=True)
+        args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=8192)
@@ -240,10 +281,14 @@ class Calls:
             return False
         common, possible = bounds
         args = [self.frame.describe("void *", self.a.arg(i)) for i in range(common)]
-        # An extra register is harmless only if the executed path replaces
-        # it or returns without a read. Never infer that for a stack slot.
+        # A full-width read in the entry block proves a live address slot
+        # when every signature that mentions it uses a pointer. Otherwise
+        # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
+            if self.use(*self.last, i) == "read pointer width":
+                args.append(self.frame.describe("void *", self.a.arg(i)))
+                continue
             self.pending[i] = f"ambiguous argument {i} of {name}"
             args.append("~")
         self.entered.append((stack, r, None))
@@ -293,7 +338,21 @@ class Calls:
         self.heard.append(f">folded-{kind}({arg})")
         return True
 
-    def arguments(self, sig, forwarded, *, watched=False):
+    @lru_cache(maxsize=8192)
+    def stack_argument(self, address, length, slot):
+        """Evidence that this small class travels indirectly, even though it fits in one register."""
+        reg = (Register.RCX, Register.RDX, Register.R8, Register.R9)[slot]
+        info = InstructionInfoFactory()
+        for op in reversed(list(Decoder(64, self.a.read(address, length)))[:-1]):
+            if op.is_invalid or op.flow_control != FlowControl.NEXT:
+                return False
+            if any(RegisterExt.full_register(r.register) == reg and r.access != OpAccess.READ
+                   for r in info.info(op).used_registers()):
+                return (op.mnemonic == Mnemonic.LEA and op.op0_register == reg
+                        and op.memory_base in (Register.RSP, Register.RBP) and not op.memory_index)
+        return False
+
+    def arguments(self, sig, forwarded, *, watched=False, caller=None):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
         if self.frame.storage(sig):
@@ -307,12 +366,21 @@ class Calls:
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
+            stack = STACK <= value < STACK + STACK_SIZE
+            if stack and not t.endswith(("*", "&")) and self.a.layouts.known(t):
+                if not caller or i >= 4 or not self.stack_argument(*caller, i):
+                    raise Unanswered(f"unresolved stack argument {i} of {self.a.where()}")
+                # The caller took the address of its copy. Observe its storage identity,
+                # just like the ABI's larger by-value aggregates.
+                t, n = t + " &", 8
+            address = stack or BASE <= value < TRAPS
             value &= (1 << (8*n))-1
             # Optimisation can leave an old pointer in the register of an
             # unused scalar. Never publish the address as an integer.
-            if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
-                if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
-                    why = f"heap address in scalar call argument {i} of {self.a.where()}"
+            if t in ("int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
+                if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
+                        p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
+                    why = f"address in scalar call argument {i} of {self.a.where()}"
                     if i >= 4 or not watched:
                         raise Unanswered(why)
                     # The trace is provisional until the executed instructions prove
@@ -320,7 +388,7 @@ class Calls:
                     self.pending[i] = why
                     yield "~"
                     continue
-            if t.startswith("enum "):
+            if t.startswith("enum ") and not t.endswith(("*", "&")):
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
                     raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")

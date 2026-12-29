@@ -51,6 +51,7 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
     let pc_classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+    srv.native_runtime.set_field(srv.peers[pi].pc_guid, "bIsAdmin", if srv.admin.admins.contains(pi) { "T" } else { "F" })
     if !srv.validate_native_rpc(pc_classes.clone(), srv.peers[pi].pc_guid, rpc.clone()) { return }
     let _ = srv.exec_native_rpc(pc_classes, srv.peers[pi].pc_guid, rpc.clone())
     if srv.handle_controller_call(pi, rpc) || srv.handle_spectator_call(pi, rpc) || srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }

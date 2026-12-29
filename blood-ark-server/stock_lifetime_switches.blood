@@ -1,0 +1,64 @@
+/// Test the class filter with the native defaults, with the real class and with one
+/// switch inverted. The comparison never supplies property handles to the filter.
+namespace blood_ark_server
+
+priv fn flip_class_flag(mut chain: Vec<ChainLink>, field: str, expected: u8) -> bool {
+    for i in 0..chain.len() {
+        for j in 0..chain[i].props.props.len() {
+            let prop = chain[i].props.props[j]
+            if !chain[i].pkg.name_is(prop.name, field) { continue }
+            let .Bool { value } = prop.tag else { return false }
+            if value != expected || prop.array_index != 0i32 { return false }
+            chain[i].props.props[j].tag = .Bool { value: 1u8 - value }
+            return true
+        }
+    }
+    false
+}
+
+fn lifetime_trials(roots: ArkMapRoots, package: str, method: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let isolated = args.len() == 3u64 && args[2] == "isolated"
+    if (!isolated && args.len() != 2u64) || (args[1] != "0" && args[1] != "1") ||
+        method != "APrimalDinoCharacter::GetLifetimeReplicatedProps.${args[0]}" { return .None }
+    if !native_is_a(native_class_of(roots, package), "PrimalDinoCharacter") { return .None }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    if isolated {
+        // Retain the first override in inheritance order, as read from this file.
+        let kept = false
+        for i in 0..chain.len() {
+            let props = Vec.new<blood_ark_core.TaggedProperty>()
+            for j in 0..chain[i].props.props.len() {
+                if !kept && chain[i].pkg.name_is(chain[i].props.props[j].name, args[0]) {
+                    props.push(chain[i].props.props[j].clone())
+                    kept = true
+                    break
+                }
+            }
+            chain[i].props.props = move props
+        }
+    }
+    let l = build_dino_character_layout()
+    let cooked = unsent_fields(chain, l)
+    if !flip_class_flag(mut chain, args[0], if args[1] == "1" { 1u8 } else { 0u8 }) { return .None }
+    let changed = unsent_fields(chain, l)
+    // Keep the real class chain, removing its overrides so that the server applies
+    // its own native defaults to the same set of properties.
+    for i in 0..chain.len() { chain[i].props.props.clear() }
+    let native = unsent_fields(chain, l)
+    let affected = Vec.new<u64>()
+    for j in 0..l.properties.len() {
+        if cooked.contains(j) != changed.contains(j) { affected.push(j) }
+    }
+    let answers = Vec.new<str>()
+    for omitted in [native, cooked, changed] {
+        let active = Vec.new<str>()
+        for j in affected {
+            if !omitted.contains(j) {
+                active.push("${l.properties[j].handle}")
+            }
+        }
+        answers.push(if active.is_empty() { "-" } else { std.text.join(active, ",") })
+    }
+    .Some(move answers)
+}

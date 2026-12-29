@@ -35,14 +35,30 @@ For object, weak object and class references the questioner follows the reflecte
 
 The questioner also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
 
-The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, other structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
+The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers active native properties. Inactive parents, extra Blueprint properties, resends after packet loss, other structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
 
-To regenerate the replies with the private server image and symbols, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
+For creatures whose native base is `APrimalDinoCharacter`, the questioner also runs `GetLifetimeReplicatedProps` on the settings of every listed class. A memory hook finds the receiver fields it reads. The questioner applies inherited overrides and repeats until a new branch reads no further inputs. It chooses real packages covering each additional property index and condition. Each selected package gets a fresh layout and a full sender comparison. A package path in the layout column asks Blood to load that creature and check its actual class filter before sending. Missing packages or suppressed updates count as failures.
+
+For structures, the questioner runs the lifetime function on every listed cooked class. Classes can share a sender trial only if their native type, registered indices and conditions all agree. A row beginning with `@ ` names the packages in one such group. Blood resolves its own catalog by package and native base and tests every matching layout, including turret, seat and script extensions. A difference on any tested package fails that value. Packages outside the catalog remain untested. The dropped egg uses its separate channel layout.
+
+The server builds the native structure layout once when loading each class, including classes from saves and mods. Run `/var/tmp/stock-answers/venv/bin/python tools/gen-piece-layouts.py` to regenerate its Blood table from the private class registrations and cooked packages. The generator reads the native property descriptors, commands and lifetime conditions independently of the bit replies. The catalog also keeps each package's native parent for use before loading the world. The table includes fields enabled on any observed descendant. It does not prove the gameplay change that supplies each value or suppression on inactive classes. The two underwater porthole bit arrays still need a codec.
+
+To regenerate the replies with the private server image, symbols and cooked classes from `bash tools/stock-answers.sh files`, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
 
 ```sh
 /var/tmp/stock-answers/venv/bin/python stock-answers/replicated_values.py > /var/tmp/replicated.tsv
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
+
+### Class settings that change a replication layout
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/lifetime_questions.py` to rebuild the switch questions. Use `bash tools/stock-answers.sh GetLifetimeReplicatedProps` to compare them. Both steps need the cooked content.
+
+The questioner flips each listed boolean in a word that the native function reads on a creature class. A word can contain unrelated flags. Only a change in the registered properties is evidence for that flag. For every switch with at least one observed effect, the sheet retains the other tested classes too, including changes that did nothing.
+
+The same base function runs on the native receiver of each creature subclass, including rafts and bots. Only the base portion of the layout is under test. If a second cooked override closes the branch, an additional `isolated` trial keeps only the original tagged flag on that native class. It appears alongside the complete cooked trial when it exposes a change.
+
+Both sides independently find the full set of handles added or removed by the flip. For that set, each returns the active handles in wire order under the native defaults, the cooked settings and the changed settings. A dash means none. Array elements inside a dynamic array have their own numbering and only their parent handle belongs to the class. Each element of a fixed array has its own handle. Blood reads the class from disk, checks the original bit, changes the most derived override and runs the server's class filter. The comparison checks activation. The separate sender questions check recipients and bits.
 
 ## Tick inputs
 
@@ -74,7 +90,11 @@ Run the shared reader against the private server executable and PDB. The target 
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
 ```
 
+To update the server questions in a recorder change, append `--action-sheet stock-answers/answers/native-actions.tsv` to the `--frames` command. It keeps every trial for translated calls and timers where ARK answered every overload and reached every conditional edge. Selection is independent of the Blood result. A disagreement stays on the sheet and a run that would discard a previously asked name stops before writing. Keep the full working sheet private. Generate production functions separately.
+
 With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
+
+The same write runs the server's class registration and name initialization. It groups 792 network functions by their 281 parameter signatures and records the reflected fields of nested structs. The live server uses these declarations to pass decoded arguments to the generated validators and implementations. It preserves numbered names, escaped strings, object identities and array order. A generated validator must return true. An unknown argument shape, a missing field or a wrong type cannot be substituted with zero. Custom movement and unique ID encodings still need adapters. The argument table alone earns no credit.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
 
@@ -311,11 +331,11 @@ The default is the native constructor's result before any Blueprint or owner ove
 
 ### Class queries in the Blood server
 
-Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods with no arguments, writes, calls or execution assumptions. Each input must be a named boolean, signed integer or float on the receiver and occur in the full list of settings. The generator uses the full list so an exact verdict cannot remove a function from the product.
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods that have no writes, calls or execution assumptions. Each method must read at least one listed setting. The generator verifies the complete offset and width of each nested input against the server symbols. It supports booleans, signed and unsigned integers, floats, enum names from the PDB and vector components. The product accepts a vector in either the named constructor form or the three-number cooked form. An unknown enum name or a malformed vector leaves a query unanswered. Where the body reads only an array count, the generator verifies the count offset in the native array and the server uses the length of the loaded list without copying it. Access to the elements or allocation needs separate support. Arguments can be scalars or pointer identities. Dereferencing a pointer needs additional state and is outside this pass. The generator uses the full list so an exact verdict cannot remove a function from the product.
 
 The class loader follows the native hierarchy before applying cooked overrides. Where its existing constructor table lacks a class or has an empty row, the generator runs that class's constructor for the scalar inputs, checking member offsets and initialized storage. A constructor it cannot run is reported and supplies no extra row. This covers only fields needed by these queries.
 
-Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
+Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. For a method with arguments, `query_with` checks the argument count and types before dispatch. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
 
 ### Comparing class queries through the server loader
 
@@ -327,12 +347,18 @@ bash tools/stock-answers.sh files
 bash tools/stock-answers.sh class.
 ```
 
-The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type and new value. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
+The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type, new value and any arguments. Each group holds the arguments fixed. Booleans run both ways. Float arguments include zero, both signs and samples at and to either side of the cooked inputs. An unused pointer argument is null. The product receives each argument with its native type. When the cooked case shows no effect, the questioner varies each independent input and then pairs of them. A baby’s size can affect drag weight only when the creature is a baby and its age is below full growth. Extra fields follow the arguments as distinct `name=value` words and stay fixed for the cooked and changed trials. The original cooked trial stays on the sheet. A change can earn credit only if the binary read that field. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or a field unread across every argument and state gets a `!` line within that method's batch.
+
+For a nested field the input column gives the full path, such as `BoxExtent.X`. A read of one component can only prove the containing property on that package when changing it affects the result. When the other coordinates mask an effect, the trial sets one or two siblings to known values on both sides. The untouched trial remains on the sheet. The recorder checks that the package wrote the tested member and that its bits reached the native receiver. A struct that overrides other members alone gets no credit for that read. A byte enum uses the server's own names and numbers, including each non-sentinel state used to open a dependent branch.
+
+For array lengths, both sides clear a populated list. An empty list receives the same property from another cooked class named in the change column. The donor must have the same array type and native field layout. The binary must read only the count within the array header and leave the header untouched. The server loads the donor independently.
 
 Blood loads the class and part from disk and runs the product's method for all three states. A missing property, wrong type or unchanged input leaves the trial unanswered. Run the comparison without a filter to write the verdicts used by the whole list. A matching method on one class cannot cover a missing trial on another class.
 
-### Registered scalar settings in the server
+### Registered properties in the server
 
 Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_properties.py` with the private server image and content to rebuild the Blood property table. You can supply a complete private property table as its argument. A table filtered to just the unproven settings is rejected.
 
-The table groups registered booleans, signed integers and floats by declaring class. Each fixed array index has its own typed default. An unverified layout or incomplete constructor produces no entry. Cooked values and explicit subclass defaults take priority over the declaring class. The server uses the registered section and file for Game and GameUserSettings properties. Runtime overrides take precedence. Other config categories, per-object sections, compound values and options read separately from ServerSettings are outside this lookup. Individual gameplay functions still apply their own limits. A table entry by itself earns no proof.
+The table holds 4,343 verified constructor defaults across 247 declaring classes. It keeps the registered type, config file and section with each value. Fixed arrays have one entry per index. The generator translates structs, arrays, text, names and native class references into the class loader's existing format. It rejects a partial constructor or an unsupported member. A nested cooked override replaces only the fields it writes. An empty list or zero written by a child still overrides its parent.
+
+The server imports Game and GameUserSettings scalars including strings, bytes and unsigned integers. It checks integer widths and keeps all 32 bits of unsigned values in the class loader's integer storage. Runtime overrides take priority. Other config categories, per-object sections, compound INI values and options read separately from ServerSettings stay outside this lookup. Individual gameplay functions apply their own limits. A table entry alone earns no proof.

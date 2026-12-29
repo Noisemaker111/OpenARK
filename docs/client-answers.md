@@ -45,6 +45,11 @@ passed as arguments, and C integer and floating-point promotions. A dynamic form
 missing terminator leaves the call open. Resolving a signature still requires reading the called code and its
 runtime library calls before the reader can emit Blood.
 
+When multiple functions share one body, the reader compares their physical argument slots with the same
+declaration rules as the native questions. A receiver and an output pointer can occupy the same slot. It keeps
+their storage identity. An extra register can be shown as unused only if every path replaces it or returns before
+reading it. A body that only returns the second register identifies that input directly.
+
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
 
@@ -62,6 +67,11 @@ What a function reads beyond its own fields comes in as arguments:
 - The name table and collision profile startup flags come from the same initialized engine as the questions.
   These single bytes have no declaration in the PDB. The reader leaves neighboring bytes alone.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
+- What it writes into a thing some pointer leads to goes into that same `Vec` or `Map`, which is then handed in `mut`.
+
+A function that only starts one of the game's script events is read through `ProcessEvent`: the words the event is handed are laid
+out as ARK lays them out, and what the event hands back is a new unknown each time. A native event runs the function behind it.
+What a function can only tell at start-up (a static it sets the first time) is found by running the code that sets it.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
 (a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
@@ -86,6 +96,11 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 (cd blood-ark-client && blood build --dev -o /var/tmp/native/client)
 /var/tmp/native/client stock-answers /var/tmp/native/answers /var/tmp/native/diffs
 ```
+
+Use `--batch path/to/sheet.tsv` to re-ask the same set of functions in one fresh emulator. Only the headers
+choose the functions. The asker derives every input again and reports names outside the selected list.
+Keep the output separate until the complete sheet has been checked. The order matters for object indices
+and delegate counters, which are inputs to each question.
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
@@ -150,8 +165,11 @@ the stack slot discards that evidence. Folded names with the same argument layou
 For signatures with only addresses in their x64 input slots, the trace compares storage identities.
 A hidden result pointer can occupy the same slot as a constructor's receiver. Every alias must
 have a known signature. Calls with event parameters or frame results still require their exact types.
-When only some aliases have a trailing argument, the executed path must overwrite its register or
-return without reading it. An uncertain stack argument always stops the question.
+When only some aliases have a trailing pointer, a full-width read in the first block establishes
+a live address slot. Otherwise the path must discard its register before reading it. An uncertain
+stack argument always stops the question. The caller can pass a small class indirectly when it
+takes the address of its stack copy. A scalar slot still holding an address can only be omitted
+when the executed path proves it unused.
 A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
@@ -160,7 +178,15 @@ A shared body that only returns, clears the result or loads an immediate has no 
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
 counts of its aliases. A leaf copying only the second register into the result records a skipped
 first slot followed by the pointer identity or the 32 bits read. A callback parameter retains its
-return and argument types from CodeView.
+return and argument types from CodeView. A member callback also carries the declaring class and
+the PDB representation for single or multiple inheritance. Virtual dispatch thunks sharing one
+name have a stable one-based selector within that name.
+
+The existing object registry supplies the object array itself. Calling its constructor again would
+clear the global chunk that every weak reference uses. A temporary allocation freed before the call
+returns stays in the trace through its free. Its discarded contents are private. The asker rejects
+a second free, a subsequent write or a return pointing into released storage. A write to a uniquely
+named scalar global records its value before and after the call using the PDB type and width.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
@@ -186,6 +212,21 @@ If a scalar argument register still holds a pointer into the heap, the asker fol
 through the callee. A full overwrite or return before any read proves the slot unused on this path.
 Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
 unverified stack slot stops the sample instead of recording an address.
+
+Some variadic helpers have no usable signature. If the entire executed body only saves x64
+argument registers to their own home slots and returns, the trace keeps the call with no live
+arguments. A load, branch, other store or result calculation still needs a signature.
+
+An unnamed read-only reference appears as `@constantN;`. Its number is the one-based position
+in the sorted set of distinct read-only addresses referenced relative to the instruction pointer
+by procedures in this build. The private index comes from the unmodified image. Only initialized,
+non-executable, read-only section bytes qualify as sources for a memory copy. Neither the index
+nor the bytes are part of the answer.
+
+An allocation that survives the call can appear in its trace even if the function returns void.
+When the virtual table and allocation size identify a complete layout, the answer includes the
+new object's table and named fields. Every store must be accounted for, and all matching layouts
+must describe the same fields and values. An unresolved write still stops the question.
 
 For strings, names and arrays the asker also tries a short package name, its path and an object path.
 Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
@@ -242,10 +283,15 @@ a name. A reference such as `@part2;` always points to the same component in tha
 The frame supplies its class and the fields ARK used. The Blood interpreter binds the class
 before resolving pointers, then compares the component's writes alongside the actor's.
 Numbers are local to the actor and its construction order. A class default gets no placed parts.
+Building all components gets the same instruction block budget as constructing the initial level.
+The measured call keeps its own smaller limit. If construction fails, the emulator rolls back its
+writes, including any static initialization guard set before the value was ready.
 
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
-a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+a constructed viewport client points to that same world. The client also runs the text localization
+manager's getter and checks that it installed its result in the same zero-initialized slot it read.
+The server has no viewport. The comparer tracks
 the fields on each object separately. The world alone supplies no renderer, graphics card or operating-system replies.
 
 The offline world has only the game thread. There is no separate rendering or RHI thread.
@@ -292,8 +338,7 @@ reference arguments, then calls in execution order. For a large structure passed
 contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
 function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
-takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
-remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
+takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. Both remain in the raw trace and the strict tally. Pointer values name objects and offsets. Fields come from the PDB, and
 the constructor or the program's identity constant supplies initial values where available. If a native object
 cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
 ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced
@@ -304,6 +349,26 @@ match on those questions. A missing row is never a match. Keep raw symbols, game
 numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
 `sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
 with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
+
+## Comparing visible effects
+
+The local check and the independent blanked check use the same Blood package in `blood-ark-client/compare`.
+The independent check gives the client only questions, then sends unequal native frames to the judge in its own
+checkout. The client still writes its full trace. The local summary reports both strict matches and matches by
+effect across completely answered functions. A changed rule can move that second number without adding code.
+
+Returns and writes are exact. Visible calls keep their order, arguments and pointer aliases. A stack temporary
+can move, but two references to one temporary must still refer to one. Script dispatch, imports, unknown calls,
+calls with anonymous objects or null pointers, and helpers that might write to the caller stay visible.
+Compiler stack checks and calls proven to use only private scratch space may disappear. The anonymous marker
+from inlining a shared body can consume only a proven private folded call.
+
+Run `stock-answers/native_effects.py` with the native asker's Python environment to regenerate
+`client-answers/private-calls.tsv`. It walks every path through every body behind each observed label,
+including overloads, linker aliases and direct callees. It rejects uncertain instructions, unresolved branches,
+indirect calls and stores outside the helper's own stack space. No proof transfers from the client to a sky DLL.
+The file contains only labels from the published answers. `stock-answers/test_native_effects.py` checks the proof
+rules and deliberately corrupts returns, writes, event calls, arguments and imports across the answer sheets.
 
 ## Native inputs from the global shader cache
 

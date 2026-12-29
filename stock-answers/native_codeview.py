@@ -104,6 +104,17 @@ def decode(data, slots=False, types=False):
         if leaf == 0x1002:  # LF_POINTER
             base, attributes = unpack_from("<II", data, at+4)
             mode = (attributes >> 5) & 7
+            if mode == 3 and attributes & 31 == 12 and record(base)[1] == 0x1009:
+                # LF_POINTER with a member-function representation. The
+                # single-inheritance form is a code address. The multiple-
+                # inheritance form adds a this adjustment and travels by
+                # reference under the Windows x64 ABI.
+                cls, rep = unpack_from("<IH", data, at+12)
+                width = (attributes >> 13) & 63
+                member, result, params, owner, _ = procedure(base)
+                if not member or owner != spelling(cls) or (width, rep) not in ((8, 5), (16, 6)):
+                    raise Unanswered("unsupported member-function pointer layout")
+                return result + " (" + owner + "::*)(" + ",".join(params) + ")" + (" *" if width == 8 else " &")
             if mode not in (0, 1, 4) or attributes & 31 != 12:
                 raise Unanswered("non-x64 pointer or pointer to member")
             if base >= low and record(base)[1] == 0x1008:  # pointer to LF_PROCEDURE

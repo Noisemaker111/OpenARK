@@ -164,6 +164,9 @@ class Layouts:
     def __init__(self):
         self.text, self.places = cached("types", read_types)
         self.types = {}
+        # A failed aggregate lookup for "enum X" must not shadow the
+        # enumerators of X. Both lookups occur while tracing a single RPC.
+        self.enums = {}
 
     def _read(self, name):
         return [type_from(self.text[at:end]) for at, end in self.places.get(name, ())]
@@ -177,10 +180,9 @@ class Layouts:
         return self.types[name]
 
     def enum(self, name):
-        key = "enum " + name
-        if key not in self.types:
-            self.types[key] = next((t[4] for t in self._read(name) if t[0] == "enum"), {})
-        return self.types[key]
+        if name not in self.enums:
+            self.enums[name] = next((t[4] for t in self._read(name) if t[0] == "enum"), {})
+        return self.enums[name]
 
     def known(self, name):
         try:
@@ -225,11 +227,13 @@ class Ark:
         size = struct.unpack_from("<I", raw, opt + 56)[0]
         assert struct.unpack_from("<Q", raw, opt + 24)[0] == BASE
         self.sections = []
+        self.section_flags = {}
         for i in range(count):
             at = table + 40 * i
             name = raw[at:at + 8].rstrip(b"\0").decode()
             vsize, rva, rsize, off = struct.unpack_from("<4I", raw, at + 8)
             self.sections.append((name, rva, vsize, rsize, off))
+            self.section_flags[rva] = struct.unpack_from("<I", raw, at + 36)[0]
         image = bytearray((size + 0xFFF) & ~0xFFF)
         for _, rva, _, rsize, off in self.sections:
             image[rva:rva + rsize] = raw[off:off + rsize]
@@ -928,6 +932,11 @@ class Ark:
             except UnmadeDefault as e:
                 self._start_over(*start)
                 (e.maker or self.make_default)(e.cls)
+            except Exception:
+                # A failed constructor can leave a static guard set before the
+                # guarded value exists. No later question may see that attempt.
+                self._start_over(*start)
+                raise
             else:
                 if observe is None:
                     return result

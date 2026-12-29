@@ -124,3 +124,9 @@ blood run stock-answers -- tree-inputs /var/tmp/tree-inputs.tsv /var/tmp/tree-fr
 ```
 
 The questioner constructs each controller and its tree component. It checks child slots with ARK’s GetChildIndex and instance ownership with FindInstanceContainingNode. The server compares its loaded parents, child slots, service and decorator order and nested frames against that walk. Recursive references are reported at the first repeated ancestor. This checks structure only and gives no execution credit.
+
+## Native call evidence
+
+Regenerate `ark-server-list/call-parts.tsv` with `/var/tmp/stock-answers/venv/bin/python stock-answers/call_parts.py` after rebuilding the server list or changing the native questioner's selection of call bodies. This uses the server symbols and the same function selection as the questions. Each open call names its implementation, any separate validation function and, for an outgoing call, the sender when it has a separate symbol.
+
+The match requires a complete native effect for every named part, including the ordered calls and writes. A body with no question, a difference, a missing answer or incomplete branch coverage keeps the call open. A gameplay comparison for one output of the same method cannot take the place of a full native effect. Without a row in the table the call remains unproven.

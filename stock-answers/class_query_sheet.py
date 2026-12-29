@@ -1,7 +1,9 @@
 """Ask scalar class methods about every listed package, without reading product verdicts."""
 from collections import Counter, defaultdict
+from itertools import combinations, product
 from pathlib import Path
 import re
+import struct
 
 import cooked
 import engine_calls
@@ -10,7 +12,7 @@ from native_questions import Ask, FAULTS
 from native_registry import Functions
 from registry import text_functions
 from server_queries import queries
-from setting_questions import ask_one, compatible, subjects
+from setting_questions import ask_one, compatible, subjects, targets
 from setting_readers import touched
 
 
@@ -47,16 +49,112 @@ def scalar(effect):
     raise image.Unanswered("non-scalar effect")
 
 
+def arguments(fn, props):
+    """Keep native scalar argument bits constant through all three states."""
+    choices = []
+    for t in fn.m.sig.params:
+        if t == "bool":
+            choices.append([(0, "F"), (1, "T")])
+        elif t == "float":
+            values = {-1.0, 0.0, 1.0}
+            for leaf in fn.touched.get("this", ()):
+                prop = props.get((leaf.paths[0].lstrip("."), 0))
+                if prop and prop["type"] == "FloatProperty":
+                    x = prop["value"]
+                    values.update((x-1, x, x+1))
+            bits = sorted({struct.unpack("<I", struct.pack("<f", v))[0] for v in values})
+            choices.append([(b, f"f{b:08x}") for b in bits])
+        elif t == "int":
+            choices.append([(0, "i0"), (1, "i1")])
+        elif t.endswith("*"):
+            choices.append([(0, "@;")])
+        else:
+            raise image.Unanswered("unsupported argument: " + t)
+    for trial in product(*choices):
+        yield [x for x, _ in trial], [text for _, text in trial]
+
+
+def contexts(fn, field):
+    """Open dependent branches with one input, then pairs. Never change the subject here."""
+    yield (), []
+    choices = []
+    for leaf in sorted(fn.touched["this"], key=lambda item: item.at):
+        name = leaf.paths[0].removeprefix(".")
+        if name == field or name.endswith("#num"):
+            continue
+        if leaf.kind.startswith("u"):
+            layouts = fn.made.reader.a.layouts
+            decl = layouts.field(fn.m.kind, name)[-1]
+            tag = re.search(r"\b(E[\w:]+)\b", decl)
+            labels = layouts.enum(tag[1]) if tag else {}
+            values = sorted({v for k, v in labels.items() if not k.endswith("MAX")} or {0, 1})
+            choices.append([((name, v), f"{name}=i{v}") for v in values])
+        else:
+            values = {"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]
+            choices.append([((name, v), name + "=" + token) for v, token in enumerate(values)])
+    for count in (1, 2):
+        for fields in combinations(choices, count):
+            for trial in product(*fields):
+                state, text = zip(*trial)
+                yield state, list(text)
+
+
+def change(content, pairs, a, fn, key, prop):
+    """Clear populated arrays. For an empty array, use the same field of another real class."""
+    if not prop["type"].startswith("Array<") or prop["value"]:
+        return str(int(not prop["value"])), None
+    owner, _, field = key.partition("::")
+    for path in sorted(pairs[key]):
+        other = content.defaults(path).get((field, 0))
+        if not other or not other["value"] or other["type"] != prop["type"]:
+            continue
+        kind = compatible(a, content.native(path), fn.m.kind)
+        if kind and a.layouts.field(kind, field) == a.layouts.field(owner, field):
+            return path, other["value"]
+    raise image.Unanswered("no populated class array to compare")
+
+
+def trials(ask, objects, fn, kind, props, key, values, alternate, target):
+    for state, extra in contexts(fn, target[1:]):
+        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True,
+                            alternate=alternate, selected=target))
+        if len(rows) != 1 or rows[0][0] != target:
+            raise image.Unanswered("wrong receiver field")
+        _, samples, why = rows[0]
+        if samples is None:
+            raise image.Unanswered(why)
+        results = [scalar(effect) for _, effect in samples]
+        yield extra, results, why != "unread"
+        if results[1] != results[2]:
+            return
+
+
+class ClassAsk(Ask):
+    """The class comparison supplies the cooked array on both sides. Only its length
+    can be consumed by these methods. Refuse any access beyond that verified input.
+    """
+
+    def container_value(self, address, kind):
+        if kind.startswith("TArray<"):
+            if any(at < address + 16 and at + size > address for at, size in (self.a.journal or ())):
+                raise image.Unanswered("write to the array header")
+            for at, size in self.reads:
+                if at < address + 16 and at + size > address and not (address + 8 <= at and at + size <= address + 12):
+                    raise image.Unanswered("read outside the array count")
+            # Without a payload description, Ask rejects indirect reads and writes.
+            return str(self.a.u32(address + 8))
+        return super().container_value(address, kind)
+
+
 def record():
     pairs = packages()
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in sorted(queries(program, pairs)):
-        made.add(name)
+    methods = [made.add(name) for name in sorted(queries(program, pairs, expanded=True, registered=True))]
     if made.why or not made.functions:
         raise ValueError("could not reproduce the translated methods")
-    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in made.functions}
+    wanted = {fn.m.name: sorted(touched(fn, a.layouts, pairs)) for fn in methods}
     content = cooked.Cooked()
     content.read(sorted({p for keys in wanted.values() for key in keys for p in pairs[key]}))
     for package in content.packages:
@@ -67,12 +165,12 @@ def record():
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")
-    ask = Ask(Program(a))
+    ask = ClassAsk(Program(a))
     objects, lines, counts = {}, [], Counter()
-    for fn in made.functions:
+    for fn in methods:
         name = fn.m.name
         label = "class." + name
-        lines.append(f"# {label}\tpart native field type change\tdefault cooked changed")
+        lines.append(f"# {label}\tpart native field type change arguments...\tdefault cooked changed")
         ask.ask(name)
         for key in wanted[name]:
             field = key.partition("::")[2]
@@ -83,22 +181,29 @@ def record():
                         continue
                     found = True
                     try:
-                        for member, samples, why in ask_one(ask, objects, fn, kind, props, key):
-                            if samples is None:
-                                raise image.Unanswered(why)
-                            if member != "." + field:
-                                raise image.Unanswered("not a direct class setting")
-                            prop = props[field, 0]
-                            args = [part or "-", cls, field, prop["type"], str(int(not prop["value"]))]
-                            if any(len(v.split()) != 1 or v.strip() != v for v in args):
-                                raise image.Unanswered("not a single name")
-                            results = [scalar(effect) for _, effect in samples]
-                            lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
-                            counts["asked"] += 1
-                            if results[1] != results[2]:
-                                lines.append(f"& {label}\t{path}\t{field}")
-                                counts["changed"] += 1
-                                dependencies.discard(path)
+                        prop = props[field, 0]
+                        change_token, alternate = change(content, pairs, a, fn, key, prop)
+                        for target, (_, _, _, leaf, value) in sorted(targets(fn, kind, key, props, a.layouts, a).items()):
+                            member = target[1:].removesuffix("#num")
+                            typed = prop["type"]
+                            if member != field:
+                                typed = {"bool": "BoolProperty", "f32": "FloatProperty", "i32": "IntProperty"}[leaf.kind]
+                            changed = change_token if target.endswith("#num") else str(int(not value))
+                            read = False
+                            for values, given in arguments(fn, props):
+                                for extra, results, observed in trials(ask, objects, fn, kind, props, key, values, alternate, target):
+                                    read |= observed
+                                    args = [part or "-", cls, member, typed, changed, *given, *extra]
+                                    if any(len(v.split()) != 1 or v.strip() != v for v in args):
+                                        raise image.Unanswered("not a single name")
+                                    lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
+                                    counts["asked"] += 1
+                                    if results[1] != results[2]:
+                                        lines.append(f"& {label}\t{path}\t{field}")
+                                        counts["changed"] += 1
+                                        dependencies.discard(path)
+                            if not read:
+                                raise image.Unanswered("no tested branch read the setting")
                     except FAULTS as e:
                         lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                         counts["open"] += 1

@@ -1,0 +1,12 @@
+/// Run the same class filter as the server does before sending a creature update.
+namespace blood_ark_server
+
+pub fn stock_creature_omissions(package: str, layout: RepLayout) -> Option<Vec<u64>> needs { std.sys.Host } {
+    let roots = ArkMapRoots.empty()
+    roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
+    if native_class_of(roots, package) != "PrimalDinoCharacter" { return .None }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    if chain.is_empty() { return .None }
+    .Some(unsent_fields(chain, layout))
+}

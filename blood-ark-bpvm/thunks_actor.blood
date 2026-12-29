@@ -519,11 +519,31 @@ pub fn call_actor_thunk(
         "getvelocity" | "getcomponentvelocity" => {
             .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
         }
+        // @derived ShooterGame.pdb AActor::EnableInput, AActor::DisableInput
+        "enableinput" | "disableinput" => {
+            if !host.is_server && target is .Some(actor) {
+                let pc = arg_at(args, 0).as_object()
+                if pc is .Some(_) || lower_name == "disableinput" {
+                    host.enabled_input = host.enabled_input.filter { row => row.1 != actor || pc is .Some(id) && id != row.0 }
+                }
+                if lower_name == "enableinput" && pc is .Some(controller) { host.enabled_input.push((controller, actor)) }
+            }
+            .None
+        }
         "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
-        | "enableinput" | "disableinput" | "reregistercomponent"
+        | "reregistercomponent"
         | "setrelativetransform" | "setattenuationradius"
-        | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
+        | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
         | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::SetCollisionProfileName BodyInstance
+        "setcollisionprofilename" => {
+            if target is .Some(id) {
+                let body = host.held(id, "BodyInstance")
+                if body is .None { body = .Struct { type_name: "BodyInstance", fields: [] } }
+                host.keep(id, "BodyInstance", body.with_struct_field("CollisionProfileName", .Name(arg_at(args, 0).as_str_value())))
+            }
+            .None
+        }
         "setworldtransform" | "k2_setworldtransform" => {
             let tf = arg_at(args, 0).as_transform()
             if target is .Some(id) { host.set_actor_transform(id, tf) }
@@ -969,14 +989,14 @@ pub fn call_actor_thunk(
 }
 
 /// The material a part shows at one of its places: its own, or nothing. What its mesh would show there is not known here.
-/// @derived ShooterGameServer.exe UMeshComponent::GetMaterial, UMeshComponent::SetMaterial
+/// @derived ShooterGameServer.exe UMeshComponent::GetMaterial, UMeshComponent::SetMaterial, UPrimitiveComponent::GetMaterial
 fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Option<ObjectId> {
-    if at < 0i32 { return .None }
+    if at < 0i32 || !host.is_a(part, "MeshComponent") { return .None }
     match host.held(part, "Materials") { .Array(all) => if at.to_u64() < all.len() { all[at.to_u64()].as_object() } else { .None }, _ => .None }
 }
 
 fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, material: Option<ObjectId>) {
-    if at < 0i32 || at > 255i32 { return }
+    if at < 0i32 || at > 255i32 || !host.is_a(part, "MeshComponent") { return }
     let all = match host.held(part, "Materials") { .Array(v) => v.clone(), _ => Vec.new<Value>() }
     while all.len() <= at.to_u64() { all.push(.Object(.None)) }
     all[at.to_u64()] = .Object(material)

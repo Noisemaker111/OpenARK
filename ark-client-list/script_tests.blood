@@ -17,10 +17,10 @@ test "only client dispatch and its qualified calls count, and the client verdict
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
     read_line("/// @derived AActor::Begin", "file", mut ours)
     read_line("let example = \"@runs UWidget::Begin\"", "file", mut ours)
-    assert(client_starts(client, ours.runs, targets, Set.new()).is_empty())
+    assert(client_starts(client, ours.runs, targets, Set.new(), "", "", "", "").is_empty())
     read_line("/// @runs AActor::Begin except AExcluded", "file", mut ours)
     read_line("// @runs /Game/B::Bound", "file", mut ours)
-    let starts = client_starts(client, ours.runs, targets, Set.new())
+    let starts = client_starts(client, ours.runs, targets, Set.new(), "", "", "", "")
     assert(starts.len() == 4u64 && starts.contains("/Game/B::Bound"))
     let exact = client_exact("/Game/A\tBegin\texact\n/Game/A\tHelper\texact\n/Game/B\tHelper\texact\n/Game/B\tBegin\texact\n", "/Game/B\tHelper\tdiffers\n/Game/B\tNext\texact\n")
     assert(script_mark("/Game/A::Begin", starts, exact) == "exact")
@@ -75,7 +75,7 @@ test "generated event dispatch stays within its class and exact binding kind" {
     assert(generated_event("BndEvt__Play_K2Node_ComponentBoundEvent_92_OnButtonClickedEvent__DelegateSignature") == "BndEvt__*_OnButtonClickedEvent__DelegateSignature")
     assert(generated_event("BndEvt__Play_K2Node_ActorBoundEvent_92_OnButtonClickedEvent__DelegateSignature").is_empty())
     assert(generated_event("OnRep_State").is_empty() && generated_event("State").is_empty())
-    assert(generated_event("InpAxisEvt_Forward_K2Node_InputAxisEvent_91") == "InpAxisEvt_*")
+    assert(generated_event("InpAxisEvt_Forward_K2Node_InputAxisEvent_91").is_empty())
 }
 
 test "only verified replicated fields start their class's event and its typed callees" {
@@ -90,8 +90,105 @@ test "only verified replicated fields start their class's event and its typed ca
     let bindings = rep_bindings("/Game/A\tState\tChanged\n/Game/B\t\tChanged\n/Game/C\tState\tChanged\n/Game/D\tState\tChanged\n")
     let runs: Set<str> = Set.new()
     ark_server_list.note_runs("/// @runs AActor::OnRep_*", mut runs)
-    assert(client_starts(client, runs, targets, bindings).is_empty())
+    assert(client_starts(client, runs, targets, bindings, "", "", "", "").is_empty())
     ark_server_list.note_runs("/// @runs AActor::RepNotifyFunc except ALevelScriptActor", mut runs)
-    let reached = client_starts(client, runs, targets, bindings)
+    let reached = client_starts(client, runs, targets, bindings, "", "", "", "")
     assert(reached.len() == 2u64 && reached.contains("/Game/A::Changed") && reached.contains("/Game/A::Show"))
+}
+
+test "animation needs a constructed actor, its mesh and the actual method owner" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::AnimNotify_Foot", "APrimalCharacter", true),
+        client_entry("/Game/Dino::AnimNotify_Tail", "APrimalCharacter", true),
+        client_entry("/Game/Base::BlueprintUpdateAnimation", "UAnimInstance", true),
+        client_entry("/Game/Other::BlueprintUpdateAnimation", "UAnimInstance", true),
+        client_entry("/Game/Map::Begin", "ALevelScriptActor", true),
+    ] }
+    client.bases.insert("APrimalCharacter", "AActor")
+    client.bases.insert("ALevelScriptActor", "AActor")
+    let links = "/Game/Dino\tCharacterMesh0\t/Game/Child\t/Game/Base::BlueprintUpdateAnimation\n/Game/Dino\tCharacterMesh0\t/Game/Child\t/Game/Dino::AnimNotify_Foot\n/Game/Dino\tTail\t/Game/Child\t/Game/Dino::AnimNotify_Tail\n/Game/Map\tMesh\t/Game/Other\t/Game/Other::BlueprintUpdateAnimation\n"
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs APrimalCharacter::AnimBlueprintGeneratedClass UAnimInstance::AnimBlueprintGeneratedClass", mut runs)
+    assert(client_starts(client, runs, "", Set.new(), links, "", "", "").is_empty())
+    ark_server_list.note_runs("/// @runs AActor::UserConstructionScript except ALevelScriptActor", mut runs)
+    let starts = client_starts(client, runs, "", Set.new(), links, "", "", "")
+    assert(starts.len() == 2u64 && starts.contains("/Game/Base::BlueprintUpdateAnimation") && starts.contains("/Game/Dino::AnimNotify_Foot"))
+}
+
+test "input requires the actual pawn, action and default key" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/A::Pressed", "ADino", true), client_entry("/Game/B::Pressed", "ADino", true),
+        client_entry("/Game/B::InpActEvt_Jump", "ADino", true), client_entry("/Game/C::Pressed", "AActor", true),
+    ] }
+    client.bases.insert("ADino", "APawn")
+    client.bases.insert("APawn", "AActor")
+    let keys = "/Game/A\tJump\tIE_Pressed\tSpaceBar\tPressed\n/Game/B\tJump\tIE_Pressed\t\tPressed\n/Game/C\tJump\tIE_Pressed\tSpaceBar\tPressed\n"
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs APawn::InputDelegateBinding APawn::InpActEvt_*", mut runs)
+    let starts = client_starts(client, runs, "", Set.new(), "", keys, "", "")
+    assert(starts.len() == 1u64 && starts.contains("/Game/A::Pressed"))
+}
+
+test "a widget constructor must belong to a mounted screen and have a live dispatch" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/A::Construct", "UPanel", true), client_entry("/Game/B::Construct", "UPanel", true),
+        client_entry("/Game/C::Construct", "AActor", true),
+    ] }
+    client.bases.insert("UPanel", "UUserWidget")
+    let screens = "hud\tbar\t/Game/Child\t/Game/A::Construct\ninventory\tlist\t/Game/C\t/Game/C::Construct\n"
+    let runs: Set<str> = Set.new()
+    assert(client_starts(client, runs, "", Set.new(), "", "", screens, "").is_empty())
+    ark_server_list.note_runs("/// @runs UUserWidget::WidgetTree", mut runs)
+    let starts = client_starts(client, runs, "", Set.new(), "", "", screens, "")
+    assert(starts.len() == 1u64 && starts.contains("/Game/A::Construct"))
+}
+
+
+test "a graph handler needs its own node, attached class, defining package and both client dispatches" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::ReceiveBeginPlay", "AActor", true),
+        client_entry("/Game/Base::EvaluateGraphExposedInputs_X", "UAnimInstance", true),
+        client_entry("/Game/Other::EvaluateGraphExposedInputs_X", "UAnimInstance", true),
+        client_entry("/Game/Base::EvaluateGraphExposedInputs_Y", "UAnimInstance", true),
+    ] }
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs AActor::UserConstructionScript UAnimInstance::AnimBlueprintGeneratedClass", mut runs)
+    let meshes = "/Game/Dino\tMesh\t/Game/Child\t/Game/Base::BlueprintUpdateAnimation"
+    let handlers = "/Game/Child\tAnimGraphNode_X\t/Game/Base::EvaluateGraphExposedInputs_X\n/Game/Absent\tAnimGraphNode_X\t/Game/Other::EvaluateGraphExposedInputs_X\n/Game/Child\t\t/Game/Base::EvaluateGraphExposedInputs_Y"
+    assert(client_starts(client, runs, "", Set.new(), meshes, "", "", handlers).is_empty())
+    ark_server_list.note_runs("/// @runs UAnimInstance::EvaluateGraphExposedInputs", mut runs)
+    let reached = client_starts(client, runs, "", Set.new(), meshes, "", "", handlers)
+    assert(reached.len() == 1u64 && reached.contains("/Game/Base::EvaluateGraphExposedInputs_X"))
+    let _ = runs.remove("UAnimInstance::AnimBlueprintGeneratedClass")
+    assert(client_starts(client, runs, "", Set.new(), meshes, "", "", handlers).is_empty())
+}
+
+test "actor starts require a reachable receiver, enabled flag, defining handler and live dispatch" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Base::BuffTickClient", "APrimalBuff", true),
+        client_entry("/Game/Unrelated::BuffTickClient", "UWidget", true),
+        client_entry("/Game/Child::BPSetupForInstigator", "APrimalBuff_Grappled", true),
+        client_entry("/Game/Child::BPPreSetupForInstigator", "APrimalBuff_Grappled", false),
+        client_entry("/Game/Child::BPDeactivated", "APrimalBuff_Grappled", true),
+        client_entry("/Game/Absent::BuffTickClient", "APrimalBuff", true),
+        client_entry("/Game/Dino::BPTimerNonDedicated", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPTimerServer", "APrimalDinoCharacter", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalBuff_Grappled", "APrimalBuff")
+    let rows = "/Game/Child\tbUseBuffTickClient\t/Game/Base::BuffTickClient\n/Game/Child\tbUseBuffTickClient\t/Game/Unrelated::BuffTickClient\n/Game/Child\tbUseBPSetupForInstigator\t/Game/Child::BPSetupForInstigator\n/Game/Child\tbUseBPSetupForInstigator\t/Game/Child::BPPreSetupForInstigator\n/Game/Child\tbUseBuffTickClient\t/Game/Child::BPDeactivated\n/Game/Missing\tbUseBuffTickClient\t/Game/Absent::BuffTickClient\n/Game/Dino\tbUseBPTimerNonDedicated\t/Game/Dino::BPTimerNonDedicated\n/Game/Dino\tbUseBPTimerNonDedicated\t/Game/Dino::BPTimerServer\n"
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("AActor::UserConstructionScript")
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalBuff::NextBuffTickTimeClient")
+    let _ = runs.insert("APrimalBuff::bUseBPSetupForInstigator")
+    let _ = runs.insert("APrimalBuff::bUseBPDeactivated")
+    let _ = runs.insert("APrimalCharacter::NextBPTimerNonDedicated")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+    let _ = runs.insert("AActor::ReceiveTick")
+    let roots = actor_starts(client, runs, rows)
+    assert(roots.len() == 3u64 && roots.contains("/Game/Base::BuffTickClient"))
+    assert(roots.contains("/Game/Child::BPSetupForInstigator") && roots.contains("/Game/Dino::BPTimerNonDedicated"))
+    let _ = runs.insert("not APrimalDinoCharacter::ReceiveTick")
+    assert(actor_starts(client, runs, rows).len() == 2u64)
 }

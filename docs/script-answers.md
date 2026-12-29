@@ -9,7 +9,12 @@ same object in the same state with the same inputs and the same dice. Nobody nam
 Put `/// @runs Class::Event` on the shipped client code that dispatches the event. This covers event
 implementations in derived classes. Use `except Class` for an excluded branch or `/Game/Package::Function`
 for a dispatch specific to one package. A class hook for generated events can name the particular
-kind it dispatches, such as `AActor::AnimNotify_*` or `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+kind it dispatches, such as `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+A mesh dispatch uses `AnimBlueprintGeneratedClass` on the receiving class. Only the fields read from a cooked
+mesh can supply the animation class, and the method belongs to its implementing package after inheritance.
+A graph input handler also needs the client's `EvaluateGraphExposedInputs` dispatch and a row in
+`ark-client-list/script-graph-inputs.tsv` linking that attached graph, its reachable node property and
+the implementing package and method. A handler on a graph with no attached mesh stays open.
 There is no general wildcard. The client scans its own sources. Server hooks, test code,
 interpreter comparisons and gameplay logs cannot start a chain for it.
 
@@ -80,9 +85,14 @@ its own and its parents' are all exact, and asks for ground and wheels only wher
 
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter, in twenty parts beside each other,
-and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks a script exact by them: by its own package and
-name, and only when it is also present (something of ours starts it and it lacks no native function).
+`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter,
+and keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for server scripts and moving bodies, and
+`client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
+caches ARK's half of every script in sixteen shelves keyed by the hashes of the script's class chain, server binary,
+and Workshop mod versions, so ARK's own interpreter is asked again only for scripts that are new, changed, or not yet
+`exact` when the asker changed. Our interpreter runs over the scripts a change since the last run can reach, and over
+all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
+and only when present (something of ours starts it and it lacks no native function).
 
 A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
 
@@ -95,9 +105,39 @@ initialization, applies decoded actor fields, then begins play. An actor coming 
 object. A closed channel that ends the actor sends destruction and end play. The frame drives enabled ticks,
 timers and latent continuations with the client flags.
 
+The world clock advances once before the actors tick. Characters with an enabled non-dedicated timer
+set the next deadline before calling their script. A buff passes the elapsed time to its client script
+and then schedules its next tick, using the remote interval when another player controls the wearer.
+The wearer receives the buff before its setup event. A client deactivation message removes it.
+Replicated riders trigger the creature and its active buffs after all fields in the bunch are written.
+If a rider or wearer arrives later, the latest unresolved reference waits for that actor's own channel.
+Both timers wait until the deadline has passed and work on classes with no ordinary tick script.
+`blood run blood-ark-client -- script-actor-events <packages> <Content>...` reads the enable flags and prints
+each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
+no evidence from the class defaults.
+
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
+
+### Evidence for enabled actor events
+
+The client list joins `script-actor-events.tsv` to the shipped dispatch by package, native ancestry,
+enable flag and implementing event. Each timer also needs the frame hook. An inherited handler counts
+once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
+supplies no start. Calls from a started handler follow the same typed graph as other scripts.
+
+## HUD and inventory script objects
+
+The connection opens the player HUD and inventory script objects only when the window mounts those
+screens. It follows each nested widget's imported class and matches its scope in the live document.
+Each instance gets the local controller, its own named controls and references to its children.
+Children construct before their parents. A click reaches the named component's bound handler on
+release inside the same button. Closing a screen releases its instances and their timers.
+
+`blood run blood-ark-client -- script-widgets <Content>...` lists the scopes and implementing
+constructors for the HUD, inventory and mounted panels. It reads cooked packages without opening
+a window. It does not claim that all other menus open or that every visual property has been applied.
 
 ## Replicated properties
 
@@ -108,3 +148,43 @@ where it cannot establish a property's width. The local world's `gaps` command n
 
 `blood run blood-ark-client -- script-fields <packages> <Content>...` prints the package, property
 and callback from the same decoder. Give it one mounted package per line. It executes no script.
+
+## Client animation events
+
+When a replicated actor opens, its skeletal meshes read the animation class and rate from the nearest
+component definition in the cooked parent chain. Each mesh gets its own animation instance. Initialization
+runs once, updates follow the client frame, and closing the actor releases all its instances. The client
+keeps the marks and meshes that the dedicated server skips.
+
+The client reads play, stop and creature attack requests on the actor channel. A montage comes from
+the network object reference or the creature's own attack list. The same interpreter host that handles
+server montages advances the play, applies its weights and sends the marks it passes to the actor,
+animation instance or notify object. Missing animation files appear in the local world's gaps.
+
+`blood run blood-ark-client -- script-meshes <packages> <Content>...` reads the component bindings without
+starting an actor. Each row names the actor package, component, animation package and method with its
+defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
+The animation graph keeps its own state per mesh. After BlueprintUpdateAnimation and before montage
+notifies, a visited node runs the handler in its cooked EvaluateGraphExposedInputs.BoundFunction.
+The handler writes the instance's node property. Its values select children and transitions during that
+same update. A cached pose updates once and the transition search stops on the first usable exit.
+
+`blood run blood-ark-client -- script-graph-inputs ark-client-list/script-meshes.tsv <Content>...`
+follows links from each attached graph's root through the possible states and pose choices. Each row
+names the graph, the node property and the handler's implementing package and method. The script
+update uses the graph links and state machines. The renderer's sequence sampling, visible pose and
+notifies from those sampled sequences are separate.
+
+## Client input
+
+The window passes key changes and axes to the connection's Blueprint host. The controller's input
+stack contains its controlled pawn (including a mount), the controller, and actors that enabled input
+for that controller. A higher component can consume a key. Opening chat, inventory or pause suppresses
+gameplay input until the held controls have been released.
+
+The client reads `DynamicBindingObjects` from the class and its parents, including the press or release,
+callback, consumption and parent override. It reads action and axis mappings from the installed
+`ShooterGame/Config/DefaultInput.ini` and the player's saved input settings. Modified chords,
+gamepad controls and keys that the window cannot distinguish individually remain open.
+`blood run blood-ark-client -- script-inputs <packages> <Content>...` lists the default mappings
+for the supported bindings without starting scripts or reading the player's settings.

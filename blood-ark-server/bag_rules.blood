@@ -24,18 +24,24 @@ struct Incoming {
 /// script may have `sized` it anew.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetMaxInventoryItems (0x0077bec0) MaxInventoryItems, bIgnoreMaxInventoryItems, DefaultInventoryItems
 fn stack_limit(bag: ClassSettings, own: i32, sized: Option<i32>) -> i32 {
-    let most = sized ?? bag.whole("MaxInventoryItems")
-    if most < 0i32 || bag.on("bIgnoreMaxInventoryItems") { 0i32 } else { most + own }
+    let component = UPrimalInventoryComponent {
+        max_inventory_items: sized ?? bag.whole("MaxInventoryItems"),
+        default_inventory_items_count: own,
+        b_ignore_max_inventory_items: bag.on("bIgnoreMaxInventoryItems"),
+        b_add_max_inventory_items_to_default_items: bag.on("bAddMaxInventoryItemsToDefaultItems"),
+        display_default_item_inventory_count: bag.whole("DisplayDefaultItemInventoryCount"),
+    }
+    component.get_max_inventory_items(false)
 }
 
 /// How many items an inventory's class lists as its own.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::OnComponentCreated (0x00796d50): the third and fourth lists count only where there is a second
 fn own_list_len(bag: ClassSettings) -> i32 {
-    let n = bag.list("DefaultInventoryItems").len()
-    if !bag.list("DefaultInventoryItems2").is_empty() {
-        for more in ["DefaultInventoryItems2", "DefaultInventoryItems3", "DefaultInventoryItems4"] { n += bag.list(more).len() }
+    let n = bag.count_items("DefaultInventoryItems")
+    if bag.count_items("DefaultInventoryItems2") > 0i32 {
+        for more in ["DefaultInventoryItems2", "DefaultInventoryItems3", "DefaultInventoryItems4"] { n += bag.count_items(more) }
     }
-    n.to_i32()
+    n
 }
 
 /// How many of `want` units still fit under a weight of `most`, where 0 asks for all; a single thing fits whole or not at all.

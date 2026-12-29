@@ -200,6 +200,8 @@ class Blueprints:
             if a.layouts.known("F" + name) and len(owner) == 1 and (owner == ["Object"] or self.is_class(owner[0]) and name not in a.layouts.of(self.native_class(owner[0]))[1]):
                 # A struct is one, whichever class's header it stands in.
                 return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
+            if len(owner) == 1 and (names := self.registered("UEnum", name)):
+                return self.enum_object(path, names)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
             return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
         if made := getattr(a, "animation", lambda _: 0)(path):
@@ -282,7 +284,7 @@ class Blueprints:
         a.set(at, kind, "Names", struct.pack("<Qii", memory, len(names), len(names)))
         if kind == "UUserDefinedEnum":
             self._shown_names(at, path)
-            a.layouts.types["enum " + path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
+            a.layouts.enums[path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
         return at
 
     def _default_of(self, kind):

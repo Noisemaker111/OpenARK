@@ -1,0 +1,244 @@
+/// Animation scripts run on the instance of each mesh of the network actor.
+namespace blood_ark_client
+
+struct ClientMesh {
+    name: str
+    property: str
+    graph: str
+    class: str
+    rate: f32
+}
+
+/// Read the class of each component from the nearest Blueprint which declares the property.
+/// @derived ShooterGame.pdb USkeletalMeshComponent::InitAnim, AnimBlueprintGeneratedClass
+fn mesh_classes(files: DropContent, package: str) -> Result<Vec<ClientMesh>, str> needs { std.sys.Fs } {
+    let chain = match drop_chain(files, package) { .Ok(v) => v, .Err(e) => return .Err(e.clone()) }
+    let meshes = Vec.new<ClientMesh>()
+    for node in drop_nodes(chain) {
+        let graph = drop_ref_package(drop_ref(drop_prop(node.props, "AnimBlueprintGeneratedClass")))
+        if !mounted_blueprint(graph) { continue }
+        meshes.push(ClientMesh {
+            name: node.name.clone(), property: if node.name == "CharacterMesh0" { "Mesh" } else { node.name.clone() },
+            graph, class: "", rate: drop_num(drop_prop(node.props, "GlobalAnimRateScale"), 1.0f32),
+        })
+    }
+    .Ok(move meshes)
+}
+
+fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
+    if s.meshes.contains(class) { return }
+    let buff = s.host.class_is_child_of(class, "PrimalBuff")
+    if buff { s.prepare_actor_calls(files, package, class) }
+    let ready = Vec.new<ClientMesh>()
+    match mesh_classes(files, package) {
+        .Err(e) => { let _ = s.faults.insert("$package  $e") }
+        .Ok(meshes) => for mesh in meshes {
+            let .Some(kind) = s.load_class(files, mesh.graph) else {
+                let _ = s.faults.insert("$package  cannot load animation class ${mesh.graph}")
+                continue
+            }
+            if !s.graphs.contains(kind) {
+                match AnimGraph.read(files, mesh.graph) {
+                    .Ok(g) => s.graphs.insert(kind.clone(), g.clone())
+                    .Err(e) => { let _ = s.faults.insert(e.clone()) }
+                }
+            }
+            let m = mesh.clone()
+            m.class = kind
+            ready.push(move m)
+        }
+    }
+    if !ready.is_empty() && !buff { s.prepare_actor_calls(files, package, class) }
+    s.meshes.insert(class.clone(), move ready)
+    s.read_animations(files)
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::InitializeAnimation, UAnimInstance::UpdateAnimation, UAnimInstance::TriggerAnimNotifies
+/// @runs UAnimInstance::AnimBlueprintGeneratedClass APrimalCharacter::AnimBlueprintGeneratedClass
+fn ClientScripts.attach_meshes(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, class: str) {
+    let meshes = s.meshes.get_view(class) ?? return
+    let attached = Vec.new<blood_ark_bpvm.ObjectId>()
+    for i in 0..meshes.len() {
+        let m = meshes[i]
+        let mesh = s.host.memory.spawn_object("${who.id}:${m.name}", "SkeletalMeshComponent")
+        s.host.set_owner(mesh, who)
+        s.host.keep(who, m.property, .Object(.Some(mesh)))
+        s.host.keep(mesh, "GlobalAnimRateScale", .Float(m.rate))
+        let anim = s.host.init_mesh_animation(who, mesh, m.class)
+        if s.graphs.get_view(m.class) is .Some(graph) {
+            // Graph update only needs the pose links and baked state machines. The renderer owns
+            // the sequence samples. Each mesh has its own machine state and script fields.
+            let play = PlayingGraph.of(graph)
+            play.begin(graph, AnimBook {})
+            play.step_with(graph, AnimBook {}, 0.0f32, mut s.host, anim.id)
+            s.playing.insert(anim.id, move play)
+        }
+        attached.push(mesh)
+    }
+    if !attached.is_empty() { s.attached.insert(who.id, move attached) }
+}
+
+/// Resolve montages when their owning class loads and referenced sequences when a montage starts.
+/// @derived ShooterGame.pdb UAnimMontage::PostLoad, UAnimSequenceBase::GetAnimNotifies
+fn ClientScripts.read_animations(mut s: ClientScripts, files: DropContent) needs { std.sys.Fs } {
+    while !s.host.memory.unread_montages.is_empty() || !s.host.unread_animations.is_empty() {
+        let due = std.mem.take(mut s.host.memory.unread_montages)
+        for path in std.mem.take(mut s.host.unread_animations) { due.push(path.clone()) }
+        for path in due {
+            let package = drop_object_path(path)
+            if !mounted_blueprint(package) || !s.animations.insert(package.lower()) { continue }
+            let .Ok(raw) = drop_read(files, package) else {
+                let _ = s.faults.insert("$package  missing animation")
+                continue
+            }
+            let homes = s.host.memory.read_asset(raw.view_of(), package) catch {
+                blood_ark_bpvm.LoaderError { detail } => { let _ = s.faults.insert("$package  $detail"); continue }
+            }
+            for home in homes { let _ = s.load_class(files, home) }
+        }
+    }
+}
+
+fn ClientScripts.prepare_actor_calls(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
+    let native = native_class_of(files, package, "", 24u32)
+    if !native.is_empty() { s.actor_calls.insert(class.clone(), actor_call_layout(s.host.memory, native, class)) }
+}
+
+/// Native calls keep their numbers. The bit count also includes the fields added in Blueprint subclasses.
+/// @derived ShooterGame.pdb FClassNetCacheMgr::GetClassNetCache, FObjectReplicator::ReceivedBunch
+fn actor_call_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> WireClass {
+    let c = wire_class(native)
+    let at = class.lower()
+    for _ in 0..64u64 {
+        let def = memory.classes.get_view(at) ?? break
+        c.fields += def.replicated.len().to_u32() + def.net_functions
+        at = (def.super_class.clone() ?? break).lower()
+    }
+    c
+}
+
+/// Read only actor calls with a script dispatch here. Other messages retain their own handlers.
+fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
+    let r = ClientBitReader.new(bits)
+    let field = r.read_int_wrapped(payload, c.fields)?
+    let call = c.numbered(field) ?? return .None
+    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate") { return .None }
+    let count = r.read_int_packed(payload)?.to_u64()
+    if count != r.bits_left() { fail ClientNetError { detail: "wrong length of ${call.name}" } }
+    let words = call.read(mut r, payload, WireItems.none())?
+    if !r.at_end() { fail ClientNetError { detail: "extra words of ${call.name}" } }
+    .Some(WireHeard { call, words })
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
+/// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
+/// @runs APrimalBuff::bUseBPDeactivated
+fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
+                               bits: u64, payload: [u8]) needs { std.sys.Fs } {
+    let class = s.host.memory.get_class_name(id) ?? return
+    let layout = s.actor_calls.get_view(class) ?? return
+    let heard = read_actor_message(layout, bits, payload) catch {
+        ClientNetError { detail } => { let _ = s.faults.insert("$class  $detail"); return }
+    }
+    let .Some(h) = heard else { return }
+    if h.call.name == "NetDeactivate" {
+        if s.host.is_a(id, "PrimalBuff") && s.host.held(id, "Role").as_i32() != 3i32 { s.host.end_buff(id) }
+        return
+    }
+    if h.call.name == "ServerToClientsPlayAttackAnimation" { s.attack_animation(id, h); return }
+    let stop = h.call.name == "ClientStopAnimation"
+    if s.host.held(id, "Role").as_i32() == 3i32 || local && h.word(if stop { "bStopOnOwner" } else { "bPlayOnOwner" }).n == 0u64 { return }
+    let path = cache.full_path(h.word("AnimMontage").n.to_u32())
+    if !mounted_blueprint(drop_object_path(path)) { return }
+    let montage = s.host.memory.asset(path, "AnimMontage")
+    if stop {
+        s.host.stop_anim_ex(id, .Some(montage), false, false, h.word("BlendOutTime").f32())
+        return
+    }
+    s.read_animations(files)
+    let wish = blood_ark_bpvm.PlayWish.plain()
+    wish.rate = h.word("PlayRate").f32()
+    wish.section = h.word("StartSectionName").text.clone()
+    wish.moves_mesh = h.word("bForceTickPoseAndServerUpdateMesh").n != 0u64
+    let _ = s.host.play_anim_ex(id, .Some(montage), wish)
+}
+
+/// @derived ShooterGame.pdb APrimalDinoCharacter::ServerToClientsPlayAttackAnimation_Implementation
+fn ClientScripts.attack_animation(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h: WireHeard) {
+    let slot = h.word("AttackinfoIndex").n.to_u8().to_i8().to_i32()
+    let which = h.word("animationIndex").n.to_u8().to_i8().to_i32()
+    if s.host.held(id, "AttackInfos") is .Array(attacks) && slot >= 0i32 && slot.to_u64() < attacks.len() {
+        if attacks[slot.to_u64()].get_struct_field("AttackAnimations") is .Array(choices) {
+            which = if which < 0i32 { 0i32 } else { std.num.min(which, choices.len().to_i32() - 1i32) }
+            if which >= 0i32 && which.to_u64() < choices.len() {
+                let wish = blood_ark_bpvm.PlayWish.plain()
+                wish.rate = h.word("InPlayRate").f32()
+                wish.section = h.word("StartSectionName").text.clone()
+                wish.moves_mesh = h.word("bForceTickPoseAndServerUpdateMesh").n != 0u64
+                wish.moves_pose = h.word("bForceTickPoseOnServer").n != 0u64
+                let _ = s.host.play_anim_ex(id, choices[which.to_u64()].as_object(), wish)
+            }
+        }
+    }
+    if s.host.held(id, "Role").as_i32() >= 3i32 { return }
+    s.host.keep(id, "Target", .Object(s.actors.lookup(h.word("MyTarget").n.to_u32())))
+    s.host.keep(id, "LastPlayedAttackAnimation", .Int(which))
+    s.host.keep(id, "AttackIndexOfPlayedAnimation", .Byte(slot.to_u8()))
+    s.host.keep(id, "CurrentAttackIndex", .Byte(slot.to_u8()))
+}
+
+/// The implementing package of each method, respecting overrides. An actor's primary mesh can also
+/// deliver named montage events to the actor and its animation instance.
+fn animation_listeners(memory: blood_ark_bpvm.MemoryHost, class: str, instance: bool, names: bool) -> Vec<str> {
+    let out = Vec.new<str>()
+    let seen: Set<str> = Set.new()
+    let at = class.lower()
+    for _ in 0..64u64 {
+        let c = memory.classes.get_view(at) ?? break
+        let package = c.path.split(".")[0].clone()
+        if !mounted_blueprint(package) { break }
+        let methods = c.functions.keys_view()
+        for j in 0..methods.len() {
+            let key = methods[j]
+            if !seen.insert(key.clone()) { continue }
+            if !(instance && (key == "blueprintinitializeanimation" || key == "blueprintupdateanimation")) &&
+                !(names && key.starts_with("animnotify_")) { continue }
+            let index = c.functions.lookup(key) ?? continue
+            out.push("$package::${memory.functions[index].name}")
+        }
+        at = (c.super_class.clone() ?? break).lower()
+    }
+    out
+}
+
+/// Type inspection only. Keep the component and both packages in every row so the association can be checked.
+fn cmd_script_meshes(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-meshes <packages> <Content>..."); return 2u8 }
+    let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let seen: Set<str> = Set.new()
+    let rows = Vec.new<str>()
+    for i in 2u64..args.len() {
+        let s = ClientScripts.new("")
+        let files = drop_content(args[i])
+        for package in packages.lines() {
+            if seen.contains(package) || !mounted_blueprint(package) { continue }
+            let .Ok(meshes) = mesh_classes(files, package) else { continue }
+            if meshes.is_empty() { continue }
+            let native = native_class_of(files, package, "", 24u32)
+            if !native.starts_with("A") { continue }
+            let actor = s.load_class(files, package) ?? continue
+            let _ = seen.insert(package.clone())
+            let receives = wire_class(native).call("ClientPlayAnimation").is_some()
+            for m in meshes {
+                let kind = s.load_class(files, m.graph) ?? continue
+                let names = receives && m.property == "Mesh"
+                let prefix = "$package\t${m.name}\t${m.graph}\t"
+                for key in animation_listeners(s.host.memory, kind, true, names) { rows.push("$prefix$key") }
+                if names { for key in animation_listeners(s.host.memory, actor, false, true) { rows.push("$prefix$key") } }
+            }
+        }
+    }
+    rows.sort()
+    for row in rows { write_line(row) }
+    if rows.is_empty() { 1u8 } else { 0u8 }
+}

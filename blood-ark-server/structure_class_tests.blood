@@ -57,7 +57,7 @@ test "every class that comes from ARK's container is one, and holds items when i
             assert srv.structures.structures.len() == n + 1u64
             assert srv.structures.structures[n].inventory.is_some() == holds
             // What a player is sent about it has the container's own values.
-            let layout = stock_layout_for(kind)
+            let layout = srv.piece_layout_for(kind)
             let values = srv.native_structure_values(n, layout)
             assert values.len() == layout.properties.len() && (for i in 0..layout.properties.len() { if layout.properties[i].name == "bContainerActivated" { break true } } else { false })
         }

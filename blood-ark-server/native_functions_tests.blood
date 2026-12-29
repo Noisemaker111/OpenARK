@@ -14,6 +14,9 @@ test "native server RPC dispatch validates and mutates live actor fields" {
         function_name: "ServerAcknowledgePossession",
         args: [RepPropValue.Object { v: char_guid }],
     }
+    srv.native_runtime.set_field(char_guid, "ObjectFlags", "16")
+    assert !srv.validate_native_rpc(pc_classes.clone(), pc_guid, ack_rpc.clone())
+    srv.native_runtime.set_field(char_guid, "ObjectFlags", "0")
     assert srv.validate_native_rpc(pc_classes.clone(), pc_guid, ack_rpc.clone())
     assert srv.exec_native_rpc(pc_classes.clone(), pc_guid, ack_rpc)
     assert srv.native_runtime.get_field(pc_guid, "AcknowledgedPawn") == .Some("@obj102;")
@@ -96,4 +99,60 @@ test "native outbound RPCs and scheduled timers execute generated server Blood" 
     // Unwired classes are refused by the native frame comparer bridge.
     assert !is_server_wired_native("ATestBeaconClient::ServerPong_Implementation")
     assert answer_server_native_frame("ATestBeaconClient::ServerPong_Implementation", "member").is_none()
+}
+
+test "registered RPC arguments preserve field names, array order and escaped text" {
+    let id: RepPropValue = .Struct { fields: [RepPropValue.UInt32 { v: 42u32 }, .UInt32 { v: 7u32 }].to_vec() }
+    assert rpc_inputs("UPrimalInventoryComponent::ServerSplitItemStack_Implementation", [id.clone(), .Int32 { v: 3i32 }]) == .Some("member|(ItemNetID ItemID1=42,ItemID2=7)|3")
+    assert rpc_value("[ItemNetID]", .Array { items: [id.clone()].to_vec() }) == .Some("[(ItemNetID ItemID1=42,ItemID2=7)]")
+    assert rpc_value("LinearColor", id).is_none()
+    assert rpc_value("[Byte]", .Array { items: [RepPropValue.Bool { v: false }].to_vec() }).is_none()
+    assert rpc_value("Name", .Name { v: .Hardcoded { index: 1u32 } }) == .Some("nByteProperty;")
+    assert rpc_value("Name", .Name { v: .Hardcoded { index: MAX_NETWORKED_HARDCODED_NAME } }).is_none()
+    assert rpc_value("Name", .Name { v: .Dynamic { text: "Saddle|Seat", number: 3i32 } }) == .Some("nSaddle%7cSeat_2;")
+    assert rpc_inputs("APlayerController::ServerChangeName_Validate", [.Str { v: "a|.b=1;[2]%" }]) == .Some("member|sa%7c.b%3d1%3b%5b2%5d%25;")
+}
+
+test "registered RPC validators reject wrong arity and types before dispatch" {
+    let srv = ArkServer.new("NativeTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let guid = NetworkGuid.from_u32(42u32)
+    let classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "AActor"]
+    let rpc = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerAcknowledgePossession",
+        args: [],
+    }
+    assert !srv.validate_native_rpc(classes.clone(), guid, rpc.clone())
+    rpc.args.push(.UInt32 { v: 99u32 })
+    assert !srv.validate_native_rpc(classes.clone(), guid, rpc.clone())
+    assert !srv.exec_native_rpc(classes, guid, rpc)
+    assert srv.native_runtime.validations_rejected == 2u64
+    assert srv.native_runtime.calls_run == 0u64
+    assert srv.native_runtime.get_field(guid, "AcknowledgedPawn").is_none()
+}
+
+test "registered RPC implementations write voice and mounted rotation fields" {
+    let srv = ArkServer.new("NativeTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let guid = NetworkGuid.from_u32(43u32)
+    srv.native_runtime.set_field(guid, "VoiceModeForCullingTests", "2")
+    let talk = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: true,
+        function_name: "ServerSetIsVoiceActive",
+        args: [.Bool { v: true }],
+    }
+    assert srv.exec_native_rpc(["AShooterCharacter"], guid, talk)
+    assert srv.native_runtime.get_field(guid, "bIsActivelyTalking") == .Some("T")
+    assert srv.native_runtime.get_field(guid, "CurrentVoiceModeAsUInt32") == .Some("2")
+    let aim = DecodedRpc {
+        field_net_index: 0u32,
+        reliable: false,
+        function_name: "ServerSetRiderMountedWeaponRotation",
+        args: [.Rotator { v: Rotator { pitch: 1.0f32, yaw: -2.0f32, roll: 0.5f32 } }],
+    }
+    assert srv.exec_native_rpc(["APrimalDinoCharacter"], guid, aim)
+    assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Pitch") == .Some("f3f800000")
+    assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Yaw") == .Some("fc0000000")
+    assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Roll") == .Some("f3f000000")
 }

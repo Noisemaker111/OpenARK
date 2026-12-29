@@ -9,6 +9,7 @@ fn layout_for(name: str) -> Option<blood_ark_server.RepLayout> {
         "APrimalStructureItemContainer_SupplyCrate" => .Some(blood_ark_server.build_crate_layout(false))
         "UPrimalPlayerStatusComponent" => .Some(blood_ark_server.build_player_status_component_layout())
         "UStructurePaintingComponent" => .Some(blood_ark_server.build_painting_component_layout())
+        "ADroppedItemEgg" => .Some(blood_ark_server.stock_egg_layout())
         "ADroppedItem" => .Some(blood_ark_server.build_dropped_item_layout())
         "AMatineeActor" => .Some(blood_ark_server.build_matinee_actor_layout())
         "AShooterProjectile" => .Some(blood_ark_server.build_projectile_layout())
@@ -139,13 +140,39 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
     let verdicts = std.bytes.Bytes.new()
     let tested: Set<str> = Set.new()
     let failed: Set<str> = Set.new()
+    let pieces = blood_ark_server.stock_piece_layouts()
+    let packages: Set<str> = Set.new()
+    let compared: Set<str> = Set.new()
     let first = 0u64
     while first < lines.len() {
         if lines[first].starts_with("#") || lines[first].is_empty() { first += 1u64; continue }
-        let owner = lines[first].split("\t")[0].clone()
+        let header = lines[first].split("\t")
+        let group = header[0].starts_with("@ ")
+        let owner = if group { header[0][2u64..header[0].len()].clone() } else { header[0].clone() }
+        if group {
+            first += 1u64
+            if header.len() < 2u64 || first >= lines.len() || !lines[first].starts_with("$owner\t") { return 1u8 }
+            for j in 1u64..header.len() {
+                if !header[j].starts_with("/Game/") || !packages.insert(header[j].clone()) { return 1u8 }
+            }
+        }
         let end = first + 1u64
         while end < lines.len() && lines[end].starts_with("$owner\t") { end += 1u64 }
-        if layout_for(owner) is .Some(l) {
+        let creature = owner.starts_with("/Game/")
+        let layouts = Vec.new<(str, blood_ark_server.RepLayout)>()
+        if group {
+            let native = owner.split("#")[0].clone()
+            for k in 0..pieces.len() {
+                if !header.contains(pieces[k].1) { continue }
+                if pieces[k].0 != native { return 1u8 }
+                let _ = compared.insert(pieces[k].1.clone())
+                layouts.push((pieces[k].1.clone(), pieces[k].2.clone()))
+            }
+        } else if layout_for(if creature { "APrimalDinoCharacter" } else { owner.clone() }) is .Some(l) {
+            layouts.push((owner.clone(), move l))
+        }
+        for (subject, l) in layouts {
+            let omitted: Option<Vec<u64>> = if creature { blood_ark_server.stock_creature_omissions(owner, l) } else { .Some(Vec.new<u64>()) }
             let matched = Vec.new<Update>()
             let next = 0u64
             let last = ""
@@ -161,7 +188,11 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
                 let reason = "no field or unsupported type"
                 if update(l, c, mask) is .Some(row) {
                     let handle = l.properties[row.index].handle
-                    if "$handle" != c[5] {
+                    if omitted is .None {
+                        reason = "missing cooked class"
+                    } else if omitted is .Some(gone) && gone.contains(row.index) {
+                        reason = "class suppressed an active property"
+                    } else if "$handle" != c[5] {
                         reason = "handle $handle, ARK ${c[5]}"
                     } else {
                         reason = check_updates(l, [row.clone()])
@@ -170,21 +201,22 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
                 }
                 let _ = tested.insert(c[1].clone())
                 let result = if reason.is_empty() { "64\t0" } else { "0\t1" }
-                verdicts.push_str("value ${c[1]}\t$owner[${c[2]}]\t$result\t0\t$reason\n")
-                if !reason.is_empty() && failed.insert(c[1].clone()) { std.sys.Stdio.eprintln("$owner ${c[1]} $reason") }
+                verdicts.push_str("value ${c[1]}\t$subject[${c[2]}]\t$result\t0\t$reason\n")
+                if !reason.is_empty() && failed.insert(c[1].clone()) { std.sys.Stdio.eprintln("$subject ${c[1]} $reason") }
             }
             if next != 0u64 { return 1u8 }
             let order = check_updates(l, matched)
             if !order.is_empty() {
-                std.sys.Stdio.eprintln("$owner $order")
+                std.sys.Stdio.eprintln("$subject $order")
                 for i in 0..matched.len() {
                     let _ = failed.insert(matched[i].key.clone())
-                    verdicts.push_str("value ${matched[i].key}\t$owner\t0\t1\t0\t$order\n")
+                    verdicts.push_str("value ${matched[i].key}\t$subject\t0\t1\t0\t$order\n")
                 }
             }
         }
         first = end
     }
+    std.sys.Stdio.eprintln("Cooked structures with a server layout: ${compared.len()} of ${packages.len()}")
     if tested.is_empty() { return 1u8 }
     std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move verdicts)) catch { std.sys.IoError { .. } => return 1u8 }
     std.sys.Stdio.eprintln("FRepLayout::SendProperties: asked ${tested.len()} values, ${failed.len()} differ")

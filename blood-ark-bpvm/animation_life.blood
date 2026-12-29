@@ -20,7 +20,7 @@ pub struct MontagePlay {
 }
 
 /// A mark in an animation that lasts a while, and the animation it is in.
-struct AnimMark { mark: Value, animation: ObjectId }
+pub struct AnimMark { mark: Value, animation: ObjectId }
 
 /// Somebody whose animations the server knows of.
 pub struct AnimatedBody {
@@ -166,19 +166,35 @@ pub fn ArkNativeHost.give_animated_body(mut host: ArkNativeHost, who: ObjectId, 
     for k in 0..mesh_values.len() { host.keep(mesh, mesh_values[k].0, mesh_values[k].1.clone()) }
     host.keep(who, "Mesh", .Object(.Some(mesh)))
     if class.is_empty() { return }
-    let anim = host.memory.spawn_object("AnimInstance_${who.id}", class)
+    let _ = host.init_mesh_animation(who, mesh, class)
+}
+
+/// One animation instance belongs to one mesh, including when the actor owns several meshes.
+/// @derived ShooterGame.pdb USkeletalMeshComponent::InitAnim, UAnimInstance::InitializeAnimation
+pub fn ArkNativeHost.init_mesh_animation(mut host: ArkNativeHost, who: ObjectId, mesh: ObjectId, class: str) -> ObjectId {
+    if host.object_prop(mesh, "AnimScriptInstance") is .Some(existing) && host.animated.contains(existing.id) { return existing }
+    let instance = if host.is_server { who.id } else { mesh.id }
+    let anim = host.memory.spawn_object("AnimInstance_$instance", class)
     host.owners.insert(anim.id, mesh)
     host.keep(mesh, "AnimScriptInstance", .Object(.Some(anim)))
     host.animated.insert(anim.id, AnimatedBody { who, mesh, moves_until: -1000.0, plays: [], inside: [] })
     let _ = host.raise(anim, "BlueprintInitializeAnimation", [])
     host.move_pose(anim, 0.0f32)
+    anim
 }
 
 /// Lets go of a character's mesh and animation as it leaves the world.
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::OnUnregister
 pub fn ArkNativeHost.drop_animated_body(mut host: ArkNativeHost, who: ObjectId) {
     let .Some(mesh) = host.object_prop(who, "Mesh") else { return }
-    if host.object_prop(mesh, "AnimScriptInstance") is .Some(anim) { if host.animated.remove(anim.id) is .Some(_) { host.destroy_actor(anim); host.destroy_actor(mesh) } }
+    host.drop_mesh_animation(mesh)
+}
+
+pub fn ArkNativeHost.drop_mesh_animation(mut host: ArkNativeHost, mesh: ObjectId) {
+    if host.object_prop(mesh, "AnimScriptInstance") is .Some(anim) && host.animated.remove(anim.id) is .Some(_) {
+        host.destroy_actor(anim)
+        host.destroy_actor(mesh)
+    }
 }
 
 /// The last play of `montage` that nothing has ended, or the last of any.
@@ -263,7 +279,7 @@ fn ArkNativeHost.play_on(mut host: ArkNativeHost, who: ObjectId, montage: Option
     let _ = host.raise_if(who, "bUseBPOnAnimPlayedNotify", "BPOnAnimPlayedNotify", [.Object(montage), .Float(wish.rate), .Name(wish.section.clone()), .Bool(false), .Bool(false), .Bool(wish.moves_mesh), .Bool(wish.moves_pose)])
     if host.raise_if(who, "bUseBPAllowPlayMontage", "AllowPlayMontage", [.Object(montage)]) is .Some(may) && !may.as_bool() { return 0.0f32 }
     let lasts = 0.0f32
-    if !host.held_flag(mesh, "bNeverTickOnDediServer") {
+    if !host.is_dedicated_server || !host.held_flag(mesh, "bNeverTickOnDediServer") {
         if host.is_a(who, "ShooterCharacter") {
             if host.raise_whole(anim, "BlueprintPlayAnimationEvent", [.Object(montage), .Float(wish.rate), .Float(0.0f32)]) is .Some(said) { lasts = (said.out_params.lookup("playedAnimLength") ?? .Float(0.0f32)).as_f32() }
         } else {
@@ -295,7 +311,7 @@ pub fn ArkNativeHost.play_anim_ex(mut host: ArkNativeHost, who: ObjectId, montag
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::StopAnimEx
-fn ArkNativeHost.stop_anim_ex(mut host: ArkNativeHost, who: ObjectId, montage: Option<ObjectId>, shown: bool, to_owner: bool, blend: f32) {
+pub fn ArkNativeHost.stop_anim_ex(mut host: ArkNativeHost, who: ObjectId, montage: Option<ObjectId>, shown: bool, to_owner: bool, blend: f32) {
     let .Some(m) = montage else { return }
     if shown && host.memory.asset_paths.lookup(m.id) is .Some(path) {
         host.plays_shown.push(ShownPlay { who, montage: path, stops: true, rate: 1.0f32, section: "None", to_owner, moves_pose: false, blend_out: blend })
@@ -375,40 +391,53 @@ priv fn ArkNativeHost.set_position(mut host: ArkNativeHost, anim: ObjectId, at: 
 /// One step of a body's animation: what plays moves on, its blueprint updates, and the marks passed are told.
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickAnimation, UAnimInstance::UpdateAnimation, UAnimInstance::Montage_UpdateWeight, UAnimInstance::Montage_Advance
 /// @runs UAnimInstance::BlueprintUpdateAnimation
-fn ArkNativeHost.move_pose(mut host: ArkNativeHost, anim: ObjectId, dt: f32) {
-    let .Some(b) = host.animated.remove(anim.id) else { return }
+pub fn ArkNativeHost.update_animation(mut host: ArkNativeHost, anim: ObjectId, dt: f32) -> Vec<AnimMark> {
+    let .Some(b) = host.animated.remove(anim.id) else { return [] }
     for i in 0..b.plays.len() { let p = b.plays[i]; p.blend_on(dt); b.plays[i] = p }
     host.animated.insert(anim.id, move b)
     let passed = Vec.new<AnimMark>()
     let at = 0u64
     loop {
-        let .Some(now) = host.animated.get_view(anim.id) else { return }
+        let .Some(now) = host.animated.get_view(anim.id) else { return [] }
         if at >= now.plays.len() { break }
         if !host.play_on_by(anim, at, dt, mut passed) { at += 1u64; continue }
-        let .Some(own) = host.animated.remove(anim.id) else { return }
+        let .Some(own) = host.animated.remove(anim.id) else { return [] }
         let done = own.plays[at]
         let _ = own.plays.remove(at) catch { NotFound => break }
         host.animated.insert(anim.id, move own)
         host.fire_delegate(anim, "OnMontageEnded", [.Object(.Some(done.montage)), .Bool(done.interrupted)])
     }
     let _ = host.raise(anim, "BlueprintUpdateAnimation", [.Float(dt)])
+    passed
+}
+
+fn ArkNativeHost.move_pose(mut host: ArkNativeHost, anim: ObjectId, dt: f32) {
+    let passed = host.update_animation(anim, dt)
     if dt != 0.0f32 { host.tell_marks(anim, dt, move passed) }
 }
 
-/// Moves the pose of every body the server moves now.
+/// A client updates its animated meshes each frame. A server updates the poses it has been asked to move.
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickPose, USkinnedMeshComponent::ShouldTickPose bForceTickPose, APrimalCharacter::EndForceSkelUpdate
 pub fn ArkNativeHost.move_poses(mut host: ArkNativeHost, dt: f32) {
+    for anim in host.due_poses() {
+        if host.pose_step(anim, dt) is .Some(step) { host.move_pose(ObjectId { id: anim }, step) }
+    }
+}
+
+pub fn ArkNativeHost.due_poses(host: ArkNativeHost) -> Vec<u64> {
     let ids = host.animated.keys_view()
     let due: Vec<u64> = []
-    for i in 0..ids.len() { if host.animated.get_view(ids[i]) is .Some(b) { if b.moves_until > host.world_time { due.push(ids[i]) } } }
-    if due.is_empty() { return }
+    for i in 0..ids.len() { if host.animated.get_view(ids[i]) is .Some(b) { if !host.is_server || b.moves_until > host.world_time { due.push(ids[i]) } } }
     due.sort()
-    for i in 0..due.len() {
-        let mesh = match host.animated.get_view(due[i]) { .Some(b) => b.mesh, .None => continue }
-        if host.held_flag(mesh, "bNeverTickOnDediServer") { continue }
-        let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
-        host.move_pose(ObjectId { id: due[i] }, dt * quick)
-    }
+    due
+}
+
+/// An earlier animation may have removed the mesh or changed its rate.
+pub fn ArkNativeHost.pose_step(host: ArkNativeHost, id: u64, dt: f32) -> Option<f32> {
+    let mesh = match host.animated.get_view(id) { .Some(b) => b.mesh, .None => return .None }
+    if host.is_dedicated_server && host.held_flag(mesh, "bNeverTickOnDediServer") { return .None }
+    let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
+    .Some(dt * quick)
 }
 
 // --- Marks ---
@@ -422,7 +451,7 @@ priv fn mark_place(marks: Vec<AnimMark>, m: AnimMark) -> Option<u64> {
 /// @derived ShooterGameServer.pdb UAnimInstance::TriggerAnimNotifies
 /// ARK's own mark AnimNotify_BuffEvent then tells every buff on a survivor, in its script.
 /// @runs APrimalBuff::HandleBuffAnimNotify
-fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
+pub fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
     let .Some(b) = host.animated.remove(anim.id) else { return }
     let (who, mesh) = (b.who, b.mesh)
     let left = std.mem.take(mut b.inside)
@@ -441,14 +470,14 @@ fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, mo
         let named = !name.is_empty() && !eq_ignore_ascii_case(name, "None")
         match m.get_struct_field("Notify").as_object() {
             .Some(notify) => {
-                if host.held_flag(notify, "bIgnoreOnDediServer") { continue }
+                if host.is_dedicated_server && host.held_flag(notify, "bIgnoreOnDediServer") { continue }
                 if host.is_a(notify, "AnimNotify_CustomEvent") { host.hears_mark(anim, host.held(notify, "EventName"), passed[i].animation, .Some(notify)) }
                 else { let _ = host.raise(notify, "Received_Notify", [.Object(.Some(mesh)), .Object(.Some(passed[i].animation))]) }
             }
             .None => {
                 if !named { continue }
                 host.hears_mark(anim, .Name(name.clone()), passed[i].animation, .None)
-                if ascii_lower(name).contains("_noded") { continue }
+                if host.is_dedicated_server && ascii_lower(name).contains("_noded") { continue }
                 let _ = host.raise(who, "AnimNotify_$name", [])
                 let _ = host.raise(anim, "AnimNotify_$name", [])
             }
@@ -488,7 +517,7 @@ priv fn ArkNativeHost.hears_mark(mut host: ArkNativeHost, anim: ObjectId, name: 
 /// @runs UPrimalItem::BPAnimNotifyCustomState_Begin UPrimalItem::BPAnimNotifyCustomState_End
 priv fn ArkNativeHost.hears_stretch(mut host: ArkNativeHost, who: ObjectId, mesh: ObjectId, m: AnimMark, what: str, time: Option<f32>) {
     let .Some(notify) = m.mark.get_struct_field("NotifyStateClass").as_object() else { return }
-    if host.held_flag(notify, "bIgnoreOnDediServer") { return }
+    if host.is_dedicated_server && host.held_flag(notify, "bIgnoreOnDediServer") { return }
     let args: Vec<Value> = [.Object(.Some(mesh)), .Object(.Some(m.animation))]
     if time is .Some(t) { args.push(.Float(t)) }
     if !host.is_a(notify, "AnimNotifyState_Custom") { let _ = host.raise(notify, "Received_Notify$what", args); return }

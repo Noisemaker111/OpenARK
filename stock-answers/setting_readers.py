@@ -96,11 +96,10 @@ def readers(settings, owners, stops, queries=False, sites=None):
             except image.Unanswered as e:
                 print(name, str(e), sep="\t", file=stops)
                 continue
-        made.add(name)
-        if name in made.why:
+        fn = made.add(name)
+        if fn is None:
             print(name, made.why[name], sep="\t", file=stops)
             continue
-        fn = made.functions[-1]
         if queries and (fn.m.writes or fn.calls or len(fn.params) != 1 or reader.assumed):
             continue
         found = touched(fn, p.a.layouts, settings)

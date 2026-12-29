@@ -2,8 +2,25 @@
 /// one explicit override go into the product. Compare all return bits, including the sign of zero.
 namespace blood_ark_server
 
-priv fn query_result(s: ClassSettings, name: str) -> Option<str> {
-    let answer = s.query(name) ?? return .None
+priv fn query_argument(text: str) -> Option<RepPropValue> {
+    if text == "T" || text == "F" { return .Some(.Bool { v: text == "T" }) }
+    if text == "@;" { return .Some(.UInt64 { v: 0u64 }) }
+    if text.starts_with("f") && text.len() == 9u64 {
+        for i in 1u64..text.len() {
+            let c = text.byte(i)
+            if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return .None }
+        }
+        return .Some(.Float { v: answer_f32(text[1u64..text.len()].clone()) })
+    }
+    if text.starts_with("i") {
+        let v = std.num.parse_i64(text[1u64..text.len()].clone()) catch { _ => return .None }
+        if "i${v.to_i32()}" == text { return .Some(.Int32 { v: v.to_i32() }) }
+    }
+    .None
+}
+
+priv fn query_result(s: ClassSettings, name: str, given: Vec<RepPropValue>) -> Option<str> {
+    let answer = s.query_with(name, given) ?? return .None
     match answer {
         .Flag { v } => .Some(if v { "T" } else { "F" })
         .Number { v } => .Some("f${std.f32.to_bits(v)}")
@@ -12,32 +29,116 @@ priv fn query_result(s: ClassSettings, name: str) -> Option<str> {
     }
 }
 
+/// Replace only the named member. The cooked loader keeps native struct members
+/// by name and a serialized FVector as three numbers in X, Y, Z order.
+priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: Setting) -> Option<Setting> {
+    if at == path.len() {
+        let before = value.clone()
+        value = replacement.clone()
+        return .Some(before)
+    }
+    match value {
+        .Row { fields: saved } => {
+            let fields = saved.clone()
+            for i in 0..fields.len() {
+                if fields[i].0 != path[at] { continue }
+                let old = query_member(mut fields[i].1, path, at + 1u64, replacement) ?? return .None
+                value = .Row { fields: move fields }
+                return .Some(old)
+            }
+            .None
+        }
+        .List { items: saved } => {
+            let items = saved.clone()
+            if items.len() != 3u64 || at + 1u64 != path.len() { return .None }
+            let index = match path[at] {
+                "X" => 0u64
+                "Y" => 1u64
+                "Z" => 2u64
+                _ => return .None
+            }
+            let old = items[index].clone()
+            if !(old is .Number { .. }) || !(replacement is .Number { .. }) { return .None }
+            items[index] = replacement.clone()
+            value = .List { items: move items }
+            .Some(old)
+        }
+        _ => .None
+    }
+}
+
+priv fn ClassSettings.query_write(mut s: ClassSettings, path: Vec<str>, replacement: Setting) -> Option<Setting> {
+    let value = s.values.lookup(path[0]) ?? return .None
+    let previous = query_member(mut value, path, 1u64, replacement) ?? return .None
+    s.values.insert(path[0].clone(), move value)
+    .Some(previous)
+}
+
 priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if args.len() != 5u64 || (args[4] != "1" && args[4] != "0") { return .None }
+    if args.len() < 5u64 { return .None }
+    let path = args[2].split(".")
+    let array = args[3].starts_with("Array<")
+    if args[4] != "0" && !(if array { args[4].starts_with("/Game/") } else { args[4] == "1" }) { return .None }
     // A missing package or part must never get credit through the native default alone.
     if args[0] == "-" {
-        if read_cooked_class_value(roots, package, args[2]) is .None { return .None }
-    } else if read_cooked_subobject_property(roots, package, args[0], args[2]) is .None { return .None }
+        if read_cooked_class_value(roots, package, path[0]) is .None { return .None }
+    } else if read_cooked_subobject_property(roots, package, args[0], path[0]) is .None { return .None }
     let native = native_settings(args[1])
     let own = if args[0] == "-" { read_class_settings(roots, package) }
         else { read_part_of_kind(roots, package, args[0], args[1]) }
     if own.native != args[1] { return .None }
-    let first = query_result(native, method) ?? return .None
-    let second = query_result(own, method) ?? return .None
+    let given = Vec.new<RepPropValue>()
+    // Hold the same additional state on both sides, leaving the native
+    // constructor untouched. Distinct fields can guard the same branch.
+    let context: Set<str> = Set.new()
+    for i in 5u64..args.len() {
+        let item = args[i].split("=")
+        if item.len() == 1u64 {
+            if !context.is_empty() { return .None }
+            given.push(query_argument(args[i]) ?? return .None)
+            continue
+        }
+        if item.len() != 2u64 || item[0].is_empty() || item[0] == args[2] || !context.insert(item[0].clone()) { return .None }
+        let value = query_argument(item[1]) ?? return .None
+        let state: Setting = match value {
+            .Bool { v } => .Flag { v }
+            .Float { v } => .Number { v }
+            .Int32 { v } => .Whole { v }
+            _ => return .None
+        }
+        let other = item[0].split(".")
+        if other.len() == 1u64 {
+            if other[0] == path[0] { return .None }
+            own.values.insert(item[0].clone(), move state)
+        } else {
+            let _ = own.query_write(other, state) ?? return .None
+        }
+    }
+    let first = query_result(native, method, given) ?? return .None
+    let second = query_result(own, method, given) ?? return .None
     let one = args[4] == "1"
     let change: Setting = match args[3] {
         "BoolProperty" => .Flag { v: one }
         "FloatProperty" => .Number { v: if one { 1.0f32 } else { 0.0f32 } }
-        "IntProperty" => .Whole { v: if one { 1i32 } else { 0i32 } }
-        _ => return .None
+        "IntProperty" | "ByteProperty" => .Whole { v: if one { 1i32 } else { 0i32 } }
+        _ => {
+            if !array { return .None }
+            if args[4] == "0" { .List { items: [] } } else {
+                let source = read_class_settings(roots, args[4])
+                let items = source.list(args[2])
+                if items.is_empty() { return .None }
+                .List { items: move items }
+            }
+        }
     }
-    let .Some(previous) = own.value(args[2]) else { return .None }
+    let previous = own.query_write(path, change) ?? return .None
     if (args[3] == "BoolProperty" && !(previous is .Flag { .. })) ||
         (args[3] == "FloatProperty" && !(previous is .Number { .. })) ||
-        (args[3] == "IntProperty" && !(previous is .Whole { .. })) { return .None }
+        (args[3] == "IntProperty" && !(previous is .Whole { .. })) ||
+        (args[3] == "ByteProperty" && !(previous is .Whole { .. }) && !(previous is .Text { .. })) ||
+        (array && !(previous is .List { .. })) { return .None }
     if previous == change { return .None }
-    own.values.insert(args[2].clone(), move change)
-    let third = query_result(own, method) ?? return .None
+    let third = query_result(own, method, given) ?? return .None
     .Some([first, second, third])
 }
 
@@ -52,7 +153,9 @@ fn AnswerSheet.compare_queries(mut s: AnswerSheet, roots: ArkMapRoots, batch: Ve
         let subject = cells[1]
         let (same, differ) = s.subjects.lookup(subject) ?? (0u64, 0u64)
         let expected = cells[3].split(" ")
-        let reply = query_trials(roots, method, subject, cells[2].split(" "))
+        let reply = if method.starts_with("APrimalDinoCharacter::GetLifetimeReplicatedProps.") {
+            lifetime_trials(roots, subject, method, cells[2].split(" "))
+        } else { query_trials(roots, method, subject, cells[2].split(" ")) }
         let .Some(actual) = reply else {
             s.unanswered_frames += 1u64
             s.subjects.insert(subject.clone(), (same, differ + 1u64))

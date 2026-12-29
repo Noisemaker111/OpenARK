@@ -5,18 +5,24 @@ pub struct ScriptGraph {
     pub calls: Map<str, Vec<str>>
 }
 
+pub fn ScriptGraph.empty() -> ScriptGraph {
+    ScriptGraph { calls: Map.new() }
+}
+
 fn script_key(key: str) -> bool {
     let parts = key.split("::")
     parts.len() == 2u64 && parts[0].starts_with("/Game/") && parts[0].len() > 6u64 && !parts[1].is_empty()
 }
 
-/// The third column records how the caller named the receiver. Never accept a plain name as a target.
+/// The third column records how the caller named the receiver. Never accept a plain name as a target, and
+/// ignore broad C++ `/Script/...` base receivers (whose virtual calls and string timers fan out across
+/// unrelated Blueprint subclasses, e.g. `Actor::BPServerHandleNetExecCommand` or `PrimalDinoCharacter` timers).
 pub fn read_script_graph(targets: str) -> ScriptGraph {
     let g = ScriptGraph { calls: Map.new() }
     let lines = targets.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() != 3u64 || !script_key(c[0]) || !script_key(c[1]) || c[2].is_empty() { continue }
+        if c.len() != 3u64 || !script_key(c[0]) || !script_key(c[1]) || c[2].is_empty() || c[2].contains(" /Script/") { continue }
         let to = g.calls.remove(c[0]) ?? Vec.new<str>()
         to.push(c[1].clone())
         g.calls.insert(c[0].clone(), move to)
@@ -40,6 +46,32 @@ pub fn ScriptGraph.reach(g: ScriptGraph, started: Set<str>, allowed: Set<str>) -
         }
     }
     seen
+}
+
+/// Newly reached scripts when `extra` roots are added on top of `already` (which is already closed under `g`).
+pub fn ScriptGraph.reach_new(g: ScriptGraph, extra: Vec<str>, already: Set<str>, allowed: Set<str>) -> Vec<str> {
+    let added = Vec.new<str>()
+    let seen: Set<str> = Set.new()
+    let queue = Vec.new<str>()
+    for i in 0..extra.len() {
+        let k = extra[i]
+        if allowed.contains(k) && script_key(k) && !already.contains(k) && seen.insert(k.clone()) {
+            queue.push(k.clone())
+            added.push(k.clone())
+        }
+    }
+    while !queue.is_empty() {
+        let key = queue.pop() catch { NotFound => break }
+        let to = g.calls.get_view(key) ?? continue
+        for i in 0..to.len() {
+            let next = to[i]
+            if allowed.contains(next) && !already.contains(next) && seen.insert(next.clone()) {
+                queue.push(next.clone())
+                added.push(next.clone())
+            }
+        }
+    }
+    added
 }
 
 pub fn script_reach(started: Set<str>, allowed: Set<str>, targets: str) -> Set<str> {

@@ -41,7 +41,7 @@ def compatible(a, kind, base):
             return cls
 
 
-def targets(fn, kind, setting, props, layouts):
+def targets(fn, kind, setting, props, layouts, a=None):
     """Only vary a numeric leaf that is both used in Blood and set by this cooked class."""
     owner, _, field = setting.partition("::")
     if owner != fn.m.kind and (0, owner) not in layouts.of(fn.m.kind)[2]:
@@ -53,6 +53,13 @@ def targets(fn, kind, setting, props, layouts):
         if ("this", leaf) not in fn.m.reads:
             continue
         for path in leaf.paths:
+            if path == "." + field + "#num" and leaf.kind == "i32":
+                at, size, _, _, decl = layouts.field(kind, field)
+                value = props[field, 0]["value"]
+                if size != 16 or not decl.startswith("TArray<") or leaf.at != (at+8)*8 or not isinstance(value, list):
+                    raise image.Unanswered("array count does not match symbols")
+                paths[path] = (0, kind, field, leaf, len(value))
+                continue
             parts = path.lstrip(".").split(".")
             if parts[0] != field or leaf.kind not in ("bool", "i8", "i16", "i32", "i64",
                                                      "u8", "u16", "u32", "u64", "f32", "f64"):
@@ -67,9 +74,11 @@ def targets(fn, kind, setting, props, layouts):
                     break
                 value = value[child]
             else:
+                at, size, bit, count, decl = layouts.field(base, parts[-1])
+                if a and leaf.kind == "u8" and isinstance(value, str) and decl.startswith("TEnumAsByte"):
+                    value = cooked._enum(a, decl, value)
                 if not isinstance(value, (int, float)):
                     continue
-                at, size, bit, count, _ = layouts.field(base, parts[-1])
                 if (offset + at)*8 + bit != leaf.at or (count or size*8) != leaf.width:
                     raise image.Unanswered("field layout mismatch for " + path)
                 paths[path] = (offset, base, parts[-1], leaf, value)
@@ -93,10 +102,12 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
-    paths = targets(fn, kind, setting, props, a.layouts)
+    paths = targets(fn, kind, setting, props, a.layouts, a)
+    if selected is not None:
+        paths = {selected: paths[selected]}
     obj, restore = receiver(ask, objects, kind)
     mark = a.mark()
     saved = ask.kind, ask.obj
@@ -106,6 +117,10 @@ def ask_one(ask, objects, fn, kind, props, setting):
         ask.kind = kind
         ask.obj = obj
         args = ask.prepare()
+        if arguments is not None:
+            if len(arguments) != len(args):
+                raise ValueError("wrong argument count")
+            args = list(arguments)
         default = ask.run(args)[:2]
         inputs = {path.lstrip(".").partition(".")[0].partition("#")[0]
                   for base, leaf in fn.m.reads if base == "this" for path in leaf.paths}
@@ -115,30 +130,58 @@ def ask_one(ask, objects, fn, kind, props, setting):
                     cooked.put(a, ask.obj, kind, name, index, prop["value"])
                 except (cooked.KeepPart, TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
+        for field, v in state:
+            member = "." + field
+            if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):
+                raise ValueError("not an independent receiver input")
+            obj, base = ask.obj, kind
+            parts = field.split(".")
+            for name in parts[:-1]:
+                at, _, _, _, decl = a.layouts.field(base, name)
+                obj += at
+                base = decl.split(" ")[0]
+            a.set(obj, base, parts[-1], v)
         original = ask.run(args)[:2]
         reads = ask.reads
         for path, (offset, base, name, leaf, value) in sorted(paths.items()):
             start = ask.obj*8 + leaf.at
-            if not any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads):
+            read = any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads)
+            if not read and not include_unread:
                 yield path, None, "cooked branch did not read the setting"
                 continue
             obj = ask.obj + offset
-            before = a.get(obj, base, name)
+            array = path.endswith("#num")
+            if array:
+                address = obj + a.layouts.field(base, name)[0]
+                header = a.read(address, 16)
+                before = a.u32(address + 8)
+            else:
+                before = a.get(obj, base, name)
             if leaf.kind == "f32":
                 value = struct.unpack("<f", struct.pack("<f", value))[0]
             if before != value:
                 yield path, None, "cooked value did not reach the receiver"
                 continue
             try:
-                a.set(obj, base, name, int(not before))
+                if array:
+                    if not before and not alternate:
+                        raise image.Unanswered("no populated class array to compare")
+                    cooked.put(a, obj, base, name, 0, alternate if not before else [])
+                else:
+                    a.set(obj, base, name, int(not before))
                 changed = ask.run(args)[:2]
-                if original[0] == changed[0]:
+                if not read and original[1] != changed[1]:
+                    raise image.Unanswered("changed result without an observed read")
+                if read and original[0] == changed[0]:
                     raise image.Unanswered("no distinct changed input")
-                yield path, (default, original, changed), ""
+                yield path, (default, original, changed), "" if read else "unread"
             except FAULTS as e:
                 yield path, None, str(e)
             finally:
-                a.set(obj, base, name, before)
+                if array:
+                    a.write(address, header)
+                else:
+                    a.set(obj, base, name, before)
     finally:
         ask.kind, ask.obj = saved
         ask.temporary = False
@@ -160,9 +203,7 @@ def compare(table, rank, report):
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in wanted:
-        made.add(name)
-    by_name = {fn.m.name: fn for fn in made.functions}
+    by_name = {name: made.add(name) for name in wanted}
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")

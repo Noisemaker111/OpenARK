@@ -29,6 +29,24 @@ test "script helpers: each gives what ARK's own code gives for the same input" {
     assert ask(mut host, nobody, "BPPointPlaneProject", mut plane) == .Vector(Vec3.new(1.0f32, 2.0f32, 4.0f32))
     let sorted: Vec<Value> = [.Array([.Int(5i32), .Int(1i32), .Int(3i32)]), .Bool(false)]
     assert ask(mut host, nobody, "GetArrayIndicesSorted_Int", mut sorted) == .Array([.Int(1i32), .Int(2i32), .Int(0i32)])
+    let sorted_d: Vec<Value> = [.Array([.Double(5.0), .Double(1.0), .Double(3.0)]), .Bool(false)]
+    assert ask(mut host, nobody, "GetArrayIndicesSorted_Double", mut sorted_d) == .Array([.Int(1i32), .Int(2i32), .Int(0i32)])
+    // MakeRotationFromAxes roll sign is +0.0 (not -0.0) when horizontal
+    let axes: Vec<Value> = [.Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .Vector(Vec3.new(-1.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32))]
+    let rot = ask(mut host, nobody, "MakeRotationFromAxes", mut axes).as_rotator()
+    assert std.f32.to_bits(rot.roll) == 0u32
+    // SpawnFromDinoDataEx returns None when DinoClass is empty
+    let empty_dino: Vec<Value> = [.Struct { type_name: "ARKDinoData", fields: [] }, .Object(.Some(host.singleton_world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), .Bool(true)]
+    assert ask(mut host, nobody, "SpawnFromDinoDataEx", mut empty_dino) == .Object(.None)
+    assert empty_dino[4] == .Bool(false)
+    // TeleportCharacterForMission returns false for null, true + moves valid character
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let tp_null: Vec<Value> = [.Object(.None), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(false), .Rotator(Rotator.zero())]
+    assert ask(mut host, .Some(mission), "TeleportCharacterForMission", mut tp_null) == .Bool(false)
+    let survivor = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let tp_ok: Vec<Value> = [.Object(.Some(survivor)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(false), .Rotator(Rotator.zero())]
+    assert ask(mut host, .Some(mission), "TeleportCharacterForMission", mut tp_ok) == .Bool(true)
+    assert host.get_actor_location(survivor) == Vec3.new(10.0f32, 20.0f32, 30.0f32)
 }
 
 test "a character hears its buttons, lets go of who holds it, and stays off a screen it does not have" {

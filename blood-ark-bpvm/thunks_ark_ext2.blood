@@ -74,8 +74,10 @@ priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
     let ry = if rl > 1.0e-6f32 { right.y / rl } else { sy_axis.y }
     let rz = if rl > 1.0e-6f32 { right.z / rl } else { sy_axis.z }
     let _ = up
+    let dot_z = rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z
+    let neg_dot_z = if dot_z == 0.0f32 { 0.0f32 } else { -dot_z }
     let roll = rad_to_deg(radians_of(
-        -(rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z),
+        neg_dot_z,
         rx * sy_axis.x + ry * sy_axis.y + rz * sy_axis.z,
     ))
     Rotator.new(pitch, yaw, roll)
@@ -184,8 +186,14 @@ priv fn call_ark_ext2_math_actor(
             let size = if len < lo { lo } else if hi <= len { hi } else { len }
             .Some(.Vector(Vec3.new(way.x * size, way.y * size, way.z * size)))
         }
-        // @derived ShooterGameServer.pdb UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
-        "hsvtorgb_vector" => .Some(.Vector(hsv_to_rgb_vec(arg_at(args, 0).as_vector()))),
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150): void(FLinearColor HSV, FLinearColor& RGB)
+        "hsvtorgb_vector" => {
+            let (h, s, val, a) = as_linear_color(arg_at(args, 0))
+            let rgb = hsv_to_rgb_vec(Vec3.new(h, s, val))
+            let out = make_linear_color(rgb.x, rgb.y, rgb.z, a)
+            if args.len() > 1 { args[1] = out }
+            .None
+        }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execQInterpTo
         "qinterpto" => .Some(.Rotator(turned_as_quats(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32())))
 
@@ -596,15 +604,29 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .None
         }
-        "getlinearcolorvalue" => .Some(.Struct {
-            type_name: "LinearColor",
-            fields: [
-                StructFieldEntry { name: "R", val: .Float(1.0f32) },
-                StructFieldEntry { name: "G", val: .Float(1.0f32) },
-                StructFieldEntry { name: "B", val: .Float(1.0f32) },
-                StructFieldEntry { name: "A", val: .Float(1.0f32) },
-            ],
-        })
+        "getlinearcolorvalue" => {
+            let time = arg_at(args, 0).as_f32()
+            let (r, g, b, a) = match target {
+                .Some(id) => if !(host.held(id, "FloatCurves") is .None) {
+                    (
+                        eval_rich_curve(curve_channel(host, id, 0u64), time, 0.0f32),
+                        eval_rich_curve(curve_channel(host, id, 1u64), time, 0.0f32),
+                        eval_rich_curve(curve_channel(host, id, 2u64), time, 0.0f32),
+                        eval_rich_curve(curve_channel(host, id, 3u64), time, 1.0f32),
+                    )
+                } else { (1.0f32, 1.0f32, 1.0f32, 1.0f32) }
+                .None => (1.0f32, 1.0f32, 1.0f32, 1.0f32)
+            }
+            .Some(.Struct {
+                type_name: "LinearColor",
+                fields: [
+                    StructFieldEntry { name: "R", val: .Float(r) },
+                    StructFieldEntry { name: "G", val: .Float(g) },
+                    StructFieldEntry { name: "B", val: .Float(b) },
+                    StructFieldEntry { name: "A", val: .Float(a) },
+                ],
+            })
+        }
         "touobject" => .Some(.Object(target))
         "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
         | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"

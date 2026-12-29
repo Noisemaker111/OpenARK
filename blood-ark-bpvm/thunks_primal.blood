@@ -1243,6 +1243,12 @@ pub fn call_primal_thunk(
             let said: str = trimmed.to_owned()
             let .Some(own) = target else { return .Some(.Some(.Str(move said))) }
             if !host.is_a(own, "PrimalDinoCharacter") { return .Some(.Some(.Str(move said))) }
+            if host.held(own, "MyCharacterStatusComponent").as_object() is .Some(st) && !host.held_flag(own, "bDisableLevelDisplay") {
+                let base_lvl = match host.held(st, "BaseCharacterLevel") { .Int(n) => n, _ => 1i32 }
+                let extra_lvl = host.held(st, "ExtraCharacterLevel").as_i32()
+                let lvl = base_lvl + extra_lvl
+                if lvl > 0i32 { said = "$said - Lvl $lvl" }
+            }
             if host.held(own, "TargetingTeam").as_i32() < 50000i32 {
                 let low = ascii_lower(said)
                 let vowel = low.starts_with("a") || low.starts_with("e") || low.starts_with("i") || low.starts_with("o") || low.starts_with("u")
@@ -1285,9 +1291,12 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge, RefreshBabyScaling
+        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling
         "setbabyage" => {
             if target is .Some(dino_id) {
                 host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)))
+                let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
             }
             .None
         }
@@ -1324,7 +1333,15 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        "addcompanionreaction" | "getabilityinfo" => .None
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction
+        "addcompanionreaction" => {
+            if target is .Some(id) && host.is_a(id, "PrimalBuff_Companion") {
+                let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
+            }
+            .None
+        }
+        "getabilityinfo" => .None
         "getbiomezonevolume" => {
             let loc = arg_at(args, 1).as_vector()
             let origin = if loc.len_sq() > 0.0f32 { loc } else { arg_at(args, 0).as_vector() }

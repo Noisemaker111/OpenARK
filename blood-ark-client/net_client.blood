@@ -996,6 +996,9 @@ priv fn remove_replicated_inventory_item(
 /// real UE 4.5 `UActorChannel` spawns, `PlayerCharacterStatus`/`PrimalInventory1` subobjects,
 /// and `PrimalDinoCharacter` `FRepMovement` transforms for real-time 3D Island rendering & HUD.
 pub struct LiveUdpSession {
+    priv hud_scripts: ScreenTree = ScreenTree {}
+    priv menu_scripts: ScreenTree = ScreenTree {}
+    priv controls: ScriptControls = ScriptControls {}
     pub fd: std.os.Fd
     pub game_addr: std.sys.SocketAddr
     pub player_name: str
@@ -1045,6 +1048,7 @@ pub fn decode_actor_channel_bunch_full_into(
     let opening: Option<ClientSpawn> = .None
     let changed = Vec.new<WireNews>()
     let deferred = false
+    let calls = Vec.new<ClientActorEvent>()
     let spawns = 0u64
     let sub_props = 0u64
     let dino_updates = 0u64
@@ -1172,6 +1176,9 @@ pub fn decode_actor_channel_bunch_full_into(
                 }
                 sub_props += n_mv
             }
+            if is_actor && guid_cache.made.lookup(actor_guid) is .Some(made) && made.starts_with("/Game/") {
+                calls.push(.Call(actor_guid, payload_bits, move payload_bytes))
+            }
             continue
         }
 
@@ -1264,6 +1271,7 @@ pub fn decode_actor_channel_bunch_full_into(
     else if deferred || !changed.is_empty() {
         guid_cache.script_events.push(.Changed(actor_guid, move changed))
     }
+    for call in calls { guid_cache.script_events.push(call.clone()) }
     (spawns, sub_props, dino_updates, struct_updates)
 }
 

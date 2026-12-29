@@ -16,6 +16,16 @@ priv fn ArkNativeHost.stat_of(host: ArkNativeHost, part: ObjectId, list: str, st
     if stat.to_u64() < rows.len() { .Some(rows[stat.to_u64()].as_f32()) } else { .None }
 }
 
+priv fn ArkNativeHost.held_mult(host: ArkNativeHost, id: ObjectId, name: str) -> f32 {
+    match host.held(id, name) { .Float(v) => v, .Double(v) => v.to_f32(), _ => 1.0f32 }
+}
+
+priv fn ArkNativeHost.in_status_state(host: ArkNativeHost, part: ObjectId, idx: i32) -> bool {
+    if idx < 0i32 { return false }
+    let .Array(states) = host.held(part, "CurrentStatusStates") else { return false }
+    idx.to_u64() < states.len() && states[idx.to_u64()].as_i32() != 0i32
+}
+
 fn call_stat_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
     if !host.lists_nobody { return .None }
     let .Some(id) = target else { return .None }
@@ -63,12 +73,34 @@ priv fn ArkNativeHost.adjusted_change(mut host: ArkNativeHost, part: ObjectId, s
         }
         if host.held(w, "MyBiomeZoneVolume").as_object().is_some() { return .None }
     }
+    if stat == 1i32 && left < 0.0f32 {
+        if who is .Some(w) {
+            if host.held_flag(w, "bIsCrouched") { left = left * host.held_mult(part, "CrouchedStaminaConsumptionMultiplier") }
+            if -2.0f32 < left {
+                if host.memory.resolve_object("GameMode") is .Some(gm) {
+                    left = left * host.held_mult(gm, if host.is_a(w, "PrimalDinoCharacter") { "DinoCharacterStaminaDrainMultiplier" } else { "PlayerCharacterStaminaDrainMultiplier" })
+                }
+            }
+            if host.held(w, "Buffs") is .Array(buffs) {
+                for i in 0..buffs.len() {
+                    let .Some(buff) = buffs[i].as_object() else { continue }
+                    left = left * host.held_mult(buff, "StaminaDrainMultiplier")
+                }
+            }
+        }
+        return .Some(left)
+    }
     if stat == 2i32 {
         if who is .Some(w) { if !host.held_flag(w, "bCanBeTorpid") { left = 0.0f32 } }
         let bears = f32_max_val((host.stat_of(part, "CurrentStatusValues", 10i32) ?? return .None) + (host.stat_of(part, "AdditionalStatusValues", 10i32) ?? 0.0f32), 0.0f32)
         if left < 0.0f32 {
-            if who is .Some(w) { if host.is_a(w, "PrimalDinoCharacter") { return .None } }
             left = left * (host.held_num(part, "FortitudeTorpidityDecreaseMultiplier") * 1.33f32 * bears + 1.0f32)
+            if who is .Some(w) && host.is_a(w, "PrimalDinoCharacter") {
+                if host.memory.resolve_object("GameMode") is .Some(gm) {
+                    let team = host.held(w, "TargetingTeam").as_i32()
+                    left = left * host.held_mult(gm, if team < 50000i32 { "WildDinoTorporDrainMultiplier" } else { "TamedDinoTorporDrainMultiplier" })
+                }
+            }
         } else if left > 0.0f32 {
             if host.held_flag(part, "bApplyingStatusValueModifiers") { return .None }
             if host.held(part, "CurrentStatusStates") is .Array(states) { for i in 0..states.len() { if states[i].as_i32() != 0i32 { return .None } } }
@@ -76,7 +108,46 @@ priv fn ArkNativeHost.adjusted_change(mut host: ArkNativeHost, part: ObjectId, s
         }
         return .Some(left)
     }
-    if left < 0.0f32 && (stat == 1i32 || stat == 4i32 || stat == 5i32) { return .None }
+    if stat == 4i32 && left < 0.0f32 {
+        if who is .Some(w) && host.is_a(w, "PrimalDinoCharacter") {
+            if host.held_flag(w, "bIsBaby") { return .None }
+            let waking = host.held_flag(w, "bWakingTame")
+            let team = host.held(w, "TargetingTeam").as_i32()
+            if waking || (host.held_flag(w, "bForceWakingTame") && team < 50000i32) {
+                left = left * host.held_mult(part, "WakingTameFoodConsumptionRateMultiplier") * host.held_mult(part, "ProneWaterFoodConsumptionMultiplier")
+            }
+            if host.in_status_state(part, 9i32) && !waking {
+                left = left * host.held_mult(part, "ProneWaterFoodConsumptionMultiplier")
+            }
+            if team >= 50000i32 {
+                left = left * host.held_mult(part, "DinoTamedAdultConsumingFoodRateMultiplier")
+                if host.held_num(w, "BabyGestationProgress") > 0.0f32 {
+                    left = left * host.held_mult(part, "BabyGestationConsumingFoodRateMultiplier")
+                }
+            }
+            let gm_mult = match host.memory.resolve_object("GameMode") {
+                .Some(gm) => host.held_mult(gm, if host.held_flag(w, "bIsRaidDino") { "RaidDinoCharacterFoodDrainMultiplier" } else { "DinoCharacterFoodDrainMultiplier" })
+                .None => 1.0f32
+            }
+            return .Some(left * host.held_mult(part, "ExtraFoodConsumptionMultiplier") * host.held_mult(part, "FoodConsumptionMultiplier") * gm_mult)
+        }
+        if host.in_status_state(part, 1i32) || host.in_status_state(part, 4i32) { return .None }
+        if who is .Some(w) && host.held_flag(w, "bIsCrouched") { left = left * host.held_mult(part, "CrouchedWaterFoodConsumptionMultiplier") }
+        let gm_mult = match host.memory.resolve_object("GameMode") {
+            .Some(gm) => host.held_mult(gm, "PlayerCharacterFoodDrainMultiplier")
+            .None => 1.0f32
+        }
+        return .Some(left * host.held_mult(part, "ExtraFoodConsumptionMultiplier") * host.held_mult(part, "FoodConsumptionMultiplier") * gm_mult)
+    }
+    if stat == 5i32 && left < 0.0f32 {
+        if host.in_status_state(part, 2i32) || host.in_status_state(part, 5i32) { return .None }
+        if who is .Some(w) && host.held_flag(w, "bIsCrouched") { left = left * host.held_mult(part, "CrouchedWaterFoodConsumptionMultiplier") }
+        let gm_mult = match host.memory.resolve_object("GameMode") {
+            .Some(gm) => host.held_mult(gm, "PlayerCharacterWaterDrainMultiplier")
+            .None => 1.0f32
+        }
+        return .Some(left * host.held_mult(part, "ExtraWaterConsumptionMultiplier") * host.held_mult(part, "WaterConsumptionMultiplier") * gm_mult)
+    }
     .Some(left)
 }
 

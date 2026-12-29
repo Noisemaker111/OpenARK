@@ -1,0 +1,53 @@
+namespace blood_ark_server
+
+test "native class queries require the right receiver, argument count and type" {
+    let bow = native_settings("PrimalWeaponBow")
+    let clamp = "APrimalWeaponBow::ServerClampProjectileSpeed"
+    assert bow.query(clamp) == .None
+    assert bow.query_with(clamp, [.Bool { v: true }]) == .None
+    assert bow.query_with(clamp, [.Float { v: 0.0f32 }, .Float { v: 1.0f32 }]) == .None
+    let lower = bow.number("MinimumInitialSpeed")
+    let upper = bow.number("MaximumInitialSpeed")
+    assert upper > lower
+    assert bow.query_with(clamp, [.Float { v: lower - 1.0f32 }]) == .Some(.Number { v: lower })
+    assert bow.query_with(clamp, [.Float { v: upper + 1.0f32 }]) == .Some(.Number { v: upper })
+    let other = native_settings("PrimalCharacter")
+    assert other.query_with(clamp, [.Float { v: lower }]) == .None
+}
+
+@tag("game-files")
+test "native class queries include the cooked inventory entries in the stack limit" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let bag = read_class_settings(roots, "/Game/Aberration/CoreBlueprints/Inventories/PrimalInventoryComponentBP_CityTerminal")
+        let listed = bag.list("DefaultInventoryItems").len().to_i32()
+        assert listed > 0i32
+        assert bag.get_max_inventory_items(false) == bag.whole("MaxInventoryItems") + listed
+        assert bag.get_current_num_inventory_items() == bag.count_items("InventoryItems") - listed
+        assert stack_limit(bag, listed, .None) == bag.get_max_inventory_items(false)
+    }
+}
+
+test "native class queries read nested defaults, binary vectors and reflected enum names" {
+    let weapon = native_settings("ShooterWeapon")
+    assert weapon.uses_ammo() == .Some(true)
+    weapon.values.insert("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Flag { v: false })].to_vec() })
+    assert weapon.uses_ammo() == .Some(false)
+    let box = native_settings("BoxComponent")
+    assert box.box_component_is_zero_extent() == .Some(false)
+    let zero: Setting = .Number { v: 0.0f32 }
+    box.values.insert("BoxExtent", .List { items: [zero.clone(), zero.clone(), zero.clone()].to_vec() })
+    assert box.box_component_is_zero_extent() == .Some(true)
+    box.values.insert("BoxExtent", .List { items: [zero].to_vec() })
+    assert box.box_component_is_zero_extent().is_none()
+    let item = native_settings("PrimalItem")
+    item.values.insert("bCanSlot", .Flag { v: true })
+    item.values.insert("MyItemType", .Text { v: "Equipment" })
+    assert item.allow_slotting(0u64, false) == .Some(false)
+    item.values.insert("bIsBlueprint", .Flag { v: true })
+    assert item.allow_slotting(0u64, false) == .Some(true)
+    item.values.insert("MyItemType", .Text { v: "UnknownType" })
+    assert item.allow_slotting(0u64, false).is_none()
+    item.values.insert("MyItemType", .Whole { v: 256i32 })
+    assert item.allow_slotting(0u64, false).is_none()
+}

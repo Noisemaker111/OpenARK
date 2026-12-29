@@ -195,3 +195,373 @@ test "client scripts finish deferred fields in bunch order before begin play" {
     s.apply(id, c.said, news)
     assert(s.host.held(id, "Updated").as_i32() == 1i32)
 }
+
+test "client scripts animate independent meshes, including dedicated-server exclusions" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Animal", .Some("Actor")))
+    copy_on(mut s, "BlueprintUpdateAnimation", "Seen")
+    s.meshes.insert("Animal", [
+        ClientMesh { name: "CharacterMesh0", property: "Mesh", graph: "/Game/Anim", class: "Parent", rate: 1.0f32 },
+        ClientMesh { name: "Wing", property: "Wing", graph: "/Game/Anim", class: "Parent", rate: 0.5f32 },
+    ])
+    let a = sample_spawn("/Game/Animal.Default__Animal_C")
+    s.open_actor(a, "Animal", WireSaid.new(), [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+    let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+    assert(s.host.get_owner(anim) == .Some(mesh) && s.host.get_owner(mesh) == .Some(id))
+    s.host.keep(mesh, "bNeverTickOnDediServer", .Bool(true))
+    s.host.keep(anim, "Seen", .Int(4i32))
+    s.open_actor(a, "Animal", WireSaid.new(), [])
+    s.frame(0.1f32)
+    assert(s.host.held(anim, "BlueprintUpdateAnimation").as_i32() == 4i32 && s.host.animated.len() == 2u64)
+    s.close_actor(a.guid)
+    assert(s.host.animated.is_empty())
+}
+
+@tag("game-files")
+test "client scripts attach the Rock Drake's actual cooked animation class" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let package = "/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP"
+        let s = ClientScripts.new("Aberration")
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let a = sample_spawn("$package.Default__RockDrake_Character_BP_C")
+        s.open_actor(a, class, WireSaid.new(), [])
+        s.frame(0.1f32)
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+        let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+        let name = s.host.memory.get_class_name(anim) ?? ""
+        assert(name == "RockDrake_AnimBlueprint_C")
+        assert(s.host.class_has_script(name, "BlueprintUpdateAnimation"))
+        let .Some(play) = s.playing.get_view(anim.id) else { assert false; return }
+        let ran = 0u64
+        for input in play.set {
+            if !input.handler.is_empty() && s.host.has_run(name, input.handler) { ran += 1u64 }
+        }
+        assert(ran > 0u64)
+        s.close_actor(a.guid)
+        assert(s.host.animated.is_empty() && s.playing.is_empty())
+    }
+}
+
+fn actor_request(c: WireClass, name: str, values: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    let .Some(call) = c.call(name) else { fail ClientNetError { detail: name.clone() } }
+    let words = ClientBitWriter.new()
+    call.write(mut words, values, WireItems.none())?
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(call.field, c.fields)
+    w.write_int_packed(words.num_bits.to_u32())
+    w.write_bits(words.buf.view_of(), words.num_bits)
+    w
+}
+
+@tag("game-files")
+test "client scripts hear a Basilisk montage from a network call and dispatch its cooked mark" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let package = "/Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP"
+        let montage = "/Game/Aberration/Dinos/Basilisk/Animations/Basilisk_Bury_Montage"
+        let s = ClientScripts.new("Aberration")
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let a = sample_spawn("$package.Default__Basilisk_Character_BP_C")
+        s.open_actor(a, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+        let cache = ClientNetGuidCache.new()
+        cache.paths.insert(5u32, "$montage.Basilisk_Bury_Montage")
+        let w = actor_request(layout, "ClientPlayAnimation", [wire_object(5u32), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false)])?
+        let .Some(mesh) = s.host.held(id, "Mesh").as_object() else { assert false; return }
+        let .Some(anim) = s.host.held(mesh, "AnimScriptInstance").as_object() else { assert false; return }
+        s.actor_message(files, id, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.animated.get_view(anim.id) is .Some(before) && before.plays.is_empty())
+        s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+        s.read_animations(files)
+        assert(s.host.animated.get_view(anim.id) is .Some(after) && !after.plays.is_empty())
+        assert(!s.host.has_run(class, "AnimNotify_StartBury"))
+        for _ in 0..100u64 {
+            s.frame(0.05f32)
+            if s.host.has_run(class, "AnimNotify_StartBury") { break }
+        }
+        assert(s.host.has_run(class, "AnimNotify_StartBury"))
+    }
+}
+
+test "client scripts select the attack and target from the creature's channel" {
+    let c = ClientNetGuidCache.new()
+    c.made.insert(12u32, "/Game/Animal.Default__Animal_C")
+    let ch = CLIENT_CH_FIRST_DINO
+    let channels = Map.new<u32, u32>()
+    channels.insert(ch, 12u32)
+    let w = wire_send("APrimalDinoCharacter", "ServerToClientsPlayAttackAnimation", [
+        wire_number(0u64), wire_number(2u64), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false), wire_object(14u32),
+    ])
+    let b = ClientBunch { ch_index: ch, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false,
+        has_must_be_mapped_guids: false, num_bits: w.num_bits, data: move w.buf }
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day: Option<f32> = .None
+    let _ = decode_actor_channel_bunch_with_structures_into(b, mut c, mut channels, mut status, mut actors, mut structures, mut day)?
+    assert(c.script_events.len() == 1u64)
+    let .Call(guid, bits, payload) = c.script_events[0] else { assert false; return }
+    assert(guid == 12u32)
+    let .Some(h) = read_actor_message(wire_class("APrimalDinoCharacter"), bits, payload.view_of())? else { assert false; return }
+    let s = ClientScripts.new("")
+    let who = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
+    let target = s.host.memory.spawn_object("Prey", "PrimalDinoCharacter")
+    s.actors.insert(14u32, target)
+    let first = s.host.memory.spawn_object("First", "AnimMontage")
+    let attack = blood_ark_bpvm.Value.Struct { type_name: "DinoAttackInfo", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "AttackAnimations", val: .Array([.Object(.Some(first))]) },
+    ] }
+    s.host.keep(who, "AttackInfos", .Array([move attack]))
+    s.attack_animation(who, h)
+    assert(s.host.held(who, "LastPlayedAttackAnimation") == blood_ark_bpvm.Value.Int(0i32))
+    assert(s.host.held(who, "Target").as_object() == .Some(target))
+}
+
+test "client graph uses the bound handler's choice immediately and skips the inactive branch" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    for name in ["Choose", "Left", "Right"] { copy_on(mut s, name, "Choice") }
+    let id = s.host.memory.spawn_object("Animation", "Parent")
+    let graph = AnimGraph { root: .Some(0u64), nodes: [
+        AnimNode { kind: "BlendListByBool", does: .PicksByBool, from: [.Some(1u64), .Some(2u64)], over_s: [0.0f32, 0.0f32],
+            steered: true, set: AnimSet { property: "Choose", handler: "Choose" } },
+        AnimNode { kind: "SequencePlayer", does: .PlaysSequence, steered: true, set: AnimSet { property: "Left", handler: "Left" } },
+        AnimNode { kind: "SequencePlayer", does: .PlaysSequence, steered: true, set: AnimSet { property: "Right", handler: "Right" } },
+    ] }
+    let play = PlayingGraph.of(graph)
+    play.begin(graph, AnimBook {})
+    for pick in [true, false] {
+        s.host.keep(id, "Choice", .Struct { type_name: "AnimNode_BlendListByBool", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "bActiveValue", val: .Bool(pick) },
+        ] })
+        play.step_with(graph, AnimBook {}, 0.1f32, mut s.host, id.id)
+        assert(play.set[0].picks == if pick { 1i64 } else { 0i64 })
+        assert(s.host.has_run("Parent", "Left"))
+        assert(s.host.has_run("Parent", "Right") == !pick)
+    }
+    assert(s.host.held(id, "Left").get_struct_field("bActiveValue").as_bool())
+    assert(!s.host.held(id, "Right").get_struct_field("bActiveValue").as_bool())
+}
+
+test "client graph checks transition handlers in order and stops at the first match" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    for name in ["First", "Other"] { copy_on(mut s, name, "Test") }
+    let id = s.host.memory.spawn_object("Animation", "Parent")
+    s.host.keep(id, "Test", .Struct { type_name: "AnimNode_TransitionResult", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "bCanEnterTransition", val: .Bool(true) },
+    ] })
+    let graph = AnimGraph { root: .Some(0u64), nodes: [
+        AnimNode { kind: "StateMachine", does: .States, machine: .Some(0u64) },
+        AnimNode { kind: "TransitionResult", does: .Allows, steered: true, set: AnimSet { property: "First", handler: "First" } },
+        AnimNode { kind: "TransitionResult", does: .Allows, steered: true, set: AnimSet { property: "Other", handler: "Other" } },
+    ], machines: [AnimMachine { states: [
+        AnimState { exits: [AnimExit { asks: .Some(1u64), way: .Some(0u64), when: true },
+                            AnimExit { asks: .Some(2u64), way: .Some(1u64), when: true }] },
+        AnimState {}, AnimState {},
+    ], ways: [AnimWay { to: 1u64 }, AnimWay { to: 2u64 }] }] }
+    let play = PlayingGraph.of(graph)
+    play.begin(graph, AnimBook {})
+    play.step_with(graph, AnimBook {}, 0.1f32, mut s.host, id.id)
+    assert(play.states(graph)[0].1 == 1u64)
+    assert(s.host.has_run("Parent", "First") && !s.host.has_run("Parent", "Other"))
+}
+
+test "client scripts run character timers after the deadline without a ReceiveTick" {
+    let s = ClientScripts.new("")
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter"))
+    for name in ["BPTimerNonDedicatedMin", "BPTimerNonDedicatedMax"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: name.clone(), val: .Float(0.5f32) })
+    }
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bUseBPTimerNonDedicated", val: .Bool(true) })
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "BPTimerNonDedicated", "NextBPTimerNonDedicated")
+    copy_on(mut s, "BPTimerServer", "NextBPTimerNonDedicated")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    s.open_actor(a, "Parent", WireSaid.new(), [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "NextBPTimerNonDedicated").as_f64() == 0.5)
+    s.frame(0.5f32)
+    assert(!s.host.has_run("Parent", "BPTimerNonDedicated"))
+    s.host.paused = true
+    s.frame(0.5f32)
+    assert(s.host.world_time == 0.5)
+    s.host.paused = false
+    s.frame(0.125f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 1.125)
+    let flag: Vec<blood_ark_bpvm.Value> = [.Bool(false)]
+    let _ = s.host.call_native(.Some(id), .None, "EnableBPTimerNonDedicated", mut flag)?
+    s.frame(1.0f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 1.125)
+    flag = [.Bool(true)]
+    let _ = s.host.call_native(.Some(id), .None, "EnableBPTimerNonDedicated", mut flag)?
+    assert(s.host.held(id, "NextBPTimerNonDedicated").as_f64() == 2.125)
+    s.frame(1.0f32)
+    assert(s.host.held(id, "BPTimerNonDedicated").as_f64() == 3.125)
+    assert(!s.host.has_run("Parent", "BPTimerServer"))
+    s.close_actor(a.guid)
+    s.frame(1.0f32)
+    assert(!s.host.is_valid_object(id) && s.host.script_faults.is_empty())
+}
+
+test "client scripts tick a remote buff on its own clock and change interval on possession" {
+    let s = ClientScripts.new("")
+    let who = s.host.spawn_actor_at("ShooterCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalBuff"))
+    for name in ["bUseBuffTickClient", "bUseRemoteClientTick", "bUseBuffTickServer"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: name.clone(), val: .Bool(true) })
+    }
+    for end in ["MinTime", "MaxTime"] {
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "BuffTickClient$end", val: .Float(0.25f32) })
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "BuffTickRemoteClient$end", val: .Float(1.0f32) })
+    }
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "BuffTickClient", "LastBuffTickTimeClient")
+    copy_on(mut s, "BuffTickServer", "LastBuffTickTimeClient")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    open_worn_buff(mut s, a, "Parent", who)
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "NextBuffTickTimeClient").as_f64() == 1.0)
+    s.frame(1.0f32)
+    assert(!s.host.has_run("Parent", "BuffTickClient"))
+    let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+    s.actors.insert(20u32, pc)
+    s.control(20u32, 16u32)
+    s.frame(0.125f32)
+    assert(s.host.has_run("Parent", "BuffTickClient") && !s.host.has_run("Parent", "BuffTickServer"))
+    assert(s.host.held(id, "BuffTickClient").as_f64() == 0.0)
+    assert(s.host.held(id, "NextBuffTickTimeClient").as_f64() == 1.375)
+    s.frame(0.125f32)
+    s.frame(0.125f32)
+    let args: Vec<blood_ark_bpvm.Value> = []
+    let elapsed = s.host.call_native(.Some(id), .None, "GetBuffTickClientDeltaTime", mut args)?
+    assert(elapsed == .Some(.Float(0.25f32)))
+    s.host.keep(id, "bDeactivated", .Bool(true))
+    s.frame(0.125f32)
+    assert(s.host.held(id, "LastBuffTickTimeClient").as_f64() == 1.125)
+    s.host.keep(id, "bContinueTickingClientAfterDeactivate", .Bool(true))
+    s.frame(0.125f32)
+    assert(s.host.held(id, "BuffTickClient").as_f64() == 1.125)
+    s.host.keep(id, "Instigator", .Object(.None))
+    s.frame(0.5f32)
+    assert(s.host.held(id, "LastBuffTickTimeClient").as_f64() == 1.625)
+    assert(s.host.script_faults.is_empty())
+}
+
+fn open_worn_buff(mut s: ClientScripts, a: ClientSpawn, class: str, who: blood_ark_bpvm.ObjectId) {
+    s.actors.insert(16u32, who)
+    let said = WireSaid.new()
+    let base = wire_class("AActor")
+    let at = for i in 0..base.values.len() { if base.values[i].name == "Instigator" { break i } } else { base.values.len() }
+    assert(at < base.values.len())
+    said.classes.insert("AActor", move base)
+    s.open_actor(a, class, said, [WireNews { class: "AActor", index: at, name: "Instigator", which: 0u32, v: wire_whole(16i32) }])
+}
+
+@tag("game-files")
+test "client scripts distinguish an enabled area buff from an indicator with only an interval" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        for (path, enabled) in [("/Game/Aberration/CoreBlueprints/Buffs/Buff_Radiation_Indicator", false),
+                                ("/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Base", true)] {
+            let s = ClientScripts.new("")
+            let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+            let who = s.host.spawn_actor_at("ShooterCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+            let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+            s.host.possess(pc, who)
+            let a = sample_spawn("$path.Default__$class")
+            open_worn_buff(mut s, a, class, who)
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            assert(s.host.held(id, "bUseBuffTickClient").as_bool() == enabled)
+            let clock = false
+            for binding in s.enabled_handlers(class) { if binding.0 == "bUseBuffTickClient" { clock = true } }
+            assert(clock == enabled)
+            assert(s.host.class_has_script(class, "BuffTickClient") && !s.host.has_run(class, "BuffTickClient"))
+            let wait = s.host.held(id, "NextBuffTickTimeClient").as_f32()
+            s.frame(wait + 0.01f32)
+            assert(s.host.has_run(class, "BuffTickClient") == enabled)
+            assert((s.host.held(id, "LastBuffTickTimeClient").as_f64() == s.host.world_time) == enabled)
+        }
+    }
+}
+
+test "client scripts resolve only the latest replicated rider and stop riding ticks on dismount" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Player", .Some("ShooterCharacter")))
+    for event in ["BPNotifySetRider", "BPNotifyClearRider", "RidingTick"] { copy_on(mut s, event, "TargetingTeam") }
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    let said = WireSaid.new()
+    let base = wire_class("APrimalDinoCharacter")
+    let at = for i in 0..base.values.len() { if base.values[i].name == "Rider" { break i } } else { base.values.len() }
+    assert(at < base.values.len())
+    said.classes.insert("APrimalDinoCharacter", move base)
+    let link = WireNews { class: "APrimalDinoCharacter", index: at, name: "Rider", which: 0u32, v: wire_object(16u32) }
+    s.open_actor(a, "Parent", said, [link.clone()])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    link.v = wire_object(18u32)
+    s.apply(id, said, [link.clone()])
+    let player = sample_spawn("/Game/Player.Default__Player_C")
+    player.guid = 16u32
+    s.open_actor(player, "Player", said, [])
+    assert(!s.host.has_run("Parent", "BPNotifySetRider"))
+    player.guid = 18u32
+    s.host.keep(id, "TargetingTeam", .Int(11i32))
+    s.open_actor(player, "Player", said, [])
+    let .Some(who) = s.actors.lookup(player.guid) else { assert false; return }
+    assert(s.host.held(id, "BPNotifySetRider").as_i32() == 11i32 && s.unresolved.is_empty())
+    assert(s.host.held(who, "RidingDino").as_object() == .Some(id))
+    s.host.keep(id, "TargetingTeam", .Int(21i32))
+    s.apply(id, said, [link.clone()])
+    s.frame(0.125f32)
+    assert(s.host.held(id, "BPNotifySetRider").as_i32() == 11i32)
+    assert(s.host.held(id, "RidingTick").as_i32() == 21i32)
+    s.host.keep(id, "TargetingTeam", .Int(31i32))
+    link.v = wire_object(0u32)
+    s.apply(id, said, [link.clone()])
+    assert(s.host.held(id, "BPNotifyClearRider").as_i32() == 31i32)
+    assert(s.host.held(who, "RidingDino").as_object().is_none())
+    s.frame(0.125f32)
+    assert(s.host.held(id, "RidingTick").as_i32() == 21i32 && s.host.script_faults.is_empty())
+}
+
+test "client scripts attach a buff to its wearer and deactivate once on the multicast" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalBuff"))
+        for flag in ["bUseBPSetupForInstigator", "bUseBPDeactivated"] {
+            parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: flag.clone(), val: .Bool(true) })
+        }
+        s.host.memory.register_class(move parent)
+        for event in ["BPPreSetupForInstigator", "BPSetupForInstigator", "BPDeactivated"] { copy_on(mut s, event, "TargetingTeam") }
+        let who = s.host.spawn_actor_at("ShooterCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+        s.host.keep(who, "TargetingTeam", .Int(44i32))
+        let a = sample_spawn("/Game/Parent.Default__Parent_C")
+        open_worn_buff(mut s, a, "Parent", who)
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        assert(s.host.held(id, "BPPreSetupForInstigator").as_i32() == 44i32)
+        assert(s.host.held(id, "BPSetupForInstigator").as_i32() == 44i32)
+        assert(s.host.active_buff_actors(who) == [id])
+        let layout = actor_call_layout(s.host.memory, "APrimalBuff", "Parent")
+        let w = actor_request(layout, "NetDeactivate", [])?
+        s.actor_calls.insert("Parent", move layout)
+        let files = DropContent { root: "", mods: Map.new() }
+        let cache = ClientNetGuidCache.new()
+        s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.active_buff_actors(who).is_empty() && s.host.held(id, "bDeactivated").as_bool())
+        s.host.keep(id, "TargetingTeam", .Int(22i32))
+        s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.held(id, "BPDeactivated").as_i32() == 44i32)
+        assert(s.host.remote_calls.is_empty() && s.host.script_faults.is_empty())
+    }
+}
