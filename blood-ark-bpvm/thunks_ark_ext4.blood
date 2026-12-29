@@ -1112,9 +1112,26 @@ priv fn call_ark_ext4_world_math_ui(
                 .Some(.Object(.Some(d)))
             } else { .Some(.Object(.None)) }
         }
+        // @derived ShooterGameServer.pdb UFlockingBehavior::GetFlockCentroid (0x2b8ad0)
         "getflockcentroid" => {
-            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
-            .Some(.Vector(loc))
+            let ignore_leaders = arg_at(args, 1).as_bool()
+            let sum = Vec3.zero()
+            let count = 0i32
+            if arg_at(args, 0) is .Array(boids) {
+                for i in 0..boids.len() {
+                    let b = boids[i]
+                    if b.get_struct_field("bIsAlive").as_bool() {
+                        if ignore_leaders && b.get_struct_field("Role").as_u8() == 1u8 {
+                            continue
+                        }
+                        let loc = b.get_struct_field("Location").as_vector()
+                        sum = Vec3.new(sum.x + loc.x, sum.y + loc.y, sum.z + loc.z)
+                        count += 1i32
+                    }
+                }
+            }
+            let inv = 1.0f32 / count.to_f32()
+            .Some(.Vector(Vec3.new(sum.x * inv, sum.y * inv, sum.z * inv)))
         }
         "getflockradius" => {
             let r = match target { .Some(id) => host.held_num(id, "FlockRadius"), .None => 0.0f32 }
@@ -1495,10 +1512,44 @@ priv fn call_ark_ext4_world_math_ui(
             .Some(.Bool(ok))
         }
         "canremotelyfocusonremoteactorfortooltip" | "isfirstlocalplayerorlivinglocalplayer"
-        | "islowmemorymode" | "missionai_isatpathdestination" | "ispointinsideavoidancearea"
+        | "islowmemorymode" | "missionai_isatpathdestination"
         | "isreversing" | "shouldattackofplayedanimationstopmovement" => {
             let flag = match target { .Some(id) => host.held_flag(id, "bStateFlag"), .None => false }
             .Some(.Bool(flag))
+        }
+        // @derived ShooterGameServer.pdb UFlockingBehavior::IsPointInsideAvoidanceArea (0x2b91d0), FAvoidanceArea::IsPointInside (0x2b1200)
+        "ispointinsideavoidancearea" => {
+            let area = arg_at(args, 0)
+            let loc = arg_at(args, 1).as_vector()
+            let use_sphere = area.get_struct_field("bUseSphere").as_bool()
+            let use_box = area.get_struct_field("bUseBox").as_bool()
+            let inside = false
+            if use_sphere || use_box {
+                let rel = match area.get_struct_field("RelativeToActor").as_object() {
+                    .Some(actor) => {
+                        let a_loc = host.get_actor_location(actor)
+                        Vec3.new(loc.x - a_loc.x, loc.y - a_loc.y, loc.z - a_loc.z)
+                    }
+                    .None => loc
+                }
+                let center = area.get_struct_field("Location").as_vector()
+                let dx = center.x - rel.x
+                let dy = center.y - rel.y
+                let dz = center.z - rel.z
+                if use_sphere {
+                    let r = area.get_struct_field("SphereRadius").as_f32()
+                    if r > 0.0f32 && dx * dx + dy * dy + dz * dz < r * r {
+                        inside = true
+                    }
+                }
+                if !inside && use_box {
+                    let ext = area.get_struct_field("BoxExtents").as_vector()
+                    if std.f32.abs(dx) <= ext.x && std.f32.abs(dy) <= ext.y && std.f32.abs(dz) <= ext.z {
+                        inside = true
+                    }
+                }
+            }
+            .Some(.Bool(inside))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::IsTimeSince_Utc (0x12926f0)
         "istimesince_utc" => {
