@@ -657,6 +657,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
             f.give("-")
         }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayDisplayText" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.DisplayText") {
+                row1.push(f.number(["this.DisplayText.$i"]).to_u16())
+            }
+            let this = FHUDRichTextOverlayData { display_text: row1, display_text_data: f.thing(["this.DisplayText#data"]), display_text_count: f.number(["this.DisplayText#num"]).to_i32(), display_text_room: f.number(["this.DisplayText#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_display_text(mut this, arg0, mut f.heard)
+            f.grow_list("this.DisplayText", this.display_text.len())
+            for i in 0..this.display_text.len() {
+                f.put(["this.DisplayText.$i"], "${this.display_text[i]}")
+            }
+            f.put(["this.DisplayText#data"], f.heard.thing(this.display_text_data))
+            f.put(["this.DisplayText#num"], "${this.display_text_count}")
+            f.put(["this.DisplayText#max"], "${this.display_text_room}")
+            f.give("-")
+        }
         "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
             let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
             let arg0 = f.thing(["arg0"])
@@ -1105,6 +1126,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Icon"], f.heard.thing(arg0.icon))
             f.give("-")
         }
+        "UHUDCustomStatusWidget::SetHUDElementLabel" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg0.Label") {
+                row1.push(f.number(["arg0.Label.$i"]).to_u16())
+            }
+            let arg0 = FHUDElement { label: row1, label_data: f.thing(["arg0.Label#data"]), label_count: f.number(["arg0.Label#num"]).to_i32(), label_room: f.number(["arg0.Label#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row2.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            UHUDCustomStatusWidget.set_hud_element_label(mut arg0, arg1, mut f.heard)
+            f.grow_list("arg0.Label", arg0.label.len())
+            for i in 0..arg0.label.len() {
+                f.put(["arg0.Label.$i"], "${arg0.label[i]}")
+            }
+            f.put(["arg0.Label#data"], f.heard.thing(arg0.label_data))
+            f.put(["arg0.Label#num"], "${arg0.label_count}")
+            f.put(["arg0.Label#max"], "${arg0.label_room}")
+            f.give("-")
+        }
         "UHUDCustomStatusWidget::SetHUDElementLocation" => {
             let arg0 = FHUDElement { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]) }
             let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
@@ -1189,6 +1231,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             UHUDCustomStatusWidget.set_hud_element_text_scale(mut arg0, arg1)
             f.put(["arg0.TextScale"], f.heard.f32(arg0.text_scale))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementTitle" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg0.Title") {
+                row1.push(f.number(["arg0.Title.$i"]).to_u16())
+            }
+            let arg0 = FHUDElement { title: row1, title_data: f.thing(["arg0.Title#data"]), title_count: f.number(["arg0.Title#num"]).to_i32(), title_room: f.number(["arg0.Title#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row2.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            UHUDCustomStatusWidget.set_hud_element_title(mut arg0, arg1, mut f.heard)
+            f.grow_list("arg0.Title", arg0.title.len())
+            for i in 0..arg0.title.len() {
+                f.put(["arg0.Title.$i"], "${arg0.title[i]}")
+            }
+            f.put(["arg0.Title#data"], f.heard.thing(arg0.title_data))
+            f.put(["arg0.Title#num"], "${arg0.title_count}")
+            f.put(["arg0.Title#max"], "${arg0.title_room}")
             f.give("-")
         }
         "UHUDCustomStatusWidget::SetHUDElementVisibility" => {
@@ -1327,6 +1390,30 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        "UPlayerHUDUI::UpdateExtraProgressBar" => {
+            let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
+            let arg0 = f.f32(["arg0"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("this.ExtraProgressBar.DisplayString") {
+                row2.push(f.number(["this.ExtraProgressBar.DisplayString.$i"]).to_u16())
+            }
+            let this_extra_progress_bar = UProgressBarWidget { current_percent: f.f32(["this.ExtraProgressBar.CurrentPercent"]), display_string: row2, display_string_data: f.thing(["this.ExtraProgressBar.DisplayString#data"]), display_string_count: f.number(["this.ExtraProgressBar.DisplayString#num"]).to_i32(), display_string_room: f.number(["this.ExtraProgressBar.DisplayString#max"]).to_i32() }
+            UPlayerHUDUI.update_extra_progress_bar(this, arg0, arg1, mut this_extra_progress_bar, mut f.heard)
+            f.grow_list("this.ExtraProgressBar.DisplayString", this_extra_progress_bar.display_string.len())
+            for i in 0..this_extra_progress_bar.display_string.len() {
+                f.put(["this.ExtraProgressBar.DisplayString.$i"], "${this_extra_progress_bar.display_string[i]}")
+            }
+            f.put(["this.ExtraProgressBar.CurrentPercent"], f.heard.f32(this_extra_progress_bar.current_percent))
+            f.put(["this.ExtraProgressBar.DisplayString#data"], f.heard.thing(this_extra_progress_bar.display_string_data))
+            f.put(["this.ExtraProgressBar.DisplayString#num"], "${this_extra_progress_bar.display_string_count}")
+            f.put(["this.ExtraProgressBar.DisplayString#max"], "${this_extra_progress_bar.display_string_room}")
+            f.give("-")
+        }
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
             let given = URadialSelectorHUD.get_current_selection_index(this)
@@ -1337,6 +1424,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD.get_num_division_scalar(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "URadialSelectorHUD::SetDirection" => {
             let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), selection_time: f.f32(["this.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.LastForceActivatedSelectionTime"]) }
             let arg0 = f.thing(["arg0"])
@@ -1391,13 +1485,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.TargetActor.ObjectSerialNumber"], "${this.target_actor_object_serial_number}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "URadialSelectorHUD_PlayerAction::GetSelectedAction" => {
             let row1: Vec<i32> = []
             for i in 0..f.count("this.IntActionBindings") {

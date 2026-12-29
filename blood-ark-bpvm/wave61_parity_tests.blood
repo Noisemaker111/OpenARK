@@ -1,0 +1,110 @@
+// Tests for Wave 61 script-verdicts differs parity:
+// - UVictoryCore::SpawnCustomDino (tamed in lists_nobody returns null; DinoSoftReference class resolution)
+// - APrimalTargetableActor::TakeDamage / Die in deal_blow (Health prop + BPPlayDying + bIsDead guard)
+// - AAIController::MoveToActor (null Pawn => AlreadyAtGoal (1))
+// - APrimalDinoCharacter::BPIsTamed / IsWildSlow (lists_nobody does not fall back to human_player().is_tamed)
+// - ADayCycleManager::AllowWeaponFiring (default false when unoverridden)
+// - UGameplayStatics::SaveGameToSlot (false in lists_nobody)
+// - APrimalStructureItemContainer::AllowToggleActivation (null PC => false; calls BPCanBeActivatedByPlayer even if locked)
+namespace blood_ark_bpvm
+
+test "wave61_spawncustomdino_tamed_and_soft_ref" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let world = host.singleton_world
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let tamed_setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "bIsTamed", val: .Bool(true) },
+            StructFieldEntry { name: "DinoType", val: .Class(.Some("TekHoverSkiff_Character_BP")) },
+        ],
+    }
+    let a1: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), tamed_setup, .Object(.Some(pc))]
+    assert(call_world_ops_thunk(mut host, .None, "spawncustomdino", mut a1) is .Some(.Some(.Object(.None))))
+
+    let soft_ref = Value.Struct {
+        type_name: "StringAssetReference",
+        fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str("/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP.Shapeshifter_Large_Character_BP_C") }],
+    }
+    let wild_setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "bIsTamed", val: .Bool(false) },
+            StructFieldEntry { name: "DinoSoftReference", val: soft_ref },
+        ],
+    }
+    let a2: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Rotator(Rotator.zero()), wild_setup, .Object(.None)]
+    let spawned = call_world_ops_thunk(mut host, .None, "spawncustomdino", mut a2)
+    assert(spawned is .Some(.Some(.Object(.Some(_)))))
+}
+
+test "wave61_movetoactor_null_pawn_already_at_goal" {
+    let host = ArkNativeHost.new()
+    let ai = host.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
+    let goal = host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(5000.0f32, 0.0f32, 0.0f32), .None)
+    let args: Vec<Value> = [.Object(.Some(goal)), .Float(100.0f32)]
+    let res = call_primal_thunk(mut host, .Some(ai), "movetoactor", mut args)
+    assert(res is .Some(.Some(.Byte(1u8))))
+}
+
+test "wave61_bpistamed_lists_nobody_and_allow_weapon_and_savegame" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let _ = host.take_or_init_status(dino)
+    let a1: Vec<Value> = []
+    assert(call_primal_thunk(mut host, .Some(dino), "bpistamed", mut a1) is .Some(.Some(.Bool(false))))
+    let a2: Vec<Value> = []
+    assert(call_primal_thunk(mut host, .Some(dino), "iswildslow", mut a2) is .Some(.Some(.Bool(true))))
+
+    let dcm = host.spawn_actor_at("DayCycleManager", Vec3.zero(), .None)
+    assert(host.try_native(dcm, "AllowWeaponFiring", [.Object(.Some(dino))]) is .Some(.Bool(false)))
+
+    let sg = host.spawn_actor_at("SaveGame", Vec3.zero(), .None)
+    let a4: Vec<Value> = [.Object(.Some(sg)), .Str("UserSettings"), .Int(0i32)]
+    assert(call_gameplay_statics_thunk(mut host, .None, "savegametoslot", mut a4) is .Some(.Some(.Bool(false))))
+}
+
+test "wave61_deal_blow_targetable_actor_and_dead_guard" {
+    let host = ArkNativeHost.new()
+    let node = host.spawn_actor_at("PrimalTargetableActor", Vec3.zero(), .None)
+    host.keep(node, "Health", .Float(50.0f32))
+    let dealt1 = host.deal_blow(node, 100.0f32, Blow.plain(.None))
+    assert(dealt1 == 100.0f32)
+    assert(host.held_flag(node, "bIsDead"))
+    assert(host.held(node, "Health").as_f32() == 0.0f32)
+    // Already-dead actor takes 0 damage on subsequent blow
+    let dealt2 = host.deal_blow(node, 100.0f32, Blow.plain(.None))
+    assert(dealt2 == 0.0f32)
+}
+
+test "wave62_linear_color_zero_alpha_and_screen_project_and_seldom" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let empty_col = Value.Struct { type_name: "LinearColor", fields: [] }
+    let (_, _, _, al) = as_linear_color(empty_col)
+    assert(al == 0.0f32)
+
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.new(1500.0f32, 0.0f32, 0.0f32), .None)
+    let p_res = host.try_native(pc, "ProjectScreenLocationIntoWorld", [.Object(.Some(pc))])
+    assert(p_res is .Some(.Vector(v)) && v.x == 0.0f32 && v.y == 0.0f32 && v.z == 0.0f32)
+
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "DescriptiveName", .Str("Tek Stryder"))
+    let d_res = host.try_native(dino, "GetDescriptiveName", [])
+    assert(d_res is .Some(.Str(s)) && s == "Tek Stryder - Lvl 1")
+
+    let target_actor = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    assert(host.try_native(dino, "AddToMeleeSwingHurtList", [.Object(.Some(target_actor))]) is .Some(.Bool(true)))
+    assert(host.try_native(dino, "AddToMeleeSwingHurtList", [.Object(.Some(target_actor))]) is .Some(.Bool(false)))
+
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(buff, "Role", .Int(3i32))
+    let tether = Value.Struct {
+        type_name: "CreateGrappleTetherData",
+        fields: [StructFieldEntry { name: "WithMasterGrappleBuff", val: .Object(.Some(buff)) }],
+    }
+    assert(host.try_native(buff, "AddGrappleTether", [tether.clone()]) is .Some(.Int(0i32)))
+    assert(host.try_native(buff, "AddGrappleTether", [tether]) is .Some(.Int(1i32)))
+}

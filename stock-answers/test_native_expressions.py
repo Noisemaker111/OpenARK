@@ -259,3 +259,13 @@ class Wave6Simplifications(TestCase):
             p3 = nm.node("pair", 64, nm.const(1, 64), nm.const(3, 64))
             self.assertIs(nm.same(p1, p2), nm.ONE)
             self.assertIs(nm.same(p1, p3), nm.ZERO)
+            # unwrap_array_ptr collapses ite(c, empty_heap, caller_array_data) back to caller_array_data.
+            r.allocations["heap1"] = None
+            s.heap["heap1"] = {}
+            merged = nm.ite(c, nm.node("ptr", 64, "heap1", 0), arr)
+            self.assertIs(r.unwrap_array_ptr(merged, s), arr)
+            # sub(0, cat(ite(c, 0, 1), 0)) collapses to ite(not(c), -1, 0) for branchless pointer select.
+            mask = nm.sext(nm.sub(nm.const(0, 32), nm.cat(nm.ite(c, nm.const(0, 8), nm.const(1, 8)), nm.const(0, 24))), 64)
+            stk = nm.node("ptr", 64, "stack", -168)
+            sel = nm.bitwise("or", nm.ite(c, arr, nm.const(0, 64)), nm.bitwise("and", stk, mask))
+            self.assertEqual(sel, nm.ite(c, arr, stk))

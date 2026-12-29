@@ -41,14 +41,6 @@ priv fn literal_words(line: str) -> Vec<str> {
     out
 }
 
-priv fn read_ours(path: str, shown: str, unused: Inactive, mut ours: OurCode) needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } => return
-        std.Malformed { .. } => return
-    }
-    scan_production(unused.production(shown, text), shown, mut ours)
-}
-
 fn scan_production(lines: Vec<str>, shown: str, mut ours: OurCode) {
     // A file that fills a value by a name it holds has the names in a list of its own.
     let by_held_name = for i in 0..lines.len() { if fills_by_held_name(lines[i]) { break true } } else { false }
@@ -161,15 +153,28 @@ priv fn cite(line: str, at: str, mut ours: OurCode) {
 }
 
 pub fn read_our_code(repo: str) -> OurCode needs { std.sys.Fs, std.sys.Process } fails { ReadFault } {
-    let unused = inactive_in(repo)?
-    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    let shipped = Vec.new<ShippedFile>()
     let folders = ["blood-ark-server", "blood-ark-bpvm", "blood-ark-core"]
     for i in 0..folders.len() {
         let dir = std.path.join(repo, folders[i])
         let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $dir" } }
+        let names = Vec.with_capacity<str>(files.len())
         for k in 0..files.len() {
-            if is_shipped(files[k].name) { read_ours(std.path.join(dir, files[k].name), "${folders[i]}/${files[k].name}", unused, mut ours) }
+            if is_shipped(files[k].name) { names.push(files[k].name.clone()) }
         }
+        names.sort()
+        for k in 0..names.len() {
+            let text = std.sys.Fs.read_text(std.path.join(dir, names[k])) catch {
+                std.sys.IoError { .. } => continue
+                std.Malformed { .. } => continue
+            }
+            shipped.push(ShippedFile { shown: "${folders[i]}/${names[k]}", text: move text })
+        }
+    }
+    let unused = inactive_in_cached(repo, shipped)?
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    for i in 0..shipped.len() {
+        scan_production(unused.production(shipped[i].shown, shipped[i].text), shipped[i].shown, mut ours)
     }
     ours
 }

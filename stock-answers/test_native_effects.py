@@ -42,10 +42,13 @@ class NativeEffects(unittest.TestCase):
             pairs, result = (Path(folder) / f for f in ("pairs", "judgments"))
             with pairs.open("w") as out:
                 for name, text in answers():
+                    encoded = None
                     for kind, wrong in changes(text):
                         if (name, kind) not in tried:
                             tried[name, kind] = None
-                            print(" ".join(map(str, words(text))), " ".join(map(str, words(wrong))), sep="\t", file=out)
+                            if encoded is None:
+                                encoded = " ".join(map(str, words(text)))
+                            out.write(f"{encoded}\t{' '.join(map(str, words(wrong)))}\n")
             subprocess.run(["blood", "run", "blood-ark-client/compare", "--", pairs, result], cwd=ROOT, check=True)
             verdicts = result.read_text()
         counts = Counter(kind for _, kind in tried)
