@@ -2,7 +2,7 @@
 /// one explicit override go into the product. Compare all return bits, including the sign of zero.
 namespace blood_ark_server
 
-priv fn query_argument(text: str) -> Option<RepPropValue> {
+fn query_argument(text: str) -> Option<RepPropValue> {
     if text == "T" || text == "F" { return .Some(.Bool { v: text == "T" }) }
     if text == "@;" { return .Some(.UInt64 { v: 0u64 }) }
     if text.starts_with("f") && text.len() == 9u64 {

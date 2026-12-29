@@ -7,7 +7,7 @@ priv fn effect_text(token: str) -> str { token.replace("%20", " ").replace("%25"
 priv fn effect_token(text: str) -> str { text.replace("%", "%25").replace(" ", "%20") }
 
 priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if args.len() != 8u64 || (args[4] != "0" && args[4] != "1") { return .None }
+    if (args.len() != 8u64 && args.len() != 9u64) || (args[4] != "0" && args[4] != "1") { return .None }
     let part = effect_text(args[0])
     let native = args[1]
     let field = args[2]
@@ -15,7 +15,8 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let suffix = ".$field"
     if field.is_empty() || !method.ends_with(suffix) { return .None }
     let name = method["effect.".len()..method.len() - suffix.len()].clone()
-    let (owner, _, inputs) = blood_ark_server_functions.setting_inputs(name) ?? return .None
+    let body = blood_ark_server_functions.setting_body(name, native) ?? return .None
+    let (owner, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? blood_ark_server_functions.setting_inputs(name) ?? return .None
     if !inputs.contains((field.clone(), kind.clone())) { return .None }
     if part == "-" {
         if read_cooked_class_value(roots, package, field) is .None { return .None }
@@ -43,6 +44,20 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let cooked = if args[6] == "=" { frame.clone() } else { effect_text(args[6]) }
     let changed = if args[7] == "=" { frame.clone() } else { effect_text(args[7]) }
     let first = initial.method_effect(name, frame) ?? return .None
+    // An additional branch trial holds a second input fixed on both sides.
+    // It cannot supply the member under test or change the native default.
+    if args.len() == 9u64 {
+        let control = args[8].split("=")
+        if control.len() != 2u64 || control[0] == field { return .None }
+        let ty = for i in 0..inputs.len() { if inputs[i].0 == control[0] { break inputs[i].1.clone() } } else { return .None }
+        let value: Setting = match (ty, query_argument(control[1]) ?? return .None) {
+            ("bool", .Bool { v }) => .Flag { v }
+            ("f32", .Float { v }) => .Number { v }
+            ("u8", .Int32 { v }) | ("i32", .Int32 { v }) | ("u32", .Int32 { v }) => .Whole { v }
+            _ => return .None
+        }
+        loaded.values.insert(control[0].clone(), move value)
+    }
     let second = loaded.method_effect(name, cooked) ?? return .None
     loaded.values.insert(field.clone(), move replacement)
     let third = loaded.method_effect(name, changed) ?? return .None

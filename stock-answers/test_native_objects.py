@@ -39,6 +39,23 @@ class Objects(TestCase):
         a.objects = [(HEAP, 24, "", "temporary")]
         self.assertEqual(a.label(HEAP+3), "temporary.0x3")
 
+    def test_conditional_tail_calls_keep_the_taken_external_target_only(self):
+        # Two conditional branches in one function, one to another entry
+        # and one back to this function's start.
+        code = bytes.fromhex("f6 01 02 75 0b f6 01 04 75 f6")
+        a = SimpleNamespace(top=HEAP, read=lambda at, n: code[at-BASE:at-BASE+n], _function_at=lambda at: 0,
+                            arg=lambda i: 0, first_bytes={}, uc=SimpleNamespace(reg_read=lambda r: STACK))
+        target = ("Keep", None)
+        p = SimpleNamespace(a=a, names={0: target, 5: target, 16: target},
+                            callee=lambda at, frame: target, prototype=lambda *args: SimpleNamespace(member=True))
+        trace = Calls(p, None)
+        trace.arguments = lambda *args, **kwargs: ["@this;"]
+        trace.forwarded = lambda *args: 4
+        for start, offset in ((0, 5), (5, 0), (0, 16)):
+            trace.last = (BASE + start, 5)
+            trace.enter(BASE + offset, 1)
+        self.assertEqual(trace.heard, [">Keep(@this;)"])
+
     def test_only_home_slot_saves(self):
         self.assertTrue(spills_only(bytes.fromhex("48894c2408 4c89442418 c3")))
         # Saving over the return address, using the wrong slot, loading an
@@ -81,6 +98,14 @@ class Objects(TestCase):
         calls.spilled[STACK] = calls.pending.pop(0)
         with self.assertRaisesRegex(Unanswered, "undeclared enum"):
             calls.block(TRAPS, 1)
+
+    def test_folded_pointer_slot_survives_a_home_save_and_register_reuse(self):
+        for code, expected in (("4889542410 31d2 c3", "read pointer width"),
+                               ("89542410 31d2 c3", "read"), ("31d2 c3", "dead")):
+            body = bytes.fromhex(code)
+            a = SimpleNamespace(top=HEAP, read=lambda at, n: body)
+            calls = Calls(SimpleNamespace(a=a), None)
+            self.assertEqual(calls.use(BASE, len(body), 1), expected)
 
     def test_unused_argument_has_no_live_register_or_stack_copy(self):
         def run(body):

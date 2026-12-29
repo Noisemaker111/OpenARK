@@ -117,8 +117,18 @@ class Calls:
         delta = self.a.u64(op.ip_rel_memory_address) - TRAPS
         return 0 <= delta < 16*len(self.a.traps) and delta % 16 == 0 and "!" in self.a.traps[delta//16]
 
-    @lru_cache(maxsize=8192)
     def use(self, address, length, slot):
+        """The reader and shared pointer signatures need a register-width verdict.
+        Saving an address consumes it even if the next instruction clears the register.
+        Only the running frame can additionally prove a saved copy was discarded.
+        """
+        state, saves = self.register_use(address, length, slot)
+        if saves:
+            return "read pointer width" if saves[0][1] == 8 else "read"
+        return state
+
+    @lru_cache(maxsize=8192)
+    def register_use(self, address, length, slot):
         """Track a register and any copies stored in its Windows x64 home slot."""
         if address >= TRAPS or not length:
             return "unknown", ()
@@ -179,7 +189,7 @@ class Calls:
             self.check_saved()
         self.enter(address, length)
         for slot in list(self.pending):
-            state, saves = self.use(address, length, slot)
+            state, saves = self.register_use(address, length, slot)
             if saves:
                 home = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8 * (slot + 1)
                 for ip, width in saves:
@@ -195,7 +205,12 @@ class Calls:
             return
         how = self.transfer(*last)
         dest = self.p.names.get(address-BASE)
-        if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
+        if how == FlowControl.CONDITIONAL_BRANCH:
+            # A final conditional jump can enter a different function directly
+            # with the caller's arguments. Ignore loops and the untaken edge.
+            if not dest or address == last[0] + last[1] or address - BASE == self.a._function_at(last[0] - BASE):
+                return
+        elif how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
             if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH):
                 return
             if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
@@ -329,7 +344,7 @@ class Calls:
         # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
-            if self.use(*self.last, i)[0] == "read pointer width":
+            if self.use(*self.last, i) == "read pointer width":
                 args.append(self.frame.describe("void *", self.a.arg(i)))
                 continue
             self.pending[i] = f"ambiguous argument {i} of {name}"

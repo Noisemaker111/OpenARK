@@ -2,12 +2,13 @@
 from collections import Counter
 import io
 import re
+import struct
 from pathlib import Path
 
 import cooked
 import engine_calls
 from class_query_sheet import packages
-from native_blood import Made, Program, Reader, Unread, image
+from native_blood import ROOT, Made, Program, Reader, Unread, image
 from native_questions import Ask, FAULTS
 from native_registry import Functions
 from registry import text_functions
@@ -21,6 +22,12 @@ from setting_sites import direct
 def bindings(program, pairs):
     """Discover loaded members from the symbols and code, without consulting a verdict."""
     made = Made(Reader(program))
+    receivers = {}
+    for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
+        if not line.startswith("#"):
+            category, path, kind, _, why, _ = line.split("\t")
+            if kind and not why and category != "script":
+                receivers.setdefault(path, set()).add(kind)
     reserved = actions(program)
     names = [n for n, _ in direct(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
     cache = Unread()
@@ -32,8 +39,26 @@ def bindings(program, pairs):
             continue
         bound = dict(inputs(fn, pairs))
         keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in bound)
-        if keys:
-            yield fn, bound, keys
+        if not keys:
+            continue
+        variants = {}
+        if made.reader.receiver_dependent:
+            # The entry point is inherited, but each native subclass has its own
+            # virtual table. Discover additional members before loading packages.
+            kinds = {kind for key in keys for path in pairs[key] for kind in receivers.get(path, ())}
+            for kind in sorted(kinds):
+                if kind == fn.m.kind or fn.m.kind not in made.reader.events.parents(kind):
+                    continue
+                derived = made.add(name, receiver=kind)
+                if not derived:
+                    # Keep the base questions, including any unanswered comparisons.
+                    continue
+                actual = dict(inputs(derived, pairs))
+                if bound.items() <= actual.items():
+                    variants[kind] = derived, actual
+                    keys.extend(k for k in sorted(touched(derived, program.a.layouts, pairs))
+                                if k not in keys and k.partition("::")[2] in actual)
+        yield fn, bound, keys, variants
 
 
 def token(text):
@@ -48,16 +73,16 @@ def state(frame, bound):
                           if not (p.startswith(".") and p[1:].partition("=")[0] in bound)))
 
 
-def controls(fn, bound, kind):
-    """Try the other runtime flags and the declared enum cases, never a class input."""
+def controls(fn, bound, kind, field, configured=False):
+    """Probe one observed branch input, never the subject of the trial."""
     layouts = fn.made.reader.a.layouts
     for leaf in sorted(fn.touched["this"], key=lambda x: x.at):
         if ("this", leaf) not in fn.m.reads or len(leaf.paths) != 1:
             continue
         name = leaf.paths[0].removeprefix(".")
-        if name in bound or not re.fullmatch(r"\w+", name):
+        if name == field or (name in bound) != configured or not re.fullmatch(r"\w+", name):
             continue
-        if leaf.kind not in ("bool", "u8", "i32", "u32"):
+        if leaf.kind not in ("bool", "u8", "i32", "u32", "f32"):
             continue
         at, size, bit, width, decl = layouts.field(kind, name)
         if at * 8 + bit != leaf.at or (width or size * 8) != leaf.width:
@@ -69,6 +94,21 @@ def controls(fn, bound, kind):
             choices = sorted({n for k, n in values.items() if not k.endswith("MAX") and 0 <= n < 1 << leaf.width})
             if choices:
                 yield name, choices
+        elif configured and leaf.kind == "f32":
+            yield name, (0, 1)
+        elif configured and leaf.kind == "i32":
+            program = fn.made.reader.p
+            rva, size, _ = program.body(fn.m.name)
+            _, numbers, _ = program.explore(rva, size)
+            yield name, sorted(n for n in numbers if -(1 << 31) <= n < 1 << 31)
+
+
+def control_token(kind, n):
+    if kind == "bool":
+        return "T" if n else "F"
+    if kind == "f32":
+        return "f%08x" % struct.unpack("<I", struct.pack("<f", n))[0]
+    return "i" + str(n)
 
 
 def trials(ask, objects, fn, bound, kind, props, key):
@@ -87,10 +127,13 @@ def trials(ask, objects, fn, bound, kind, props, key):
             raise image.Unanswered(why)
         return samples, why != "unread"
 
-    def emit(samples):
+    def emit(samples, control=None):
         frames = [state(frame, bound) for frame, _ in samples]
         effects = [token(effect) for _, effect in samples]
-        return str(int(not value)), [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]], effects
+        frames = [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]]
+        if control:
+            frames.append(control)
+        return str(int(not value)), frames, effects
 
     samples, read = attempt(())
     if read:
@@ -99,21 +142,25 @@ def trials(ask, objects, fn, bound, kind, props, key):
             return
     # Only a control read in this execution can change the branch it took.
     seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in samples[1][0].split("|") if p.startswith(".")}
-    for name, choices in controls(fn, bound, kind):
-        if name not in seen:
-            continue
-        for n in choices:
-            if seen[name] in (str(n), "T" if n else "F"):
+    # Runtime controls are already in the frame. An additional class input
+    # must be explicit and held fixed for the cooked and changed executions.
+    for configured in (False, True):
+        for name, choices in controls(fn, bound, kind, field, configured):
+            if name not in seen:
                 continue
-            try:
-                other, observed = attempt(((name, n),))
-            except FAULTS:
-                continue
-            if observed and other[1][1] != other[2][1]:
-                if not read:
-                    yield emit(samples)
-                yield emit(other)
-                return
+            for n in choices:
+                word = control_token(bound[name], n) if configured else str(n)
+                if seen[name] == word.removeprefix("i") or not configured and seen[name] == ("T" if n else "F"):
+                    continue
+                try:
+                    other, observed = attempt(((name, n),))
+                except FAULTS:
+                    continue
+                if observed and other[1][1] != other[2][1]:
+                    if not read:
+                        yield emit(samples)
+                    yield emit(other, name + "=" + word if configured else None)
+                    return
     if not read:
         raise image.Unanswered("cooked branch did not read the setting")
 
@@ -124,14 +171,14 @@ def record():
     methods = list(bindings(Program(a), pairs))
     print(len(methods), "methods", flush=True)
     content = cooked.Cooked()
-    content.read(sorted({p for _, _, keys in methods for key in keys for p in pairs[key]}))
+    content.read(sorted({p for _, _, keys, _ in methods for key in keys for p in pairs[key]}))
     dependencies = set(content.packages)
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")
     ask = Ask(Program(a))
     objects, lines, counts = {}, [], Counter()
-    for fn, bound, keys in methods:
+    for fn, bound, keys, variants in methods:
         name = fn.m.name
         try:
             ask.ask(name)
@@ -149,9 +196,12 @@ def record():
                     for part, cls, props in subjects(content, path):
                         if (field, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
                             continue
+                        body, required = variants.get(kind, (fn, bound))
+                        if field not in required:
+                            continue
                         found = True
-                        for change, frames, effects in trials(ask, objects, fn, bound, kind, props, key):
-                            args = [token(part or "-"), cls, field, bound[field], change, *frames]
+                        for change, frames, effects in trials(ask, objects, body, required, kind, props, key):
+                            args = [token(part or "-"), cls, field, required[field], change, *frames]
                             lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(effects)}")
                             counts["asked"] += 1
                             if effects[1] != effects[2]:
