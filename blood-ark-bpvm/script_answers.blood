@@ -760,7 +760,14 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 let line = c[1].split("|")
                 if line.len() >= 2u64 {
                     let root = line[line.len() - 1u64]
-                    if eq_ignore_ascii_case(root, "UPrimalItem_Dye") || eq_ignore_ascii_case(root, "UPrimalBuff") || eq_ignore_ascii_case(root, "APrimalBuff") {
+                    if eq_ignore_ascii_case(root, "UPrimalItem_Dye")
+                        || eq_ignore_ascii_case(root, "UPrimalBuff")
+                        || eq_ignore_ascii_case(root, "APrimalBuff")
+                        || root.starts_with("UShooterWeapon")
+                        || root.starts_with("AShooterWeapon")
+                        || c[1].contains("PrimalItemWeaponGeneric")
+                        || line[0].contains("PrimalItem_Weapon")
+                    {
                         let to_load = Vec.new<str>()
                         for j in 0..line.len() - 1u64 { to_load.push(line[j].clone()) }
                         k.load_files(to_load)
