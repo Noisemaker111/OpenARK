@@ -7284,6 +7284,7 @@ exact	reading	UMetaData::Serialize
 exact	reading	UModel::Serialize
 exact	reading	UModelComponent::CommitSurfaces
 exact	reading	UModelComponent::ShrinkElements
+there	reading	UMorphTarget::Serialize
 exact	reading	UMulticastDelegateProperty::SerializeItem
 exact	reading	UObject::Serialize
 exact	reading	UObjectBaseUtility::GetTypedOuter<UClass>
@@ -8527,6 +8528,7 @@ exact	shader	FComputeDistanceFieldNormalPS (DistanceFieldSurfaceCacheLighting Co
 exact	shader	FComputeStepBentNormalCS (DistanceFieldGlobalIllumination ComputeStepBentNormalCS)
 exact	shader	FComputeTriangleAreasCS (SurfelTree ComputeTriangleAreasCS)
 exact	shader	FComputeTriangleCDFsCS (SurfelTree ComputeTriangleCDFsCS)
+there	shader	FConvertToUniformMeshGS (ConvertToUniformMesh ConvertToUniformMeshGS)
 there	shader	FConvertToUniformMeshVS (ConvertToUniformMesh ConvertToUniformMeshVS)
 exact	shader	FCopyCubemapToCubeFacePS (ReflectionEnvironmentShaders CopyCubemapToCubeFaceColorPS)
 exact	shader	FCopyDiffuseIrradiancePS (ReflectionEnvironmentShaders DiffuseIrradianceCopyPS)
@@ -8535,6 +8537,7 @@ exact	shader	FCopySceneColorPS (TranslucentLightingShaders CopySceneColorMain)
 exact	shader	FCopySceneColorToCubeFacePS (ReflectionEnvironmentShaders CopySceneColorToCubeFaceColorPS)
 exact	shader	FCopySceneDepthToAmbientShadowCapturePS (ReflectionEnvironmentShaders CopySceneDepthToAmbientShadowCapturePS)
 exact	shader	FCopyShadowMaps2DPS (CopyShadowMaps Copy2DDepthPS)
+there	shader	FCopyShadowMapsCubeGS (CopyShadowMaps CopyCubeDepthGS)
 exact	shader	FCopyShadowMapsCubePS (CopyShadowMaps CopyCubeDepthPS)
 exact	shader	FCopySurfelBufferCS (SurfelTree CopySurfelBufferCS)
 exact	shader	FCopyToCubeFaceVS (ReflectionEnvironmentShaders CopyToCubeFaceVS)
@@ -8588,10 +8591,12 @@ there	shader	FLandscapeInfoVS (LandscapeInfoVertexShader Main)
 exact	shader	FLandscapeMaskCS (LandscapeInfoComputeShaders GenerateLandscapeMaskCS)
 there	shader	FLightFunctionPS (LightFunctionPixelShader Main)
 there	shader	FLightFunctionVS (LightFunctionVertexShader Main)
+there	shader	FLightVPLsCS (DistanceFieldGlobalIllumination LightVPLsCS)
 exact	shader	FObjectCullPS (DistanceFieldSurfaceCacheLighting ObjectCullPS)
 exact	shader	FObjectCullVS (DistanceFieldSurfaceCacheLighting ObjectCullVS)
 exact	shader	FOcclusionQueryVS (OcclusionQueryVertexShader Main)
 exact	shader	FOneColorPS (OneColorShader MainPixelShader)
+there	shader	FOnePassPointShadowProjectionGS (ShadowDepthVertexShader MainOnePassPointLightGS)
 exact	shader	FParticleCurveInjectionPS (ParticleCurveInjectionShader PixelMain)
 exact	shader	FParticleCurveInjectionVS (ParticleCurveInjectionShader VertexMain)
 exact	shader	FParticleInjectionPS (ParticleInjectionShader PixelMain)
@@ -8773,6 +8778,7 @@ exact	shader	FVPLPlacementCS (DistanceFieldGlobalIllumination VPLPlacementCS)
 there	shader	FVelocityPS (VelocityShader MainPixelShader)
 there	shader	FVelocityVS (VelocityShader MainVertexShader)
 exact	shader	FWriteDownsampledDepthPS (DistanceFieldSurfaceCacheLighting WriteDownsampledDepthPS)
+there	shader	FWriteToSliceGS (TranslucentLightingShaders WriteToSliceMainGS)
 exact	shader	FWriteToSliceVS (TranslucentLightingShaders WriteToSliceMainVS)
 exact	shader	PostProcessBokehDOFSetupPS (PostProcessBokehDOF MainSetupPS)
 exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableAll> (AtmosphericFogShader AtmosphericPixelMain)
@@ -48665,8 +48671,9 @@ exact	script	/Game/Mods/StructuresPlusMod/Misc/AutoTurretTranq/DmgType_AutoTurre
 exact	script	/Game/Mods/UltraStacks/Structures/MeatSpoiler/meatspoiler_us::UserConstructionScript
 there	script	/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_SweetVeggieCake_US::BPPreUseItem
 24 there	material	of the content
-11 there	mesh	of the content
-1 there	moving picture	of the content
+12 there	mesh	of the content
+2 there	moving picture	of the content
+34 there	particle system	of the content
 140 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
 12585 exact	mesh	proven of the content
