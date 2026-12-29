@@ -1635,21 +1635,47 @@ def has_put(told, base, idx, leaf):
     return False
 
 
-def latest_put(told, base, idx, leaf, fallback=None):
-    """Value of `(base, idx, leaf)` after `told` if every path wrote it at `idx` without a later aliasing write; else `None`."""
+def latest_put(told, base, idx, leaf, fallback=None, depth=0):
+    """Value of `(base, idx, leaf)` after `told` if every path can be expressed without an opaque loop/move; else `None`."""
     for i in range(len(told) - 1, -1, -1):
         c = told[i]
-        if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
+        if len(c) == 4 and c[0] == "zero" and c[1] == base:
+            if fallback is None or depth >= 4:
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[3])))
+            return ite(in_range, const(0, before.w), before)
+        if len(c) == 6 and c[0] == "copy" and c[1] == base:
+            if fallback is None or depth >= 4 or idx.op == "pair":
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[5])))
+            src_elem = node("elem", 1 if leaf.kind == "bool" else leaf.width, c[3], add(c[4], sub(idx, c[2])), leaf)
+            src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
+            return ite(in_range, src_elem, before)
+        if len(c) == 5 and c[0] == "move" and c[1] == base:
             return None
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
-            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+            if c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]:
+                continue
+            if fallback is None or depth >= 4:
                 return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            return ite(same(c[2], idx), c[4], before)
         elif len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
-            before = latest_put(told[:i], base, idx, leaf, fallback)
-            va = latest_put(c[1], base, idx, leaf, before) if has_put(c[1], base, idx, leaf) else before
-            vb = latest_put(c[2], base, idx, leaf, before) if has_put(c[2], base, idx, leaf) else before
+            if depth >= 4:
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            va = latest_put(c[1], base, idx, leaf, before, depth + 1) if has_put(c[1], base, idx, leaf) else before
+            vb = latest_put(c[2], base, idx, leaf, before, depth + 1) if has_put(c[2], base, idx, leaf) else before
             if va is None or vb is None:
                 return None
             return ite(c[0], va, vb)
@@ -2369,6 +2395,11 @@ class Reader:
             if hasattr(self, "grown"):
                 self.grown.add(at)
             return ite(same(count, const(0, 64)), const(0, 64), live)
+        if live.op == "elem" and live.a[-1].kind == "data" and live.a[1].op != "pair" and (live.a[0][0] == "*" or live.a[0].count("[]") == 1):
+            at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
+            if hasattr(self, "grown"):
+                self.grown.add(at)
+            return ite(same(count, const(0, 64)), const(0, 64), live)
         return None
 
     def allocator(self, s, op, label, member=False):
@@ -2520,9 +2551,45 @@ class Reader:
         s.heap_copy[live_to.a[0]] = (resolved, count)
         return True
 
+    def unwrap_array_ptr(self, v, s=None, depth=0):
+        """Collapse `ite(c, heapN/0, caller_array_data)` back to `caller_array_data` when `heapN` is empty."""
+        if depth > 6:
+            return v
+        if v.op == "ite":
+            a = self.unwrap_array_ptr(v.a[1], s, depth + 1)
+            b = self.unwrap_array_ptr(v.a[2], s, depth + 1)
+            if a is b:
+                return a
+            def is_empty_alloc_or_null(n):
+                if is_const(n, 0):
+                    return True
+                if n.op == "ptr" and n.a[0] in self.allocations and not n.a[1]:
+                    return s is None or (not s.heap.get(n.a[0]) and n.a[0] not in s.heap_copy)
+                return False
+            if a.op == "leaf" and a.a[-1].kind == "data" and is_empty_alloc_or_null(b):
+                if hasattr(self, "grown"):
+                    self.grown.add(a.a[0] + a.a[-1].paths[0].replace("#data", "[]"))
+                return a
+            if b.op == "leaf" and b.a[-1].kind == "data" and is_empty_alloc_or_null(a):
+                if hasattr(self, "grown"):
+                    self.grown.add(b.a[0] + b.a[-1].paths[0].replace("#data", "[]"))
+                return b
+        return v
+
     def array_op_index(self, ptr, byte_cnt, s):
         """Decode `(holder, at, elem_type, size, idx, elem_cnt)` for a symbolic-length `TArray` slice, or `None`."""
+        ptr = self.unwrap_array_ptr(self.solid(ptr)[0], s)
+        if ptr.op == "add":
+            a0 = self.unwrap_array_ptr(self.solid(ptr.a[0])[0], s)
+            a1 = self.unwrap_array_ptr(self.solid(ptr.a[1])[0], s)
+            ptr = add(a0, a1)
         terms, off = linear(ptr)
+        # Unwrap `ite(..., 0/heapN, leaf)` terms produced by `caller_realloc` / `Realloc(0, ...)`.
+        unwrapped = {}
+        for x, k in terms.items():
+            lx = self.unwrap_array_ptr(self.solid(x)[0], s)
+            unwrapped[lx] = unwrapped.get(lx, 0) + k
+        terms = {x: k for x, k in unwrapped.items() if k}
         holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
         if len(holders) != 1:
             return None
@@ -2554,6 +2621,9 @@ class Reader:
         dst = self.array_op_index(to, byte_cnt, s)
         if dst is None:
             return None
+        live_wh, _ = self.solid(what)
+        if live_wh.op == "ptr" and live_wh.a[0] in s.heap_copy and not s.heap.get(live_wh.a[0]):
+            what = add(s.heap_copy[live_wh.a[0]][0], const(live_wh.a[1], 64))
         src = self.array_op_index(what, byte_cnt, s)
         if src is None:
             return None
@@ -3196,8 +3266,15 @@ class Reader:
             for path, (i, leaf, v) in by_path.items():
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
-                    if num_entry and (tv := heap_text(v, num_entry[2], s.heap)) is not None:
-                        held[i] = tv
+                    if num_entry:
+                        if (tv := heap_text(v, num_entry[2], s.heap)) is not None:
+                            held[i] = tv
+                        else:
+                            lv, _ = self.solid(v)
+                            if lv.op == "ptr" and lv.a[0] in s.heap_copy:
+                                src_p = s.heap_copy[lv.a[0]][0]
+                                if src_p.op == "const" and BASE <= src_p.a[0] < image.TRAPS:
+                                    held[i] = node("text", 64, self.a.wide(src_p.a[0]))
             given = node("block", 64, kind, given.a[1], *held)
         elif kind:
             raise NotPlain("hands an event what lies elsewhere")
@@ -3813,17 +3890,36 @@ class Reader:
             (_, (_, s)), = ends.items()
         s = first
         loop = Loop(head)
-        for _ in range(12):
-            begin = self.named(loop, s)
-            ends = self.round(fn, head, begin.copy(), stops, inside)
-            if head not in ends:
-                raise NotPlain("a loop that stops coming back")
-            if begin.heap != ends[head][1].heap:
-                raise NotPlain("carries heap changes around a loop")
-            if not self.changed(loop, s, begin, ends[head][1]):
-                break
-        else:
-            raise NotPlain("a loop that never settles")
+        try:
+            for _ in range(12):
+                begin = self.named(loop, s)
+                ends = self.round(fn, head, begin.copy(), stops, inside)
+                if head not in ends:
+                    raise NotPlain("a loop that stops coming back")
+                if begin.heap != ends[head][1].heap:
+                    raise NotPlain("carries heap changes around a loop")
+                if not self.changed(loop, s, begin, ends[head][1]):
+                    break
+            else:
+                raise NotPlain("a loop that never settles")
+        except NotPlain as err:
+            if str(err) not in ("one of a fixed row", "carries heap changes around a loop") or self.steps > 15000:
+                raise
+            # Bounded early-exit unroll fallback for small fixed-trip loops over stack/heap buffers.
+            u, exits, alive = first, {}, ONE
+            for _ in range(8):
+                ends = self.round(fn, head, u.copy(), stops, inside)
+                if head not in ends:
+                    for to, (e, st) in ends.items():
+                        ec = both(alive, e)
+                        exits[to] = (either(exits[to][0], ec), self.join(ec, st, exits[to][1])) if to in exits else (ec, st)
+                    return exits
+                bc, u = ends.pop(head)
+                for to, (e, st) in ends.items():
+                    ec = both(alive, e)
+                    exits[to] = (either(exits[to][0], ec), self.join(ec, st, exits[to][1])) if to in exits else (ec, st)
+                alive = both(alive, bc)
+            raise err from None
         c, back = ends.pop(head)
         if not ends:
             raise NotPlain("a loop without an end")
@@ -4138,10 +4234,14 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
-                if (put := latest_put(s.calls, base, index, leaf)) is not None:
-                    out.append(ext(put, lo - leaf.at, hi - lo))
-                    continue
                 if has_put(s.calls, base, index, leaf):
+                    v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
+                    v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
+                    v = self.resolve_aliases(s, whole, leaf, v)
+                    if (put := latest_put(s.calls, base, index, leaf, v)) is not None:
+                        self.reads[base, leaf] = True
+                        out.append(ext(put, lo - leaf.at, hi - lo))
+                        continue
                     raise NotPlain("writes into a list")
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
                 v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
@@ -4228,9 +4328,10 @@ class Reader:
                         raise NotPlain(f"writes {self.kinds[base[0]]}+{lo // 8:#x}, which no field names")
                     was = s.mem.get((base, leaf))
                     if was is None:
-                        was = latest_put(s.calls, base[0], base[1], leaf)
+                        init = self.initial(base, leaf)
+                        was = latest_put(s.calls, base[0], base[1], leaf, init) if has_put(s.calls, base[0], base[1], leaf) else init
                     if was is None:
-                        if hi - lo < leaf.width and has_put(s.calls, base[0], base[1], leaf):
+                        if hi - lo < leaf.width:
                             raise NotPlain("writes into a list")
                         was = self.initial(base, leaf)
                     full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
@@ -4488,10 +4589,17 @@ class Reader:
         """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
         of a list."""
         p, held = self.solid(p)
+        p = self.unwrap_array_ptr(p, s)
         if p.op == "add" and p.a[1].op == "const" and p.a[0].op == "ite":
             inner, held = self.solid(p.a[0])
-            p = add(inner, p.a[1])
+            p = add(self.unwrap_array_ptr(inner, s), p.a[1])
         some, off = linear(p)
+        if any(x.op == "ite" for x in some):
+            unwrapped = {}
+            for x, k in some.items():
+                lx = self.unwrap_array_ptr(x, s)
+                unwrapped[lx] = unwrapped.get(lx, 0) + k
+            some = {x: k for x, k in unwrapped.items() if k}
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):

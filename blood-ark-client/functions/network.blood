@@ -136,6 +136,292 @@ pub fn FBitWriter.reset(mut this: FBitWriter, mut heard: Heard) {
     this.num = 0i64
 }
 
+/// @derived ShooterGame.exe FBitWriter::WriteBit
+/// Holds where the allocator is initialized.
+pub fn FBitWriter.write_bit(mut this: FBitWriter, arg0: u8, mut heard: Heard) {
+    let was_buffer_count = this.buffer_count
+    let was_buffer_room = this.buffer_room
+    let was_num = this.num
+    let was_max = this.max
+    let v1 = was_num.to_u64().wrapping_add(1u64)
+    let v2 = was_max < v1.to_i64()
+    let v3 = was_max.to_u64().wrapping_add(was_max.to_u64())
+    let v4 = if (v3.to_i64() < v1.to_i64()) { v1 } else { v3 }
+    let v5 = (v4.wrapping_add(7u64) >> 3u64).to_u32().wrapping_sub(was_buffer_count.to_u32())
+    let v6 = was_buffer_count.to_u32().wrapping_add(v5)
+    let v7 = was_buffer_room.to_u32().wrapping_sub(was_buffer_count.to_u32()) < v5
+    let v8 = v6.to_i32() < was_buffer_room
+    let v9 = was_buffer_room.to_u32().wrapping_sub(v6)
+    let v10 = v9.to_i32().to_i64().to_u64() < 16384u64
+    let v11 = v6.wrapping_add(((v6 & 0x7fffffffu32) << 1u32))
+    let v12 = v11.to_i32() < was_buffer_room.wrapping_add(was_buffer_room)
+    let v13 = 64i32 < v9.to_i32()
+    let v14 = v6 == 0u32
+    let v15 = if v13 { (v6 & 0x7fffffffu32) } else { (if v14 { 0u32 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) }
+    let v16 = ((v6 & 0x80000000u32) != 0u32) || v14
+    let v17 = was_buffer_room == 0i32
+    let v18 = 4i32 < v6.to_i32()
+    let v19 = (((v11.wrapping_add((if ((v11 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v6)
+    let v20 = v19.to_i32() < v6.to_i32()
+    let v21 = if v20 { 0x7fffffffu32 } else { (v19 & 0x7fffffffu32) }
+    let v22 = was_buffer_room.to_u32().wrapping_add(4u32)
+    let v23 = if v8 { (if v10 { (if v12 { v15 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { v15 }) } else { (if v16 { 0u32 } else { (if v17 { (if v18 { v21 } else { (v22 & 0x7fffffffu32) }) } else { v21 }) }) }
+    let v24 = if v13 { ((v6 & 0x80000000u32) != 0u32) } else { ((v6 != 0u32) && (was_buffer_room < 0i32)) }
+    let v25 = !v20 && ((v19 & 0x80000000u32) != 0u32)
+    let v26 = !v16 && (if v17 { (if v18 { v25 } else { ((v22 & 0x80000000u32) != 0u32) }) } else { v25 })
+    let v27 = if v8 { (if v10 { (if v12 { v24 } else { (was_buffer_room < 0i32) }) } else { v24 }) } else { v26 }
+    let v28 = this.buffer_data == 0u64
+    let v29 = (was_buffer_room.to_u32() & 0x7fffffffu32) == 0u32
+    let v30 = (if v13 { ((v6 & 0x7fffffffu32) == 0u32) } else { (v14 || v29) }) && !v24
+    let v31 = !v20 && ((v19 & 0x7fffffffu32) == 0u32)
+    let v32 = v16 || (if v17 { (if v18 { v31 } else { ((v22 & 0x7fffffffu32) == 0u32) }) } else { v31 })
+    let v33 = v32 && (v16 || !(if v17 { (if v18 { ((v19 & 0x80000000u32) != 0u32) } else { ((v22 & 0x80000000u32) != 0u32) }) } else { ((v19 & 0x80000000u32) != 0u32) }))
+    let v34 = if v8 { (if v10 { (if v12 { v30 } else { (v29 && !(was_buffer_room < 0i32)) }) } else { v30 }) } else { v33 }
+    let v35 = if ((v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.buffer_data }
+    let v36 = arg0 == 0u8
+    let v37 = this.buffer.get_cloned((was_num.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8
+    let v38 = ark_table_42c37c8_1_8_8((was_num.to_u64() & 0x7u64))
+    let v39 = if (!((was_num.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64() < was_buffer_count.to_i64().to_u64()) && ((was_num.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64() < was_buffer_count.to_i64().to_u64().wrapping_add(v5.to_i32().to_i64().to_u64()))) { 0u8 } else { v37 }
+    let v40 = v38 | v39
+    let v41 = v7 && v28
+    if v2 {
+        if this.allow_resize {
+            heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddZeroed(${heard.thing(ark_place(1, 112))},${"${v5.to_i32()}"})")
+            heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 112))},${"${v5.to_i32()}"})")
+            if v7 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 112))},${"${v6.to_i32()}"},${"${was_buffer_room}"},${"${1u64}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v6.to_i32()}"},${"${was_buffer_room}"},${"${1u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 112))},${"${was_buffer_count}"},${"${(v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${1u64}"})")
+                if this.buffer_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.buffer_data)},${"${(v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                } else {
+                    if !v34 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.buffer_data)},${"${(v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                    }
+                }
+            }
+            let mm_dst_1 = was_buffer_count.to_i64().to_u64()
+            let mm_n_1 = v5.to_i32().to_i64().to_u64()
+            let mm_i_1 = 0u64
+            while mm_i_1 < mm_n_1 && mm_dst_1 + mm_i_1 < 65536u64 {
+                while this.buffer.len() <= mm_dst_1 + mm_i_1 { this.buffer.push(0u8) }
+                if mm_dst_1 + mm_i_1 < this.buffer.len() { this.buffer[mm_dst_1 + mm_i_1] = 0u8 }
+                mm_i_1 += 1u64
+            }
+        }
+    }
+    let which1 = (was_num.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()
+    let left1 = if v2 { (if this.allow_resize { (if v36 { v37 } else { (if v7 { (if (v7 && (this.buffer_data != 0u64)) { v40 } else { (if (v41 && !v34) { v40 } else { (if (v41 && v34) { v40 } else { v39 }) }) }) } else { v40 }) }) } else { v37 }) } else { (if v36 { v37 } else { (v38 | v37) }) }
+    this.buffer_room = ((if v2 { (if this.allow_resize { (if v7 { v23 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) | ((if (if v2 { (if this.allow_resize { (if v7 { v27 } else { (was_buffer_room < 0i32) }) } else { (was_buffer_room < 0i32) }) } else { (was_buffer_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v2 {
+        this.ar_is_error = (!this.allow_resize || this.ar_is_error)
+        if this.allow_resize {
+            this.buffer_count = v6.to_i32()
+            this.num = v1.to_i64()
+            if v7 {
+                if v28 {
+                    if !v34 {
+                        if (v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.buffer_data = 0u64
+                        }
+                    }
+                } else {
+                    if (v23 | ((if v27 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.buffer_data = 0u64
+                    }
+                }
+            }
+            if v3.to_i64() < v1.to_i64() {
+                this.max = v1.to_i64()
+            } else {
+                this.max = v3.to_i64()
+            }
+        }
+    } else {
+        this.num = v1.to_i64()
+    }
+    while this.buffer.len() <= which1 && which1 < 65536u64 { this.buffer.push(0u8) }
+    if which1 < this.buffer.len() { this.buffer[which1] = left1 }
+}
+
+/// @derived ShooterGame.exe FBitWriter::WriteIntWrapped
+/// Holds where the allocator is initialized.
+pub fn FBitWriter.write_int_wrapped(mut this: FBitWriter, arg0: u32, arg1: u32, mut heard: Heard) {
+    let was_buffer_count = this.buffer_count
+    let was_buffer_room = this.buffer_room
+    let was_num = this.num
+    let was_max = this.max
+    let num1: u64 = 0
+    let x1: u32 = 0
+    let x2: u32 = 0
+    let num2: u64 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let v1 = arg1 == 1u32
+    let v2 = 31u32.wrapping_sub(ark_bsr(arg1.wrapping_add(0xffffffffu32).to_u64()).to_u32())
+    let v3 = (32i32.wrapping_sub(((if v1 { 0u8 } else { (v2.to_u8() & 0x1fu8) }).to_u32() | ((if (v1 || ((v2 & 0x20u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if v1 { 0u32 } else { (v2 >> 6u32) }) << 6u32)).to_i32()).to_i64().to_u64() & (0xffffffffu32 ^ (if ((arg1 == 0u32) || ((31u32.wrapping_sub(ark_bsr(arg1.to_u64()).to_u32()) & 0x20u32) != 0u32)) { -1i32 } else { 0i32 }).to_u32()).to_i32().to_i64().to_u64()).wrapping_add(was_num.to_u64())
+    let v4 = was_max < v3.to_i64()
+    let v5 = 1u32 < arg1
+    let v6 = was_max.to_u64().wrapping_add(was_max.to_u64())
+    let v7 = if (v6.to_i64() < v3.to_i64()) { v3 } else { v6 }
+    let v8 = (v7.wrapping_add(7u64) >> 3u64).to_u32().wrapping_sub(was_buffer_count.to_u32())
+    let v9 = was_buffer_count.to_u32().wrapping_add(v8)
+    let v10 = was_buffer_room.to_u32().wrapping_sub(was_buffer_count.to_u32()) < v8
+    let v11 = v9.to_i32() < was_buffer_room
+    let v12 = was_buffer_room.to_u32().wrapping_sub(v9)
+    let v13 = v12.to_i32().to_i64().to_u64() < 16384u64
+    let v14 = v9.wrapping_add(((v9 & 0x7fffffffu32) << 1u32))
+    let v15 = v14.to_i32() < was_buffer_room.wrapping_add(was_buffer_room)
+    let v16 = 64i32 < v12.to_i32()
+    let v17 = v9 == 0u32
+    let v18 = if v16 { (v9 & 0x7fffffffu32) } else { (if v17 { 0u32 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) }
+    let v19 = ((v9 & 0x80000000u32) != 0u32) || v17
+    let v20 = was_buffer_room == 0i32
+    let v21 = 4i32 < v9.to_i32()
+    let v22 = (((v14.wrapping_add((if ((v14 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v9)
+    let v23 = v22.to_i32() < v9.to_i32()
+    let v24 = if v23 { 0x7fffffffu32 } else { (v22 & 0x7fffffffu32) }
+    let v25 = was_buffer_room.to_u32().wrapping_add(4u32)
+    let v26 = if v11 { (if v13 { (if v15 { v18 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { v18 }) } else { (if v19 { 0u32 } else { (if v20 { (if v21 { v24 } else { (v25 & 0x7fffffffu32) }) } else { v24 }) }) }
+    let v27 = if v16 { ((v9 & 0x80000000u32) != 0u32) } else { ((v9 != 0u32) && (was_buffer_room < 0i32)) }
+    let v28 = !v23 && ((v22 & 0x80000000u32) != 0u32)
+    let v29 = if v11 { (if v13 { (if v15 { v27 } else { (was_buffer_room < 0i32) }) } else { v27 }) } else { (!v19 && (if v20 { (if v21 { v28 } else { ((v25 & 0x80000000u32) != 0u32) }) } else { v28 })) }
+    let v30 = if v10 { v29 } else { (was_buffer_room < 0i32) }
+    let v31 = this.buffer_data == 0u64
+    let v32 = (was_buffer_room.to_u32() & 0x7fffffffu32) == 0u32
+    let v33 = (if v16 { ((v9 & 0x7fffffffu32) == 0u32) } else { (v17 || v32) }) && !v27
+    let v34 = if v13 { (if v15 { v33 } else { (v32 && !(was_buffer_room < 0i32)) }) } else { v33 }
+    let v35 = !v23 && ((v22 & 0x7fffffffu32) == 0u32)
+    let v36 = if v21 { ((v22 & 0x80000000u32) != 0u32) } else { ((v25 & 0x80000000u32) != 0u32) }
+    let v37 = if v20 { v36 } else { ((v22 & 0x80000000u32) != 0u32) }
+    let v38 = if v11 { v34 } else { ((v19 || (if v20 { (if v21 { v35 } else { ((v25 & 0x7fffffffu32) == 0u32) }) } else { v35 })) && (v19 || !v37)) }
+    let v39 = if ((v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.buffer_data }
+    if !v4 {
+        if v5 {
+            num1 = was_num.to_u64()
+            x1 = 0u32
+            x2 = 1u32
+            loop {
+                let v40 = x2 == 0u32
+                let v41 = num1.wrapping_add(1u64)
+                let v42 = x2.wrapping_add(x2)
+                let v43 = (arg0 & x2) == 0u32
+                let v44 = if v43 { x1 } else { x1.wrapping_add(x2) }
+                let v45 = v40 || !(v42.wrapping_add(v44) < arg1)
+                let v46 = this.buffer.get_cloned((num1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8
+                let v47 = v46.wrapping_add(ark_table_42c37c8_1_8_8((num1 & 0x7u64)))
+                if v45 {
+                    if x2 != 0u32 {
+                        if (arg0 & x2) != 0u32 {
+                            while this.buffer.len() <= (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() && (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() < 65536u64 { this.buffer.push(0u8) }
+                            if (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() < this.buffer.len() { this.buffer[(num1 >> 3u64).to_u32().to_i32().to_i64().to_u64()] = v47 }
+                        }
+                    }
+                } else {
+                    if (arg0 & x2) != 0u32 {
+                        while this.buffer.len() <= (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() && (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() < 65536u64 { this.buffer.push(0u8) }
+                        if (num1 >> 3u64).to_u32().to_i32().to_i64().to_u64() < this.buffer.len() { this.buffer[(num1 >> 3u64).to_u32().to_i32().to_i64().to_u64()] = v47 }
+                    }
+                }
+                if v45 { break }
+                let next_num1 = v41
+                let next_x1 = v44
+                let next_x2 = v42
+                num1 = next_num1
+                x1 = next_x1
+                x2 = next_x2
+            }
+        }
+    } else {
+        if this.allow_resize {
+            heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddZeroed(${heard.thing(ark_place(1, 112))},${"${v8.to_i32()}"})")
+            heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 112))},${"${v8.to_i32()}"})")
+            if v10 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 112))},${"${v9.to_i32()}"},${"${was_buffer_room}"},${"${1u64}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v9.to_i32()}"},${"${was_buffer_room}"},${"${1u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 112))},${"${was_buffer_count}"},${"${(v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${1u64}"})")
+                if this.buffer_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.buffer_data)},${"${(v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                } else {
+                    if !v38 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.buffer_data)},${"${(v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                    }
+                }
+            }
+            let mm_dst_1 = was_buffer_count.to_i64().to_u64()
+            let mm_n_1 = v8.to_i32().to_i64().to_u64()
+            let mm_i_1 = 0u64
+            while mm_i_1 < mm_n_1 && mm_dst_1 + mm_i_1 < 65536u64 {
+                while this.buffer.len() <= mm_dst_1 + mm_i_1 { this.buffer.push(0u8) }
+                if mm_dst_1 + mm_i_1 < this.buffer.len() { this.buffer[mm_dst_1 + mm_i_1] = 0u8 }
+                mm_i_1 += 1u64
+            }
+            if v5 {
+                num2 = was_num.to_u64()
+                x3 = 0u32
+                x4 = 1u32
+                loop {
+                    let v48 = x4 == 0u32
+                    let v49 = num2.wrapping_add(1u64)
+                    let v50 = x4.wrapping_add(x4)
+                    let v51 = if ((arg0 & x4) == 0u32) { x3 } else { x3.wrapping_add(x4) }
+                    if v48 || !(v50.wrapping_add(v51) < arg1) { break }
+                    let next_num2 = v49
+                    let next_x3 = v51
+                    let next_x4 = v50
+                    num2 = next_num2
+                    x3 = next_x3
+                    x4 = next_x4
+                }
+            }
+        }
+    }
+    let v52 = x4 == 0u32
+    let v53 = num2.wrapping_add(1u64)
+    let v54 = x2 == 0u32
+    let v55 = num1.wrapping_add(1u64)
+    this.buffer_room = ((if v4 { (if this.allow_resize { (if v10 { v26 } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) } else { (was_buffer_room.to_u32() & 0x7fffffffu32) }) | ((if (if v4 { (if this.allow_resize { v30 } else { (was_buffer_room < 0i32) }) } else { (was_buffer_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v4 {
+        this.ar_is_error = (!this.allow_resize || this.ar_is_error)
+        if this.allow_resize {
+            this.buffer_count = v9.to_i32()
+            if v10 {
+                if v31 {
+                    if !v38 {
+                        if (v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.buffer_data = 0u64
+                        }
+                    }
+                } else {
+                    if (v26 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.buffer_data = 0u64
+                    }
+                }
+            }
+            if v5 {
+                if v52 {
+                    this.num = num2.to_i64()
+                } else {
+                    this.num = v53.to_i64()
+                }
+            }
+            if v6.to_i64() < v3.to_i64() {
+                this.max = v3.to_i64()
+            } else {
+                this.max = v6.to_i64()
+            }
+        }
+    } else {
+        if v5 {
+            if v54 {
+                this.num = num1.to_i64()
+            } else {
+                this.num = v55.to_i64()
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FCraftingResourceRequirement::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.

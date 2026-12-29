@@ -1097,6 +1097,8 @@ class Function:
                 if is_const(told[path + "#num"][1], 0):
                     return "s;" if t == "FString" else "[]"
                 raise NotPlain("hands an event a list")
+            if t.startswith(("TSharedPtr<", "TSharedRef<", "TWeakPtr<")) and path + ".Object" in told:
+                return spelled(t, path + ".Object")
             if re.fullmatch(r".+? ?(?:\[\d+\])+", t) or t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
                 raise NotPlain("hands an event a row or a shared pointer")
             return "(" + t.removeprefix("F") + " " + ",".join(name + "=" + spelled(of, f"{path}.{name}") for name, of in fields(t)) + ")"

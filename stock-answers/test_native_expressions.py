@@ -232,3 +232,8 @@ class Wave6Simplifications(TestCase):
             p3 = nm.node("pair", 64, nm.const(1, 64), nm.const(3, 64))
             self.assertIs(nm.same(p1, p2), nm.ONE)
             self.assertIs(nm.same(p1, p3), nm.ZERO)
+            # unwrap_array_ptr collapses ite(c, empty_heap, caller_array_data) back to caller_array_data.
+            r.allocations["heap1"] = None
+            s.heap["heap1"] = {}
+            merged = nm.ite(c, nm.node("ptr", 64, "heap1", 0), arr)
+            self.assertIs(r.unwrap_array_ptr(merged, s), arr)
