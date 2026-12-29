@@ -11612,18 +11612,6 @@
       "job": "client"
     },
     {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
-    },
-    {
       "ids": [
         "walks (building)"
       ],
@@ -11855,20 +11843,32 @@
         "e3c5c30dd393d1b03da409af990c2f2a88e904dc"
       ],
       "deaf": true
+    },
+    {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
     }
   ],
   "judged": {
     "client": "357d106e88e6631026dcea4e25f315d7e1b55ba3",
     "server": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73",
     "rust": "50ab0ad181829bdc10be8c57119ad110043956c8",
-    "game-files": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73"
+    "game-files": "65817bb4f9cfa34e1c55f24069b7968bf6f971bf"
   },
   "lastFullAt": {
     "client": 1798575663617,
-    "game-files": 1798580897005,
+    "game-files": 1798582124651,
     "rust": 1798574291854,
     "server": 1798580974538
   },
   "commit": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73",
-  "at": "2026-12-29T21:49:33.660Z"
+  "at": "2026-12-29T22:08:44.013Z"
 }
