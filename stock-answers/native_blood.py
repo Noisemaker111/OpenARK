@@ -1851,22 +1851,82 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
     return out
 
 
+READER_MODULES = (
+    "native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
+    "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions",
+)
+
+
+def reader_fingerprint(extra=()):
+    """Content hash of the reader/emitter Python sources, `blood-re` pin, and target binary/PDB."""
+    here = Path(__file__).resolve().parent
+    code = hashlib.sha256()
+    for module in READER_MODULES:
+        code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
+    code.update(image.BLOOD_RE_REV.encode())
+    for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
+        stamp = path.stat() if path.exists() else None
+        identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
+        code.update(repr((path.name, identity)).encode())
+    for item in extra:
+        code.update(repr(item).encode())
+    return code.hexdigest()[:16]
+
+
+class MeaningCache:
+    """Content-addressed cache of lifted `reader.meaning()` results and refusals.
+
+    Keyed by `reader_fingerprint()` (reader/emitter sources + `BLOOD_RE_REV` +
+    target binary/PDB identity) and the `with_state` shape. Stored as an
+    append-only pickle stream under `image.KEEP` so repeated `--write` / `--why`
+    runs reuse unchanged lifted `Meaning` DAGs without re-lifting them.
+    """
+
+    def __init__(self, with_state=False):
+        suffix = "-state" if with_state else ""
+        self.with_state = with_state
+        self.path = image.KEEP / f"meanings-{reader_fingerprint((with_state,))}{suffix}.pkl"
+        self.known = {}
+        self.read()
+
+    def read(self):
+        if not self.path.exists():
+            return
+        import pickle
+        try:
+            with self.path.open("rb") as f:
+                load = pickle.Unpickler(f).load
+                while True:
+                    try:
+                        batch = load()
+                    except EOFError:
+                        break
+                    for task_key, ok, payload in batch:
+                        self.known[task_key] = (ok, payload)
+        except (EOFError, pickle.UnpicklingError, OSError):
+            # Keep every complete batch already loaded; missing keys re-lift cleanly.
+            pass
+
+    def append(self, entries):
+        if not entries:
+            return
+        import pickle
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("ab") as out:
+            try:
+                import fcntl
+                fcntl.flock(out, fcntl.LOCK_EX)
+            except ImportError:
+                pass
+            pickle.Pickler(out, protocol=5).dump(entries)
+
+
 class Unread:
     """Which functions the reader cannot read whole, and why, for as long as its code is what it is: a run that was cut off goes on
     from there, and one after a change to something else reads only what can be read."""
 
     def __init__(self):
-        here = Path(__file__).resolve().parent
-        code = hashlib.sha256()
-        for module in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
-                       "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions"):
-            code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
-        code.update(image.BLOOD_RE_REV.encode())
-        for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
-            stamp = path.stat() if path.exists() else None
-            identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
-            code.update(repr((path.name, identity)).encode())
-        self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"
+        self.path = image.KEEP / f"unread-{reader_fingerprint()}.tsv"
         self.known = {}
         self.read()
 
@@ -2051,16 +2111,50 @@ def register_nodes(root):
             stack.extend(x)
 
 
+def _task_parts(spec):
+    if type(spec) is tuple:
+        key, name, receiver, self_arg = spec
+    else:
+        key, name, receiver, self_arg = spec, spec, None, None
+    return key, (name, receiver, self_arg)
+
+
+def _compute_meaning(reader, task_key, with_state):
+    name, receiver, self_arg = task_key
+    try:
+        if self_arg is not None:
+            m = reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
+        elif receiver:
+            m = reader.meaning(name, receiver)
+        else:
+            m = reader.meaning(name)
+        if with_state:
+            payload = (
+                m,
+                tuple(reader.assumed),
+                tuple(getattr(reader, "virtual_args", ())),
+                bool(getattr(reader, "receiver_dependent", False)),
+                dict(getattr(reader, "name_statics", {})),
+            )
+        else:
+            payload = (m, tuple(reader.assumed))
+        return True, payload
+    except (NotPlain, Unanswered) as e:
+        return False, str(e)
+
+
 def parallel_meanings(made, names, unread, with_state=False):
-    """Compute `reader.meaning()` in parallel with dynamic chunk scheduling.
+    """Compute `reader.meaning()` in parallel with dynamic chunk scheduling and caching.
 
     Each entry in `names` is either a plain function name string or a
     `(key, name, receiver, self_arg)` tuple. Returns `{key: (ok, payload)}`
     where `ok=True` has `(meaning, assumed)` (or
-    `(meaning, assumed, virtual_args, receiver_dependent)` when
-    `with_state=True`) and `ok=False` has the refusal reason string. The
-    caller still runs `Function()`/`bind()` sequentially in original order so
-    emitted output is byte-for-byte identical.
+    `(meaning, assumed, virtual_args, receiver_dependent, name_statics)` when
+    `with_state=True`) and `ok=False` has the refusal reason string. Results
+    are automatically cached under `image.KEEP` keyed by `reader_fingerprint()`
+    and `(name, receiver, self_arg)`, and the caller still runs
+    `Function()`/`bind()` sequentially in original order so emitted output is
+    byte-for-byte identical.
     """
     if len(names) <= 40 or not hasattr(os, "fork"):
         return None
@@ -2069,20 +2163,52 @@ def parallel_meanings(made, names, unread, with_state=False):
     import pickle
     import tempfile
 
+    cache = MeaningCache(with_state=with_state)
+    results = {}
+    misses = []
+    seen_miss = set()
+    key_to_task = {}
+    for spec in names:
+        key, task_key = _task_parts(spec)
+        key_to_task[key] = task_key
+        if task_key in cache.known:
+            results[key] = cache.known[task_key]
+        elif task_key not in seen_miss:
+            seen_miss.add(task_key)
+            misses.append(task_key)
+
+    if not misses:
+        return results
+
+    new_entries = []
+    if len(misses) <= 40:
+        reader = made.reader
+        bodies = getattr(reader, "bodies", None)
+        for idx, task_key in enumerate(misses):
+            if bodies is not None and idx and idx % 150 == 0:
+                bodies.clear()
+            ok, payload = _compute_meaning(reader, task_key, with_state)
+            cache.known[task_key] = (ok, payload)
+            new_entries.append((task_key, ok, payload))
+        cache.append(new_entries)
+        for key, task_key in key_to_task.items():
+            if key not in results:
+                results[key] = cache.known[task_key]
+        return results
+
     native_flow()  # Build and bind once before forking the reader pool.
     image.KEEP.mkdir(parents=True, exist_ok=True)
     gc.collect()
     gc.freeze()
     workers = min(4, os.cpu_count() or 2)
     chunk = 16
-    results = {}
     with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
         tmp_path = Path(tmp)
         cursor_path = tmp_path / "cursor"
         cursor_path.write_text("0\n")
         parts = [tmp_path / f"part-{k}.pkl" for k in range(workers)]
         children = []
-        total = len(names)
+        total = len(misses)
         for k, part in enumerate(parts):
             if pid := os.fork():
                 children.append(pid)
@@ -2114,31 +2240,9 @@ def parallel_meanings(made, names, unread, with_state=False):
                                 if seen >= 150:
                                     bodies.clear()
                                     seen = 0
-                            spec = names[idx]
-                            if type(spec) is tuple:
-                                _, name, receiver, self_arg = spec
-                            else:
-                                name, receiver, self_arg = spec, None, None
-                            try:
-                                if self_arg is not None:
-                                    m = reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
-                                elif receiver:
-                                    m = reader.meaning(name, receiver)
-                                else:
-                                    m = reader.meaning(name)
-                                if with_state:
-                                    payload = (
-                                        m,
-                                        tuple(reader.assumed),
-                                        tuple(getattr(reader, "virtual_args", ())),
-                                        bool(getattr(reader, "receiver_dependent", False)),
-                                        dict(getattr(reader, "name_statics", {})),
-                                    )
-                                else:
-                                    payload = (m, tuple(reader.assumed))
-                                batch.append((idx, True, payload))
-                            except (NotPlain, Unanswered) as e:
-                                batch.append((idx, False, str(e)))
+                            task_key = misses[idx]
+                            ok, payload = _compute_meaning(reader, task_key, with_state)
+                            batch.append((task_key, ok, payload))
                         dump(batch)
                 os._exit(0)
             except BaseException:
@@ -2156,10 +2260,13 @@ def parallel_meanings(made, names, unread, with_state=False):
                         batch = load()
                     except EOFError:
                         break
-                    for idx, ok, payload in batch:
-                        spec = names[idx]
-                        key = spec[0] if type(spec) is tuple else spec
-                        results[key] = (ok, payload)
+                    for task_key, ok, payload in batch:
+                        cache.known[task_key] = (ok, payload)
+                        new_entries.append((task_key, ok, payload))
+    cache.append(new_entries)
+    for key, task_key in key_to_task.items():
+        if key not in results:
+            results[key] = cache.known[task_key]
     return results
 
 
