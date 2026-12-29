@@ -578,6 +578,64 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             UCharacterMovementComponent.phys_custom(this, arg0, arg1, program, this_character_owner, this_character_owner_outer, this_character_owner_outer_owning_world, this_character_owner_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "UCharacterMovementComponent::RegisterComponentTickFunctions" => {
+            let this = UCharacterMovementComponent { internal_index: f.number(["this.InternalIndex"]).to_i32(), outer: f.thing(["this.Outer"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_use_fast_path: f.bool(["this.PrimaryComponentTick.bUseFastPath"]), primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), primary_component_tick_target: f.thing(["this.PrimaryComponentTick.Target"]), primary_component_tick_b_saved_component_tick_state: f.bool(["this.PrimaryComponentTick.bSavedComponentTickState"]), primary_component_tick_b_saved_component_tick_state_value: f.bool(["this.PrimaryComponentTick.bSavedComponentTickStateValue"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_character_movement_component: Map<u64, UCharacterMovementComponent> = Map.new()
+            for who in f.holders() {
+                every_u_character_movement_component.insert(f.holder(who), UCharacterMovementComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.GTestRegisterComponentTickFunctions") { program.g_test_register_component_tick_functions = f.thing(["this.global.GTestRegisterComponentTickFunctions"]) }
+            let row1: Vec<FTickPrerequisite> = []
+            for i in 0..f.count("this.CachedOwner.PrimaryActorTick.Prerequisites") {
+                row1.push(FTickPrerequisite { prerequisite_object_object_index: f.number(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteObject.ObjectIndex"]).to_i32(), prerequisite_object_object_serial_number: f.number(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteObject.ObjectSerialNumber"]).to_i32(), prerequisite_tick_function: f.thing(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteTickFunction"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), outer: f.thing(["this.CachedOwner.Outer"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.CachedOwner.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_prerequisites: row1, primary_actor_tick_prerequisites_data: f.thing(["this.CachedOwner.PrimaryActorTick.Prerequisites#data"]), primary_actor_tick_prerequisites_count: f.number(["this.CachedOwner.PrimaryActorTick.Prerequisites#num"]).to_i32(), primary_actor_tick_prerequisites_room: f.number(["this.CachedOwner.PrimaryActorTick.Prerequisites#max"]).to_i32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { persistent_level: f.thing(["this.CachedOwner.Outer.OwningWorld.PersistentLevel"]) }
+            let this_outer = UWorld { persistent_level: f.thing(["this.Outer.PersistentLevel"]) }
+            let this_world = UWorld { persistent_level: f.thing(["this.World.PersistentLevel"]) }
+            UCharacterMovementComponent.register_component_tick_functions(mut this, arg0, arg1, every_a_actor, mut every_fu_object_item, every_u_character_movement_component, every_u_object, mut program, mut this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
+            if f.values.contains("this.global.GTestRegisterComponentTickFunctions") { f.put(["this.global.GTestRegisterComponentTickFunctions"], f.heard.thing(program.g_test_register_component_tick_functions)) }
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.Target"], f.heard.thing(this.primary_component_tick_target))
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickState"], if this.primary_component_tick_b_saved_component_tick_state { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickStateValue"], if this.primary_component_tick_b_saved_component_tick_state_value { "T" } else { "F" })
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            for i in 0..this_cached_owner.primary_actor_tick_prerequisites.len() {
+                f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteObject.ObjectIndex"], "${this_cached_owner.primary_actor_tick_prerequisites[i].prerequisite_object_object_index}")
+            }
+            for i in 0..this_cached_owner.primary_actor_tick_prerequisites.len() {
+                f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteObject.ObjectSerialNumber"], "${this_cached_owner.primary_actor_tick_prerequisites[i].prerequisite_object_object_serial_number}")
+            }
+            for i in 0..this_cached_owner.primary_actor_tick_prerequisites.len() {
+                f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites.$i.PrerequisiteTickFunction"], f.heard.thing(this_cached_owner.primary_actor_tick_prerequisites[i].prerequisite_tick_function))
+            }
+            f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites#data"], f.heard.thing(this_cached_owner.primary_actor_tick_prerequisites_data))
+            f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites#num"], "${this_cached_owner.primary_actor_tick_prerequisites_count}")
+            f.put(["this.CachedOwner.PrimaryActorTick.Prerequisites#max"], "${this_cached_owner.primary_actor_tick_prerequisites_room}")
+            f.give("-")
+        }
         "UCharacterMovementComponent::RequestDirectMove" => {
             let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), b_requested_move_with_max_speed: f.bool(["this.bRequestedMoveWithMaxSpeed"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -630,6 +688,13 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.RequestedVelocity.Z"], f.heard.f32(this.requested_velocity_z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn movement_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UCharacterMovementComponent::UpdateFromCompressedFlags" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -641,13 +706,6 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CharacterOwner.JumpKeyHoldTime"], f.heard.f32(this_character_owner.jump_key_hold_time))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn movement_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UCharacterMovementComponent::VerifyClientTimeStamp" => {
             let this = UCharacterMovementComponent { min_time_between_time_stamp_resets: f.f32(["this.MinTimeBetweenTimeStampResets"]) }
             let arg0 = f.f32(["arg0"])

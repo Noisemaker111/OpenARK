@@ -3703,6 +3703,39 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = FCollisionObjectQueryParams.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FComponentReference::GetComponent" => {
+            let this = FComponentReference { other_actor: f.thing(["this.OtherActor"]), component_property: f.name(["this.ComponentProperty"]), override_component_object_index: f.number(["this.OverrideComponent.ObjectIndex"]).to_i32(), override_component_object_serial_number: f.number(["this.OverrideComponent.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]), class_cast_flags: f.number(["$who.ClassCastFlags"]) })
+            }
+            let every_u_field: Map<u64, UField> = Map.new()
+            for who in f.holders() {
+                every_u_field.insert(f.holder(who), UField { class: f.thing(["$who.Class"]), name: f.name(["$who.Name"]), next: f.thing(["$who.Next"]) })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_u_struct: Map<u64, UStruct> = Map.new()
+            for who in f.holders() {
+                every_u_struct.insert(f.holder(who), UStruct { super_struct: f.thing(["$who.SuperStruct"]), children: f.thing(["$who.Children"]) })
+            }
+            let arg0_at = AActor { class: f.thing(["arg0*.Class"]), root_component: f.thing(["arg0*.RootComponent"]) }
+            let arg0_at_class = UClass { children: f.thing(["arg0*.Class.Children"]) }
+            let arg0_at_root_component = USceneComponent { class: f.thing(["arg0*.RootComponent.Class"]) }
+            let program = ArkProgram {}
+            let this_other_actor = AActor { class: f.thing(["this.OtherActor.Class"]), root_component: f.thing(["this.OtherActor.RootComponent"]) }
+            let this_other_actor_class = UClass { children: f.thing(["this.OtherActor.Class.Children"]) }
+            let this_other_actor_root_component = USceneComponent { class: f.thing(["this.OtherActor.RootComponent.Class"]) }
+            let given = FComponentReference.get_component(this, arg0, every_fu_object_item, every_u_class, every_u_field, every_u_scene_component, every_u_struct, arg0_at, arg0_at_class, arg0_at_root_component, program, this_other_actor, this_other_actor_class, this_other_actor_root_component, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "FCurrentLoginAuthCheck::IsFinished" => {
             let this = FCurrentLoginAuthCheck { b_login_lock_finished: f.bool(["this.bLoginLock_Finished"]), b_auth_check_finished: f.bool(["this.bAuthCheck_Finished"]) }
             let given = FCurrentLoginAuthCheck.is_finished(this)
@@ -4237,13 +4270,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = UHUDPingWidget.is_ping_valid(arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "UHUDPingWidget::OnPingHovered_Implementation" => {
-            let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
-            let arg0 = f.thing(["arg0"])
-            UHUDPingWidget.on_ping_hovered_implementation(mut this, arg0)
-            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -4251,6 +4277,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "UHUDPingWidget::OnPingHovered_Implementation" => {
+            let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let arg0 = f.thing(["arg0"])
+            UHUDPingWidget.on_ping_hovered_implementation(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
         "UHUDPingWidget::OnPingUnhovered_Implementation" => {
             let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = f.thing(["arg0"])
@@ -4513,6 +4546,39 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.ControlledPawn"], f.heard.thing(this.controlled_pawn))
             f.give(f.heard.thing(given))
         }
+        "UPawnActionsComponent::OnEvent" => {
+            let row1: Vec<FPawnActionEvent> = []
+            for i in 0..f.count("this.ActionEvents") {
+                row1.push(FPawnActionEvent { action: f.thing(["this.ActionEvents.$i.Action"]), event_type: f.number(["this.ActionEvents.$i.EventType"]).to_u32(), priority: f.number(["this.ActionEvents.$i.Priority"]).to_u32(), index: f.number(["this.ActionEvents.$i.Index"]).to_u32() })
+            }
+            let this = UPawnActionsComponent { primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), action_events_: row1, action_events_data: f.thing(["this.ActionEvents#data"]), action_events_count: f.number(["this.ActionEvents#num"]).to_i32(), action_events_room: f.number(["this.ActionEvents#max"]).to_i32(), action_event_index: f.number(["this.ActionEventIndex"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let every_u_pawn_actions_component: Map<u64, UPawnActionsComponent> = Map.new()
+            for who in f.holders() {
+                every_u_pawn_actions_component.insert(f.holder(who), UPawnActionsComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let arg0_at = UPawnAction { execution_priority: f.number(["arg0*.ExecutionPriority"]).to_u32() }
+            let given = UPawnActionsComponent.on_event(mut this, arg0, arg1, every_u_pawn_actions_component, arg0_at, mut f.heard)
+            for i in 0..this.action_events_.len() {
+                f.put(["this.ActionEvents.$i.Action"], f.heard.thing(this.action_events_[i].action))
+            }
+            for i in 0..this.action_events_.len() {
+                f.put(["this.ActionEvents.$i.EventType"], "${this.action_events_[i].event_type}")
+            }
+            for i in 0..this.action_events_.len() {
+                f.put(["this.ActionEvents.$i.Priority"], "${this.action_events_[i].priority}")
+            }
+            for i in 0..this.action_events_.len() {
+                f.put(["this.ActionEvents.$i.Index"], "${this.action_events_[i].index}")
+            }
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.ActionEvents#data"], f.heard.thing(this.action_events_data))
+            f.put(["this.ActionEvents#num"], "${this.action_events_count}")
+            f.put(["this.ActionEvents#max"], "${this.action_events_room}")
+            f.put(["this.ActionEventIndex"], "${this.action_event_index}")
+            f.give(if given { "T" } else { "F" })
+        }
         "UPreviewImage::GetPreviewMesh" => {
             let this = UPreviewImage { preview_mesh: f.thing(["this.PreviewMesh"]) }
             let given = UPreviewImage.get_preview_mesh(this)
@@ -4567,6 +4633,57 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UPrimalCableComponent.get_cable_particle(this, arg0, mut f.heard)
             f.give("(CableParticle bFree=${if given.b_free { "T" } else { "F" }},Position=(Vector X=${f.heard.f32(given.position_x)},Y=${f.heard.f32(given.position_y)},Z=${f.heard.f32(given.position_z)}),OldPosition=(Vector X=${f.heard.f32(given.old_position_x)},Y=${f.heard.f32(given.old_position_y)},Z=${f.heard.f32(given.old_position_z)}))")
+        }
+        "UPrimalCableComponent::GetEndPositions" => {
+            let this = UPrimalCableComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.ComponentToWorld.Scale3D.W"]), b_end_point_is_in_world_space: f.bool(["this.bEndPointIsInWorldSpace"]), attach_end_to_other_actor: f.thing(["this.AttachEndTo.OtherActor"]), attach_end_to_component_property: f.name(["this.AttachEndTo.ComponentProperty"]), attach_end_to_override_component_object_index: f.number(["this.AttachEndTo.OverrideComponent.ObjectIndex"]).to_i32(), attach_end_to_override_component_object_serial_number: f.number(["this.AttachEndTo.OverrideComponent.ObjectSerialNumber"]).to_i32(), end_location_x: f.f32(["this.EndLocation.X"]), end_location_y: f.f32(["this.EndLocation.Y"]), end_location_z: f.f32(["this.EndLocation.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]), class_cast_flags: f.number(["$who.ClassCastFlags"]) })
+            }
+            let every_u_field: Map<u64, UField> = Map.new()
+            for who in f.holders() {
+                every_u_field.insert(f.holder(who), UField { class: f.thing(["$who.Class"]), name: f.name(["$who.Name"]), next: f.thing(["$who.Next"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), component_to_world_rotation_x: f.f32(["$who.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["$who.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["$who.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["$who.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["$who.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["$who.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["$who.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["$who.ComponentToWorld.Scale3D.W"]) })
+            }
+            let every_u_struct: Map<u64, UStruct> = Map.new()
+            for who in f.holders() {
+                every_u_struct.insert(f.holder(who), UStruct { super_struct: f.thing(["$who.SuperStruct"]), children: f.thing(["$who.Children"]) })
+            }
+            let program = ArkProgram {}
+            let this_attach_end_to_other_actor = AActor { class: f.thing(["this.AttachEndTo.OtherActor.Class"]), root_component: f.thing(["this.AttachEndTo.OtherActor.RootComponent"]) }
+            let this_attach_end_to_other_actor_class = UClass { children: f.thing(["this.AttachEndTo.OtherActor.Class.Children"]) }
+            let this_attach_end_to_other_actor_root_component = USceneComponent { class: f.thing(["this.AttachEndTo.OtherActor.RootComponent.Class"]), component_to_world_rotation_x: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.AttachEndTo.OtherActor.RootComponent.ComponentToWorld.Scale3D.W"]) }
+            let this_cached_owner = AActor { class: f.thing(["this.CachedOwner.Class"]), root_component: f.thing(["this.CachedOwner.RootComponent"]) }
+            let this_cached_owner_class = UClass { children: f.thing(["this.CachedOwner.Class.Children"]) }
+            let this_cached_owner_root_component = USceneComponent { class: f.thing(["this.CachedOwner.RootComponent.Class"]), component_to_world_rotation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.W"]) }
+            let was_0 = arg0.x
+            let was_1 = arg0.y
+            let was_2 = arg0.z
+            let was_3 = arg1.x
+            let was_4 = arg1.y
+            let was_5 = arg1.z
+            UPrimalCableComponent.get_end_positions(mut this, mut arg0, mut arg1, every_fu_object_item, every_u_class, every_u_field, every_u_object, every_u_scene_component, every_u_struct, program, this_attach_end_to_other_actor, this_attach_end_to_other_actor_class, this_attach_end_to_other_actor_root_component, this_cached_owner, this_cached_owner_class, this_cached_owner_root_component, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
+            if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
+            if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
+            if arg1.x.to_bits() != was_3.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
+            if arg1.y.to_bits() != was_4.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
+            if arg1.z.to_bits() != was_5.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
+            f.give("-")
         }
         "UPrimalCableComponent::SetAttachEndOverrideComponent" => {
             let this = UPrimalCableComponent { attach_end_to_override_component_object_index: f.number(["this.AttachEndTo.OverrideComponent.ObjectIndex"]).to_i32(), attach_end_to_override_component_object_serial_number: f.number(["this.AttachEndTo.OverrideComponent.ObjectSerialNumber"]).to_i32() }
@@ -5065,6 +5182,13 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetGameState<AGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
             let this_game_state = AShooterGameState { class: f.thing(["this.GameState.Class"]) }

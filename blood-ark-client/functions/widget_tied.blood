@@ -2886,6 +2886,37 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let given = UWidget.get_parent(this, this_slot)
             f.give(f.heard.thing(given))
         }
+        "UWidget::GetParentPanel" => {
+            let this = UWidget {  }
+            let every_u_panel_slot: Map<u64, UPanelSlot> = Map.new()
+            for who in f.holders() {
+                every_u_panel_slot.insert(f.holder(who), UPanelSlot { parent: f.thing(["$who.Parent"]) })
+            }
+            let every_u_panel_widget: Map<u64, UPanelWidget> = Map.new()
+            for who in f.holders() {
+                every_u_panel_widget.insert(f.holder(who), UPanelWidget { class: f.thing(["$who.Class"]) })
+            }
+            let every_u_widget: Map<u64, UWidget> = Map.new()
+            for who in f.holders() {
+                every_u_widget.insert(f.holder(who), UWidget { slot: f.thing(["$who.Slot"]) })
+            }
+            let given = UWidget.get_parent_panel(this, every_u_panel_slot, every_u_panel_widget, every_u_widget, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UWidget::IsChildOf" => {
+            let this = UWidget {  }
+            let arg0 = f.thing(["arg0"])
+            let every_u_panel_slot: Map<u64, UPanelSlot> = Map.new()
+            for who in f.holders() {
+                every_u_panel_slot.insert(f.holder(who), UPanelSlot { parent: f.thing(["$who.Parent"]) })
+            }
+            let every_u_widget: Map<u64, UWidget> = Map.new()
+            for who in f.holders() {
+                every_u_widget.insert(f.holder(who), UWidget { slot: f.thing(["$who.Slot"]) })
+            }
+            let given = UWidget.is_child_of(this, arg0, every_u_panel_slot, every_u_widget)
+            f.give(if given { "T" } else { "F" })
+        }
         "UWidget::IsDesignTime" => {
             let this = UWidget { b_design_time: f.bool(["this.bDesignTime"]) }
             let given = UWidget.is_design_time(this)

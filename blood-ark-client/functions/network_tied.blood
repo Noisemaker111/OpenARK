@@ -136,6 +136,16 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Num"], "${arg0.num}")
             f.give("-")
         }
+        "FClassNetCache::GetFromIndex" => {
+            let this = FClassNetCache {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let every_f_class_net_cache: Map<u64, FClassNetCache> = Map.new()
+            for who in f.holders() {
+                every_f_class_net_cache.insert(f.holder(who), FClassNetCache { fields_base: f.number(["$who.FieldsBase"]).to_i32(), super: f.thing(["$who.Super"]), fields_data: f.thing(["$who.Fields#data"]), fields_count: f.number(["$who.Fields#num"]).to_i32() })
+            }
+            let given = FClassNetCache.get_from_index(this, arg0, every_f_class_net_cache)
+            f.give(f.heard.thing(given))
+        }
         "FCraftingResourceRequirement::NetSerialize" => {
             let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -978,6 +988,13 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn network_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize" => {
             let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly {  }
             let arg0 = FArchive {  }
@@ -992,13 +1009,6 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn network_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::GetNetRelevantActorCount" => {
             let this = UWorld { levels_count: f.number(["this.Levels#num"]).to_i32() }
             let this_levels_each_at: Vec<ULevel> = []

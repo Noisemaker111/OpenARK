@@ -6375,6 +6375,39 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UPrimalInventoryComponent::RegisterComponentTickFunctions" => {
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), primary_component_tick_target: f.thing(["this.PrimaryComponentTick.Target"]), primary_component_tick_b_saved_component_tick_state: f.bool(["this.PrimaryComponentTick.bSavedComponentTickState"]), primary_component_tick_b_saved_component_tick_state_value: f.bool(["this.PrimaryComponentTick.bSavedComponentTickStateValue"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.GTestRegisterComponentTickFunctions") { program.g_test_register_component_tick_functions = f.thing(["this.global.GTestRegisterComponentTickFunctions"]) }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), outer: f.thing(["this.CachedOwner.Outer"]) }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { persistent_level: f.thing(["this.CachedOwner.Outer.OwningWorld.PersistentLevel"]) }
+            let this_outer = UWorld { persistent_level: f.thing(["this.Outer.PersistentLevel"]) }
+            let this_world = UWorld { persistent_level: f.thing(["this.World.PersistentLevel"]) }
+            UPrimalInventoryComponent.register_component_tick_functions(mut this, arg0, arg1, every_a_actor, every_u_object, every_u_primal_inventory_component, mut program, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
+            if f.values.contains("this.global.GTestRegisterComponentTickFunctions") { f.put(["this.global.GTestRegisterComponentTickFunctions"], f.heard.thing(program.g_test_register_component_tick_functions)) }
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.Target"], f.heard.thing(this.primary_component_tick_target))
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickState"], if this.primary_component_tick_b_saved_component_tick_state { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickStateValue"], if this.primary_component_tick_b_saved_component_tick_state_value { "T" } else { "F" })
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
         "UPrimalInventoryComponent::RemoteInventoryAllowAddItems" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["this.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["this.bAllowRemoteInventory"]) }
             let arg0 = f.thing(["arg0"])
@@ -6791,6 +6824,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.anim_notify_custom_state_begin(this, arg0, arg1, arg2, arg3, arg4, arg4_at, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::AnimNotifyCustomState_End" => {
             let this = UPrimalItem { b_use_blueprint_anim_notifications: f.bool(["this.bUseBlueprintAnimNotifications"]) }
             let arg0 = f.name(["arg0"])
@@ -6801,13 +6841,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.anim_notify_custom_state_end(this, arg0, arg1, arg2, arg3, arg3_at, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::ApplyColorsToMesh" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -7185,13 +7218,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_tribute_item_uploaded(this, arg0, mut f.heard)
             f.give("-")
         }
-        "UPrimalItem::BPUsedOntoItem" => {
-            let this = UPrimalItem {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.number(["arg1"]).to_i32()
-            UPrimalItem.bp_used_onto_item(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -7199,6 +7225,13 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_10(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalItem::BPUsedOntoItem" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            UPrimalItem.bp_used_onto_item(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
         "UPrimalItem::BlueprintEquipped" => {
             let this = UPrimalItem {  }
             let arg0 = f.bool(["arg0"])
@@ -8320,6 +8353,13 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.override_crouching_sound(this, arg0, arg1, arg2, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::OverrideCrouchingSound_Implementation" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -8328,13 +8368,6 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.override_crouching_sound_implementation(this, arg0, arg1, arg2)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::PickupAlertDinos" => {
             let this = UPrimalItem { b_pickup_egg_force_aggro: f.bool(["this.bPickupEggForceAggro"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), egg_maximum_distance_from_original_drop_to_alert_dinos: f.f32(["this.EggMaximumDistanceFromOriginalDropToAlertDinos"]), original_item_drop_location_x: f.f32(["this.OriginalItemDropLocation.X"]), original_item_drop_location_y: f.f32(["this.OriginalItemDropLocation.Y"]), original_item_drop_location_z: f.f32(["this.OriginalItemDropLocation.Z"]) }
             let arg0 = f.thing(["arg0"])

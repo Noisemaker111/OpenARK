@@ -11890,6 +11890,108 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["this.Resources.0"], f.heard.thing(this.resources_0))
             f.give("-")
         }
+        "UMaterialInstance::UpdateParameters" => {
+            let row1: Vec<FFontParameterValue> = []
+            for i in 0..f.count("this.FontParameterValues") {
+                row1.push(FFontParameterValue { parameter_name: f.name(["this.FontParameterValues.$i.ParameterName"]), expression_guid_a: f.number(["this.FontParameterValues.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.FontParameterValues.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.FontParameterValues.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.FontParameterValues.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row2: Vec<FScalarParameterValue> = []
+            for i in 0..f.count("this.ScalarParameterValues") {
+                row2.push(FScalarParameterValue { parameter_name: f.name(["this.ScalarParameterValues.$i.ParameterName"]), expression_guid_a: f.number(["this.ScalarParameterValues.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ScalarParameterValues.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ScalarParameterValues.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ScalarParameterValues.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row3: Vec<FTextureParameterValue> = []
+            for i in 0..f.count("this.TextureParameterValues") {
+                row3.push(FTextureParameterValue { parameter_name: f.name(["this.TextureParameterValues.$i.ParameterName"]), expression_guid_a: f.number(["this.TextureParameterValues.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.TextureParameterValues.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.TextureParameterValues.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.TextureParameterValues.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row4: Vec<FVectorParameterValue> = []
+            for i in 0..f.count("this.VectorParameterValues") {
+                row4.push(FVectorParameterValue { parameter_name: f.name(["this.VectorParameterValues.$i.ParameterName"]), expression_guid_a: f.number(["this.VectorParameterValues.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.VectorParameterValues.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.VectorParameterValues.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.VectorParameterValues.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row5: Vec<FStaticSwitchParameter> = []
+            for i in 0..f.count("this.StaticParameters.StaticSwitchParameters") {
+                row5.push(FStaticSwitchParameter { parameter_name: f.name(["this.StaticParameters.StaticSwitchParameters.$i.ParameterName"]), expression_guid_a: f.number(["this.StaticParameters.StaticSwitchParameters.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.StaticParameters.StaticSwitchParameters.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.StaticParameters.StaticSwitchParameters.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.StaticParameters.StaticSwitchParameters.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row6: Vec<FStaticComponentMaskParameter> = []
+            for i in 0..f.count("this.StaticParameters.StaticComponentMaskParameters") {
+                row6.push(FStaticComponentMaskParameter { parameter_name: f.name(["this.StaticParameters.StaticComponentMaskParameters.$i.ParameterName"]), expression_guid_a: f.number(["this.StaticParameters.StaticComponentMaskParameters.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.StaticParameters.StaticComponentMaskParameters.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.StaticParameters.StaticComponentMaskParameters.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.StaticParameters.StaticComponentMaskParameters.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let row7: Vec<FStaticTerrainLayerWeightParameter> = []
+            for i in 0..f.count("this.StaticParameters.TerrainLayerWeightParameters") {
+                row7.push(FStaticTerrainLayerWeightParameter { parameter_name: f.name(["this.StaticParameters.TerrainLayerWeightParameters.$i.ParameterName"]), expression_guid_a: f.number(["this.StaticParameters.TerrainLayerWeightParameters.$i.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.StaticParameters.TerrainLayerWeightParameters.$i.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.StaticParameters.TerrainLayerWeightParameters.$i.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.StaticParameters.TerrainLayerWeightParameters.$i.ExpressionGUID.D"]).to_u32() })
+            }
+            let this = UMaterialInstance { font_parameter_values: row1, font_parameter_values_data: f.thing(["this.FontParameterValues#data"]), font_parameter_values_count: f.number(["this.FontParameterValues#num"]).to_i32(), scalar_parameter_values: row2, scalar_parameter_values_data: f.thing(["this.ScalarParameterValues#data"]), scalar_parameter_values_count: f.number(["this.ScalarParameterValues#num"]).to_i32(), texture_parameter_values: row3, texture_parameter_values_data: f.thing(["this.TextureParameterValues#data"]), texture_parameter_values_count: f.number(["this.TextureParameterValues#num"]).to_i32(), vector_parameter_values: row4, vector_parameter_values_data: f.thing(["this.VectorParameterValues#data"]), vector_parameter_values_count: f.number(["this.VectorParameterValues#num"]).to_i32(), static_parameters_static_switch_parameters: row5, static_parameters_static_switch_parameters_data: f.thing(["this.StaticParameters.StaticSwitchParameters#data"]), static_parameters_static_switch_parameters_count: f.number(["this.StaticParameters.StaticSwitchParameters#num"]).to_i32(), static_parameters_static_component_mask_parameters: row6, static_parameters_static_component_mask_parameters_data: f.thing(["this.StaticParameters.StaticComponentMaskParameters#data"]), static_parameters_static_component_mask_parameters_count: f.number(["this.StaticParameters.StaticComponentMaskParameters#num"]).to_i32(), static_parameters_terrain_layer_weight_parameters: row7, static_parameters_terrain_layer_weight_parameters_data: f.thing(["this.StaticParameters.TerrainLayerWeightParameters#data"]), static_parameters_terrain_layer_weight_parameters_count: f.number(["this.StaticParameters.TerrainLayerWeightParameters#num"]).to_i32() }
+            let every_u_material: Map<u64, UMaterial> = Map.new()
+            for who in f.holders() {
+                let row8: Vec<u64> = []
+                for i in 0..f.count("$who.Expressions") {
+                    row8.push(f.thing(["$who.Expressions.$i"]))
+                }
+                every_u_material.insert(f.holder(who), UMaterial { class: f.thing(["$who.Class"]), expressions_: row8, expressions_count: f.number(["$who.Expressions#num"]).to_i32() })
+            }
+            let every_u_material_expression: Map<u64, UMaterialExpression> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression.insert(f.holder(who), UMaterialExpression { class: f.thing(["$who.Class"]) })
+            }
+            let every_u_material_expression_font_sample_parameter: Map<u64, UMaterialExpressionFontSampleParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_font_sample_parameter.insert(f.holder(who), UMaterialExpressionFontSampleParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_landscape_layer_weight: Map<u64, UMaterialExpressionLandscapeLayerWeight> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_landscape_layer_weight.insert(f.holder(who), UMaterialExpressionLandscapeLayerWeight { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_scalar_parameter: Map<u64, UMaterialExpressionScalarParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_scalar_parameter.insert(f.holder(who), UMaterialExpressionScalarParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_static_bool_parameter: Map<u64, UMaterialExpressionStaticBoolParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_static_bool_parameter.insert(f.holder(who), UMaterialExpressionStaticBoolParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_static_component_mask_parameter: Map<u64, UMaterialExpressionStaticComponentMaskParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_static_component_mask_parameter.insert(f.holder(who), UMaterialExpressionStaticComponentMaskParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_texture_sample_parameter: Map<u64, UMaterialExpressionTextureSampleParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_texture_sample_parameter.insert(f.holder(who), UMaterialExpressionTextureSampleParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_expression_vector_parameter: Map<u64, UMaterialExpressionVectorParameter> = Map.new()
+            for who in f.holders() {
+                every_u_material_expression_vector_parameter.insert(f.holder(who), UMaterialExpressionVectorParameter { parameter_name: f.name(["$who.ParameterName"]), expression_guid_a: f.number(["$who.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["$who.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["$who.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["$who.ExpressionGUID.D"]).to_u32() })
+            }
+            let every_u_material_instance: Map<u64, UMaterialInstance> = Map.new()
+            for who in f.holders() {
+                every_u_material_instance.insert(f.holder(who), UMaterialInstance { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), parent: f.thing(["$who.Parent"]) })
+            }
+            let every_u_material_interface: Map<u64, UMaterialInterface> = Map.new()
+            for who in f.holders() {
+                every_u_material_interface.insert(f.holder(who), UMaterialInterface { class: f.thing(["$who.Class"]) })
+            }
+            let given = UMaterialInstance.update_parameters(mut this, every_u_material, every_u_material_expression, every_u_material_expression_font_sample_parameter, every_u_material_expression_landscape_layer_weight, every_u_material_expression_scalar_parameter, every_u_material_expression_static_bool_parameter, every_u_material_expression_static_component_mask_parameter, every_u_material_expression_texture_sample_parameter, every_u_material_expression_vector_parameter, every_u_material_instance, every_u_material_interface, mut f.heard)
+            for i in 0..this.scalar_parameter_values.len() {
+                f.put(["this.ScalarParameterValues.$i.ParameterName"], f.heard.name(this.scalar_parameter_values[i].parameter_name))
+            }
+            for i in 0..this.vector_parameter_values.len() {
+                f.put(["this.VectorParameterValues.$i.ParameterName"], f.heard.name(this.vector_parameter_values[i].parameter_name))
+            }
+            for i in 0..this.texture_parameter_values.len() {
+                f.put(["this.TextureParameterValues.$i.ParameterName"], f.heard.name(this.texture_parameter_values[i].parameter_name))
+            }
+            for i in 0..this.font_parameter_values.len() {
+                f.put(["this.FontParameterValues.$i.ParameterName"], f.heard.name(this.font_parameter_values[i].parameter_name))
+            }
+            for i in 0..this.static_parameters_static_switch_parameters.len() {
+                f.put(["this.StaticParameters.StaticSwitchParameters.$i.ParameterName"], f.heard.name(this.static_parameters_static_switch_parameters[i].parameter_name))
+            }
+            for i in 0..this.static_parameters_static_component_mask_parameters.len() {
+                f.put(["this.StaticParameters.StaticComponentMaskParameters.$i.ParameterName"], f.heard.name(this.static_parameters_static_component_mask_parameters[i].parameter_name))
+            }
+            for i in 0..this.static_parameters_terrain_layer_weight_parameters.len() {
+                f.put(["this.StaticParameters.TerrainLayerWeightParameters.$i.ParameterName"], f.heard.name(this.static_parameters_terrain_layer_weight_parameters[i].parameter_name))
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UMaterialInterface::AssertDefaultMaterialsExist" => {
             UMaterialInterface.assert_default_materials_exist()
             f.give("-")
@@ -11961,12 +12063,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = UMaterialInterface.is_two_sided(this, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "UMaterialInterface::UpdateMaterialRenderProxy" => {
-            let this = UMaterialInterface {  }
-            let arg0 = FMaterialRenderProxy {  }
-            UMaterialInterface.update_material_render_proxy(this, arg0, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -11974,6 +12070,12 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
     match function {
+        "UMaterialInterface::UpdateMaterialRenderProxy" => {
+            let this = UMaterialInterface {  }
+            let arg0 = FMaterialRenderProxy {  }
+            UMaterialInterface.update_material_render_proxy(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "UMaterialParameterCollection::GetParameterIndex" => {
             let row1: Vec<FCollectionScalarParameter> = []
             for i in 0..f.count("this.ScalarParameters") {
@@ -12207,6 +12309,24 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
         "USceneComponent::GetAttachParent" => {
             let this = USceneComponent { attach_parent: f.thing(["this.AttachParent"]) }
             let given = USceneComponent.get_attach_parent(this)
+            f.give(f.heard.thing(given))
+        }
+        "USceneComponent::GetAttachmentRootActor" => {
+            let this = USceneComponent {  }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), attach_parent: f.thing(["$who.AttachParent"]) })
+            }
+            let given = USceneComponent.get_attachment_root_actor(this, every_u_object, mut every_u_scene_component, mut f.heard)
+            for who in f.holders() {
+                if every_u_scene_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
             f.give(f.heard.thing(given))
         }
         "USceneComponent::GetChildComponent" => {
@@ -12786,6 +12906,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
+    match function {
         "USkeletalMeshComponent::GetAnimInstance" => {
             let this = USkeletalMeshComponent { anim_script_instance: f.thing(["this.AnimScriptInstance"]) }
             let given = USkeletalMeshComponent.get_anim_instance(this)
@@ -12821,13 +12948,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = USkeletalMeshComponent.get_body_instance(this, arg0, arg1, this_physics_asset_override, this_skeletal_mesh, this_skeletal_mesh_physics_asset, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
-    match function {
         "USkeletalMeshComponent::GetFirstBoneWithChildren" => {
             let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let row1: Vec<FMeshBoneInfo> = []
@@ -14005,6 +14125,13 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.does_socket_exist(this, arg0, this_static_mesh, this_static_mesh_sockets_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
+    match function {
         "UStaticMeshComponent::GetBodySetup" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }
@@ -14016,13 +14143,6 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.get_component_instance_data_type(this)
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
-    match function {
         "UStaticMeshComponent::GetDiffuseBoost" => {
             let this = UStaticMeshComponent { lightmass_settings_diffuse_boost: f.f32(["this.LightmassSettings.DiffuseBoost"]) }
             let arg0 = f.number(["arg0"]).to_i32()

@@ -9,7 +9,7 @@ pub fn AActor.draw_basic_floating_hud(this: AActor, arg0: u64, program: ArkProgr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000272u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000274u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nDrawBasicFloatingHUD;)")
     heard.call(">folded-low32(nDrawBasicFloatingHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -35,7 +35,7 @@ pub fn AActor.modify_hud_multi_use_loc(this: AActor, arg0: FVector2D, arg1: u64,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000273u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000275u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nModifyHudMultiUseLoc;)")
     heard.call(">folded-low32(nModifyHudMultiUseLoc;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -99,8 +99,8 @@ pub fn ACustomGameState.on_draw_hud(this: ACustomGameState, arg0: u64, program: 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000274u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 139))},${heard.name(0x80000274u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000276u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 143))},${heard.name(0x80000276u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACustomGameState;,@stack65640;,nOnDrawHUD;)")
     heard.call(">folded-low32(nOnDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACustomGameState+56;)")
@@ -134,8 +134,8 @@ pub fn AMissionType.bp_get_mission_duration_text(this: AMissionType, arg0: u64, 
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65568;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000275u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000275u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000277u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000277u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65656;,nBPGetMissionDurationText;)")
     heard.call(">folded-low32(nBPGetMissionDurationText;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -202,8 +202,8 @@ pub fn AMissionType.bp_override_mission_timer_color(this: AMissionType, arg0: u6
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">MissionType_eventBPOverrideMissionTimerColor_Parms::MissionType_eventBPOverrideMissionTimerColor_Parms(${"@stack65624;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000276u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000276u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000278u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000278u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65704;,nBPOverrideMissionTimerColor;)")
     heard.call(">folded-low32(nBPOverrideMissionTimerColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -276,8 +276,8 @@ pub fn APrimalBuff.bp_get_crosshair_color(this: APrimalBuff, program: ArkProgram
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000277u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000277u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000279u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000279u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -304,8 +304,8 @@ pub fn APrimalBuff.get_enabled_gestation_monitoring_targets(this: APrimalBuff, p
     heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000278u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000278u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x8000027au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65640;,nGetEnabledGestationMonitoringTargets;)")
     heard.call(">folded-low32(nGetEnabledGestationMonitoringTargets;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -338,8 +338,8 @@ pub fn APrimalBuff.get_hud_progress_bar_percent(this: APrimalBuff, program: ArkP
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000279u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000279u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x8000027bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nGetHUDProgressBarPercent;)")
     heard.call(">folded-low32(nGetHUDProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -397,8 +397,8 @@ pub fn APrimalCharacter.bp_get_hud_override_buff_progress_bar_percent(this: APri
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">folded-low32(nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -422,8 +422,8 @@ pub fn APrimalCharacter.bp_new_door_interaction_draw_hud(this: APrimalCharacter,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65640;,nBPNewDoorInteractionDrawHUD;)")
     heard.call(">folded-low32(nBPNewDoorInteractionDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -446,8 +446,8 @@ pub fn APrimalCharacter.bp_notify_toggle_hud(this: APrimalCharacter, arg0: bool,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPNotifyToggleHUD;)")
     heard.call(">folded-low32(nBPNotifyToggleHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -470,8 +470,8 @@ pub fn APrimalCharacter.bp_override_held_item_slot(this: APrimalCharacter, arg0:
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x8000027fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPOverrideHeldItemSlot;)")
     heard.call(">folded-low32(nBPOverrideHeldItemSlot;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -520,8 +520,8 @@ pub fn APrimalDinoCharacter.bp_draw_to_rider_hud(this: APrimalDinoCharacter, arg
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x8000027eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000280u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000280u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPDrawToRiderHUD;)")
     heard.call(">folded-low32(nBPDrawToRiderHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -545,8 +545,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_alpha(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000027fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x8000027fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000281u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000281u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairAlpha;)")
     heard.call(">folded-low32(nBPGetCrosshairAlpha;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -571,8 +571,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_color(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65584;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000277u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000277u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000279u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000279u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65656;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -596,8 +596,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_location(this: APrimalDinoCharacter
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000280u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000280u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000282u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000282u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65640;,nBPGetCrosshairLocation;)")
     heard.call(">folded-low32(nBPGetCrosshairLocation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -622,8 +622,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_spread(this: APrimalDinoCharacter, 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000281u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000281u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000283u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000283u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairSpread;)")
     heard.call(">folded-low32(nBPGetCrosshairSpread;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -651,8 +651,8 @@ pub fn APrimalDinoCharacter.prevent_showing_dino_tooltip(this: APrimalDinoCharac
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000282u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000282u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000284u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000284u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nPreventShowingDinoTooltip;)")
     heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -709,8 +709,8 @@ pub fn APrimalStructure.blueprint_draw_hud(this: APrimalStructure, arg0: u64, ar
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000283u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000283u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000285u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x80000285u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65640;,nBlueprintDrawHUD;)")
     heard.call(">folded-low32(nBlueprintDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -805,8 +805,8 @@ pub fn APrimalWeaponGPS.draw_hud(this: APrimalWeaponGPS, arg0: u64, every_a_prim
                                     if ark_row_APrimalBuff(this_my_pawn_buffs_each_at, x1.to_i32().to_i64().to_u64()).b_use_bp_prevent_first_person {
                                         heard.call(">APrimalBuff::BPPreventFirstPerson(${heard.thing(v20)})")
                                         heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack70824;"})")
-                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v20)},${heard.name(0x80000118u64)})")
-                                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x80000118u64)},${"~"})")
+                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v20)},${heard.name(0x8000011au64)})")
+                                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x8000011au64)},${"~"})")
                                         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack70888;,nBPPreventFirstPerson;)")
                                         heard.call(">folded-low32(nBPPreventFirstPerson;)")
                                         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -827,8 +827,8 @@ pub fn APrimalWeaponGPS.draw_hud(this: APrimalWeaponGPS, arg0: u64, every_a_prim
                             }
                             heard.call(">APrimalCharacter::BPPreventFirstPerson(${heard.thing(this.my_pawn)})")
                             heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack70824;"})")
-                            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.my_pawn)},${heard.name(0x80000118u64)})")
-                            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x80000118u64)},${"~"})")
+                            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.my_pawn)},${heard.name(0x8000011au64)})")
+                            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 32))},${heard.name(0x8000011au64)},${"~"})")
                             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack70888;,nBPPreventFirstPerson;)")
                             heard.call(">folded-low32(nBPPreventFirstPerson;)")
                             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -878,8 +878,8 @@ pub fn AShooterGameState.bp_draw_game_state_hud(this: AShooterGameState, arg0: u
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000284u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000284u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000286u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000286u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterGameState;,@stack65624;,nBPDrawGameStateHUD;)")
     heard.call(">folded-low32(nBPDrawGameStateHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterGameState+56;)")
@@ -1142,7 +1142,7 @@ pub fn AShooterHUD.end_multi_use_radial_selector(mut this: AShooterHUD, mut this
     heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this.player_owner)})")
     if this.player_owner != 0u64 {
         heard.call(">AShooterPlayerController::StaticClass()")
-        heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player_owner)},${heard.thing(ark_place(5, 17))})")
     }
     if this.current_radial_selector == this.multi_use_radial_selector {
@@ -1212,8 +1212,8 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, this_cu
     heard.call(">Cast<URadialSelectorHUD_PlayerAction%3e(${heard.thing(this.current_radial_selector)})")
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
-        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 140))})")
+        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 144))})")
     }
     if !v3 {
         heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v2 { this.current_radial_selector } else { 0u64 }) }))})")
@@ -1501,8 +1501,8 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     heard.call(">Cast<URadialSelectorHUD_PlayerAction%3e(${heard.thing(this.current_radial_selector)})")
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
-        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 140))})")
+        heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 144))})")
     }
     !(v1 || (!heard.is_a(this_current_radial_selector.class, "URadialSelectorHUD_PlayerAction") || v1))
 }
@@ -1604,7 +1604,7 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 123))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 127))})")
                         }
                         if v9 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
@@ -1743,7 +1743,7 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 123))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 127))})")
                         }
                         if v7 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
@@ -1868,14 +1868,14 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
     let v9 = if v3 { 0u64 } else { (if heard.is_a(v7, "UPrimalUI") { v7 } else { 0u64 }) }
     if this.pin_entry_ui_template_class != 0u64 {
         heard.call(">UUI_PinEntry::StaticClass()")
-        heard.call(">UUI_PinEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.pin_entry_ui_template_class)},${heard.thing(ark_place(5, 141))})")
+        heard.call(">UUI_PinEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.pin_entry_ui_template_class)},${heard.thing(ark_place(5, 145))})")
     }
     if !v3 {
         if this.pin_entry_ui_template_class != 0u64 {
             heard.call(">UUI_PinEntry::StaticClass()")
-            heard.call(">UUI_PinEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.pin_entry_ui_template_class)},${heard.thing(ark_place(5, 141))})")
+            heard.call(">UUI_PinEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.pin_entry_ui_template_class)},${heard.thing(ark_place(5, 145))})")
         }
         heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -1942,13 +1942,13 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
                 heard.call(">Cast<UPrimalUI%3e(${heard.thing(v14)})")
                 if v14 != 0u64 {
                     heard.call(">UPrimalUI::StaticClass()")
-                    heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                    heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 40))})")
                 }
                 if v19 && (!v18 && (((v20 != 0u64) && (way2 == 1u8)) && v50)) {
                     if !v3 {
                         heard.call(">UPrimalUI::StaticClass()")
-                        heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                        heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                         heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 40))})")
                     }
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(v51)},${heard.thing(v9)})")
@@ -2030,7 +2030,7 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
                             heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(v43)})")
                             if v43 != 0u64 {
                                 heard.call(">AShooterPlayerController::StaticClass()")
-                                heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(v43)},${heard.thing(ark_place(5, 17))})")
                             }
                         }
@@ -2039,7 +2039,7 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
                     if !v18 {
                         if !v3 {
                             heard.call(">UPrimalUI::StaticClass()")
-                            heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                            heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                             heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 40))})")
                         }
                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(v51)},${heard.thing(v9)})")
@@ -2122,7 +2122,7 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
                                 heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(v43)})")
                                 if v43 != 0u64 {
                                     heard.call(">AShooterPlayerController::StaticClass()")
-                                    heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(v43)},${heard.thing(ark_place(5, 17))})")
                                 }
                             }
@@ -2145,7 +2145,7 @@ pub fn AShooterHUD.show_pin_entry_ui(this: AShooterHUD, arg0: u64, arg1: bool, a
         if (way3 == 1u8) || v67 {
             if arg0 != 0u64 {
                 heard.call(">UTargetableInterface::StaticClass()")
-                heard.call(">UTargetableInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UTargetableInterface::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
                 heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(arg0)},${heard.thing(ark_place(5, 19))})")
             }
         }
@@ -2280,14 +2280,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(th
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((if ((v2 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | (((v2 >> 3u32).to_u8() & 0x3u8).to_u64() << 3u64) | ((if ((v2 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64) | (((v2 >> 9u32).to_u8() & 0x7u8).to_u64() << 9u64) | ((if ((v2 & 0x2000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 13u64) | ((if ((v2 & 0x8000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 15u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | (((v2 >> 20u32).to_u8() & 0x3u8).to_u64() << 20u64) | ((if ((v2 & 0x800000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 23u64) | ((if ((v2 & 0x4000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 26u64) | (((v2 >> 28u32).to_u8() & 0x7u8).to_u64() << 28u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 676))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 682))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 676)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 682)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 676)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 682)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2307,14 +2307,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_ma
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((if ((v2 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | (((v2 >> 3u32).to_u8() & 0x7u8).to_u64() << 3u64) | (((v2 >> 7u32).to_u8() & 0x7u8).to_u64() << 7u64) | ((if ((v2 & 0x1000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 12u64) | ((if ((v2 & 0x4000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if ((v2 & 0x10000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 16u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | ((if ((v2 & 0x200000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 21u64) | (((v2 >> 23u32).to_u8() & 0x1fu8).to_u64() << 23u64) | ((if ((v2 & 0x20000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 29u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 677))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 683))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 677)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 683)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 677)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 683)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2334,14 +2334,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((v2.to_u8() & 0x3u8).to_u64() | (((v2 >> 5u32).to_u8() & 0x3u8).to_u64() << 5u64) | ((if ((v2 & 0x100u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 8u64) | ((if ((v2 & 0x400u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 10u64) | (((v2 >> 13u32).to_u8() & 0x1fu8).to_u64() << 13u64) | ((if ((v2 & 0x80000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if ((v2 & 0x200000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 21u64) | ((if ((v2 & 0x800000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 23u64) | (((v2 >> 25u32).to_u8() & 0xfu8).to_u64() << 25u64) | ((((v2 >> 30u32).to_u8() << 6u8).to_i8() >> 6i8).to_i32().to_u32().to_u64() << 30u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 678))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 684))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 678)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 684)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 678)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 684)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2361,14 +2361,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((((v2 >> 1u32).to_u8() & 0x3u8).to_u64() << 1u64) | ((if ((v2 & 0x10u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 4u64) | ((if ((v2 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64) | (((v2 >> 8u32).to_u8() & 0xfu8).to_u64() << 8u64) | ((if ((v2 & 0x2000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 13u64) | ((if ((v2 & 0x8000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 15u64) | ((if ((v2 & 0x20000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 17u64) | (((v2 >> 23u32).to_u8() & 0x3u8).to_u64() << 23u64) | ((if ((v2 & 0x4000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 26u64) | (((v2 >> 29u32).to_u8() & 0x3u8).to_u64() << 29u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 679))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 685))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 679)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 685)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 679)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 685)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2388,14 +2388,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, (((if ((v2 & 0x2u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 1u64) | ((if ((v2 & 0x10u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 4u64) | (((v2 >> 6u32).to_u8() & 0x3u8).to_u64() << 6u64) | (((v2 >> 9u32).to_u8() & 0x3u8).to_u64() << 9u64) | ((if ((v2 & 0x1000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 12u64) | (((v2 >> 17u32).to_u8() & 0x3u8).to_u64() << 17u64) | ((if ((v2 & 0x100000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 20u64) | ((if ((v2 & 0x400000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 22u64) | (((v2 >> 24u32).to_u8() & 0x3u8).to_u64() << 24u64) | ((if ((v2 & 0x8000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 27u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 680))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 686))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 680)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 686)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 680)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 686)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2415,14 +2415,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this:
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((if ((v2 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | (((v2 >> 2u32).to_u8() & 0x3u8).to_u64() << 2u64) | (((v2 >> 6u32).to_u8() & 0x3u8).to_u64() << 6u64) | ((if ((v2 & 0x200u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 9u64) | (((v2 >> 11u32).to_u8() & 0x3u8).to_u64() << 11u64) | ((if ((v2 & 0x4000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if ((v2 & 0x10000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 16u64) | ((if ((v2 & 0x100000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 20u64) | (((v2 >> 22u32).to_u8() & 0x3u8).to_u64() << 22u64) | ((if ((v2 & 0x2000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 25u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 681))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 687))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 681)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 687)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 681)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 687)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2442,14 +2442,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this:
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, (((if ((v2 & 0x4u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 2u64) | (((v2 >> 4u32).to_u8() & 0x7fu8).to_u64() << 4u64) | (((v2 >> 13u32).to_u8() & 0xfu8).to_u64() << 13u64) | (((v2 >> 18u32).to_u8() & 0x7u8).to_u64() << 18u64) | ((if ((v2 & 0x1000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 24u64) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32().to_u64() << 31u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 682))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 688))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 682)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 688)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 682)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 688)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2469,14 +2469,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(thi
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((v2.to_u8() & 0x3u8).to_u64() | ((if ((v2 & 0x8u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 3u64) | ((if ((v2 & 0x20u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 5u64) | (((v2 >> 8u32).to_u8() & 0xfu8).to_u64() << 8u64) | ((if ((v2 & 0x2000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 13u64) | ((if ((v2 & 0x8000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 15u64) | (((v2 >> 17u32).to_u8() & 0x3u8).to_u64() << 17u64) | ((if ((v2 & 0x100000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 20u64) | (((v2 >> 22u32).to_u8() & 0x3u8).to_u64() << 22u64) | ((if ((v2 & 0x2000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 25u64) | ((if ((v2 & 0x10000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 28u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 683))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 689))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 683)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 689)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 683)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 689)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2496,14 +2496,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((v2.to_u8() & 0x1fu8).to_u64() | ((if ((v2 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64) | ((if ((v2 & 0x100u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 8u64) | (((v2 >> 10u32).to_u8() & 0x1fu8).to_u64() << 10u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | (((v2 >> 21u32).to_u8() & 0x7u8).to_u64() << 21u64) | ((if ((v2 & 0x2000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 25u64) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32().to_u64() << 31u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 684))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 690))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 684)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 690)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 684)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 690)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2523,14 +2523,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, (((if ((v2 & 0x20u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 5u64) | ((if ((v2 & 0x800u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 11u64) | (((v2 >> 13u32).to_u8() & 0x3u8).to_u64() << 13u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | (((v2 >> 20u32).to_u8() & 0x3u8).to_u64() << 20u64) | (((v2 >> 23u32).to_u8() & 0x3u8).to_u64() << 23u64) | ((if ((v2 & 0x4000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 26u64) | ((if ((v2 & 0x20000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 29u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 685))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 691))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 685)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 691)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 685)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 691)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2550,14 +2550,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this: TShader
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, ((((v2 >> 2u32).to_u8() & 0x3fu8).to_u64() << 2u64) | (((v2 >> 9u32).to_u8() & 0x3u8).to_u64() << 9u64) | ((if ((v2 & 0x4000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | (((v2 >> 20u32).to_u8() & 0x7u8).to_u64() << 20u64) | (((v2 >> 26u32).to_u8() & 0x3u8).to_u64() << 26u64) | ((if ((v2 & 0x20000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 29u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 686))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 692))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 686)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 692)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 686)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 692)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -2577,14 +2577,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this: TShader
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.shaders_pairs_hash_secondary_data_data_, (((if ((v2 & 0x2u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 1u64) | (((v2 >> 7u32).to_u8() & 0xfu8).to_u64() << 7u64) | ((if ((v2 & 0x1000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 12u64) | ((if ((v2 & 0x20000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 17u64) | ((if ((v2 & 0x100000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 20u64) | (((v2 >> 25u32).to_u8() & 0xfu8).to_u64() << 25u64))).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 687))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 693))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 687)
+                let v5 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == ark_place(3, 693)
                 let v6 = ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 687)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if (ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(this.shaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != ark_place(3, 693)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6.to_u32()
             }
@@ -3196,7 +3196,7 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
     let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
     let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
     let v15 = v14 == 0xffffffffu32
-    let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
+    let v16 = if v2 { ark_place(3, 1) } else { arg1.data }
     if arg0 != 0u64 {
         round1 = 0u64
         loop {
@@ -3458,7 +3458,7 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
     let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
     let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
     let v15 = v14 == 0xffffffffu32
-    let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
+    let v16 = if v2 { ark_place(3, 1) } else { arg1.data }
     if arg0 != 0u64 {
         round1 = 0u64
         loop {
@@ -3686,8 +3686,8 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, arg0_at: APl
         heard.call(">Cast<AShooterHUD%3e(${heard.thing(arg0_at.my_hud)})")
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
-            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 142))})")
+            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 146))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
@@ -4036,8 +4036,8 @@ pub fn UHUDActiveMissionWidget.set_mission_ui_visible(mut this: UHUDActiveMissio
         heard.call(">Cast<AShooterHUD%3e(${heard.thing(v19)})")
         if v19 != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
-            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 142))})")
+            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 146))})")
         }
     }
     heard.call(">UWidget::SetVisibility(${heard.thing(ark_place(1, 0))},${"205"})")
@@ -4197,8 +4197,8 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, arg0_at: AP
         heard.call(">Cast<AShooterHUD%3e(${heard.thing(arg0_at.my_hud)})")
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
-            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 142))})")
+            heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 146))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
@@ -4676,8 +4676,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v6)})")
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
     round2 = 0u64
@@ -4699,8 +4699,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v13)})")
     if !v11 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
     round3 = 0u64
@@ -4718,8 +4718,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v22)})")
     if !v21 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
     round4 = 0u64
@@ -4737,8 +4737,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v28)})")
     if !v27 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
     round5 = 0u64
@@ -4756,8 +4756,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v34)})")
     if !v33 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
     round6 = 0u64
@@ -4775,8 +4775,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v40)})")
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
-        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 143))})")
+        heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 147))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
     round7 = 0u64
@@ -4798,7 +4798,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
         heard.call(">folded%5bTClassCompiledInDefer<UImage%3e::Register/UImage::StaticClass%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 144))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 148))})")
     }
     if !v48 {
         if !v14 {
@@ -4966,8 +4966,8 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
 /// Holds where a `UHUDElementBarWidget` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000285u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 145))},${heard.name(0x80000285u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000287u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 149))},${heard.name(0x80000287u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")
@@ -5671,7 +5671,7 @@ pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state:
     heard.call(">Cast<AShooterGameState%3e(${heard.thing(this.game_state)})")
     if this.game_state != 0u64 {
         heard.call(">AShooterGameState::StaticClass()")
-        heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 1))})")
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 8))})")
     }
     (if v1 { 0u64 } else { (if heard.is_a(this_game_state.class, "AShooterGameState") { this.game_state } else { 0u64 }) })

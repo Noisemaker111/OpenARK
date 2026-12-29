@@ -1113,6 +1113,25 @@ priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Scale3D.W"], f.heard.f32(arg1.scale3_d_w))
             f.give("-")
         }
+        "UAnimSequence::FixAdditiveType" => {
+            let this = UAnimSequence { internal_index: f.number(["this.InternalIndex"]).to_i32(), additive_anim_type: f.number(["this.AdditiveAnimType"]).to_u8(), ref_pose_type: f.number(["this.RefPoseType"]).to_u8() }
+            let every_u_anim_sequence: Map<u64, UAnimSequence> = Map.new()
+            for who in f.holders() {
+                every_u_anim_sequence.insert(f.holder(who), UAnimSequence { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let program_g_obj_loaders_pairs_elements_data_each_value_value_at: Vec<ULinkerLoad> = []
+            for i in 0..f.count("program.GObjLoaders.Pairs.Elements.Data") {
+                program_g_obj_loaders_pairs_elements_data_each_value_value_at.push(ULinkerLoad { ar_ue4_ver: f.number(["program.GObjLoaders.Pairs.Elements.Data.$i.Value.Value*.ArUE4Ver"]).to_i32() })
+            }
+            let program_linker_annotation_annotation_array_each_linker_at: Vec<ULinkerLoad> = []
+            for i in 0..f.count("program.LinkerAnnotation.AnnotationArray") {
+                program_linker_annotation_annotation_array_each_linker_at.push(ULinkerLoad { ar_ue4_ver: f.number(["program.LinkerAnnotation.AnnotationArray.$i.Linker*.ArUE4Ver"]).to_i32() })
+            }
+            UAnimSequence.fix_additive_type(mut this, every_u_anim_sequence, program, program_g_obj_loaders_pairs_elements_data_each_value_value_at, program_linker_annotation_annotation_array_each_linker_at, mut f.heard)
+            f.put(["this.AdditiveAnimType"], "${this.additive_anim_type}")
+            f.give("-")
+        }
         "UAnimSequence::GetApproxRawSize" => {
             let row1: Vec<FRawAnimSequenceTrack> = []
             for i in 0..f.count("this.RawAnimationData") {

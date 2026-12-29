@@ -3314,6 +3314,22 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UPrimalUI.get_top_level_parent_primal_ui(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UPrimalUI::GetWidgetParentScrollBox" => {
+            let this = UPrimalUI {  }
+            let arg0 = f.thing(["arg0"])
+            let every_u_panel_slot: Map<u64, UPanelSlot> = Map.new()
+            for who in f.holders() {
+                every_u_panel_slot.insert(f.holder(who), UPanelSlot { parent: f.thing(["$who.Parent"]) })
+            }
+            let every_u_panel_widget: Map<u64, UPanelWidget> = Map.new()
+            for who in f.holders() {
+                every_u_panel_widget.insert(f.holder(who), UPanelWidget { class: f.thing(["$who.Class"]), slot: f.thing(["$who.Slot"]) })
+            }
+            let arg0_at = UWidget { slot: f.thing(["arg0*.Slot"]) }
+            let arg0_at_slot = UPanelSlot { parent: f.thing(["arg0*.Slot.Parent"]) }
+            let given = UPrimalUI.get_widget_parent_scroll_box(this, arg0, every_u_panel_slot, every_u_panel_widget, arg0_at, arg0_at_slot, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UPrimalUI::InitForObjects" => {
             let this = UPrimalUI {  }
             let arg0 = f.thing(["arg0"])
@@ -3759,12 +3775,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
-            let this = UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
-            let arg0 = f.thing(["arg0"])
-            UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this, arg0, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -3772,6 +3782,12 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
+            let arg0 = f.thing(["arg0"])
+            UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "UScrollBox::GetVisibleChildrenOffset" => {
             let this = UScrollBox { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]) }
             let this_my_scroll_box_object_scroll_panel_object = SScrollPanel { visible_children_offset: f.number(["this.MyScrollBox.Object.ScrollPanel.Object.VisibleChildren.Offset"]).to_i32() }
@@ -4829,6 +4845,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             }
             f.give("${f.weak_ptr("TWeakObjectPtr<APrimalCharacter,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_DyeItem::GetTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4843,13 +4866,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.get_target_dino_character(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::GetTargetStructure" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -6283,6 +6299,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             UUI_Inventory.rename_folder(this, arg0)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_Inventory::SetLastSelectedDataList" => {
             let this = UUI_Inventory { parent_hub_ui: f.thing(["this.ParentHubUI"]), b_is_refreshing_data_lists: f.bool(["this.bIsRefreshingDataLists"]), last_selected_data_list_object_index: f.number(["this.LastSelectedDataList.ObjectIndex"]).to_i32(), last_selected_data_list_object_serial_number: f.number(["this.LastSelectedDataList.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -6393,13 +6416,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Inventory::SetupSpecialWidgetAdjacents" => {
             let this = UUI_Inventory { stats_panel: f.thing(["this.StatsPanel"]), player_character_panel: f.thing(["this.PlayerCharacterPanel"]) }
             let arg0 = f.thing(["arg0"])
@@ -7325,11 +7341,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_num_panels(this)
             f.give("${given}")
         }
-        "UUI_SurvivorProfile::GetProfileSettingsIndex#1" => {
-            let arg0 = f.number(["arg0"]).to_u32()
-            let given = UUI_SurvivorProfile.get_profile_settings_index_1(arg0)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -7337,6 +7348,11 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
     match function {
+        "UUI_SurvivorProfile::GetProfileSettingsIndex#1" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UUI_SurvivorProfile.get_profile_settings_index_1(arg0)
+            f.give("${given}")
+        }
         "UUI_SurvivorProfile::GetProfileSettingsIndex#2" => {
             let arg0 = f.number(["arg0"]).to_u8()
             let given = UUI_SurvivorProfile.get_profile_settings_index_2(arg0)

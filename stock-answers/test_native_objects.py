@@ -1043,6 +1043,21 @@ class Objects(TestCase):
         self.assertEqual(given_facts(merged, add_fact(frozenset(), no(c))).op, "unk")
         self.assertEqual(ite(c, u, u).op, "unk")
 
+    def test_pointee_ptr_and_common_ancestor(self):
+        from native_meaning import ite, node, pointee
+        c = node("leaf", 1, "c")
+        p_this = node("ptr", 64, "this", 0)
+        p_other = node("ptr", 64, "arg0", 0)
+        kinds = {"this": "APrimalCharacter", "arg0": "APrimalStructure"}
+        ancestors = {
+            "APrimalCharacter": frozenset({"APrimalCharacter", "AActor", "UObject"}),
+            "APrimalStructure": frozenset({"APrimalStructure", "AActor", "UObject"}),
+            "AActor": frozenset({"AActor", "UObject"}),
+            "UObject": frozenset({"UObject"}),
+        }
+        self.assertEqual(pointee(p_this, kinds_map=kinds, above=ancestors.__getitem__), "APrimalCharacter")
+        self.assertEqual(pointee(ite(c, p_this, p_other), kinds_map=kinds, above=ancestors.__getitem__), "AActor")
+
 
 if __name__ == "__main__":
     main()

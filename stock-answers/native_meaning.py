@@ -2013,12 +2013,16 @@ class State:
         return s
 
 
-def pointee(n, seen=None, resolve=None):
+def pointee(n, seen=None, resolve=None, kinds_map=None, above=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
     if n in seen:
         return None
     seen.add(n)
+    if n.op == "ptr":
+        if kinds_map and n.a[1] == 0 and n.a[0] in kinds_map and n.a[0] != "program":
+            return kinds_map[n.a[0]]
+        return None
     if n.op in ("leaf", "elem"):
         leaf = n.a[-1]
         if leaf.kind == "obj":
@@ -2028,8 +2032,16 @@ def pointee(n, seen=None, resolve=None):
     if n.op == "class":
         return "UClass"
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
-    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve))}
-    return kinds.pop() if len(kinds) == 1 else None
+    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve, kinds_map, above))}
+    if len(kinds) == 1:
+        return kinds.pop()
+    if len(kinds) > 1 and above is not None:
+        common = frozenset.intersection(*(above(k) for k in kinds))
+        if common:
+            best = [k for k in common if all(o in above(k) for o in common)]
+            if len(best) == 1:
+                return best[0]
+    return None
 
 
 class Reader:
@@ -5574,7 +5586,7 @@ class Reader:
                     return "program", off - BASE
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
-                if kind := self.to_level(p, pointee(p, resolve=self.to_level)):
+                if kind := self.to_level(p, pointee(p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)):
                     kind = self.really(p, kind, held, s)
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:

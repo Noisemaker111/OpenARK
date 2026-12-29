@@ -9930,6 +9930,15 @@ priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
             let given = UEnum.get_enum(this, arg0)
             f.give("${f.heard.name(given)}")
         }
+        "UField::GetOwnerStruct" => {
+            let this = UField {  }
+            let every_u_field: Map<u64, UField> = Map.new()
+            for who in f.holders() {
+                every_u_field.insert(f.holder(who), UField { class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let given = UField.get_owner_struct(this, every_u_field, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UFont::CacheCharacterCountAndMaxCharHeight" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -10048,11 +10057,6 @@ priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
             let given = ULevelStreaming.get_lod_package_name_to_load(this)
             f.give("${f.heard.name(given)}")
         }
-        "ULevelStreaming::GetLoadedLevel" => {
-            let this = ULevelStreaming { loaded_level: f.thing(["this.LoadedLevel"]) }
-            let given = ULevelStreaming.get_loaded_level(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -10060,6 +10064,45 @@ priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
 
 priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
     match function {
+        "ULevelStreaming::GetLoadedLevel" => {
+            let this = ULevelStreaming { loaded_level: f.thing(["this.LoadedLevel"]) }
+            let given = ULevelStreaming.get_loaded_level(this)
+            f.give(f.heard.thing(given))
+        }
+        "ULevelStreaming::GetWorld" => {
+            let this = ULevelStreaming { outer: f.thing(["this.Outer"]) }
+            let every_u_level_streaming: Map<u64, ULevelStreaming> = Map.new()
+            for who in f.holders() {
+                every_u_level_streaming.insert(f.holder(who), ULevelStreaming { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let given = ULevelStreaming.get_world(this, every_u_level_streaming)
+            f.give(f.heard.thing(given))
+        }
+        "ULevelStreaming::SetLevelVisibility" => {
+            let this = ULevelStreaming { outer: f.thing(["this.Outer"]), b_should_be_visible: f.bool(["this.bShouldBeVisible"]), b_level_streaming_visibility_only: f.bool(["this.bLevelStreamingVisibilityOnly"]), b_level_streaming_desired_visibility: f.bool(["this.bLevelStreamingDesiredVisibility"]), b_force_streaming_state_change: f.bool(["this.bForceStreamingStateChange"]), b_enable_tile_streaming: f.bool(["this.bEnableTileStreaming"]), loaded_level: f.thing(["this.LoadedLevel"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_u_level_streaming: Map<u64, ULevelStreaming> = Map.new()
+            for who in f.holders() {
+                every_u_level_streaming.insert(f.holder(who), ULevelStreaming { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { run_as_dedicated: f.bool(["program.GEngine.WorldList.Array.$i*.RunAsDedicated"]), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_outer = UWorld { net_driver: f.thing(["this.Outer.NetDriver"]), b_force_level_streaming_update_for_one_tick: f.bool(["this.Outer.bForceLevelStreamingUpdateForOneTick"]), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
+            let this_outer_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.NetDriver.ServerConnection"]) }
+            ULevelStreaming.set_level_visibility(mut this, arg0, arg1, every_u_level_streaming, program, program_g_engine, program_g_engine_world_list_array_each_at, mut this_outer, this_outer_net_driver, mut f.heard)
+            f.put(["this.bShouldBeVisible"], if this.b_should_be_visible { "T" } else { "F" })
+            f.put(["this.bLevelStreamingVisibilityOnly"], if this.b_level_streaming_visibility_only { "T" } else { "F" })
+            f.put(["this.bLevelStreamingDesiredVisibility"], if this.b_level_streaming_desired_visibility { "T" } else { "F" })
+            f.put(["this.bForceStreamingStateChange"], if this.b_force_streaming_state_change { "T" } else { "F" })
+            f.put(["this.bEnableTileStreaming"], if this.b_enable_tile_streaming { "T" } else { "F" })
+            f.put(["this.Outer.bForceLevelStreamingUpdateForOneTick"], if this_outer.b_force_level_streaming_update_for_one_tick { "T" } else { "F" })
+            f.give("-")
+        }
         "ULevelStreamingBounds::ShouldBeLoaded" => {
             let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -10104,6 +10147,33 @@ priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.bShouldBeLoaded"], if this.b_should_be_loaded { "T" } else { "F" })
             f.put(["this.bShouldBeVisible"], if this.b_should_be_visible { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
+        }
+        "ULevelStreamingKismet::SetLevelVisibility" => {
+            let this = ULevelStreamingKismet { outer: f.thing(["this.Outer"]), b_should_be_visible: f.bool(["this.bShouldBeVisible"]), b_level_streaming_visibility_only: f.bool(["this.bLevelStreamingVisibilityOnly"]), b_level_streaming_desired_visibility: f.bool(["this.bLevelStreamingDesiredVisibility"]), b_force_streaming_state_change: f.bool(["this.bForceStreamingStateChange"]), b_enable_tile_streaming: f.bool(["this.bEnableTileStreaming"]), loaded_level: f.thing(["this.LoadedLevel"]), b_initially_loaded: f.bool(["this.bInitiallyLoaded"]), b_initially_visible: f.bool(["this.bInitiallyVisible"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_u_level_streaming_kismet: Map<u64, ULevelStreamingKismet> = Map.new()
+            for who in f.holders() {
+                every_u_level_streaming_kismet.insert(f.holder(who), ULevelStreamingKismet { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { run_as_dedicated: f.bool(["program.GEngine.WorldList.Array.$i*.RunAsDedicated"]), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let this_outer = UWorld { net_driver: f.thing(["this.Outer.NetDriver"]), b_force_level_streaming_update_for_one_tick: f.bool(["this.Outer.bForceLevelStreamingUpdateForOneTick"]), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
+            let this_outer_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.NetDriver.ServerConnection"]) }
+            ULevelStreamingKismet.set_level_visibility(mut this, arg0, arg1, every_u_level_streaming_kismet, program, program_g_engine, program_g_engine_world_list_array_each_at, mut this_outer, this_outer_net_driver, mut f.heard)
+            f.put(["this.bShouldBeVisible"], if this.b_should_be_visible { "T" } else { "F" })
+            f.put(["this.bLevelStreamingVisibilityOnly"], if this.b_level_streaming_visibility_only { "T" } else { "F" })
+            f.put(["this.bLevelStreamingDesiredVisibility"], if this.b_level_streaming_desired_visibility { "T" } else { "F" })
+            f.put(["this.bForceStreamingStateChange"], if this.b_force_streaming_state_change { "T" } else { "F" })
+            f.put(["this.bEnableTileStreaming"], if this.b_enable_tile_streaming { "T" } else { "F" })
+            f.put(["this.bInitiallyLoaded"], if this.b_initially_loaded { "T" } else { "F" })
+            f.put(["this.bInitiallyVisible"], if this.b_initially_visible { "T" } else { "F" })
+            f.put(["this.Outer.bForceLevelStreamingUpdateForOneTick"], if this_outer.b_force_level_streaming_update_for_one_tick { "T" } else { "F" })
+            f.give("-")
         }
         "ULevelStreamingKismet::ShouldBeLoaded" => {
             let this = ULevelStreamingKismet { b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
@@ -10260,6 +10330,19 @@ priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
             let this_struct = UScriptStruct { struct_flags: f.number(["this.Struct.StructFlags"]).to_u32() }
             let given = UStructProperty.use_binary_or_native_serialization(this, arg0, this_struct)
             f.give(if given { "T" } else { "F" })
+        }
+        "UTexture::SerializeCookedPlatformData" => {
+            let this = UTexture {  }
+            let arg0 = FArchive {  }
+            let every_u_texture: Map<u64, UTexture> = Map.new()
+            for who in f.holders() {
+                every_u_texture.insert(f.holder(who), UTexture { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.PixelFormatEnum") { program.pixel_format_enum = f.thing(["this.global.PixelFormatEnum"]) }
+            UTexture.serialize_cooked_platform_data(this, arg0, every_u_texture, mut program, mut f.heard)
+            if f.values.contains("this.global.PixelFormatEnum") { f.put(["this.global.PixelFormatEnum"], f.heard.thing(program.pixel_format_enum)) }
+            f.give("-")
         }
         "UWorld::AllowLevelLoadRequests" => {
             let this = UWorld { allow_level_load_override: f.number(["this.AllowLevelLoadOverride"]).to_i32(), time_seconds: f.f64(["this.TimeSeconds"]) }
