@@ -132,6 +132,7 @@ fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHear
 
 /// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
 /// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
+/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage
 /// @runs APrimalBuff::bUseBPDeactivated AShooterPlayerController::ClientDoMultiUse
 fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
                                bits: u64, payload: [u8]) needs { std.sys.Fs } {
@@ -215,6 +216,25 @@ fn animation_listeners(memory: blood_ark_bpvm.MemoryHost, class: str, instance: 
     out
 }
 
+/// A named montage mark and a custom notify object both reach the character.
+/// The survivor sends state changes to its weapon or armour instead of its own script.
+/// @derived ShooterGame.pdb APrimalCharacter::PlayAnimMontage
+/// @derived ShooterGame.pdb APrimalCharacter::AnimNotifyCustomEvent, APrimalCharacter::AnimNotifyCustomState_Begin, AShooterCharacter::AnimNotifyCustomState_Begin
+fn ClientScripts.custom_animation_listeners(mut s: ClientScripts, class: str) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
+    let obj = s.host.default_object(class)
+    s.enabled_handler(obj, class, "bUseBPOnAnimPlayedNotify", "BPOnAnimPlayedNotify", mut out)
+    s.enabled_handler(obj, class, "bUseBPAllowPlayMontage", "AllowPlayMontage", mut out)
+    s.enabled_handler(obj, class, "bUseBlueprintAnimNotifyCustomEvent", "BlueprintAnimNotifyCustomEvent", mut out)
+    if !s.host.class_is_child_of(class, "ShooterCharacter") {
+        for event in ["BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End"] {
+            s.enabled_handler(obj, class, "bUseBlueprintAnimNotifyCustomState", event, mut out)
+        }
+    }
+    out
+}
+
 /// Type inspection only. Keep the component and both packages in every row so the association can be checked.
 fn cmd_script_meshes(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if args.len() < 3u64 { write_line("script-meshes <packages> <Content>..."); return 2u8 }
@@ -238,7 +258,12 @@ fn cmd_script_meshes(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 let names = receives && m.property == "Mesh"
                 let prefix = "$package\t${m.name}\t${m.graph}\t"
                 for key in animation_listeners(s.host.memory, kind, true, names) { rows.push("$prefix$key") }
-                if names { for key in animation_listeners(s.host.memory, actor, false, true) { rows.push("$prefix$key") } }
+                if names {
+                    for key in animation_listeners(s.host.memory, actor, false, true) { rows.push("$prefix$key") }
+                    if m.rate != 0.0f32 {
+                        for enabled in s.custom_animation_listeners(actor) { rows.push("$prefix${enabled.1}\t${enabled.0}") }
+                    }
+                }
             }
         }
     }

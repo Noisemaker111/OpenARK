@@ -224,6 +224,8 @@ fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
 /// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
 /// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
 /// @runs APrimalDinoCharacter::RidingTick
+/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomEvent
+/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomState except AShooterCharacter
 /// @runs APrimalBuff::NextBuffTickTimeClient APrimalCharacter::NextBPTimerNonDedicated
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
     let (timers, latents) = s.host.tick_world_collect(dt)
