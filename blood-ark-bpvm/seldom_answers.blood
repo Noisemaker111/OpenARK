@@ -483,7 +483,13 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld (0xdaf380)
         "getgameworld" => .Some(.Object(.Some(host.singleton_world)))
         // @derived ShooterGameServer.pdb APrimalCharacter::GetAllAttachedChars
-        "getallattachedchars" => return .None
+        "getallattachedchars" => {
+            let out = Vec.new<Value>()
+            if host.held(id, "CarriedCharacter").as_object() is .Some(c) { out.push(.Object(.Some(c))) }
+            if host.held(id, "Rider").as_object() is .Some(r) { out.push(.Object(.Some(r))) }
+            if !args.is_empty() { args[0] = .Array(move out) }
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most
         "findsocketclosesttodirection" => {
             let .Array(names) = arg_at(args, 2) else { return .Some(.Some(.Name("None"))) }

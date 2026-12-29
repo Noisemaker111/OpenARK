@@ -35,7 +35,12 @@ fn has_world_answer(lower: str) -> bool {
         | "semaphore_release" | "addworldrotation" | "drawdebugplane"
         | "isinfrustum" | "getdinoentry" | "setcharactermeshesmaterialscalarparamvalue"
         | "ispointinvacuumbase" | "addcontrolleryawinput" | "setouterconeangle"
-        | "setitemcolors" | "unloadextrapaintingcomponent" | "addinstance" | "drawdebugcircle" => true
+        | "setitemcolors" | "unloadextrapaintingcomponent" | "addinstance" | "drawdebugcircle"
+        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onplayerdeath" | "onspawnedforplayer"
+        | "stopcompanionmontage" | "playcompanionmontage" | "tick_companionevents" | "tick_updatecompanionstate"
+        | "stopcompanionreaction" | "stopcompanionevent" | "setcinematicmodeadvanced" | "allowmissioncreation"
+        | "getscreenpercentlocation" | "getallavailablemissions" | "getallmissiondispatcherpoints"
+        | "showmissionalert" | "hideitem" => true
         _ => false
     }
 }
@@ -1255,6 +1260,100 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.keep(id, "PerInstanceSMData", .Array(move arr))
             }
             .Some(.Int(idx))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanStartCompanionEvent_Implementation (0x45b440)
+        "canstartcompanionevent" => {
+            if host.is_dedicated_server { return .Some(.Some(.Bool(false))) }
+            let ev = arg_at(args, 1)
+            let valid = match ev.get_struct_field("EventSegmentArray") { .Array(a) => !a.is_empty(), _ => false }
+            .Some(.Bool(valid))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnCompanionReactionStopped_Implementation (0x45eb70)
+        "oncompanionreactionstopped" => {
+            if target is .Some(id) {
+                host.fire_delegate(id, "OnReactionStopped_Delegate", [.Object(.Some(id)), arg_at(args, 0), arg_at(args, 1)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
+        "onplayerdeath" => {
+            if target is .Some(id) { host.keep(id, "ReactionExplorerNotesToUnlock", .Array([])) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer_Implementation
+        "onspawnedforplayer" => {
+            if target is .Some(id) && first.as_object() is .Some(pc) { host.keep(id, "MyPC", .Object(.Some(pc))) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionMontage (0x462440)
+        "stopcompanionmontage" => {
+            if target is .Some(id) {
+                if host.held(id, "CompanionMeshComp").as_object() is .Some(m) {
+                    if host.animation_of(m) is .Some(anim) { host.stop_montage(anim, first.as_object(), arg_at(args, 1).as_f32()) }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::PlayCompanionMontage (0x462380)
+        "playcompanionmontage" => {
+            let dur = -1.0f32
+            if target is .Some(id) {
+                if host.held(id, "CompanionMeshComp").as_object() is .Some(m) {
+                    if host.animation_of(m) is .Some(anim) {
+                        if first.as_object() is .Some(_) { dur = 0.0f32 }
+                    }
+                }
+            }
+            .Some(.Float(dur))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::Tick_CompanionEvents_Implementation (0x445400), Tick_UpdateCompanionState_Implementation (0x444be0)
+        "tick_companionevents" | "tick_updatecompanionstate" => .None
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionReaction (0x45df30)
+        "stopcompanionreaction" => {
+            if target is .Some(id) {
+                if host.held(id, "ReactionStack") is .Array(stack) {
+                    if !stack.is_empty() {
+                        let popped = stack[stack.len() - 1u64].clone()
+                        let next = Vec.new<Value>()
+                        for i in 0..(stack.len() - 1u64) { next.push(stack[i].clone()) }
+                        host.keep(id, "ReactionStack", .Array(move next))
+                        let _ = host.raise(id, "OnCompanionReactionStopped", [move popped, .Int(0i32)])
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::StopCompanionEvent
+        "stopcompanionevent" => {
+            if target is .Some(id) { host.keep(id, "CompanionState_Current", .Byte(0u8)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::SetCinematicModeAdvanced (0xed9d50)
+        "setcinematicmodeadvanced" => {
+            if target is .Some(id) { host.keep(id, "bCinematicMode", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionDispatcher::AllowMissionCreation
+        "allowmissioncreation" => {
+            let disabled = match host.memory.resolve_object("GameMode") { .Some(gm) => host.held_flag(gm, "bDisableMissions"), .None => false }
+            .Some(.Bool(!disabled))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::GetScreenPercentLocation
+        "getscreenpercentlocation" => .Some(make_vector2d(0.0f32, 0.0f32))
+        // @derived ShooterGameServer.pdb AMissionDispatcher::GetAllAvailableMissions, GetAllMissionDispatcherPoints
+        "getallavailablemissions" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "AvailableMissions") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        "getallmissiondispatcherpoints" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "MissionDispatcherPoints") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ShowMissionAlert, UPrimalItem::HideItem
+        "showmissionalert" => .None
+        "hideitem" => {
+            if target is .Some(id) { host.keep(id, "bHideFromInventoryDisplay", .Bool(first.as_bool())) }
+            .None
         }
         _ => return .None
     }
