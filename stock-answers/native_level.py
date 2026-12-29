@@ -145,6 +145,8 @@ class Level:
     def place(self, a, kind, at):
         if kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]:
             a.set(at, kind, "Outer", self.level)
+        elif kind == "UActorComponent" or (0, "UActorComponent") in a.layouts.of(kind)[2]:
+            a.set(at, kind, "World", self.world)
 
 
 def actor_components(a, first, actor, kind, level):
