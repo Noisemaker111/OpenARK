@@ -39,6 +39,13 @@ jobs:
       all: ${{ steps.plan.outputs.all }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/stock-answers/answers/
+            !/client-answers/answers/
       - uses: actions/cache/restore@v4
         with:
           path: ${{ env.KEPT }}
@@ -84,18 +91,45 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - run: |
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/stock-answers/answers/
+            !/client-answers/answers/
+      - id: bpvm-cache
+        uses: actions/cache@v4
+        with:
+          path: programs/bpvm
+          key: scripts-bpvm-${{ hashFiles('blood-ark-bpvm/**', 'blood-ark-core/**', 'workspace.blood', 'package.lock') }}
+      - id: openark-cache
+        uses: actions/cache@v4
+        with:
+          path: programs/openark
+          key: scripts-openark-${{ hashFiles('blood/cli/**', 'blood-ark-core/**', 'workspace.blood', 'package.lock') }}
+      - id: bd-cache
+        uses: actions/cache@v4
+        with:
+          path: programs/binary-decompile
+          key: scripts-binary-decompile-v1
+      - if: steps.bpvm-cache.outputs.cache-hit != 'true' || steps.openark-cache.outputs.cache-hit != 'true' || steps.bd-cache.outputs.cache-hit != 'true'
+        run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
           mkdir -p programs
-          git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$RUNNER_TEMP/binary-decompile"
           build() { (cd "$1" && { blood pkg fetch || true; } && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
-          build blood-ark-bpvm bpvm
-          # From the root: the workspace in blood/ is the panel's alone.
-          blood pkg fetch && blood build --release blood/cli -o "$PWD/programs/openark"
-          build "$RUNNER_TEMP/binary-decompile" binary-decompile
+          if [ ! -x programs/bpvm ]; then build blood-ark-bpvm bpvm; fi
+          if [ ! -x programs/openark ]; then
+            # From the root: the workspace in blood/ is the panel's alone.
+            blood pkg fetch && blood build --release blood/cli -o "$PWD/programs/openark"
+          fi
+          if [ ! -x programs/binary-decompile ]; then
+            git clone -q --depth 1 https://github.com/Noisemaker111/binary-decompile "$RUNNER_TEMP/binary-decompile"
+            build "$RUNNER_TEMP/binary-decompile" binary-decompile
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: programs
@@ -113,6 +147,13 @@ jobs:
     timeout-minutes: 20 # a part takes 4 to 7; one that is cut off costs only its own part
     steps:
       - uses: actions/checkout@v5
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/stock-answers/answers/
+            !/client-answers/answers/
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods
       - uses: actions/download-artifact@v4
         with:
@@ -144,6 +185,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # `git diff <since> HEAD` decides which classes our interpreter must run on
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/stock-answers/answers/
+            !/client-answers/answers/
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods when needed
       - uses: actions/cache/restore@v4
         with:
