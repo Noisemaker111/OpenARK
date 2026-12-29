@@ -43,6 +43,17 @@ pub enum ParticleFlowKind {
     Other
 }
 
+/// A particle event raised by `ParticleModuleEventGenerator` during a tick and consumed by `ParticleModuleEventReceiverSpawn`.
+/// @derived ShooterGame.pdb FParticleEventData, FParticleEventSpawnData, FParticleEventDeathData, FParticleEventBurstData
+pub struct ParticleEvent {
+    pub kind: u8
+    pub name: str
+    pub emitter_time: f32
+    pub particle_time: f32
+    pub location: ParticleVec
+    pub velocity: ParticleVec
+}
+
 /// The effect as it stands in the world, shared by its emitters.
 /// @derived ShooterGame.pdb UParticleSystemComponent
 pub struct ParticleStage {
@@ -62,6 +73,9 @@ pub struct ParticleStage {
     pub quality: i32
     pub tiles: ParticleTiles
     pub heard: ParticleHeard
+    pub spawn_events: Vec<ParticleEvent>
+    pub death_events: Vec<ParticleEvent>
+    pub burst_events: Vec<ParticleEvent>
 }
 
 /// A module's own dice, when it has them.
@@ -91,6 +105,10 @@ pub struct ParticleFlow {
     pub travel: Vec<f32>
     /// Per-module sequential selection index (used by `LocationEmitter` with `ELESM_Sequential`).
     pub seq_index: Vec<i32>
+    /// Per-emitter event generator tracking counts (`FParticleEventInstancePayload`).
+    pub spawn_track: i32
+    pub death_track: i32
+    pub burst_track: i32
     pub image_at: u64
     pub camera_at: u64
     pub mesh_at: u64
@@ -233,7 +251,7 @@ priv fn ParticleModule.dice(m: ParticleModule, mut s: ParticleStage) -> Particle
 pub fn ParticleFlow.none(emitter: u64) -> ParticleFlow {
     ParticleFlow {
         runs: false, kind: ParticleFlowKind.Sprite, emitter, level: 0u64, data: [], order: [], active: 0u64, room: 0u64, stride: 0u64, places: [], dice: []
-        travel: [], seq_index: [], image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
+        travel: [], seq_index: [], spawn_track: 0i32, death_track: 0i32, burst_track: 0i32, image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
         time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, step: 0.0f32, place: PARTICLE_ZERO, old: PARTICLE_ZERO
         to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], card: ParticleCardFlow.none(), unplayed: []
     }
@@ -361,7 +379,7 @@ pub fn ParticleFlow.tick_with_siblings(mut f: ParticleFlow, e: ParticleEffect, m
     let first = f.age <= 0.0f32
     let wait = f.go_on(e, mut s, r, dt)
     s.heard.step("FParticleEmitterInstance::Tick_EmitterTimeSetup", f)
-    f.end_old()
+    f.end_old(e, mut s)
     s.heard.step("FParticleEmitterInstance::KillParticles", f)
     f.start_over(e, dt)
     s.heard.step("FParticleEmitterInstance::ResetParticleParameters", f)
@@ -425,17 +443,58 @@ fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleSta
 
 /// Lets go of every particle that has lived out its life.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::KillParticles
-@budget(max_heap_allocs: 0)
-priv fn ParticleFlow.end_old(mut f: ParticleFlow) {
+priv fn ParticleFlow.end_old(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) {
+    let lod = e.emitters[f.emitter].lods[f.level]
     let i = f.active
     while i > 0u64 {
         i -= 1u64
-        if f.data[f.nth(i) + PARTICLE_AGE] > 1.0f32 {
+        let p = f.nth(i)
+        if f.data[p + PARTICLE_AGE] > 1.0f32 {
+            if lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+                f.emit_particle_event(e, e.modules[ev_idx], lod, p, 2u8, mut s)
+            }
             let gone = f.order[i]
             f.order[i] = f.order[f.active - 1u64]
             f.order[f.active - 1u64] = gone
             f.active -= 1u64
         }
+    }
+}
+
+/// Emits Spawn (1) or Death (2) events from `UParticleModuleEventGenerator`.
+/// @derived ShooterGame.pdb UParticleModuleEventGenerator::HandleParticleSpawned (0x142fcec60), HandleParticleKilled (0x142fceed0)
+priv fn ParticleFlow.emit_particle_event(mut f: ParticleFlow, e: ParticleEffect, gen: ParticleModule, lod: ParticleLod, p: u64, kind: u8, mut s: ParticleStage) {
+    let has_kind = false
+    for ev in gen.events { if ev.kind == kind { has_kind = true; break } }
+    if !has_kind { return }
+    let count = if kind == 1u8 { f.spawn_track += 1i32; f.spawn_track } else { f.death_track += 1i32; f.death_track }
+    let orbit_off = if !lod.orbits.is_empty() { f.places[lod.orbits[lod.orbits.len() - 1u64]] } else { 0u64 }
+    for ev in gen.events {
+        if ev.kind != kind { continue }
+        if ev.every != 0i32 && count % ev.every != 0i32 { continue }
+        let loc = f.vec(p + PARTICLE_PLACE)
+        if ev.orbit_offset && orbit_off != 0u64 { loc = loc.plus(f.vec(p + orbit_off)) }
+        let out = ParticleEvent {
+            kind, name: ev.name.clone(), emitter_time: f.time, particle_time: f.data[p + PARTICLE_AGE]
+            location: loc, velocity: f.vec(p + PARTICLE_VELOCITY)
+        }
+        if kind == 1u8 { s.spawn_events.push(move out) } else { s.death_events.push(move out) }
+    }
+}
+
+/// Emits Burst (4) events from `UParticleModuleEventGenerator::HandleParticleBurst` (0x142fcf4b0).
+priv fn ParticleFlow.emit_burst_event(mut f: ParticleFlow, gen: ParticleModule, mut s: ParticleStage) {
+    let has_burst = false
+    for ev in gen.events { if ev.kind == 4u8 { has_burst = true; break } }
+    if !has_burst { return }
+    f.burst_track += 1i32
+    for ev in gen.events {
+        if ev.kind != 4u8 { continue }
+        if ev.every != 0i32 && f.burst_track % ev.every != 0i32 { continue }
+        s.burst_events.push(ParticleEvent {
+            kind: 4u8, name: ev.name.clone(), emitter_time: f.time, particle_time: 0.0f32
+            location: f.place, velocity: PARTICLE_ZERO
+        })
     }
 }
 
@@ -563,9 +622,9 @@ priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         f.widen(((std.f32.sqrt(std.f32.sqrt(total.to_f32())) + 1.0f32).to_i32() + total).to_u64())
         f.widened(mut s)
     }
-    f.bear(e, mut s, siblings, count, since, every)
+    f.bear_at(e, mut s, siblings, count, since, every, f.to_stage.o, PARTICLE_ZERO, true, false)
     s.heard.step("FParticleEmitterInstance::SpawnParticles", f)
-    f.bear(e, mut s, siblings, burst, since, 0.0f32)
+    f.bear_at(e, mut s, siblings, burst, since, 0.0f32, f.to_stage.o, PARTICLE_ZERO, true, true)
     s.heard.step("FParticleEmitterInstance::SpawnParticles", f)
     left
 }
@@ -597,8 +656,11 @@ fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut 
 
 /// Brings `count` particles into the world, the first `since` seconds ago and the others `every` seconds after one another.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::SpawnParticles, FParticleEmitterInstance::PreSpawn
-priv fn ParticleFlow.bear(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], count: i32, since: f32, every: f32) {
+priv fn ParticleFlow.bear_at(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], count: i32, since: f32, every: f32, init_loc: ParticleVec, init_vel: ParticleVec, emit_spawn: bool, emit_burst: bool) {
     let lod = e.emitters[f.emitter].lods[f.level]
+    if emit_burst && count > 0i32 && lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+        f.emit_burst_event(e.modules[ev_idx], mut s)
+    }
     let part = 1.0f32
     let step = if count > 0i32 && every > 0.0f32 { 1.0f32 / count.to_f32() } else { 0.0f32 }
     for n in 0i32..count {
@@ -607,11 +669,66 @@ priv fn ParticleFlow.bear(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         part -= step
         let p = f.nth(i)
         for k in 0u64..f.stride { f.data[p + k] = 0.0f32 }
-        f.set(p + PARTICLE_PLACE, f.to_stage.o)
+        f.set(p + PARTICLE_PLACE, init_loc)
+        f.set(p + PARTICLE_VELOCITY, init_vel)
+        f.set(p + PARTICLE_VELOCITY_BASE, init_vel)
         for m in lod.at_spawn { if e.modules[lod.modules[m]].on { f.born(e, e.modules[lod.modules[m]], m, mut s, siblings, p, since) } }
         f.settle(e, mut s, lod.required, p, part, since)
-        if f.data[p + PARTICLE_AGE] > 1.0f32 { f.end(i) }
+        if f.data[p + PARTICLE_AGE] > 1.0f32 {
+            f.end(i)
+        } else if emit_spawn && lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
+            f.emit_particle_event(e, e.modules[ev_idx], lod, p, 1u8, mut s)
+        }
     }
+}
+
+/// Processes queued particle events for `EventReceiverSpawn` modules on this emitter.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::ProcessParticleEvents (0x142f9ed20), UParticleModuleEventReceiverSpawn::ProcessParticleEvent (0x142fcf980)
+pub fn ParticleFlow.process_events(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    if f.kind == ParticleFlowKind.Card { return }
+    let lod = e.emitters[f.emitter].lods[f.level]
+    if lod.receivers.is_empty() { return }
+    for ri in lod.receivers {
+        let rm = e.modules[lod.modules[ri]]
+        let want_type = rm.num[0u64].to_u8()
+        let want_name = if rm.names.is_empty() { "" } else { rm.names[0u64].clone() }
+        if want_type == 0u8 || want_type == 1u8 {
+            let n = s.spawn_events.len()
+            for k in 0u64..n {
+                let ev = s.spawn_events[k].clone()
+                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+            }
+        }
+        if want_type == 0u8 || want_type == 2u8 {
+            let n = s.death_events.len()
+            for k in 0u64..n {
+                let ev = s.death_events[k].clone()
+                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+            }
+        }
+        if want_type == 0u8 || want_type == 4u8 {
+            let n = s.burst_events.len()
+            for k in 0u64..n {
+                let ev = s.burst_events[k].clone()
+                if ev.name == want_name { f.receive_spawn(e, rm, ev, mut s, siblings, dt) }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleEventReceiverSpawn::ProcessParticleEvent (0x142fcf980), FParticleEmitterInstance::ForceSpawn (0x142f9e1e0)
+priv fn ParticleFlow.receive_spawn(mut f: ParticleFlow, e: ParticleEffect, rm: ParticleModule, ev: ParticleEvent, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    let eval_t = if (ev.kind == 2u8 || ev.kind == 3u8) && rm.num[1u64] != 0.0f32 { ev.particle_time } else { ev.emitter_time }
+    let count = particle_nearest(s.one(rm.val[0u64], eval_t) * 2.0f32 + 0.5f32) >> 1i32
+    if count <= 0i32 { return }
+    let loc = if rm.num[2u64] != 0.0f32 { f.place } else { ev.location }
+    let vel = if rm.num[3u64] != 0.0f32 { s.three(rm.val[1u64], ev.emitter_time).by(ev.velocity) } else { PARTICLE_ZERO }
+    let total = f.active.to_i32() + count
+    if total >= f.room.to_i32() {
+        f.widen(((std.f32.sqrt(std.f32.sqrt(total.to_f32())) + 1.0f32).to_i32() + total).to_u64())
+        f.widened(mut s)
+    }
+    f.bear_at(e, mut s, siblings, count, dt, 0.0f32, loc, vel, false, false)
 }
 
 /// The last a new particle is given: its place between where the emitter was and is, and the way it has gone since it was born.

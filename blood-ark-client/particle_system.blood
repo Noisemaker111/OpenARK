@@ -37,7 +37,7 @@ fn ParticleShow.start_heard(e: ParticleEffect, stand: ParticleStand, seed: u32, 
     let c = seed_c
     let delay = if e.delay_rolled { (e.delay - e.delay_low) * particle_roll_c(mut c) * 0.00003051851f32 + e.delay_low } else { e.delay }
     let show = ParticleShow {
-        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality, tiles: ParticleTiles.all(), heard: ParticleHeard { on: heard, sums: Map.new() } }
+        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality, tiles: ParticleTiles.all(), heard: ParticleHeard { on: heard, sums: Map.new() }, spawn_events: [], death_events: [], burst_events: [] }
         flows: [], level: 0u64, looked: 0.0f32, drawn_empty: false, ending: false, over: false
     }
     for i in 0u64..e.emitters.len() {
@@ -84,10 +84,20 @@ pub fn ParticleShow.tick(mut w: ParticleShow, e: ParticleEffect, seconds: f32, e
         if e.lod_method == 0u8 { w.seen_from(e, eye) }
     }
     let dt = seconds * e.dilation
+    w.stage.spawn_events.clear()
+    w.stage.death_events.clear()
+    w.stage.burst_events.clear()
     for idx in 0u64..w.flows.len() {
         if !w.flows[idx].runs || !e.emitters[w.flows[idx].emitter].lods[w.flows[idx].level].on { continue }
         let f = std.mem.replace(mut w.flows[idx], ParticleFlow.none(idx))
         f.tick_with_siblings(e, mut w.stage, w.flows.view_of(), dt)
+        w.flows[idx] = move f
+    }
+    for idx in 0u64..w.flows.len() {
+        if !w.flows[idx].runs || !e.emitters[w.flows[idx].emitter].lods[w.flows[idx].level].on { continue }
+        if e.emitters[w.flows[idx].emitter].lods[w.flows[idx].level].receivers.is_empty() { continue }
+        let f = std.mem.replace(mut w.flows[idx], ParticleFlow.none(idx))
+        f.process_events(e, mut w.stage, w.flows.view_of(), dt)
         w.flows[idx] = move f
     }
     w.stage.just_started = false

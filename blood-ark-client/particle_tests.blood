@@ -55,12 +55,11 @@ test "a burst flies, dies and ends its effect" {
     assert(w.over)
 }
 
-test "a part that is not built yet is named, switched off or not when it waits for events" {
+test "a part that is not built yet is named when an unplayed TypeData is present" {
     let e = made_up_effect()
-    let waits = made_up_module(ParticleModuleKind.EventReceiverSpawn, [], [])
-    waits.on = false
-    e.modules.push(waits)
-    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    let beam = made_up_module(ParticleModuleKind.TypeDataBeam2, [], [])
+    e.modules.push(beam)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
     let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: PARTICLE_ZERO, size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
     let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
     assert(w.flows[0u64].unplayed.len() == 1u64)
@@ -221,4 +220,73 @@ test "LocationDirect, LocationEmitter, and LocationEmitterDirect position partic
     assert(w2.flows[1u64].active > 0u64)
     let c0 = w2.flows[1u64].vec(w2.flows[1u64].nth(0u64) + PARTICLE_PLACE)
     assert(std.f32.abs(c0.x - 100.0f32) < 0.01f32)
+}
+
+test "Collision writes payload and delay flag, and EventReceiverSpawn spawns from EventGenerator" {
+    // 1. ParticleModuleCollision::Spawn payload & STATE_Particle_DelayCollisions
+    let e = made_up_effect()
+    let col = made_up_module(
+        ParticleModuleKind.Collision,
+        [0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.1f32, 3.5f32, 1.0f32, 1.0f32, 1.0f32, 1000.0f32],
+        [
+            made_up_value([0.5f32, 0.6f32, 0.7f32]),
+            made_up_value([1.0f32, 1.0f32, 1.0f32]),
+            made_up_value([3.0f32]),
+            made_up_value([0.1f32]),
+            made_up_value([0.5f32]),
+        ]
+    )
+    col.spawns = true
+    col.updates = true
+    e.modules.push(col)
+    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    e.emitters[0u64].lods[0u64].at_spawn.push(2u64)
+    e.emitters[0u64].lods[0u64].at_update.push(2u64)
+
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: PARTICLE_ZERO, size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w.flows[0u64].unplayed.is_empty())
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active > 0u64)
+    let p = w.flows[0u64].nth(0u64)
+    let own = p + w.flows[0u64].places[2u64]
+    assert(w.flows[0u64].data[own] == 0.5f32)
+    assert(w.flows[0u64].data[own + 1u64] == 0.6f32)
+    assert(w.flows[0u64].data[own + 2u64] == 0.7f32)
+    assert(std.f32.to_bits(w.flows[0u64].data[own + 6u64]) == 3u32)
+    assert(w.flows[0u64].data[own + 7u64] == 0.5f32)
+    assert((w.flows[0u64].flags(p) & 0x40000000u32) != 0u32)
+
+    // 2. EventGenerator (Spawn) -> EventReceiverSpawn (even when receiver.on == false)
+    let e2 = made_up_effect()
+    let gen = made_up_module(ParticleModuleKind.EventGenerator, [], [])
+    gen.events.push(ParticleEventKind { kind: 1u8, every: 1i32, every_particle: 0i32, first_only: false, last_only: false, reflected: false, orbit_offset: false, name: "Boom" })
+    e2.modules.push(gen)
+    e2.emitters[0u64].lods[0u64].events = .Some(3u64)
+
+    let spawn_zero = made_up_module(ParticleModuleKind.Spawn, [], [made_up_value([0.0f32]), made_up_value([1.0f32])])
+    let life2 = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([1.0f32])])
+    life2.spawns = true
+    let rcv = made_up_module(
+        ParticleModuleKind.EventReceiverSpawn,
+        [1.0f32, 0.0f32, 0.0f32, 1.0f32],
+        [made_up_value([2.0f32]), made_up_value([0.5f32, 0.5f32, 0.5f32])]
+    )
+    rcv.on = false
+    rcv.names.push("Boom")
+    e2.modules.push(spawn_zero)
+    e2.modules.push(life2)
+    e2.modules.push(rcv)
+
+    let req2 = e2.emitters[0u64].lods[0u64].required
+    let lod2 = ParticleLod { on: true, peak: 20i32, required: req2, material: "", spawn: 4u64, type_data: .None, events: .None, modules: [5u64, 6u64], spawning: [], at_spawn: [0u64], at_update: [], orbits: [], receivers: [1u64] }
+    e2.emitters.push(ParticleEmitter { name: "Receiver", render: 0u8, detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, lods: [lod2], card: .None })
+
+    let w2 = ParticleShow.start(e2, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w2.flows[1u64].unplayed.is_empty())
+    w2.tick(e2, 0.05f32, PARTICLE_ZERO)
+    assert(w2.flows[0u64].active == 5u64)
+    assert(w2.flows[1u64].active == 10u64)
+    let rp = w2.flows[1u64].nth(0u64)
+    assert(std.f32.abs(w2.flows[1u64].vec(rp + PARTICLE_VELOCITY).z - 15.0f32) < 0.01f32)
 }

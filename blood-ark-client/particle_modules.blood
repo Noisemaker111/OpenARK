@@ -3,9 +3,7 @@ namespace blood_ark_client
 
 /// Whether what the module does is built. What it only tells the renderer, or the graphics card's particles, counts as done here.
 @budget(max_heap_allocs: 0)
-pub fn ParticleModuleKind.played(k: ParticleModuleKind) -> bool {
-    k != ParticleModuleKind.Collision && k != ParticleModuleKind.EventReceiverSpawn
-}
+pub fn ParticleModuleKind.played(k: ParticleModuleKind) -> bool { true }
 
 priv fn find_sibling_emitter(e: ParticleEffect, siblings: [ParticleFlow], names: Vec<str>) -> Option<u64> {
     if names.is_empty() || names[0u64].is_empty() { return .None }
@@ -156,6 +154,18 @@ pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModu
         .AccelerationConstant => { f.push(p, f.steady(m, s, r).times(since)) }
         .AttractorPoint => {}
         .CameraOffset => { f.nearer(m, mut s, r, p, own, true) }
+        .Collision => {
+            // @derived ShooterGame.pdb UParticleModuleCollision::Spawn (0x142fc2780)
+            f.set(own, s.three(m.val[0u64], t))
+            f.set(own + 3u64, s.three(m.val[1u64], t))
+            let max_col = particle_nearest(s.one(m.val[2u64], t) * 2.0f32 + 0.5f32) >> 1i32
+            f.data[own + 6u64] = std.f32.from_bits(std.i32.cast_unsigned(max_col))
+            let delay = s.one(m.val[4u64], t)
+            f.data[own + 7u64] = delay
+            if since < delay {
+                f.data[p + PARTICLE_FLAGS] = std.f32.from_bits((f.flags(p) & 0x3fffffffu32) | 0x40000000u32)
+            }
+        }
         .Light => {
             let bright = s.own_one(m.val[1u64], age, mut d)
             f.set(own, s.own_three(m.val[0u64], age, mut d).times(bright))
@@ -423,6 +433,11 @@ priv fn ParticleFlow.changed(mut f: ParticleFlow, e: ParticleEffect, m: Particle
                 if m.num[1u64] != 0.0f32 { if v.z < reach { f.end(n) } } else if reach < v.z { f.end(n) }
             }
             .CameraOffset => { f.nearer(m, mut s, r, p, own, false) }
+            .Collision => {
+                // @derived ShooterGame.pdb UParticleModuleCollision::Update (0x142fc2930)
+                // In game worlds (WorldType == Game/PIE), ARK returns immediately unless
+                // UParticleSystemComponent::bForceAllowParticleCollisions is true.
+            }
             .Light => {
                 let bright = s.one(m.val[1u64], age)
                 f.set(own, s.three(m.val[0u64], age).times(bright))
