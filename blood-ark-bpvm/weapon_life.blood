@@ -101,9 +101,10 @@ pub fn ArkNativeHost.tick_weapon(mut host: ArkNativeHost, weapon: ObjectId, dt: 
 }
 
 /// Whether the weapon's script lets it fire.
-/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) bBPUseWeaponCanFire, BPTryFireWeapon (0x013c5a50), BPAllowNativeFireWeapon (0x013c4ad0), APrimalBuff::BPOnPreventedFiringDisabledWeapon (0x01394010)
-/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPAllowNativeFireWeapon APrimalBuff::BPOnPreventedFiringDisabledWeapon
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) bBPUseWeaponCanFire, BPTryFireWeapon (0x013c5a50), BPAllowNativeFireWeapon (0x013c4ad0), APrimalWeaponBow::BPCanStartFire (0x013cd690), APrimalBuff::BPOnPreventedFiringDisabledWeapon (0x01394010)
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPAllowNativeFireWeapon APrimalWeaponBow::BPCanStartFire APrimalBuff::BPOnPreventedFiringDisabledWeapon
 pub fn ArkNativeHost.weapon_may_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    if host.is_a(weapon, "PrimalWeaponBow") && host.raise(weapon, "BPCanStartFire", []) is .Some(v) && !v.as_bool() { return false }
     if host.raise(weapon, "BPAllowNativeFireWeapon", []) is .Some(v) && !v.as_bool() { return false }
     if host.raise(weapon, "BPTryFireWeapon", []) is .Some(v) && !v.as_bool() {
         if host.held(weapon, "MyPawn").as_object() is .Some(by) {

@@ -313,8 +313,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(id, "Pawn", .Object(.None))
             .None
         }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), BPModifyControlRotation (0x013a5340), APrimalRaft::BPAllowMovementSound (0x013a8c60), BPOverrideSwimmingVelocity (0x013a8cd0)
-        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalDinoCharacter::BPModifyControlRotation APrimalRaft::BPAllowMovementSound APrimalRaft::BPOverrideSwimmingVelocity
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), BPGetPlayerFootStepSound (0x01393350), BPGetMoveAnimRate (0x013932f0), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), BPModifyControlRotation (0x013a5340), APrimalRaft::BPAllowMovementSound (0x013a8c60), BPOverrideSwimmingVelocity (0x013a8cd0)
+        // @runs APrimalBuff::BP_OverrideMoveForwardInput APrimalBuff::BPGetPlayerFootStepSound APrimalBuff::BPGetMoveAnimRate ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalDinoCharacter::BPModifyControlRotation APrimalRaft::BPAllowMovementSound APrimalRaft::BPOverrideSwimmingVelocity
         "addinputvector" => {
             let named = host.held(id, "PawnOwner").as_object()
             let whose = if named.is_some() { named } else { host.get_owner(id) }
@@ -322,6 +322,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 let buffs = host.active_buff_actors(who)
                 for i in 0..buffs.len() {
                     let _ = host.raise(buffs[i], "BP_OverrideMoveForwardInput", [.Float(first.as_vector().x)])
+                    let _ = host.raise(buffs[i], "BPGetPlayerFootStepSound", [])
+                    let _ = host.raise(buffs[i], "BPGetMoveAnimRate", [])
                 }
                 if host.is_a(who, "Character") { let _ = host.raise(who, "BPModifyRootMotionDeltaRotation", [.Rotator(Rotator.zero())]) }
                 if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BP_ModifyInputAcceleration", [.Vector(first.as_vector())]) }
@@ -445,14 +447,15 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev), instigator })))
         }
         // What it was at ends, and the other begins.
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), BPOnAttackTick (0x013993d0), BPOnClearAttackState (0x01399430), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870), UPrimalAIStateDinoMeleeState::BPGetSocketLocation (0x01399540), BPOnHitActor (0x013995f0), UPrimalAIStateBotRangedState::BPGetSocketLocation (0x01399940)
-        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPOnAttackTick UPrimalAIStateBPBase::BPOnClearAttackState UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateDinoMeleeState::BPOnHitActor UPrimalAIStateBotRangedState::BPGetSocketLocation
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIState::OnChildStateEndedEvent (0x01398e20), UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), BPOnAttackTick (0x013993d0), BPOnClearAttackState (0x01399430), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870), UPrimalAIStateDinoMeleeState::BPGetSocketLocation (0x01399540), BPOnHitActor (0x013995f0), UPrimalAIStateBotRangedState::BPGetSocketLocation (0x01399940)
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIState::OnChildStateEndedEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPOnAttackTick UPrimalAIStateBPBase::BPOnClearAttackState UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateDinoMeleeState::BPOnHitActor UPrimalAIStateBotRangedState::BPGetSocketLocation
         "setstate" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
             if host.held(id, "ActiveState").as_object() is .Some(was) {
                 let _ = host.raise(was, "BPOnAttackEnd", [])
                 let _ = host.raise(was, "BPOnClearAttackState", [])
                 let _ = host.raise(was, "OnEndEvent", [])
+                let _ = host.raise(was, "OnChildStateEndedEvent", [.Object(.Some(was))])
             }
             host.keep(id, "ActiveState", .Object(first.as_object()))
             if first.as_object() is .Some(now) {
