@@ -544,6 +544,7 @@ exact	answering	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors
 exact	answering	APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
 there	answering	APrimalStructure::OnRep_StructureColors
 there	answering	APrimalStructure::PlayDying
+exact	answering	APrimalStructureBearTrap::AllowPickupForItem
 exact	answering	APrimalStructureBearTrap::BPNotifyImmobilizedCharacterIsDeadOrInConscious
 exact	answering	APrimalStructureBearTrap::IsTrapPrepared
 exact	answering	APrimalStructureBearTrap::TriggerTouched
@@ -2954,6 +2955,7 @@ exact	drawing	UMaterial::FindExpressionByGUID<UMaterialExpressionStaticComponent
 exact	drawing	UMaterial::FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>
 exact	drawing	UMaterial::FindExpressionByGUID<UMaterialExpressionVectorParameter>
 exact	drawing	UMaterial::FixupTerrainLayerWeightNodes
+exact	drawing	UMaterial::FlagLowEndMaterialsSeparateFile
 exact	drawing	UMaterial::GetBlendMode_Internal
 exact	drawing	UMaterial::GetDownsampleFactor_Internal
 exact	drawing	UMaterial::GetExpressionInputForProperty
@@ -2998,6 +3000,7 @@ exact	drawing	UMaterialExpressionTextureSample::GetInput
 exact	drawing	UMaterialFunction::AppendReferencedTextures
 there	drawing	UMaterialFunction::GetDependentFunctions
 exact	drawing	UMaterialInstance::CanControlUsage
+exact	drawing	UMaterialInstance::FlagLowEndMaterialsSeparateFile
 exact	drawing	UMaterialInstance::GetBlendModeOverride
 exact	drawing	UMaterialInstance::GetCastShadowAsMasked
 exact	drawing	UMaterialInstance::GetDiffuseBoost
@@ -3321,6 +3324,7 @@ there	network	UNetConnection::InitRemoteConnection
 exact	network	UNetConnection::IsNetReady
 there	network	UNetConnection::ReceivedPacket
 exact	network	UNetConnection::ValidateSendBuffer
+exact	network	UNetDriver::CheckReadyConnection
 there	network	UNetDriver::InternalProcessRemoteFunction
 exact	network	UNetDriver::IsServer
 there	network	UNetDriver::ServerReplicateActors
@@ -3801,6 +3805,8 @@ exact	player	APrimalStructureExplosiveTransGPS::GetHitPawnCollisionGroup
 exact	player	APrimalStructureItemContainer::BPNotifyRemoteViewerChange
 exact	player	APrimalStructureItemContainer::ServerCloseRemoteInventory
 exact	player	APrimalStructureItemContainer::ServerOpenRemoteInventory
+exact	player	APrimalStructurePlacer::CanStartPlacingItem
+exact	player	APrimalStructurePlacer::CanStartPlacingStructure
 there	player	APrimalStructurePlacer::CancelPlacingStructure
 there	player	APrimalStructurePlacer::ConfirmPlacingStructure
 exact	player	APrimalStructurePlacer::GetLastPlacementProperties
@@ -6084,6 +6090,7 @@ exact	shared	AShooterPlayerCameraManager::GetColorCodedStencil
 exact	shared	AShooterPlayerCameraManager::StartCameraTransition
 there	shared	AShooterPlayerController::ActivateMultiUseSelection
 exact	shared	AShooterPlayerController::BPActivatedMultiUseSelection
+exact	shared	AShooterPlayerController::CanDoPlayerCharacterInput
 exact	shared	AShooterPlayerController::CanPingPlayer
 exact	shared	AShooterPlayerController::CancelMultiUseSelection
 there	shared	AShooterPlayerController::ClientDoMultiUse
@@ -6093,6 +6100,7 @@ exact	shared	AShooterPlayerController::DoesPlayerOwnPing
 exact	shared	AShooterPlayerController::EndArkGamepadLeftShoulder
 exact	shared	AShooterPlayerController::EndArkGamepadRightShoulder
 exact	shared	AShooterPlayerController::FlushPrimalStats
+exact	shared	AShooterPlayerController::GetActiveMission
 exact	shared	AShooterPlayerController::GetControllerPlayer
 exact	shared	AShooterPlayerController::GetLinkedPlayerID64
 exact	shared	AShooterPlayerController::GetPawnInventoryComponent
@@ -6129,7 +6137,9 @@ exact	shared	AShooterPlayerController::StartArkGamepadLeftShoulder
 exact	shared	AShooterPlayerController::StartSurfaceCameraForPassenger
 exact	shared	AShooterPlayerController::Tick_UpdatePings
 exact	shared	AShooterPlayerController::UnlockEmote
+exact	shared	AShooterPlayerState::GetCharacterLevel
 exact	shared	AShooterPlayerState::GetShooterController
+exact	shared	AShooterPlayerState::GetShooterHUD
 exact	shared	AShooterPlayerState::HasEngram
 exact	shared	AShooterPlayerState::IsDinoClassInOrderGroup
 exact	shared	AShooterPlayerState::IsDinoInOrderGroup
@@ -7641,10 +7651,12 @@ exact	widget	FSlateApplication::GetDeltaTime
 exact	widget	FSlateApplication::GetGameViewport
 exact	widget	FSlateApplication::GetKeyboardFocusedWidget
 exact	widget	FSlateApplication::GetLastGamepadRightY
+exact	widget	FSlateApplication::GetMouseCaptorImpl
 exact	widget	FSlateApplication::GetTickCount
 exact	widget	FSlateApplication::IsExternalUIOpened
 exact	widget	FSlateApplication::IsRedirectedControllerMouse
 exact	widget	FSlateApplication::MouseCaptorHelper::HasCaptureForPointerIndex
+exact	widget	FSlateApplication::MouseCaptorHelper::ToSharedWidget
 exact	widget	FSlateApplication::OnKeyChar
 exact	widget	FSlateApplication::OnKeyDown
 exact	widget	FSlateApplication::OnMouseDoubleClick
