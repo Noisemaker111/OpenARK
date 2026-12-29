@@ -47,4 +47,14 @@ test "shared world and body script operations match ARK" {
     let w2: Vec<Value> = [hit_wall]
     let r4 = host.call_native(.Some(mover), .None, "IsWalkable", mut w2) catch { _ => .None }
     assert r4 == .Some(.Bool(false))
+    // CalculateGPSCoordinates returns (500, 500) at origin for valid world, (0, 0) for null world
+    let gps0: Vec<Value> = [.Object(.Some(host.singleton_world)), .Vector(Vec3.zero())]
+    let g0 = host.call_native(.None, .None, "CalculateGPSCoordinates", mut gps0) catch { _ => .None }
+    assert g0 == .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(500i32) }, StructFieldEntry { name: "Y", val: .Int(500i32) }] })
+    let gps_null: Vec<Value> = [.Object(.None), .Vector(Vec3.zero())]
+    let gn = host.call_native(.None, .None, "CalculateGPSCoordinates", mut gps_null) catch { _ => .None }
+    assert gn == .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(0i32) }, StructFieldEntry { name: "Y", val: .Int(0i32) }] })
+    // StaticCheckForCommand returns false
+    let cmd: Vec<Value> = [.Str("NoSuchFlag")]
+    assert (host.call_native(.None, .None, "StaticCheckForCommand", mut cmd) catch { _ => .None }) == .Some(.Bool(false))
 }

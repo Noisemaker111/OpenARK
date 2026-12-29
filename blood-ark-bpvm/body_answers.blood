@@ -16,7 +16,8 @@ fn has_body_answer(lower: str) -> bool {
         | "clientstopcamerashake" | "hidebonebyname" | "unhidebonebyname" | "addradialimpulse" | "hidesubtitles" | "setcollisionresponsetoallchannels" | "destroystructuresplacedonfloor"
         | "setmissiontimeremaining" | "netforceupdateaimedcharacters" | "getbasedmovementcomponent"
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
-        | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted" => true
+        | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
+        | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier" => true
         _ => false
     }
 }
@@ -557,6 +558,27 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "bp_setladdersretracted" => {
             host.keep(id, "bLaddersRetracted", .Bool(first.as_bool()))
             .None
+        }
+        // @derived ShooterGameServer.pdb AActor::SetReplicates (0x246f8b0)
+        "setreplicates" => {
+            let rep = first.as_bool()
+            if host.held(id, "Role").as_u8() == 3u8 || !rep { host.keep(id, "bReplicates", .Bool(rep)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USceneComponent::SetMobility (0x26714c0)
+        "setmobility" => {
+            host.keep(id, "Mobility", .Byte(first.as_u8()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetBedEnabled (0x97c270)
+        "setbedenabled" => {
+            host.keep(id, "bIsEnabled", .Bool(first.as_bool()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x57ac90)
+        "getmovementspeedmodifier" => {
+            let v = match host.held(id, "CurrentStatusValues[9]") { .Float(f) => f, _ => 0.0f32 }
+            .Some(.Float(if v > 0.0f32 { 1.0f32 + v } else { 1.0f32 }))
         }
         _ => return .None
     }

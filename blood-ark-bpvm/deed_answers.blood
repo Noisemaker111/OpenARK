@@ -5,7 +5,7 @@ namespace blood_ark_bpvm
 fn has_deed_answer(lower: str) -> bool {
     match lower {
         "deactivatemission" | "cleanupinvalidplayers" | "addmissionleaderboardrow"
-        | "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "spawnmissionweapon" | "carrycharacter" | "bpconsumeinventoryfooditem"
+        | "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "cleardinoaiforcedtargetactor" | "setdinoaitargetactor" | "spawnmissionweapon" | "carrycharacter" | "bpconsumeinventoryfooditem"
         | "removedinoreferencefromlatchingstructure" | "updatemateboost" | "isindoorsatloc" | "vtraceshapemultibp" | "vtracemultibp_ignoreactorsarray" | "capsulesweepmulti" | "serversearchfoliage"
         | "isinputpressed" | "tryactivation" | "canbeactivated" | "showmultiuseuifor" | "setskytextureindices" | "lineofsightto" | "k2_linetracecomponent"
         | "ispassengerseatavailable" | "getpassengersandseatindexes" | "hideweapon" | "showweapon" | "handlemissiongetperplayerindicators" | "givesaddle"
@@ -77,11 +77,13 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow LeaderboardType
         "addmissionleaderboardrow" => if who.is_none() || no_class(host.held(id, "LeaderboardType")) { .Some(.Bool(false)) } else { return .None }
-        // @derived ShooterGameServer.pdb AMissionType::SetDinoAINavigationTargetActor, SetDinoAIForcedTargetActor APrimalDinoAIController
-        "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" => {
+        // @derived ShooterGameServer.pdb AMissionType::SetDinoAINavigationTargetActor, SetDinoAIForcedTargetActor, SetDinoAITargetActor APrimalDinoAIController
+        "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "setdinoaitargetactor" => {
             let mind: Option<ObjectId> = match who { .Some(w) => host.creature_mind(w), .None => .None }
             if mind.is_none() { .Some(.Bool(false)) } else { return .None }
         }
+        // @derived ShooterGameServer.pdb AMissionType::ClearDinoAIForcedTargetActor (0x384120)
+        "cleardinoaiforcedtargetactor" => .Some(.Bool(who.is_some()))
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionWeapon
         "spawnmissionweapon" => if who.is_none() { .Some(.Object(.None)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter
