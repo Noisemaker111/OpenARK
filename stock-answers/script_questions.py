@@ -1388,6 +1388,9 @@ def missing(classes):
 
 def main():
     """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
+    if sys.argv[1] == "prime":
+        Asker(sys.stdout)
+        return
     what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
     by_class = scripts_by_class()
     if listed := os.environ.get("ONLY_SCRIPTS"):
@@ -1404,7 +1407,9 @@ def main():
     out = Path(sys.argv[5])
     half = out.with_suffix(".part")
     with gzip.open(half, "wt", 5) as f:
-        asker = Asker(f)
+        # Each shard still emits a valid stream. Only the pre-warm and shards with
+        # work need a world, its executable, layouts and cooked game data.
+        asker = Asker(f) if classes else None
         for (package, native), scripts in classes:
             began = time.monotonic()
             asker.ask_class(package, native, scripts)
