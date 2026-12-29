@@ -1155,6 +1155,17 @@ class Function:
                 return '"@heap;"'
             if v.op == "ite" and self.has_temp_ptr(v):
                 return f"(if {bare(w.b(v.a[0]))} {{ {self.shown(w, t, v.a[1], private)} }} else {{ {self.shown(w, t, v.a[2], private)} }})"
+            if v.op == "const" and self.made.reader.name_statics:
+                address, = v.a
+                reader = self.made.reader
+                if address in reader.name_statics and address not in reader.p.scalars:
+                    return f'"@{reader.name_statics[address][0]};"'
+                if reader.p.constant_span(address, 1):
+                    symbol = reader.a.name_of(address)
+                    if symbol.startswith("0x") or "+0x" in symbol and not any(
+                            r <= address - BASE < r + length for r, length, _, _ in reader.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
+                        if number := reader.p.constant_ids.get(address):
+                            return f'"@constant{number};"'
             return f"heard.thing({w.u(v)})"
         leaves = self.made.places.of(t)
         if len(leaves) != 1 or not simple(leaves[0]):
@@ -1293,11 +1304,14 @@ class Made:
         finally:
             self.new_fields.clear()
 
-    def add(self, name, receiver=None):
+    def add(self, name, receiver=None, self_arg=None):
         # These dictionaries only grow during a read. Roll back the additions
         # on refusal without copying every class already read on each attempt.
         try:
-            m = self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name)
+            if self_arg is None:
+                m = self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name)
+            else:
+                m = self.reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
         except (NotPlain, Unanswered) as e:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             return None
@@ -1355,7 +1369,8 @@ class Made:
                 for b, x in sorted(m.writes, key=lambda item: item[1].at):
                     if b != base or x.at % 8 or x.kind == "data":
                         continue
-                    symbol = self.reader.p.scalars.get(BASE + x.at // 8)
+                    address = BASE + x.at // 8
+                    symbol = self.reader.p.scalars.get(address) or self.reader.name_statics.get(address)
                     if not symbol or x.paths != ("." + symbol[0],) or x.width != 8 * self.places.size(symbol[1]):
                         continue
                     if x.kind == "obj" and not symbol[1].endswith(("*", "&")):

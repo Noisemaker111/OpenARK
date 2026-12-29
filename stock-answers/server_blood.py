@@ -1,6 +1,7 @@
 """Run the shared machine-code reader across the server list. No answer sheet filters the list."""
 import argparse
 from collections import Counter, defaultdict
+from itertools import groupby
 from pathlib import Path
 import re
 import shutil
@@ -205,6 +206,55 @@ SERVER_OUT = ROOT / "blood-ark-server" / "functions"
 SERVER_NAMESPACE = "blood_ark_server_functions"
 
 
+def share_traces(source, prefix="setting_trace"):
+    """Emit repeated, closed sequences once, with the same Heard instance.
+
+    Use only whole lines of adjacent calls. A branch, write or local operand
+    ends a sequence. Only literals and lookups on Heard itself may move.
+    """
+    shared, helpers = share_traces_across({"_": source}, prefix=prefix)
+    if not helpers:
+        return shared["_"]
+    return shared["_"].rstrip("\n") + "\n\n" + "\n".join(helpers) + "\n"
+
+
+def share_traces_across(sources, prefix="setting_trace", private=True):
+    """Deduplicate closed call sequences across one or more generated shard files."""
+    fixed = re.compile(r'\$\{(?:heard\.thing\(ark_place\(\d+, -?\d+\)\)|heard\.name\(0x[0-9a-f]+u64\)|"[^"$]*")\}')
+
+    def closed(line):
+        return line.startswith("heard.call(") and line.endswith(")") and "$" not in fixed.sub("", line)
+
+    by_file = {name: [(is_trace, tuple(lines)) for is_trace, lines in groupby(
+        text.splitlines(), lambda line: closed(line.lstrip()))] for name, text in sources.items()}
+    counts = Counter(tuple(line.lstrip() for line in lines)
+                     for runs in by_file.values() for is_trace, lines in runs if is_trace)
+    helpers, out = {}, {}
+    for name, runs in by_file.items():
+        lines = []
+        for is_trace, run in runs:
+            if not is_trace:
+                lines.extend(run)
+                continue
+            key = tuple(line.lstrip() for line in run)
+            if counts[key] < 2 or len(key) == 1 and (counts[key] < 4 or "$" not in key[0]):
+                lines.extend(run)
+                continue
+            indent = run[0][:len(run[0]) - len(key[0])]
+            helper = helpers.setdefault(key, f"{prefix}_{len(helpers)}")
+            lines.append(indent + helper + "(mut heard)")
+        out[name] = "\n".join(lines) + "\n"
+    vis = "priv fn" if private else "fn"
+    defs = []
+    for calls, helper in helpers.items():
+        if defs:
+            defs.append("")
+        defs.append(f"{vis} {helper}(mut heard: Heard) {{")
+        defs.extend("    " + call for call in calls)
+        defs.append("}")
+    return out, defs
+
+
 def write_package(made, groups, out=SERVER_OUT):
     """Write the generated server Blood package beside `blood-ark-server`."""
     out.mkdir(parents=True, exist_ok=True)
@@ -214,8 +264,21 @@ def write_package(made, groups, out=SERVER_OUT):
     all_groups = dict(groups)
     inputs = extend(made, all_groups)
     generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
+    shards = {name: generated[name] for name in sorted(generated)
+              if re.fullmatch(r"setting_methods(?:_\d+)?\.blood", name)}
+    if shards:
+        rewritten, defs = share_traces_across(shards, prefix="setting_trace", private=False)
+        generated.update(rewritten)
+        if defs:
+            generated["setting_traces.blood"] = (
+                f"/// Shared closed call traces deduplicated across setting_methods shards.\n"
+                f"namespace {SERVER_NAMESPACE}\n\n" + "\n".join(defs) + "\n"
+            )
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
+    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood")):
+        if stale.name not in generated:
+            stale.unlink()
     for name, text in generated.items():
         dest = out / name
         content = text.encode()

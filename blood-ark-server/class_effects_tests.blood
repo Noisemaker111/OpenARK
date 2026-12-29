@@ -251,3 +251,20 @@ test "cooked weapon and buff struct members reach their generated methods" {
         assert net.method_effect("AShooterWeapon::UsesAmmo", "exec") == .Some("T")
     }
 }
+
+test "a socket call through the receiver uses its native component override" {
+    let method = "USceneComponent::CalcNewComponentToWorld"
+    let mesh = native_settings("StaticMeshComponent")
+    for field in ["bAbsoluteLocation", "bAbsoluteRotation", "bAbsoluteScale"] {
+        mesh.values.insert(field.clone(), .Flag { v: false })
+    }
+    let rotation = "(Quat X=f00000000,Y=f00000000,Z=f00000000,W=f3f800000)"
+    let position = "(Vector X=f00000000,Y=f00000000,Z=f00000000)"
+    let scale = "(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)"
+    let transform = "(Transform Rotation=$rotation,Translation=$position,Scale3D=$scale)"
+    let frame = "member|$transform|.AttachSocketName=nNone;|@this;|.ComponentToWorld=$transform"
+    let effect = mesh.method_effect(method, frame) ?? ""
+    assert effect.starts_with("$transform|>UStaticMeshComponent::GetSocketTransform(@this;")
+    assert blood_ark_server_functions.setting_self_body(method, "PrimalItem").is_none()
+    assert mesh.method_effect(method, "$frame|@this;").is_none()
+}
