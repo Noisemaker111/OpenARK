@@ -332,6 +332,36 @@ pub fn rotator_from_xz(ahead: Vec3, up: Vec3) -> Rotator {
     axes_to_rotator(x, y, Vec3.new(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x))
 }
 
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXY
+pub fn rotator_from_xy(ahead: Vec3, right: Vec3) -> Rotator {
+    let (x, near) = (ahead.direction(), right.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * x.x + near.y * x.y + near.z * x.z) - 1.0f32) >= 1.0e-4f32 { near }
+        else if std.f32.abs(x.z) < 0.9999f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+    let z = Vec3.new(x.y * lean.z - x.z * lean.y, x.z * lean.x - x.x * lean.z, x.x * lean.y - x.y * lean.x).direction()
+    let y = Vec3.new(z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x)
+    axes_to_rotator(x, y, z)
+}
+
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromYX
+pub fn rotator_from_yx(right: Vec3, ahead: Vec3) -> Rotator {
+    let (y, near) = (right.direction(), ahead.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * y.x + near.y * y.y + near.z * y.z) - 1.0f32) >= 1.0e-4f32 { near }
+        else if std.f32.abs(y.z) < 0.9999f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+    let z = Vec3.new(lean.y * y.z - lean.z * y.y, lean.z * y.x - lean.x * y.z, lean.x * y.y - lean.y * y.x).direction()
+    let x = Vec3.new(y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x)
+    axes_to_rotator(x, y, z)
+}
+
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromYZ
+pub fn rotator_from_yz(right: Vec3, up: Vec3) -> Rotator {
+    let (y, near) = (right.direction(), up.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * y.x + near.y * y.y + near.z * y.z) - 1.0f32) >= 1.0e-4f32 { near }
+        else if std.f32.abs(y.z) < 0.9999f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+    let x = Vec3.new(y.y * lean.z - y.z * lean.y, y.z * lean.x - y.x * lean.z, y.x * lean.y - y.y * lean.x).direction()
+    let z = Vec3.new(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x)
+    axes_to_rotator(x, y, z)
+}
+
 /// C's curves of one number in single precision: worked out in double and rounded once, as Microsoft's own do.
 /// @derived ucrtbase.dll sinf, cosf, tanf, asinf, acosf, atanf, expf, logf, powf
 fn single_sin(x: f32) -> f32 { std.f64.sin(x.to_f64()).to_f32() }

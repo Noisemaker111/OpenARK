@@ -562,11 +562,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             } else {
                 (-400000.0f32, 800.0f32, -400000.0f32, 800.0f32)
             }
-            let raw_y = if lat_scale != 0.0f32 { ((pos.y - lat_orig) / lat_scale).to_i32() } else { 0i32 }
-            let raw_x = if lon_scale != 0.0f32 { ((pos.x - lon_orig) / lon_scale).to_i32() } else { 0i32 }
-            let y = if raw_y < 0i32 { 0i32 } else if raw_y < 999i32 { raw_y } else { 999i32 }
-            let x = if raw_x < 0i32 { 0i32 } else if raw_x < 999i32 { raw_x } else { 999i32 }
-            .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(x) }, StructFieldEntry { name: "Y", val: .Int(y) }] })
+            // @derived ShooterGameServer.pdb UVictoryCore::CalculateGPSCoordinates (0x12ecbf0): IntPoint.X = Lat (WorldPos.Y), IntPoint.Y = Lon (WorldPos.X)
+            let raw_lat = if lat_scale != 0.0f32 { ((pos.y - lat_orig) / lat_scale).to_i32() } else { 0i32 }
+            let raw_lon = if lon_scale != 0.0f32 { ((pos.x - lon_orig) / lon_scale).to_i32() } else { 0i32 }
+            let lat = if raw_lat < 0i32 { 0i32 } else if raw_lat < 999i32 { raw_lat } else { 999i32 }
+            let lon = if raw_lon < 0i32 { 0i32 } else if raw_lon < 999i32 { raw_lon } else { 999i32 }
+            .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(lat) }, StructFieldEntry { name: "Y", val: .Int(lon) }] })
         }
         // @derived ShooterGameServer.pdb UVictoryCore::StaticCheckForCommand (0x12860b0)
         "staticcheckforcommand" => .Some(.Bool(false))

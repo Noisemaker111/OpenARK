@@ -644,13 +644,13 @@ pub fn call_math_ext_thunk(
             .Some(.Rotator(rotator_from_x(Vec3.new(t.x - s.x, t.y - s.y, t.z - s.z))))
         }
         "makerotfromx" => .Some(.Rotator(rotator_from_x(arg_at(args, 0).as_vector())))
-        "makerotfromxy" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector())))
+        "makerotfromxy" => .Some(.Rotator(rotator_from_xy(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "makerotfromxz" => .Some(.Rotator(rotator_from_xz(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "makerotfromy" => .Some(.Rotator(rotator_from_y(arg_at(args, 0).as_vector())))
         "makerotfromz" => .Some(.Rotator(rotator_from_z(arg_at(args, 0).as_vector())))
         "makerotfromzx" => .Some(.Rotator(rotator_from_zx(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
-        "makerotfromyx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
-        "makerotfromyz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))))
+        "makerotfromyx" => .Some(.Rotator(rotator_from_yx(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
+        "makerotfromyz" => .Some(.Rotator(rotator_from_yz(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "makerotfromzy" => .Some(.Rotator(rotator_from_zy(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "composerotators" => {
             let qa = rotator_to_quat(arg_at(args, 0).as_rotator())

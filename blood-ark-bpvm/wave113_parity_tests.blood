@@ -1,0 +1,25 @@
+namespace blood_ark_bpvm
+
+// Wave 113 parity tests:
+// - UVictoryCore::CalculateGPSCoordinates (0x12ecbf0): IntPoint.X = Lat (WorldPos.Y), IntPoint.Y = Lon (WorldPos.X).
+// - UKismetMathLibrary::MakeRotFromXY / MakeRotFromYX / MakeRotFromYZ preserve full 3-axis roll orientation.
+
+test "wave113 calculate_gps_coordinates_lat_lon_order" {
+    let host = ArkNativeHost.new()
+    let world = host.spawn_actor_at("World", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.new(800.0f32, -4000.0f32, 0.0f32))]
+    let res = (host.call_native(.None, .Some("VictoryCore"), "CalculateGPSCoordinates", mut args) catch { _ => .None }) ?? .None
+    assert res.get_struct_field("X").as_i32() == 495i32
+    assert res.get_struct_field("Y").as_i32() == 501i32
+}
+
+test "wave113 make_rot_from_xy_preserves_roll" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)), .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32))]
+    let res = (host.call_native(.Some(actor), .Some("KismetMathLibrary"), "MakeRotFromXY", mut args) catch { _ => .None }) ?? .None
+    let r = res.as_rotator()
+    assert std.f32.abs(r.pitch) < 0.01f32
+    assert std.f32.abs(r.yaw - 90.0f32) < 0.01f32
+    assert std.f32.abs(std.f32.abs(r.roll) - 180.0f32) < 0.01f32
+}
