@@ -134,7 +134,9 @@ fn ClientScripts.drop_timelines(mut s: ClientScripts, owner: blood_ark_bpvm.Obje
 /// @derived ShooterGame.pdb FTimeline::TickTimeline, FTimeline::SetPlaybackPosition
 /// @runs AActor::*__UpdateFunc AActor::*__FinishedFunc AActor::*__EventFunc
 fn ClientScripts.tick_timelines(mut s: ClientScripts, dt: f32) {
-    if dt <= 0.0f32 || s.timelines.is_empty() { return }
+    if dt <= 0.0f32 { return }
+    s.tick_matinee_controllers(dt)
+    if s.timelines.is_empty() { return }
     let list = std.mem.take(mut s.timelines)
     for i in 0u64..list.len() {
         let tl = list[i].clone()
@@ -207,6 +209,46 @@ fn ClientScripts.sync_postprocess_volumes(mut s: ClientScripts, view_loc: blood_
                 if !b.left_fn.is_empty() && s.host.is_valid_object(level_id) {
                     let _ = s.host.raise(level_id, b.left_fn, [.Object(.Some(vol))])
                 }
+            }
+        }
+    }
+}
+
+/// Step playing AMatineeActor instances and dispatch K2Node_MatineeController_* callbacks on ALevelScriptActor.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, UK2Node_MatineeController
+/// @runs ALevelScriptActor::K2Node_MatineeController_*
+fn ClientScripts.tick_matinee_controllers(mut s: ClientScripts, dt: f32) {
+    let .Some(level_id) = s.level_actor else { return }
+    if !s.host.is_valid_object(level_id) { return }
+    let level_class = s.host.memory.get_class_name(level_id) ?? return
+    let level_def = s.host.memory.classes.get_view(level_class.lower()) ?? return
+    let matinee_fns = Vec.new<str>()
+    for fn_name in level_def.functions.keys_view() {
+        if fn_name.starts_with("k2node_matineecontroller_") { matinee_fns.push(fn_name.clone()) }
+    }
+    if matinee_fns.is_empty() { return }
+    for g in s.actors.keys_view() {
+        let .Some(mat) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(mat) || !s.host.is_a(mat, "MatineeActor") { continue }
+        if !s.host.held(mat, "bIsPlaying").as_bool() { continue }
+        let pos = s.host.held_num(mat, "InterpPosition")
+        let length = s.host.held_num(mat, "InterpLength")
+        let rate = s.host.held_num(mat, "PlayRate")
+        let step_rate = if rate == 0.0f32 { 1.0f32 } else { rate }
+        let next = pos + dt * step_rate
+        let finished = length > 0.0f32 && next >= length
+        if finished {
+            s.host.keep(mat, "InterpPosition", .Float(length))
+            s.host.keep(mat, "bIsPlaying", .Bool(false))
+        } else {
+            s.host.keep(mat, "InterpPosition", .Float(next))
+        }
+        for fn_name in matinee_fns {
+            if !s.host.is_valid_object(level_id) { break }
+            if fn_name.ends_with("_finished") {
+                if finished { let _ = s.host.raise(level_id, fn_name, []) }
+            } else {
+                let _ = s.host.raise(level_id, fn_name, [])
             }
         }
     }

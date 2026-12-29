@@ -67,3 +67,33 @@ test "postprocess volume enter and leave dispatch level blueprint delegates on b
         assert(s.host.has_run("TestLevelBP", "OnLeaveCave"))
     }
 }
+
+test "matinee controller playback dispatches K2Node_MatineeController callbacks on ALevelScriptActor" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let lvl_cls = blood_ark_bpvm.ClassDef.new("TestMatineeLevel", .Some("LevelScriptActor"))
+        s.host.memory.register_class(move lvl_cls)
+        make_bp_event(mut s, "TestMatineeLevel", "K2Node_MatineeController_1_Particles")
+        make_bp_event(mut s, "TestMatineeLevel", "K2Node_MatineeController_1_Finished")
+
+        let mat_cls = blood_ark_bpvm.ClassDef.new("TestMatinee", .Some("MatineeActor"))
+        s.host.memory.register_class(move mat_cls)
+
+        let lvl = s.host.spawn_actor_at("TestMatineeLevel", blood_ark_bpvm.Vec3.zero(), .None)
+        let mat = s.host.spawn_actor_at("TestMatinee", blood_ark_bpvm.Vec3.zero(), .None)
+        s.host.keep(mat, "bIsPlaying", .Bool(true))
+        s.host.keep(mat, "InterpPosition", .Float(0.0f32))
+        s.host.keep(mat, "InterpLength", .Float(1.0f32))
+        s.host.keep(mat, "PlayRate", .Float(1.0f32))
+        s.level_actor = .Some(lvl)
+        s.actors.insert(88u32, mat)
+
+        s.tick_timelines(0.5f32)
+        assert(s.host.has_run("TestMatineeLevel", "K2Node_MatineeController_1_Particles"))
+        assert(!s.host.has_run("TestMatineeLevel", "K2Node_MatineeController_1_Finished"))
+
+        s.tick_timelines(0.6f32)
+        assert(s.host.has_run("TestMatineeLevel", "K2Node_MatineeController_1_Finished"))
+        assert(!s.host.held(mat, "bIsPlaying").as_bool())
+    }
+}
