@@ -94,6 +94,13 @@ priv fn ArkServer.buff_slot(srv: ArkServer, pi: u64, on: NetworkGuid, package: s
     .None
 }
 
+/// Keep a non-null reference pending until the client has an identity for it.
+fn ArkServer.script_reference(mut srv: ArkServer, rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId) -> Option<NetworkGuid> {
+    let result = try { srv.told_value(rt, .Object, .Object(.Some(id)))? } catch { NetError { .. } => return .None }
+    let .Object { v } = result else { return .None }
+    if v.is_valid() { .Some(v) } else { .None }
+}
+
 /// A value a script sends, as the wire takes it.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
 priv fn ArkServer.told_value(mut srv: ArkServer, rt: ServerBpRuntime, wire: ScriptWire, val: blood_ark_bpvm.Value) -> RepPropValue fails { NetError } {

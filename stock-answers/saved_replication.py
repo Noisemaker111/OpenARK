@@ -24,7 +24,7 @@ def fields():
         if (prop["PropertyFlags"] & (NET | SAVE_GAME)) != (NET | SAVE_GAME) or prop["ArrayDim"] != 1:
             continue
         if base not in ancestors and base not in roots and not (
-                a.layouts.known(base) and (0, "APrimalStructure") in a.layouts.of(base)[2]):
+                a.layouts.known(base) and any((0, root) in a.layouts.of(base)[2] for root in roots)):
             continue
         member, layout = checked_field(a.layouts, base, prop)
         if prop["kind"] == "ArrayProperty" and not layout[-1].startswith("TArray<bool,"):
