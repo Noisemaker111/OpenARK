@@ -114,7 +114,9 @@ bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
 The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
 shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
 A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
-before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+before the first question. The shared asker checks the MSVC symbols for public, protected and private
+default constructors. It requires a unique entry. A class needing constructor arguments that the asker
+cannot supply stays open.
 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
@@ -283,9 +285,37 @@ The client runs FCoreStyle::ResetToDefault before constructing widgets. It check
 directories and the regular Roboto font. The emulated name table also exposes each interned name to
 code that reads the engine's name pool directly. File queries are available only during startup.
 The style copies some obsolete brush fields before initializing them, so the asker starts a fresh
-image twice, filling startup allocations first with zero and then with 0xa5. It replaces the output
-only if both complete files agree, including calls, writes, branch coverage and failure reasons.
-The rate printed for each pass excludes the other pass. No application window or renderer is created.
+image twice, filling startup allocations first with zero and then with 0xa5. Both passes must visit the
+same functions in order. For each name, all overloads must agree on inputs, results, calls, writes,
+branch coverage and failure reasons. A difference replaces the entire group with a `%!` reason.
+The rate printed for each pass excludes the other pass.
+
+For methods that require the application itself, pass the private Windows depot root as well.
+
+```
+bash tools/native-answers.sh client /var/tmp/app.tsv --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-application.tsv
+```
+
+The asker reads the MobileSlateUI settings from Engine/Config/BaseEngine.ini,
+ShooterGame/Config/DefaultEngine.ini and Engine/Config/Windows/WindowsEngine.ini in order.
+It writes and reads back each setting through the client's config cache. The client's module manager
+loads InputCore and the registered key initializers run with a US keyboard and no user shortcuts.
+FSlateApplication::Create runs until the Windows icon request. Both application pointers must
+identify the same object and owner. A press and release of the client's default key set both interaction
+times from its clock. The asker restores the temporary settings and platform replies before the first
+question. No window, platform application or renderer is created. Methods that still need those
+services stay open.
+
+Widget references borrow the client's own SNullWidget::NullWidget. Its shared owner, weak reference
+and virtual table must agree. For a widget passed by value, AsShared must return a second reference
+and increment its owner's count. The emulator restores the count after each question.
+Where the symbols give a Slate declaration with no required arguments, the client builds the
+receiver through MakeTDecl and its own default arguments. The resulting widget must still own
+a valid reference after the declaration is destroyed.
+Paint arguments start with that parent, the application's hit-test grid,
+no previous hit and an empty clipping rectangle for empty geometry. The frame includes any observed
+fields on the widget, reference controller, grid and clipping rectangle. These questions check the
+function's effects before a window opens. They do not establish what a populated window draws.
 
 Use `--null-rhi` to ask drawing commands with ARK's built-in headless graphics module.
 

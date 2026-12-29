@@ -9,7 +9,7 @@ from native_calls import Calls, StackProbe, spills_only
 from native_program import Program, Signature, signature
 from native_level import singleton
 from native_results import returned_fields
-from native_questions import Ask
+from native_questions import Ask, stable_frames
 from native_interfaces import interface_table
 from native_registry import Functions, Structs, properties, restore_interfaces
 
@@ -32,6 +32,107 @@ class Objects(TestCase):
             ask.ask("Actor::Call", server_family="server call")
         self.assertEqual(ask.obj, 2)
         self.assertEqual(ask.ask("Actor::Tick", server_family="timed"), (answers[2], {2, 3}, {2}))
+
+    def test_repeated_startup_rejects_the_whole_changed_function_only(self):
+        from io import StringIO
+        first = "%! Missing\tno signature\n# One\tframe...\n% One\t1\t1\nOne\t0\t1\t2\n"
+        group = "%! Read#1\tmissing class\n# Read\tframe...\n% Read\t2\t4\nRead\t0\t1\t2\n%? Read\t#1:entry #2:a>b\n"
+        end = "# Two\tframe...\n% Two\t1\t1\nTwo\t0\t1\t2\n"
+        for part, other in [("missing class", "other class"), ("#2:a>b", "#2:a>c"), ("Read\t0", "Read\t1")]:
+            out = StringIO()
+            count = stable_frames(StringIO(first+group+end), StringIO(first+group.replace(part, other)+end), out)
+            self.assertEqual(count, 1)
+            self.assertEqual(out.getvalue(), first+"%! Read\tclient results changed with initial style storage\n"+end)
+        with self.assertRaisesRegex(Unanswered, "different function order"):
+            stable_frames(StringIO(first+end), StringIO(first), StringIO())
+
+    def test_application_settings_use_layer_order_and_reject_unsupported_values(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from native_style import slate_settings
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = [root / x for x in ("Engine/Config/BaseEngine.ini", "ShooterGame/Config/DefaultEngine.ini",
+                                         "Engine/Config/Windows/WindowsEngine.ini")]
+            for path, value in zip(paths, ("true", "false", "true")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"[MobileSlateUI]\nChoice={value}\n[Other]\nUnrelated=text\n")
+            self.assertEqual([x[2] for x in slate_settings(root)], ["true", "false", "true"])
+            paths[1].write_text("[MobileSlateUI]\n+Unknown=entry\n")
+            with self.assertRaises(Unanswered):
+                list(slate_settings(root))
+
+    def test_widget_context_checks_shared_ownership_and_borrows_the_reference(self):
+        from native_style import WidgetContext
+        import struct
+        app, parent, grid, widget, owner, clip = (BASE+i*64 for i in range(1, 7))
+        table = 640
+        ref = struct.pack("<QQ", widget, owner)
+        words = {app: grid, parent: widget, widget: BASE+table}
+        fields = {"Object": widget, "SharedReferenceCount": 1, "WeakThis": int.from_bytes(ref, "little")}
+        owned = BASE+704
+
+        def acquire(method, this, out):
+            self.assertEqual((method, this, out), (BASE+32, widget+8, owned))
+            fields["SharedReferenceCount"] += 1
+            return out
+
+        a = SimpleNamespace(rva=lambda _: parent-BASE, u64=words.__getitem__, read=lambda at, n: ref, set=lambda *_: None,
+                            table_of=lambda _: table, get=lambda at, kind, key: fields[key],
+                            alloc=lambda n, kind: owned, call=acquire,
+                            layouts=SimpleNamespace(field=lambda *args: (0,), size=lambda _: 16,
+                                                    of=lambda _: (0, {}, [(8, "TSharedFromThis<SWidget,0>")])))
+        frame = Ask.__new__(Ask)
+        sig = SimpleNamespace(member=True, params=(), result="TSharedRef<SWidget,0>")
+        frame.p = SimpleNamespace(variants=lambda _: [32], body=lambda *_: (32, 1, sig))
+        frame.level = SimpleNamespace(objects={}, regions=[])
+        frame.make = lambda kind: clip
+        frame.a = a
+        frame.slate = WidgetContext(frame, app)
+        self.assertEqual(set(frame.level.objects), {app, grid, clip, widget, owner})
+        frame.obj, frame.graphics = 0, None
+        frame.sig = SimpleNamespace(result="void", params=("TSharedRef<SWidget ,0> &", "TSharedRef<SWidget,0>"))
+        self.assertEqual(frame.prepare(), [parent, owned])
+        self.assertEqual(fields["SharedReferenceCount"], 2)
+        parts = {}
+        a.set = lambda at, kind, key, value: parts.update({key: value})
+        frame.slate.paint_args(a, BASE)
+        self.assertEqual(parts, {"Grid": grid, "ScissorRect": clip, "LastHittestIndex": -1, "ParentPtr": parent})
+        for key in fields:
+            old, fields[key] = fields[key], 0
+            with self.assertRaisesRegex(Unanswered, "unowned"):
+                WidgetContext(frame, app)
+            fields[key] = old
+        a.call = lambda *args: owned
+        with self.assertRaisesRegex(Unanswered, "not acquired"):
+            WidgetContext(frame, app)
+
+    def test_widget_factory_requires_the_widget_base_and_no_required_arguments(self):
+        from native_style import WidgetContext
+        name = "TDecl<SPanel,RequiredArgs::T0RequiredArgs>"
+        bases = []
+        a = SimpleNamespace(by_name={"Make" + name}, layouts=SimpleNamespace(of=lambda _: (0, {}, bases)))
+        self.assertIsNone(WidgetContext.factory(a, "SPanel"))
+        bases.append((0, "SWidget"))
+        self.assertEqual(WidgetContext.factory(a, "SPanel"), name)
+        a.by_name = {"MakeTDecl<SPanel,RequiredArgs::T1RequiredArgs<int>>"}
+        self.assertIsNone(WidgetContext.factory(a, "SPanel"))
+
+    def test_reallocation_fill_preserves_the_old_initialization_map(self):
+        import engine_calls
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        a.uc.mem_map(HEAP, 4096)
+        a.filled = bytearray(4096)
+        a.objects, a.lasting = [(HEAP, 2, "", "")], []
+        a.arg = (HEAP, 4).__getitem__
+        a.alloc = lambda *args, **kwargs: HEAP+16
+        a.uc.mem_write(HEAP, b"ab")
+        a.filled[0] = 1
+        a.journal = None
+        new = engine_calls._realloc(a, fill=0xa5)
+        self.assertEqual(a.read(new, 4), b"ab\xa5\xa5")
+        self.assertEqual(list(a.filled[16:20]), [1, 0, 1, 1])
 
     def test_static_stores_require_a_whole_unambiguous_variable(self):
         frame = Ask.__new__(Ask)

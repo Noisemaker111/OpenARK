@@ -109,11 +109,15 @@ def _malloc(a, first=0):
     return a.alloc(max(a.arg(first), 1), note="memory ARK allocated", zero=False)
 
 
-def _realloc(a, first=0):
+def _realloc(a, first=0, fill=None):
     old, size = a.arg(first), a.arg(first + 1)
     if not size:
         return 0
     new = a.alloc(size, note="memory ARK allocated", zero=False)
+    if fill is not None:
+        # Startup can repeat under different initial heap contents. The
+        # copied prefix retains its previous contents and initialization map.
+        a.write(new, bytes([fill])*size)
     if old:
         had = next((s for held in (a.objects, a.lasting) for start, s, *_ in reversed(held) if start == old), 0)
         n = min(had, size)

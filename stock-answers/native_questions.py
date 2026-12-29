@@ -31,8 +31,12 @@ def options():
     parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
     parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
+    parser.add_argument("--application", type=Path, help="with --slate, also boot input and the application with this private game config root")
     parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.application and not args.slate:
+        parser.error("--application also needs --slate")
+    return args
 
 
 if __name__ == "__main__":
@@ -117,6 +121,7 @@ class Ask:
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
+        self.slate = None
         self.registry = getattr(self.a, "native_registry", None)
         self.event_depth = None
         if self.registry:
@@ -214,6 +219,8 @@ class Ask:
                 self.budget = 5000000
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
+            elif self.slate and self.slate.factory(self.a, t):
+                obj = self.slate.construct(self, t)
             else:
                 if self.components is not None:
                     # Constructing every subobject can take as much work as the
@@ -275,15 +282,19 @@ class Ask:
             raise Unanswered("object too large " + kind)
         obj = a.alloc(n, kind)
         decorated = "@".join(reversed(kind.split("::")))
-        ctor = f"??0{decorated}@@QEAA@XZ"
+        # MSVC encodes access on a constructor. Friends and subclasses can
+        # construct receivers whose no-argument entry is not public.
+        ctors = [key for access in "QIA" if (key := f"??0{decorated}@@{access}EAA@XZ") in a.by_mangled]
         identity = kind + "::Identity"
         if identity in a.by_name and any(size == n and k == "data" for _, size, k, _ in a.by_name[identity]):
             at = BASE + a.rva(identity)
             if a.unset_from <= at < a.unset_to and not a.set_globals[at-a.data_from]:
                 a._initialise(image.UnsetGlobal(at, self.start, "unset " + identity))
             a.write(obj, a.read(at, n))
-        elif ctor in a.by_mangled:
-            a.call(ctor, obj)
+        elif ctors:
+            if len(ctors) != 1:
+                raise Unanswered("ambiguous default constructor for " + kind)
+            a.call(ctors[0], obj)
         elif a.default_at is None and kind+"::"+kind.rsplit("::", 1)[-1] in a.by_name:
             raise Unanswered("constructor needs arguments for " + kind)
         elif f"??_7{kind}@@6B@" in a.by_mangled:
@@ -442,7 +453,16 @@ class Ask:
                     matches = [name for name in self.p.layout_aliases.get(layout_key(kind), ()) if a.layouts.known(name)]
                     if len(matches) == 1:
                         kind = matches[0]
-                loc = self.make(kind)
+                if self.slate and kind.replace(" ", "") == "TSharedRef<SWidget,0>":
+                    # The borrowed reference and the caller's owning copy are
+                    # distinct. The callee can release the latter before return.
+                    loc = self.slate.parent if t.endswith("&") else self.slate.owned
+                    if loc in self.labels:
+                        raise Unanswered("repeated widget reference argument")
+                else:
+                    loc = self.make(kind)
+                    if self.slate and kind == "FPaintArgs":
+                        self.slate.paint_args(a, loc)
                 length = self.size(kind)
                 if not t.endswith("&") and length in (1, 2, 4, 8):
                     args.append(int.from_bytes(a.read(loc, length), "little"))
@@ -1297,7 +1317,7 @@ def main(args, destination=None, fill=0):
         ask.graphics = start_graphics(ask)
     if args.slate:
         from native_style import start as start_style
-        start_style(ask, args.slate, fill)
+        start_style(ask, args.slate, fill, args.application)
     server = args.side == "server"
     family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
@@ -1378,9 +1398,35 @@ def main(args, destination=None, fill=0):
         print(n, cause)
 
 
+def stable_frames(first, second, output):
+    """Compare complete groups, including overloads, diagnostics and missed edges.
+    One unstable receiver must not discard the rest of a large batch."""
+    from itertools import groupby, zip_longest
+
+    def subject(line):
+        key = line.split("\t", 1)[0]
+        if key.startswith("%! "):
+            return re.sub(r"#\d+$", "", key[3:])
+        return key.removeprefix("%? ").removeprefix("% ").removeprefix("# ")
+
+    def groups(rows):
+        for key, lines in groupby(rows, subject):
+            yield key, list(lines)
+
+    rejected = 0
+    for left, right in zip_longest(groups(first), groups(second)):
+        if not left or not right or left[0] != right[0]:
+            raise Unanswered("different function order across application starts")
+        if left == right:
+            output.writelines(left[1])
+        else:
+            rejected += 1
+            print(f"%! {left[0]}\tclient results changed with initial style storage", file=output)
+    return rejected
+
+
 def repeat_style(args):
     """Never publish a result, trace or coverage claim that depends on uninitialized style storage."""
-    import filecmp
     import gc
     import tempfile
     if args.side != "client":
@@ -1390,9 +1436,12 @@ def repeat_style(args):
         main(args, first)
         gc.collect()
         main(args, second, 0xa5)
-        if not filecmp.cmp(first, second, shallow=False):
-            raise Unanswered("client results changed with initial style storage")
-        first.replace(args.output)
+        stable = Path(tmp) / "stable"
+        with first.open() as left, second.open() as right, stable.open("w") as out:
+            rejected = stable_frames(left, right, out)
+        if rejected:
+            print(f"{rejected} functions rejected after comparing initial style storage")
+        stable.replace(args.output)
 
 
 if __name__ == "__main__":

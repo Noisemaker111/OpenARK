@@ -44,9 +44,8 @@ def application(ark):
     say.setdefault("KERNEL32!OutputDebugStringW", told)
     # Started with no words behind its name.
     ark.set_global("FCommandLine::bIsInitialized", b"\1")
-    # The letters and digits of an American keyboard are their own numbers, its other keys these.
-    others = dict(zip((0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xDB, 0xDC, 0xDD, 0xDE), map(ord, ";=,-./`[\\]'")))
-    say.setdefault("USER32!MapVirtualKeyW", lambda a: a.arg(0) if 0x30 <= a.arg(0) <= 0x5A else others.get(a.arg(0), 0))
+    from virtual_keys import keyboard_character
+    say.setdefault("USER32!MapVirtualKeyW", keyboard_character)
     system = stand_in(ark, "system", "??_7FWindowsApplication@@6BGenericApplication@@@", 60)
     cursor = stand_in(ark, "cursor", "FWindowsCursor::`vftable'", 10)
     ark.write(system + L.field("GenericApplication", "Cursor")[0], struct.pack("<2Q", cursor, 0))
