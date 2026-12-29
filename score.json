@@ -1,6 +1,6 @@
 {
   "product": "OpenARK server",
-  "matched": 704,
+  "matched": 715,
   "total": 811,
   "parts": [
     {
@@ -10,7 +10,7 @@
     },
     {
       "name": "every",
-      "matched": 12,
+      "matched": 14,
       "total": 15
     },
     {
@@ -30,17 +30,17 @@
     },
     {
       "name": "sends",
-      "matched": 10,
+      "matched": 13,
       "total": 15
     },
     {
       "name": "shows",
-      "matched": 92,
+      "matched": 96,
       "total": 113
     },
     {
       "name": "state",
-      "matched": 424,
+      "matched": 426,
       "total": 478
     },
     {
@@ -10846,7 +10846,9 @@
     "every request reaches its target (crossbow)",
     "every request reaches its target (mods)",
     "every request reaches its target (rejoin)",
+    "every request reaches its target (rejoin-after)",
     "every request reaches its target (save)",
+    "every request reaches its target (save-after)",
     "every request reaches its target (station)",
     "every request reaches its target (stay)",
     "every request reaches its target (storage)",
@@ -10882,9 +10884,12 @@
     "mentions nothing stock never mentions (tribe)",
     "mentions nothing stock never mentions (walk)",
     "sends nothing unreadable (boss)",
+    "sends nothing unreadable (building)",
     "sends nothing unreadable (crafting)",
     "sends nothing unreadable (crossbow)",
     "sends nothing unreadable (rejoin)",
+    "sends nothing unreadable (rejoin-after)",
+    "sends nothing unreadable (save)",
     "sends nothing unreadable (station)",
     "sends nothing unreadable (stay)",
     "sends nothing unreadable (storage)",
@@ -10905,6 +10910,7 @@
     "shows BeaverDam_C",
     "shows Beaver_Character_BP_C",
     "shows BionicPara_Character_BP_C",
+    "shows BionicRaptor_Character_BP_C",
     "shows BoaFrill_Character_BP_C",
     "shows BossTeleporter_Spider_Easy_C",
     "shows Buff_StructuresPlus_GlobalBuff_C",
@@ -10931,6 +10937,7 @@
     "shows Moschops_Character_BP_C",
     "shows Oviraptor_Character_BP_C",
     "shows PlayerControllerBlueprint_C",
+    "shows PlayerPawn_Male_Merperson_C",
     "shows PreservingBin_C",
     "shows PrimalWorldSettings",
     "shows Ptero_Character_BP_C",
@@ -10968,6 +10975,7 @@
     "shows no creature stock never shows (crossbow)",
     "shows no creature stock never shows (mods)",
     "shows no creature stock never shows (rejoin)",
+    "shows no creature stock never shows (rejoin-after)",
     "shows no creature stock never shows (save)",
     "shows no creature stock never shows (station)",
     "shows no creature stock never shows (stay)",
@@ -10976,13 +10984,14 @@
     "shows no creature stock never shows (tribe)",
     "shows no creature stock never shows (walk)",
     "shows no other thing stock never shows (boss)",
+    "shows no other thing stock never shows (building)",
     "shows no other thing stock never shows (crossbow)",
-    "shows no other thing stock never shows (mods)",
+    "shows no other thing stock never shows (rejoin)",
+    "shows no other thing stock never shows (save)",
     "shows no other thing stock never shows (station)",
     "shows no other thing stock never shows (storage)",
     "shows no other thing stock never shows (tame)",
     "shows no other thing stock never shows (tribe)",
-    "shows no other thing stock never shows (walk)",
     "state Argent_Character_BP_C/DinoTamedInventoryComponent_Argent_C",
     "state Arthro_Character_BP_C",
     "state Arthro_Character_BP_C/DinoCharacterStatus_BP_Arthro_C1",
@@ -11000,6 +11009,7 @@
     "state Beaver_Character_BP_C/StructurePainting1",
     "state BionicPara_Character_BP_C",
     "state BionicPara_Character_BP_C/DinoTamedInventoryComponent_Para_C",
+    "state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1",
     "state BoaFrill_Character_BP_C",
     "state BoaFrill_Character_BP_C/DinoCharacterStatus_BP_BoaFrill_C1",
     "state BossTeleporter_Spider_Easy_C",
@@ -11019,6 +11029,7 @@
     "state Floor_Wood_SM_New_C",
     "state Hesperornis_Character_BP_C/DinoCharacterStatus_BP_Hesperornis_C1",
     "state Ichthyornis_Character_BP_C/DinoCharacterStatus_BP_Ichthyornis_C1",
+    "state Iguanodon_Character_BP_C",
     "state Iguanodon_Character_BP_C/DinoCharacterStatus_BP_Iguanodon_C1",
     "state InstancedFoliageActor/HierarchicalInstancedStaticMeshComponent_0",
     "state InstancedFoliageActor/HierarchicalInstancedStaticMeshComponent_1",
@@ -11416,239 +11427,6 @@
   ],
   "missing": [
     {
-      "ids": [
-        "walks (building)"
-      ],
-      "tracing": true,
-      "from": "b6d55339b0db20dace7b617d9eacd344a03d82e5",
-      "to": "144a2668846bc587ea438c784dd4925aae1a0d82",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "a4fbc0ec98ddb57d7191acc26241963fb58ecb83",
-        "c2eb47c42292feb43c62e863890194bf8a96585a"
-      ],
-      "twice": false
-    },
-    {
-      "ids": [
-        "state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1"
-      ],
-      "tracing": true,
-      "from": "5084838fc23d907b46dc34149568f3607c4250c3",
-      "to": "66f6e8ede183c5a1b89b8758e7eb95daf3d97bac",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server"
-    },
-    {
-      "ids": [
-        "shows Dilo_Character_BP_C",
-        "shows Turtle_Character_BP_C",
-        "state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1",
-        "state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1"
-      ],
-      "tracing": true,
-      "from": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "to": "5648f1f50212b2a4644a0cd6c5094f83700cf53a",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "192416e6e7dff70309117c1a82216ebce687b1e4"
-      ]
-    },
-    {
-      "ids": [
-        "walks (crossbow)",
-        "walks (storage)"
-      ],
-      "tracing": true,
-      "from": "5648f1f50212b2a4644a0cd6c5094f83700cf53a",
-      "to": "61885bad10f679e500a750c1bebf41ddc9e54dfa",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "85af9b6ab815147bfe50c8ea1223574689330d25"
-      ]
-    },
-    {
-      "ids": [
-        "answers ServerActorCloseRemoteInventory (tame)",
-        "answers ServerRequestInventoryUseItem (tame)",
-        "answers ServerSetViewingInventory (tame)",
-        "answers ServerStopAltFire (tame)",
-        "answers ServerTransferToRemoteInventory (tame)",
-        "every request reaches its target (building)",
-        "joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems",
-        "state Chalico_Character_BP_C",
-        "state ShooterGameState.NumTamedDinos",
-        "walks (rejoin-after)"
-      ],
-      "tracing": true,
-      "from": "8bc1f432910b22c861f7dac2f4999286114be61f",
-      "to": "194e9d4e9b4f06ed887b9eb4c7a88f8b4824183e",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server"
-    },
-    {
-      "ids": [
-        "joining PlayerControllerBlueprint_C.ClientAddActorItem",
-        "joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems"
-      ],
-      "tracing": true,
-      "from": "0f8738a91c3bee25c49b812f1e580c3233017bae",
-      "to": "5e9ade34ca534fad98b0e3e8db52e4a76e6b5135",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "e98e07cbeafb4cf22406f2708b8eb4e55a3ba725",
-        "8cfcd542adec50cbdf7ab7ed6a32e25dafd00e17"
-      ]
-    },
-    {
-      "ids": [
-        "answers ServerActorViewRemoteInventory (tame)",
-        "answers ServerGiveDefaultWeapon (tame)",
-        "answers ServerStopFire (tame)",
-        "shows Dodo_Character_BP_C",
-        "walks (tame)"
-      ],
-      "tracing": true,
-      "from": "5e9ade34ca534fad98b0e3e8db52e4a76e6b5135",
-      "to": "9f8d5d690ec6a10eac6901b100d9e5cdb4483467",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "f9c2b07eb47edc8e37996e12c48aa41da45e5296",
-        "40ba50d7ad6b3f5f3ad5d219ac0f3c4076d0ba6b"
-      ]
-    },
-    {
-      "ids": [
-        "answers ServerStopAltFire (crafting)",
-        "every request reaches its target (rejoin-after)",
-        "every request reaches its target (save-after)",
-        "sends nothing unreadable (save)",
-        "shows Lystro_Character_BP_C",
-        "shows PlayerPawn_Male_Merperson_C",
-        "shows Sauropod_Character_BP_C",
-        "shows no other thing stock never shows (crafting)",
-        "shows no other thing stock never shows (rejoin)",
-        "shows no other thing stock never shows (save)",
-        "shows no other thing stock never shows (save-after)",
-        "shows no other thing stock never shows (stay)",
-        "state Argent_Character_BP_C/DinoCharacterStatus_BP_Argent_C1",
-        "state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1",
-        "state Sauropod_Character_BP_C",
-        "state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1"
-      ],
-      "tracing": true,
-      "from": "16df60a289e1958b22be29c40aaa9c976ff350ce",
-      "to": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "601d678657146379cf83fb97c83b4c0b068b3494",
-        "fab01d7cdd27e5a38af190d759f45a43c318da15",
-        "e441a4ceadec1af1b867c33bfb8ae4dd8a4b3c2f",
-        "52ca8f2ee5ff293761407e8146a1b7fee908da6a"
-      ]
-    },
-    {
-      "ids": [
-        "sends nothing unreadable (mods)",
-        "sends nothing unreadable (rejoin-after)",
-        "shows no creature stock never shows (rejoin-after)",
-        "shows no other thing stock never shows (building)",
-        "state Oviraptor_Character_BP_C"
-      ],
-      "tracing": true,
-      "from": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-      "to": "c20dacc79323968dcea3985151e5b4cb0ad97136",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "f39d1442a0002fbc36ea757c670a710f59fa0d61",
-        "7f4d4d8519b43097fe17bff8d6db90e1e5e4f111",
-        "f615e5bb684d0f7428e80c905d6c60a2daf6dcfc",
-        "6ca949d6b7ed49079da905f34415e57ab8d36990",
-        "13b1685817a0a8c9f12ac029df54552edc007eb4",
-        "38bd3836f50cb1d01fc650b56e7dda5f4f7ff3ec",
-        "ae0c1a6c70e02b3908bea0d183264d3243e886d0"
-      ],
-      "twice": false
-    },
-    {
-      "ids": [
-        "state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue",
-        "state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue"
-      ],
-      "tracing": true,
-      "from": "544d89127bf7a2a799819328d747ae2fadeca739",
-      "to": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "a072ee76574824a25acaff6db0d6c1e9386b2e6f",
-        "4447403aa70791ab25243d93121e101f48278264",
-        "6f4eaa64f861f5a00d046e15e0ef05bb57e602cb",
-        "22b57799e4c5cbe994501fd6fc67fc1f83cdbafc",
-        "bc1d8d4072ba6f475aaebc555cd9c8063b96c8fe",
-        "d12e68338aa7d1d5c441e156d1f27c947a0b45f9",
-        "0332426bf64854ffb0841c132894ec961573bb7b",
-        "8d851f58ac705e4b36a45f7fd1ce2e66d5628bf5",
-        "db5d965df76a81d93f242b2cbe46cedda59ab288",
-        "68e6ed35fbf1c8faefd091fef7092b92532a0c94",
-        "6790fd36ffbea7ef50d0f3a1945a120aca5288c9",
-        "98a4947a9f7a485eb02659fdffee34396bb9424c",
-        "dd109ab2c5a5033309388f0412bf55416c6fd717",
-        "3a365d8db7ec35fbeb9b12d9b6a95ead0d08dcc9",
-        "cc6bc0aba6ce247e4a1744ce741ce74c246c5cc3",
-        "1bfb03b8829859000dd45c26d90419510e651fda",
-        "c352c209cf996ff3f71d30a0706f77d2a95c00e5"
-      ]
-    },
-    {
-      "ids": [
-        "state Iguanodon_Character_BP_C"
-      ],
-      "from": "5536dd4e28e7a56d7f41327fe01110d269052fce",
-      "to": "330b16e603923c9a6124a4423377ead604f1f961",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "5adaa80874baac7fcb8532c1b55fdf56a7daaa39"
-      ],
-      "deaf": true
-    },
-    {
-      "ids": [
-        "sends nothing unreadable (building)",
-        "shows BionicRaptor_Character_BP_C",
-        "state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1"
-      ],
-      "tracing": true,
-      "from": "9195c3e23df46a983846428d15f2a19c1ae52543",
-      "to": "1d48a8749ac6c182966fdcfd7170805e6ab7c664",
-      "by": "3299d5cd47e5",
-      "why": {},
-      "job": "server",
-      "blind": [
-        "e3c5c30dd393d1b03da409af990c2f2a88e904dc"
-      ],
-      "deaf": true
-    },
-    {
       "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
       "pr": 542,
       "ids": [
@@ -11857,11 +11635,216 @@
         "LOST truth-pack/score.ts: functions.AActor::BPOverrideUILocation"
       ],
       "job": "client"
+    },
+    {
+      "ids": [
+        "walks (building)"
+      ],
+      "tracing": true,
+      "from": "b6d55339b0db20dace7b617d9eacd344a03d82e5",
+      "to": "144a2668846bc587ea438c784dd4925aae1a0d82",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "a4fbc0ec98ddb57d7191acc26241963fb58ecb83",
+        "c2eb47c42292feb43c62e863890194bf8a96585a"
+      ],
+      "twice": false
+    },
+    {
+      "ids": [
+        "state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1"
+      ],
+      "tracing": true,
+      "from": "5084838fc23d907b46dc34149568f3607c4250c3",
+      "to": "66f6e8ede183c5a1b89b8758e7eb95daf3d97bac",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server"
+    },
+    {
+      "ids": [
+        "shows Dilo_Character_BP_C",
+        "shows Turtle_Character_BP_C",
+        "state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1",
+        "state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1"
+      ],
+      "tracing": true,
+      "from": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "to": "5648f1f50212b2a4644a0cd6c5094f83700cf53a",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "192416e6e7dff70309117c1a82216ebce687b1e4"
+      ]
+    },
+    {
+      "ids": [
+        "walks (crossbow)",
+        "walks (storage)"
+      ],
+      "tracing": true,
+      "from": "5648f1f50212b2a4644a0cd6c5094f83700cf53a",
+      "to": "61885bad10f679e500a750c1bebf41ddc9e54dfa",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "85af9b6ab815147bfe50c8ea1223574689330d25"
+      ]
+    },
+    {
+      "ids": [
+        "answers ServerActorCloseRemoteInventory (tame)",
+        "answers ServerRequestInventoryUseItem (tame)",
+        "answers ServerSetViewingInventory (tame)",
+        "answers ServerStopAltFire (tame)",
+        "answers ServerTransferToRemoteInventory (tame)",
+        "every request reaches its target (building)",
+        "joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems",
+        "state Chalico_Character_BP_C",
+        "state ShooterGameState.NumTamedDinos",
+        "walks (rejoin-after)"
+      ],
+      "tracing": true,
+      "from": "8bc1f432910b22c861f7dac2f4999286114be61f",
+      "to": "194e9d4e9b4f06ed887b9eb4c7a88f8b4824183e",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server"
+    },
+    {
+      "ids": [
+        "joining PlayerControllerBlueprint_C.ClientAddActorItem",
+        "joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems"
+      ],
+      "tracing": true,
+      "from": "0f8738a91c3bee25c49b812f1e580c3233017bae",
+      "to": "5e9ade34ca534fad98b0e3e8db52e4a76e6b5135",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "e98e07cbeafb4cf22406f2708b8eb4e55a3ba725",
+        "8cfcd542adec50cbdf7ab7ed6a32e25dafd00e17"
+      ]
+    },
+    {
+      "ids": [
+        "answers ServerActorViewRemoteInventory (tame)",
+        "answers ServerGiveDefaultWeapon (tame)",
+        "answers ServerStopFire (tame)",
+        "shows Dodo_Character_BP_C",
+        "walks (tame)"
+      ],
+      "tracing": true,
+      "from": "5e9ade34ca534fad98b0e3e8db52e4a76e6b5135",
+      "to": "9f8d5d690ec6a10eac6901b100d9e5cdb4483467",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "f9c2b07eb47edc8e37996e12c48aa41da45e5296",
+        "40ba50d7ad6b3f5f3ad5d219ac0f3c4076d0ba6b"
+      ]
+    },
+    {
+      "ids": [
+        "answers ServerStopAltFire (crafting)",
+        "shows Lystro_Character_BP_C",
+        "shows Sauropod_Character_BP_C",
+        "shows no other thing stock never shows (crafting)",
+        "shows no other thing stock never shows (save-after)",
+        "shows no other thing stock never shows (stay)",
+        "state Argent_Character_BP_C/DinoCharacterStatus_BP_Argent_C1",
+        "state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1",
+        "state Sauropod_Character_BP_C",
+        "state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1"
+      ],
+      "tracing": true,
+      "from": "16df60a289e1958b22be29c40aaa9c976ff350ce",
+      "to": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "601d678657146379cf83fb97c83b4c0b068b3494",
+        "fab01d7cdd27e5a38af190d759f45a43c318da15",
+        "e441a4ceadec1af1b867c33bfb8ae4dd8a4b3c2f",
+        "52ca8f2ee5ff293761407e8146a1b7fee908da6a"
+      ]
+    },
+    {
+      "ids": [
+        "sends nothing unreadable (mods)",
+        "state Oviraptor_Character_BP_C"
+      ],
+      "tracing": true,
+      "from": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
+      "to": "c20dacc79323968dcea3985151e5b4cb0ad97136",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "f39d1442a0002fbc36ea757c670a710f59fa0d61",
+        "7f4d4d8519b43097fe17bff8d6db90e1e5e4f111",
+        "f615e5bb684d0f7428e80c905d6c60a2daf6dcfc",
+        "6ca949d6b7ed49079da905f34415e57ab8d36990",
+        "13b1685817a0a8c9f12ac029df54552edc007eb4",
+        "38bd3836f50cb1d01fc650b56e7dda5f4f7ff3ec",
+        "ae0c1a6c70e02b3908bea0d183264d3243e886d0"
+      ],
+      "twice": false
+    },
+    {
+      "ids": [
+        "state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue",
+        "state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue"
+      ],
+      "tracing": true,
+      "from": "544d89127bf7a2a799819328d747ae2fadeca739",
+      "to": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server",
+      "blind": [
+        "a072ee76574824a25acaff6db0d6c1e9386b2e6f",
+        "4447403aa70791ab25243d93121e101f48278264",
+        "6f4eaa64f861f5a00d046e15e0ef05bb57e602cb",
+        "22b57799e4c5cbe994501fd6fc67fc1f83cdbafc",
+        "bc1d8d4072ba6f475aaebc555cd9c8063b96c8fe",
+        "d12e68338aa7d1d5c441e156d1f27c947a0b45f9",
+        "0332426bf64854ffb0841c132894ec961573bb7b",
+        "8d851f58ac705e4b36a45f7fd1ce2e66d5628bf5",
+        "db5d965df76a81d93f242b2cbe46cedda59ab288",
+        "68e6ed35fbf1c8faefd091fef7092b92532a0c94",
+        "6790fd36ffbea7ef50d0f3a1945a120aca5288c9",
+        "98a4947a9f7a485eb02659fdffee34396bb9424c",
+        "dd109ab2c5a5033309388f0412bf55416c6fd717",
+        "3a365d8db7ec35fbeb9b12d9b6a95ead0d08dcc9",
+        "cc6bc0aba6ce247e4a1744ce741ce74c246c5cc3",
+        "1bfb03b8829859000dd45c26d90419510e651fda",
+        "c352c209cf996ff3f71d30a0706f77d2a95c00e5"
+      ]
+    },
+    {
+      "ids": [
+        "shows no other thing stock never shows (mods)",
+        "shows no other thing stock never shows (walk)"
+      ],
+      "tracing": true,
+      "from": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73",
+      "to": "65817bb4f9cfa34e1c55f24069b7968bf6f971bf",
+      "by": "3299d5cd47e5",
+      "why": {},
+      "job": "server"
     }
   ],
   "judged": {
     "client": "357d106e88e6631026dcea4e25f315d7e1b55ba3",
-    "server": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73",
+    "server": "65817bb4f9cfa34e1c55f24069b7968bf6f971bf",
     "rust": "50ab0ad181829bdc10be8c57119ad110043956c8",
     "game-files": "65817bb4f9cfa34e1c55f24069b7968bf6f971bf"
   },
@@ -11869,8 +11852,8 @@
     "client": 1798575663617,
     "game-files": 1798582124651,
     "rust": 1798574291854,
-    "server": 1798580974538
+    "server": 1798582423855
   },
-  "commit": "3ae911f2c5219d8335cc8550ae0d1b70d9437f73",
-  "at": "2026-12-29T22:10:04.206Z"
+  "commit": "65817bb4f9cfa34e1c55f24069b7968bf6f971bf",
+  "at": "2026-12-29T22:13:42.824Z"
 }
