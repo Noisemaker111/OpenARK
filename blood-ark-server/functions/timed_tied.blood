@@ -34,6 +34,22 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CharacterMovement.Object.Velocity.Z"], f.heard.f32(this_character_movement_object.velocity_z))
             f.give("-")
         }
+        "APrimalDinoCharacter::InternalRemoveDinoFromTamingArray" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos") {
+                row1.push(f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"]))
+            }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { actively_taming_dinos: row1, actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]), actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32() }
+            APrimalDinoCharacter.internal_remove_dino_from_taming_array(this, this_outer, this_outer_owning_world, mut this_outer_owning_world_authority_game_mode, mut f.heard)
+            for i in 0..this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"], f.heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos[i]))
+            }
+            f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"], "${this_outer_owning_world_authority_game_mode.actively_taming_dinos_count}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::ResetTakingOff" => {
             let this = APrimalDinoCharacter { b_taking_off: f.bool(["this.bTakingOff"]) }
             APrimalDinoCharacter.reset_taking_off(mut this)

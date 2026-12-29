@@ -8,7 +8,7 @@ from native_blood import ROOT, Unread, image
 from setting_properties import checked_field, registered
 from server_queries import member_path
 from setting_readers import touched
-from setting_sites import direct
+from setting_sites import discover
 
 
 def inputs(fn, settings):
@@ -114,7 +114,7 @@ def extend(made, groups):
     methods, dependent = {}, {}
     stops = Counter()
     reader = made.reader
-    names = [name for name, _ in direct(reader.p, settings, io.StringIO())
+    names = [name for name, _ in discover(reader.p, settings, io.StringIO())
              if name not in existing and "#" not in name]
     # The same cache used by the client is keyed by executable and reader.
     # A successful translation is always regenerated in this package.
