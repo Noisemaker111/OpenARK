@@ -137,6 +137,7 @@ fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: Drop
             if delegates.value_changes.lookup(node.name) is .Some(method) { tree.value_changes.insert(node.id, method.clone()) }
             if delegates.selections.lookup(node.name) is .Some(method) { tree.selections.insert(node.id, method.clone()) }
             if delegates.check_changes.lookup(node.name) is .Some(method) { tree.check_changes.insert(node.id, method.clone()) }
+            if scripts.host.is_a(id, "PrimalItem") { let _ = item_widget_overlay(mut scripts.host, id) }
             tree.slots.push(ScreenSlot { id, node: node.id, owner: member.id })
         }
     }
@@ -182,14 +183,29 @@ fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHo
     let was = std.mem.replace(mut tree.pressed, .None)
     let hit = umg_hit_test(hits, input.mouse_x.to_f32(), input.mouse_y.to_f32()) ?? return
     if !hit.scope_path.starts_with("hub_c/") { return }
-    let method = tree.clicks.lookup(hit.node_id) ?? return
+    let has_control = tree.clicks.contains(hit.node_id) || tree.value_changes.contains(hit.node_id)
+        || tree.selections.contains(hit.node_id) || tree.check_changes.contains(hit.node_id)
+    if !has_control { return }
     if down { tree.pressed = .Some(hit.node_id); return }
     if was != .Some(hit.node_id) { return }
-    for slot in tree.slots {
-        if slot.node == hit.node_id && host.held(slot.id, "bIsEnabled").as_bool() {
-            let _ = host.raise(slot.owner, method, [])
-            break
+    if tree.clicks.lookup(hit.node_id) is .Some(method) {
+        for slot in tree.slots {
+            if slot.node == hit.node_id && host.held(slot.id, "bIsEnabled").as_bool() {
+                let _ = host.raise(slot.owner, method, [])
+                break
+            }
         }
+    }
+    if tree.value_changes.contains(hit.node_id) {
+        let cur = 0.0f32
+        for slot in tree.slots { if slot.node == hit.node_id { cur = host.held_num(slot.id, "Value"); break } }
+        tree.slider_changed(mut host, hit.node_id, cur)
+    }
+    if tree.selections.contains(hit.node_id) { tree.selection_changed(mut host, hit.node_id, "", 0u8) }
+    if tree.check_changes.contains(hit.node_id) {
+        let checked = false
+        for slot in tree.slots { if slot.node == hit.node_id { checked = host.held(slot.id, "CheckedState").as_i32() == 0i32; break } }
+        tree.check_changed(mut host, hit.node_id, checked)
     }
 }
 

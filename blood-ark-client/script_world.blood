@@ -67,8 +67,9 @@ fn actors_overlap(host: blood_ark_bpvm.ArkNativeHost, a: blood_ark_bpvm.ObjectId
 }
 
 /// Update active component overlap pairs for an actor that spawned or moved, firing bound overlap delegates.
-/// @derived ShooterGame.pdb UPrimitiveComponent::UpdateOverlaps, BeginComponentOverlap, EndComponentOverlap
+/// @derived ShooterGame.pdb UPrimitiveComponent::UpdateOverlaps, BeginComponentOverlap, EndComponentOverlap, AActor::ReceiveActorBeginOverlap, ReceiveActorEndOverlap
 /// @runs AActor::BndEvt__*_ComponentBeginOverlapSignature__DelegateSignature AActor::BndEvt__*_ComponentEndOverlapSignature__DelegateSignature
+/// @runs AActor::ReceiveActorBeginOverlap AActor::ReceiveActorEndOverlap
 fn ClientScripts.update_overlaps(mut s: ClientScripts, actor_id: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(actor_id) { return }
     let guids = s.actors.keys_view()
@@ -94,6 +95,7 @@ fn ClientScripts.sync_overlap_pair(mut s: ClientScripts, owner: blood_ark_bpvm.O
     if touching == was { return }
     if touching {
         let _ = s.overlaps.insert(pair)
+        let _ = s.host.raise(owner, "ReceiveActorBeginOverlap", [.Object(.Some(other))])
         for b in bindings {
             if b.begin_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
             let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
@@ -101,6 +103,7 @@ fn ClientScripts.sync_overlap_pair(mut s: ClientScripts, owner: blood_ark_bpvm.O
         }
     } else {
         let _ = s.overlaps.remove(pair)
+        let _ = s.host.raise(owner, "ReceiveActorEndOverlap", [.Object(.Some(other))])
         for b in bindings {
             if b.end_fn.is_empty() || !s.host.is_valid_object(owner) { continue }
             let _ = s.host.raise(owner, b.end_fn, [.Object(.Some(other)), .Object(.None), .Int(0i32)])
@@ -158,9 +161,9 @@ fn ClientScripts.sync_passengers(mut s: ClientScripts, who: blood_ark_bpvm.Objec
     s.host.keep(who, "PrevPassengerPerSeat", .Array(move curr))
 }
 
-/// Replicated CarriedCharacter changes update carrying links and notify on clear.
+/// Replicated CarriedCharacter changes update carrying links and notify on set or clear.
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_CarriedCharacter, ClearCarriedCharacter, CarryCharacter
-/// @runs APrimalDinoCharacter::BPDidClearCarriedCharacter
+/// @runs APrimalDinoCharacter::BPDidClearCarriedCharacter APrimalDinoCharacter::BPDidSetCarriedCharacter
 fn ClientScripts.sync_carried(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, old_carried: Option<blood_ark_bpvm.ObjectId>) {
     if !s.host.is_valid_object(who) || !s.host.is_a(who, "PrimalDinoCharacter") { return }
     let now = s.host.held(who, "CarriedCharacter").as_object()
@@ -175,6 +178,7 @@ fn ClientScripts.sync_carried(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId
         s.host.keep(carried, "CarryingDino", .Object(.Some(who)))
         s.host.keep(carried, "bIsCarried", .Bool(true))
         s.host.keep(who, "bIsCarryingCharacter", .Bool(true))
+        let _ = s.host.raise(who, "BPDidSetCarriedCharacter", [.Object(.Some(carried))])
     }
 }
 
@@ -272,9 +276,9 @@ fn ClientScripts.buff_postprocess(mut s: ClientScripts, who: blood_ark_bpvm.Obje
     out
 }
 
-/// Draw floating HUD overlays for active buffs on a character.
-/// @derived ShooterGame.pdb APrimalBuff::DrawBuffFloatingHUD
-/// @runs APrimalBuff::DrawBuffFloatingHUD
+/// Draw floating HUD overlays and descriptions for active buffs on a character.
+/// @derived ShooterGame.pdb APrimalBuff::DrawBuffFloatingHUD, APrimalBuff::GetBuffDescription
+/// @runs APrimalBuff::DrawBuffFloatingHUD APrimalBuff::GetBuffDescription
 fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, hud: Option<blood_ark_bpvm.ObjectId>,
                                    center_x: f32, center_y: f32, scale: f32) {
     if !s.host.is_valid_object(who) { return }
@@ -282,7 +286,29 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
     for i in 0u64..buffs.len() {
         let buff = buffs[i]
         if !s.host.is_valid_object(buff) { continue }
+        let _ = s.host.raise(buff, "GetBuffDescription", [])
         let _ = s.host.raise(buff, "DrawBuffFloatingHUD", [.Int(i.to_i32()), .Object(hud), .Float(center_x), .Float(center_y), .Float(scale)])
+    }
+}
+
+/// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor
+fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(pawn) { return }
+    let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
+    let _ = s.buff_postprocess(pawn)
+    let _ = s.gravity_z_scale(pawn, 1.0f32)
+    s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)
+    if s.host.is_a(pawn, "PrimalDinoCharacter") {
+        let _ = s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", [])
+        let _ = s.host.raise(pawn, "BP_GetCustomModifier_RotationRate", [])
+        let wants_run = s.host.held(pawn, "bWantsToRun").as_bool()
+        let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
+        let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
+        if s.host.held(pawn, "bHasRider").as_bool() {
+            let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
+        }
     }
 }
 

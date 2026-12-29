@@ -253,10 +253,15 @@ Mounted UMG screens bind `OnClicked`, `OnValueChanged`, `OnSelectionChanged`, an
 `OnCheckStateChanged` from `ComponentDelegateBinding`, tick via `UUserWidget::Tick`, notify
 `UPrimalUI::RemovedFromViewport` on close, and inventory tiles query
 `UPrimalItem::BPGetCustomInventoryWidgetText` and `BPGetCustomInventoryWidgetTextColor`.
-Structure snap checks validate `IsValidSnapPointFrom` and `IsValidSnapPointTo`, movement axes
-consult `APrimalBuff::BPCheckPreventInput`, `APrimalDinoCharacter::BP_InterceptMoveForward`, and
-`BP_InterceptMoveRight`, and active buffs evaluate `AllowPostProcessEffect`,
-`GetBuffPostprocessIntensity`, `DrawBuffFloatingHUD`, and `BPGetGravityZScale`.
+Structure snap checks validate `IsValidSnapPointFrom` and `IsValidSnapPointTo`, failed builds
+query `BPOverrideCantBuildReasonString`, movement axes consult `APrimalBuff::BPCheckPreventInput`,
+`APrimalDinoCharacter::BP_InterceptMoveForward`, and `BP_InterceptMoveRight`, jumps notify
+`ACharacter::OnJumped`, ridden Use presses consult `BPHandleUseButtonPress`, renamed containers
+notify `OnContainerRenamed`, carried grabs notify `BPDidSetCarriedCharacter`, actor overlaps
+notify `ReceiveActorBeginOverlap` and `ReceiveActorEndOverlap`, and per-frame pawn sync evaluates
+`AllowPostProcessEffect`, `GetBuffPostprocessIntensity`, `DrawBuffFloatingHUD`, `GetBuffDescription`,
+`BPGetGravityZScale`, `BP_GetCustomModifier_MaxSpeed`, `BP_GetCustomModifier_RotationRate`,
+`BlueprintOverrideWantsToRun`, `BPDrawToRiderHUD`, `BPGetHealthBarColor`, and `BPOnSetMountedDino`.
 
 ## Client animation events
 

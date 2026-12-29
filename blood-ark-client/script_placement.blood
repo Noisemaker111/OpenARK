@@ -22,8 +22,8 @@ fn ClientScripts.placement_binding(mut s: ClientScripts, files: DropContent, ite
     .Some("$package\tStructureToBuild\t$key\t$item")
 }
 
-/// @derived ShooterGame.pdb APrimalStructure::TickPlacingStructure, APrimalStructure::IsAllowedToBuild
-/// @runs APrimalStructure::IsAllowedToBuild
+/// @derived ShooterGame.pdb APrimalStructure::TickPlacingStructure, APrimalStructure::IsAllowedToBuild, BPOverrideCantBuildReasonString
+/// @runs APrimalStructure::IsAllowedToBuild APrimalStructure::BPOverrideCantBuildReasonString
 fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, pc: u32, pose: BuildPose, reason: i32,
                            confirm: bool) -> Option<i32> needs { std.sys.Fs } {
     let package = held_structure(files, item) ?? return .None
@@ -37,8 +37,20 @@ fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, 
     let id = s.host.spawn_actor_with_transform(class, transform, .None)
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { return .None }
+    let effective = reason
+    if pose.snapped {
+        for g in s.actors.keys_view() {
+            if s.actors.lookup(g) is .Some(parent) && parent != id && s.host.is_a(parent, "PrimalStructure") {
+                if !s.snap_valid(id, parent, 0i32) { effective = 0i32 }
+                break
+            }
+        }
+    }
     let data = blood_ark_bpvm.PlacingData { at, turned, snapped: pose.snapped }
-    let result = s.host.placement_reply(id, data, reason, .Some(controller), confirm, false)
+    let result = s.host.placement_reply(id, data, effective, .Some(controller), confirm, false)
+    if result is .Some(code) && code <= 0i32 && s.host.is_valid_object(id) {
+        let _ = s.host.raise(id, "BPOverrideCantBuildReasonString", [.Int(code)])
+    }
     if s.host.is_valid_object(id) { s.host.leave_world(id) }
     result
 }

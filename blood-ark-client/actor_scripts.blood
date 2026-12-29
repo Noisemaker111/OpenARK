@@ -179,7 +179,8 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
         let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
         let refresh = part.told && (n.name == "CurrentVariant" || n.name == "StructureColors") && s.host.is_a(id, "PrimalStructure")
-        let previous = if array || refresh || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
+        let renamed = n.name == "BoxName" && s.host.is_a(id, "PrimalStructureItemContainer")
+        let previous = if array || refresh || renamed || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
         if previous is .None && !array && !part.notify.is_empty() {
             previous = s.value(part.ty, part.ty.nothing()) ?? .None
         }
@@ -189,7 +190,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             items[n.which.to_u64()] = move value
             value = .Array(move items)
         }
-        if refresh && previous != value && queued.insert(n.name.clone()) { life.push(n.name.clone()) }
+        if (refresh || renamed) && previous != value && queued.insert(n.name.clone()) { life.push(n.name.clone()) }
         if !part.notify.is_empty() && previous != value && queued.insert(part.notify.clone()) {
             notices.push((part.notify.clone(), move previous))
         }
@@ -205,6 +206,7 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     for name in life {
         if !s.host.is_valid_object(id) { return }
         if name == "StructureColors" || name == "CurrentVariant" { s.refresh_structure(id, name) }
+        else if name == "BoxName" { let _ = s.host.raise(id, "OnContainerRenamed", []) }
         else if name == "bIsSleeping" { s.host.client_sleep_changed(id) }
         else if s.host.held(id, name).as_bool() { s.host.client_set_death(id, true) }
     }
@@ -216,8 +218,9 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
 }
 
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnSetMountedDino
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
+/// @runs APrimalStructureItemContainer::OnContainerRenamed
 fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, field: str, old: Option<blood_ark_bpvm.ObjectId>) {
     let now = s.host.held(who, field).as_object()
     if now == old { return }
@@ -232,6 +235,7 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
     if now is .Some(rider) && s.host.is_valid_object(rider) {
         s.host.keep(who, "PreviousRider", .Object(now))
         s.host.creature_ridden(who, rider, true)
+        if s.host.is_valid_object(who) { let _ = s.host.raise(who, "BPOnSetMountedDino", []) }
     }
 }
 
@@ -337,6 +341,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
+        if s.level_actor is .None && mounted_blueprint(sess.welcome_level) { s.open_level(files, sess.welcome_level) }
         let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
         let body = sess.controlled_guid()
         s.control(pc, body)
@@ -365,6 +370,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
         s.read_animations(files)
     }
     s.frame(dt)
+    if s.live_pawn(sess.controlled_guid()) is .Some(pawn) { s.sync_pawn_frame(pawn) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
     for call in std.mem.take(mut s.host.remote_calls) {
         let class = s.host.memory.get_class_name(call.object) ?? "?"

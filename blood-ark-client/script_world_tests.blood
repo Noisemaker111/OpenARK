@@ -13,7 +13,7 @@ test "replicated passenger seats, carried character, flight and baby age dispatc
         let s = ClientScripts.new("")
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestDino", .Some("PrimalDinoCharacter")))
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestRider", .Some("PrimalCharacter")))
-        for ev in ["BPNotifyAddPassenger", "BPNotifyClearPassenger", "BPDidClearCarriedCharacter", "BPOnSetFlight", "BPBecomeAdult", "BPBecomeBaby"] {
+        for ev in ["BPNotifyAddPassenger", "BPNotifyClearPassenger", "BPDidSetCarriedCharacter", "BPDidClearCarriedCharacter", "BPOnSetFlight", "BPBecomeAdult", "BPBecomeBaby"] {
             make_bp_event(mut s, "TestDino", ev)
         }
         let dino = s.host.memory.spawn_object("Dino0", "TestDino")
@@ -39,6 +39,7 @@ test "replicated passenger seats, carried character, flight and baby age dispatc
         // 2. CarriedCharacter set then clear
         s.host.keep(dino, "CarriedCharacter", .Object(.Some(rider)))
         s.sync_carried(dino, .None)
+        assert(s.host.has_run("TestDino", "BPDidSetCarriedCharacter"))
         assert(s.host.held(dino, "bIsCarryingCharacter") == .Bool(true))
         assert(s.host.held(rider, "bIsCarried") == .Bool(true))
         assert(!s.host.has_run("TestDino", "BPDidClearCarriedCharacter"))
@@ -191,8 +192,8 @@ test "placement snap checks, movement axis interception, buff postprocess, float
 
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount", .Some("PrimalDinoCharacter")))
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestBuff", .Some("PrimalBuff")))
-        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale"] { make_bp_event(mut s, "TestMount", ev) }
-        for ev in ["BPCheckPreventInput", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "BPGetGravityZScale"] {
+        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale", "BP_GetCustomModifier_MaxSpeed", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPDrawToRiderHUD", "BPGetHealthBarColor"] { make_bp_event(mut s, "TestMount", ev) }
+        for ev in ["BPCheckPreventInput", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "GetBuffDescription", "BPGetGravityZScale"] {
             make_bp_event(mut s, "TestBuff", ev)
         }
         let mount = s.host.memory.spawn_object("Mount0", "TestMount")
@@ -213,12 +214,16 @@ test "placement snap checks, movement axis interception, buff postprocess, float
         assert(s.host.has_run("TestBuff", "AllowPostProcessEffect"))
         assert(s.host.has_run("TestBuff", "GetBuffPostprocessIntensity"))
 
-        s.buff_floating_hud(mount, .None, 640.0f32, 360.0f32, 1.0f32)
+        s.host.keep(mount, "bHasRider", .Bool(true))
+        s.sync_pawn_frame(mount)
+        assert(s.host.has_run("TestBuff", "GetBuffDescription"))
         assert(s.host.has_run("TestBuff", "DrawBuffFloatingHUD"))
-
-        let g = s.gravity_z_scale(mount, 1.0f32)
-        assert(g == 1.0f32)
         assert(s.host.has_run("TestBuff", "BPGetGravityZScale"))
         assert(s.host.has_run("TestMount", "BPGetGravityZScale"))
+        assert(s.host.has_run("TestMount", "BP_GetCustomModifier_MaxSpeed"))
+        assert(s.host.has_run("TestMount", "BP_GetCustomModifier_RotationRate"))
+        assert(s.host.has_run("TestMount", "BlueprintOverrideWantsToRun"))
+        assert(s.host.has_run("TestMount", "BPDrawToRiderHUD"))
+        assert(s.host.has_run("TestMount", "BPGetHealthBarColor"))
     }
 }
