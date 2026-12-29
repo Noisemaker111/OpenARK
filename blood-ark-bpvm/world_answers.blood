@@ -23,7 +23,9 @@ fn has_world_answer(lower: str) -> bool {
         | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex"
         | "applyprimalitemsettingstostructure" | "setworldsplinepointsandtype" | "getfallbackseed" | "missionai_setreverspathfordino"
         | "lockemote" | "bpdestroylikedamage" | "adjustattenuation" | "getplayerviewpointnomodifiers" | "isinsideorintersectsbox"
-        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino" => true
+        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino"
+        | "adddamagestatusvaluemodifier" | "transferallitemsofclasstoinventory" | "prepareasplacementpreview"
+        | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether" => true
         _ => false
     }
 }
@@ -774,6 +776,121 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.keep(spawned, "TamingTeamID", .Int(actor_targeting_team(host, pc)))
             }
             .Some(.Object(.Some(spawned)))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff::AddDamageStatusValueModifier (0x42da70)
+        "adddamagestatusvaluemodifier" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    if first.as_object() is .Some(ch) {
+                        if host.held(ch, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+                            let stat = arg_at(args, 1).as_u8()
+                            let by_secs = arg_at(args, 2).as_bool()
+                            let use_pct = arg_at(args, 11).as_bool()
+                            let amt = if use_pct {
+                                let max_v = match host.held(sc, "MaxStatusValues") {
+                                    .Array(rows) => if stat.to_u64() < rows.len() { rows[stat.to_u64()].as_f32() } else { 0.0f32 }
+                                    _ => 0.0f32
+                                }
+                                arg_at(args, 13).as_f32() * max_v
+                            } else {
+                                arg_at(args, 8).as_f32()
+                            }
+                            let spd_raw = arg_at(args, 9).as_f32()
+                            let spd = if by_secs && spd_raw != 0.0f32 { std.f32.abs(amt) / spd_raw } else { spd_raw }
+                            let _ = host.try_native(sc, "AddStatusValueModifier", [.Byte(stat), .Float(amt), .Float(spd), arg_at(args, 3), arg_at(args, 4), arg_at(args, 5), arg_at(args, 6), arg_at(args, 7), arg_at(args, 10)])
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::TransferAllItemsOfClassToInventory (0x7979a0)
+        "transferallitemsofclasstoinventory" => {
+            if target is .Some(src_id) && first.as_object() is .Some(dst_id) {
+                let cls = class_arg_name(arg_at(args, 1))
+                if !cls.is_empty() && src_id.id != dst_id.id {
+                    let src = host.take_or_init_inventory(src_id)
+                    let dst = host.take_or_init_inventory(dst_id)
+                    let kept: Vec<PrimalItemEntry> = []
+                    for i in 0..src.items.len() {
+                        if eq_ignore_ascii_case(src.items[i].class_name, cls) || host.class_is_child_of(src.items[i].class_name, cls) {
+                            let _ = dst.add_item(src.items[i].clone())
+                        } else {
+                            kept.push(src.items[i].clone())
+                        }
+                    }
+                    src.items = move kept
+                    host.inventories.insert(src_id.id, move src)
+                    host.inventories.insert(dst_id.id, move dst)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::PrepareAsPlacementPreview (0x8efb60)
+        "prepareasplacementpreview" => {
+            if target is .Some(id) {
+                host.keep(id, "bIsPlacementPreview", .Bool(true))
+                host.keep(id, "bActorEnableCollision", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropNewItemWithInfo (0x7580c0)
+        "staticdropnewitemwithinfo" => {
+            let .Some(for_actor) = first.as_object() else { return .Some(.Some(.Object(.None))) }
+            let info = arg_at(args, 1)
+            let arch = class_arg_name(info.get_struct_field("ItemArchetype"))
+            if arch.is_empty() || !host.class_is_child_of(arch, "PrimalItem") { return .Some(.Some(.Object(.None))) }
+            let tpl = class_arg_name(arg_at(args, 2))
+            let drop_cls = if !tpl.is_empty() && host.class_is_child_of(tpl, "DroppedItem") { tpl } else { "DroppedItem" }
+            let override_xf = arg_at(args, 4).as_bool()
+            let loc = if override_xf { arg_at(args, 5).as_vector() } else { host.get_actor_location(for_actor) }
+            let rot = if override_xf { arg_at(args, 6).as_rotator() } else { host.get_actor_rotation(for_actor) }
+            let dropped = host.spawn_actor_at(drop_cls, loc, .None)
+            host.set_actor_rotation(dropped, rot)
+            .Some(.Object(.Some(dropped)))
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0xf1dd70)
+        "onimpact" => {
+            if target is .Some(id) {
+                let hr = first
+                let loc = hr.get_struct_field("Location").as_vector()
+                let imp = hr.get_struct_field("ImpactPoint").as_vector()
+                let nrm = hr.get_struct_field("Normal").as_vector()
+                let inrm = hr.get_struct_field("ImpactNormal").as_vector()
+                let hit_actor = hr.get_struct_field("Actor").as_object()
+                host.shot_explodes(id, PhysicsHitResult { blocking_hit: hr.get_struct_field("bBlockingHit").as_bool(), start_penetrating: hr.get_struct_field("bStartPenetrating").as_bool(), time: hr.get_struct_field("Time").as_f32(), distance: hr.get_struct_field("Distance").as_f32(), location: loc, impact_point: imp, normal: nrm, impact_normal: inrm, user_id: 0u32, face_index: hr.get_struct_field("FaceIndex").as_i32() }, hit_actor)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::BreakGrappleTether (0x4711a0)
+        // @runs APrimalBuff_Grappled::OnGrappleTethersChanged
+        "breakgrappletether" => {
+            let broke = false
+            if target is .Some(id) {
+                if host.held(id, "CurrentGrappleTethers") is .Array(tethers) {
+                    let at_idx = first.as_i32()
+                    let with_tag = arg_at(args, 1).as_str_value()
+                    let with_master = arg_at(args, 2).as_object()
+                    let break_all = arg_at(args, 3).as_bool()
+                    let kept = Vec.new<Value>()
+                    for i in 0..tethers.len() {
+                        let matches = (at_idx >= 0i32 && i == at_idx.to_u64())
+                            || (!with_tag.is_empty() && eq_ignore_ascii_case(tethers[i].get_struct_field("TetherTag").as_str_value(), with_tag))
+                            || (with_master.is_some() && tethers[i].get_struct_field("MasterGrappleBuff").as_object() == with_master)
+                        if matches && (!broke || break_all) {
+                            broke = true
+                        } else {
+                            kept.push(tethers[i].clone())
+                        }
+                    }
+                    if broke {
+                        host.keep(id, "CurrentGrappleTethers", .Array(move kept))
+                        let _ = host.raise(id, "OnGrappleTethersChanged", [])
+                    }
+                }
+            }
+            .Some(.Bool(broke))
         }
         _ => return .None
     }
