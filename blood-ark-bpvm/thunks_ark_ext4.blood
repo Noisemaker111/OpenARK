@@ -349,7 +349,23 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Bool(has))
         }
-        "getitemstatstring" => .Some(.Str("100.0%"))
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemStatString (0x7ff770)
+        "getitemstatstring" => {
+            let stat_u8 = arg_at(args, 0).as_u8()
+            if stat_u8 >= 8u8 { return .Some(.Some(.Str(""))) }
+            let .Some(id) = target else { return .Some(.Some(.Str(""))) }
+            let at = stat_u8.to_i32()
+            let info = host.held_at(id, "ItemStatInfos", at)
+            if info is .Struct { .. } && !info.get_struct_field("bUsed").as_bool() {
+                return .Some(.Some(.Str("")))
+            }
+            let as_pct = info.get_struct_field("bDisplayAsPercent").as_bool()
+            let rolled = host.held_at(id, "ItemStatValues", at).as_i32() & 0xffffi32
+            let mod_val = stat_of_item_at(info, at, rolled)
+            let scaled = (if as_pct { 100.0f32 } else { 1.0f32 }) * mod_val
+            let s = fmt_f32_1(scaled)
+            .Some(.Str(if as_pct { "${s}%" } else { s }))
+        }
 
         // --- AShooterGameMode / AShooterGameState / AShooterPlayerController / APrimalCharacter ---
         // @derived ShooterGameServer.pdb AShooterGameMode::PrintToServerGameLog (0xd2dd00)
@@ -1912,4 +1928,13 @@ fn fmt_f32_6(x: f32) -> str {
     let fs = "${frac}"
     let pad = if fs.len() == 1u64 { "00000" } else if fs.len() == 2u64 { "0000" } else if fs.len() == 3u64 { "000" } else if fs.len() == 4u64 { "00" } else if fs.len() == 5u64 { "0" } else { "" }
     if neg { "-${whole}.${pad}${fs}" } else { "${whole}.${pad}${fs}" }
+}
+
+fn fmt_f32_1(x: f32) -> str {
+    let neg = x < 0.0f32
+    let ax = if neg { -x } else { x }
+    let scaled = (ax.to_f64() * 10.0f64 + 0.5f64).to_i64()
+    let whole = scaled / 10i64
+    let frac = scaled % 10i64
+    if neg { "-${whole}.${frac}" } else { "${whole}.${frac}" }
 }
