@@ -962,9 +962,18 @@ pub fn call_actor_thunk(
             if target is .Some(id) { host.set_material(id, arg_at(args, 0).as_i32(), arg_at(args, 1).as_object()) }
             .None
         }
+        // @derived ShooterGameServer.pdb UAudioComponent::SetVolumeMultiplier, SetPitchMultiplier
+        "setvolumemultiplier" => {
+            if target is .Some(id) { host.keep(id, "VolumeMultiplier", .Float(arg_at(args, 0).as_f32())) }
+            .None
+        }
+        "setpitchmultiplier" => {
+            if target is .Some(id) { host.keep(id, "PitchMultiplier", .Float(arg_at(args, 0).as_f32())) }
+            .None
+        }
         "setskeletalmesh" | "setmasterposecomponent"
         | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
-        | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
+        | "play" | "stop" | "fadein" | "fadeout"
         | "setsound" | "setlightcolor" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
         | "bpdrawtextcentered" | "setdrawcolor" => .None

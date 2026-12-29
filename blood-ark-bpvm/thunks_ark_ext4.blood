@@ -1620,12 +1620,21 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(mid))) }
             .Some(.Object(.Some(mid)))
         }
-        // @derived ShooterGameServer.pdb AShooterWeapon_Projectile::DeferredSpawnAndFireProjectile_Start
+        // @derived ShooterGameServer.pdb UVictoryCore::DeferredSpawnAndFireProjectile_Start (0x12e6280): (Origin, ShootDir, ProjectileClass, Owner, OutTransform, bNoCollisionFail)
         "deferredspawnandfireprojectile_start" => {
-            let cls = class_arg_name(arg_at(args, 0))
+            let (cls, loc, owner_opt, tf_idx) = if arg_at(args, 0) is .Class(_) {
+                (class_arg_name(arg_at(args, 0)), arg_at(args, 1).as_vector(), target, 99u64)
+            } else {
+                let ow: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(o) => .Some(o), .None => target }
+                (class_arg_name(arg_at(args, 2)), arg_at(args, 0).as_vector(), ow, 4u64)
+            }
             if cls.is_empty() { return .Some(.Some(.Object(.None))) }
-            let loc = arg_at(args, 1).as_vector()
-            let proj = host.spawn_actor_at(cls, loc, target)
+            let proj = host.spawn_actor_at(cls, loc, owner_opt)
+            if tf_idx < args.len() {
+                let dir = arg_at(args, 1).as_vector()
+                let r = (host.try_native(proj, "Conv_VectorToRotator", [.Vector(dir)]) ?? .Rotator(Rotator.zero())).as_rotator()
+                args[tf_idx] = .Transform(Transform { rotation: rotator_to_quat(r), translation: loc, scale3d: Vec3.one() })
+            }
             if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(proj))) }
             .Some(.Object(.Some(proj)))
         }

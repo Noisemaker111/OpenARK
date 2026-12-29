@@ -1,0 +1,37 @@
+namespace blood_ark_bpvm
+
+// Wave 99 parity tests: UVictoryCore::DeferredSpawnAndFireProjectile_Start (0x12e6280) arg order,
+// AShooterPlayerController::GetPlayerViewPointNoModifiers (0xe779b0) ControlRotation fallback,
+// and UAudioComponent::SetVolumeMultiplier/SetPitchMultiplier property persistence.
+
+test "wave99 deferred_projectile_viewpoint_and_audio_volume" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // DeferredSpawnAndFireProjectile_Start(Origin, ShootDir, ProjectileClass, Owner, OutTransform, bNoCollisionFail)
+    let owner = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let sp_args: Vec<Value> = [
+        .Vector(Vec3.new(100.0f32, 200.0f32, 300.0f32)),
+        .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)),
+        .Class(.Some("Proj_Mjolnir_C")),
+        .Object(.Some(owner)),
+        .Transform(Transform.identity()),
+        .Bool(true),
+    ]
+    let res = host.call_native(.None, .Some("VictoryCore"), "DeferredSpawnAndFireProjectile_Start", mut sp_args) catch { _ => .None }
+    let .Some(.Object(.Some(pid))) = res else { assert false; return }
+    assert host.memory.get_class_name(pid) == .Some("Proj_Mjolnir_C")
+
+    // GetPlayerViewPointNoModifiers returns ControlRotation (zero) on unpossessed PC in lists_nobody
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    host.set_actor_rotation(pc, Rotator.new(0.0f32, 90.0f32, 0.0f32))
+    let vp_args: Vec<Value> = [.Vector(Vec3.zero()), .Rotator(Rotator.zero()), .Bool(true), .Bool(false)]
+    let _ = host.call_native(.Some(pc), .Some("ShooterPlayerController"), "GetPlayerViewPointNoModifiers", mut vp_args) catch { _ => .None }
+    assert vp_args[1] == .Rotator(Rotator.zero())
+
+    // SetVolumeMultiplier persists VolumeMultiplier on AudioComponent
+    let audio = host.spawn_actor_at("AudioComponent", Vec3.zero(), .None)
+    let vm_args: Vec<Value> = [.Float(0.25f32)]
+    let _ = host.call_native(.Some(audio), .Some("AudioComponent"), "SetVolumeMultiplier", mut vm_args) catch { _ => .None }
+    assert host.held(audio, "VolumeMultiplier") == .Float(0.25f32)
+}
