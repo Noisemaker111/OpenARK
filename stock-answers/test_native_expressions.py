@@ -677,3 +677,21 @@ class Wave6Simplifications(TestCase):
             ge3 = nm.no(nm.less("slt", idx, nm.const(3, 32)))
             self.assertIs(nm.given_facts(nm.same(idx, nm.const(2, 32)), frozenset({ge3})), nm.ZERO)
             self.assertIs(nm.given_facts(nm.less("slt", nm.sext(idx, 64), nm.const(3, 64)), frozenset({ge3})), nm.ZERO)
+
+    def test_pointee_lca_and_ptr_base(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            above_map = {
+                "UObject": set(),
+                "UWorld": {"UObject"},
+                "AActor": {"UObject"},
+                "APawn": {"AActor", "UObject"},
+            }
+            above = lambda k: above_map.get(k, set())
+            loop = nm.Loop(0x200)
+            v = nm.node("var", 64, loop, ("regs", "rcx"), 0)
+            loop.first[v] = nm.node("leaf", 64, "this", nm.Leaf(0, 64, "obj", (".World",), "UWorld"))
+            loop.next[v] = nm.node("leaf", 64, "this.World", nm.Leaf(8, 64, "obj", (".Outer",), "UObject"))
+            self.assertEqual(nm.pointee(v, above=above), "UObject")
+            flag = nm.node("leaf", 1, "this", nm.Leaf(0, 1, "bool", (".Flag",), ""))
+            mixed = nm.ite(flag, nm.node("ptr", 64, "this", 0), nm.node("leaf", 64, "this", nm.Leaf(16, 64, "obj", (".Owner",), "AActor")))
+            self.assertEqual(nm.pointee(mixed, kinds_map={"this": "APawn"}, above=above), "AActor")

@@ -366,7 +366,7 @@ pub fn ArkServer.schedule_native_timer(
 }
 
 /// Steps all scheduled native timers and flushes queued outbound native RPCs in the server simulation loop.
-/// @derived ShooterGameServer.pdb FTimerManager::Tick, AActor::ReceiveTick, AFadingDestructibleActor::SetupFade, APrimalCharacter::PlayFootstep, APrimalDinoCharacter::AddFlyerTakeOffImpulse, APrimalDinoCharacter::InternalRemoveDinoFromTamingArray, APrimalDinoCharacter::UpdateAttackTargets, APrimalProjectileNetGun::StartDissolveFX, APrimalStructurePortableLadder::PlaySetupAnimation, APrimalStructureTurret::FinishWarning, APrimalWeaponBoomerang::UnHideArrow, APrimalWeaponBow::UnHideArrow, ASOTFNotification::Tick, AShooterCharacter::PlayFootstep, AShooterCharacter::UnlockHeadPosition, AShooterPlayerController::FinalFlushLevelStreaming, AShooterPlayerController::FlushPrimalStats, AShooterWeapon_Placer::RefreshLeftArmVisibility, AShooterWeapon_Placer::UnHideLeftArm, AShooterWeapon_PlacerTransGPS::HideTranspondersInfo, UBTDecorator_BlueprintBase::ReceiveTick, UBrainComponent::TickComponent, UChannel::Tick, UChildConnection::Tick, UPawnAction_BlueprintBase::Tick, UPrimalWorldBuffCustomImplement::Tick, URCONServer::Tick, UShooterGameInstance::Tick
+/// @derived ShooterGameServer.pdb FTimerManager::Tick, AActor::ReceiveTick, AFadingDestructibleActor::SetupFade, APrimalCharacter::PlayFootstep, APrimalDinoCharacter::AddFlyerTakeOffImpulse, APrimalDinoCharacter::InternalRemoveDinoFromTamingArray, APrimalDinoCharacter::UpdateAttackTargets, APrimalProjectileNetGun::StartDissolveFX, APrimalStructurePortableLadder::PlaySetupAnimation, APrimalStructureTurret::FinishWarning, APrimalWeaponBoomerang::UnHideArrow, APrimalWeaponBow::UnHideArrow, ASOTFNotification::Tick, AShooterCharacter::PlayFootstep, AShooterCharacter::UnlockHeadPosition, AShooterPlayerController::FinalFlushLevelStreaming, AShooterPlayerController::FlushPrimalStats, AShooterWeapon_Placer::RefreshLeftArmVisibility, AShooterWeapon_Placer::UnHideLeftArm, AShooterWeapon_PlacerTransGPS::HideTranspondersInfo, UActorComponent::TickComponent, UBTDecorator_BlueprintBase::ReceiveTick, UBrainComponent::TickComponent, UChannel::Tick, UChildConnection::Tick, UPaintingStreamingComponent::TickComponent, UPawnAction_BlueprintBase::Tick, UPrimalWorldBuffCustomImplement::Tick, URCONServer::Tick, UShooterGameInstance::Tick
 pub fn ArkServer.step_native_timers(mut srv: ArkServer) {
     let now = srv.world_time_secs()
     srv.native_runtime.step_timers(now)
@@ -645,6 +645,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AShooterWeapon_PlacerTransGPS::",
         "AShooterWeapon_Projectile::",
         "ATestBeaconClient::",
+        "UActorComponent::",
         "UBTDecorator_BlueprintBase::",
         "UBrainComponent::",
         "UChannel::",

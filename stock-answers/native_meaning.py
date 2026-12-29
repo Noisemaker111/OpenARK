@@ -2163,7 +2163,7 @@ class State:
         return s
 
 
-def pointee(n, seen=None, resolve=None):
+def pointee(n, seen=None, resolve=None, kinds_map=None, above=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
     if n in seen:
@@ -2175,11 +2175,20 @@ def pointee(n, seen=None, resolve=None):
             to = resolve(n, leaf.to) if resolve else leaf.to
             return to if to and to != "void" else None
         return None
+    if n.op == "ptr" and n.a[1] == 0 and kinds_map is not None and n.a[0] not in ("stack", "program", "result"):
+        k = kinds_map.get(n.a[0])
+        return k if k and k != "void" else None
     if n.op == "class":
         return "UClass"
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
-    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve))}
-    return kinds.pop() if len(kinds) == 1 else None
+    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve, kinds_map, above))}
+    if len(kinds) == 1:
+        return kinds.pop()
+    if len(kinds) > 1 and above is not None:
+        common = set.intersection(*({k} | above(k) for k in kinds))
+        if common:
+            return max(common, key=lambda c: len(above(c)))
+    return None
 
 
 class Reader:
@@ -5807,7 +5816,7 @@ class Reader:
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
-                if kind := self.to_level(p, pointee(p, resolve=self.to_level)):
+                if kind := self.to_level(p, pointee(p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)):
                     kind = self.really(p, kind, held, s)
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:
@@ -6185,7 +6194,7 @@ class Reader:
                 if is_const(resolved_c, 0):
                     self.write_at(add(right, more), v, s, guard)
                     return
-                pt = pointee(base_p, resolve=self.to_level)
+                pt = pointee(base_p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))

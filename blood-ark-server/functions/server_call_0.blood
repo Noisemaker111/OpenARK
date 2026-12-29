@@ -5520,7 +5520,7 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstance
     let v10 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v11 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     let v12 = ark_row_u64(this.instance_attached_components_array, arg0.to_i64().to_u64())
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 43))},${heard.name(0x80000087u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 43))},${heard.name(0x80000088u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UInstancedStaticMeshComponent;,@stack65560;,nMulticastShowInstance;)")
     heard.call(">folded-low32(nMulticastShowInstance;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UInstancedStaticMeshComponent+56;)")
@@ -5696,8 +5696,8 @@ pub fn UPrimalCharacterStatusComponent.client_sync_max_status_values(mut this: U
     if arg1.count != 0i32 {
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${((arg1.count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)}"},${"${0u32}"})")
     }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000089u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 45))},${heard.name(0x80000089u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x8000008au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalCharacterStatusComponent;,@stack65688;,nClientSyncMaxStatusValues;)")
     heard.call(">folded-low32(nClientSyncMaxStatusValues;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalCharacterStatusComponent+56;)")
@@ -6048,8 +6048,8 @@ pub fn UPrimalInventoryComponent.set_next_item_spoiling_id(mut this: UPrimalInve
     let v8 = v7.wrapping_add(304u64)
     let v9 = this_cached_owner.owner == 0u64
     let v10 = this_cached_owner_owner.owner == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000008eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x8000008fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemSpoilingID;)")
     heard.call(">folded-low32(nSetNextItemSpoilingID;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
