@@ -850,11 +850,31 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x789ea0) bConfigOverriden, ItemSets
         "generatecrateitems" => {
-            if !host.is_a(id, "PrimalInventoryComponent") { return .None }
-            let has_sets = match host.held(id, "ItemSets") { .Array(l) => !l.is_empty(), _ => false }
-            if has_sets && arg_at(args, 2).as_i32() > 0i32 { return .None }
+            if !host.is_a(id, "PrimalInventoryComponent") { return .Some(.Some(.Bool(false))) }
+            let added = false
+            let max_items = arg_at(args, 2).as_i32()
+            if max_items > 0i32 && host.held(id, "ItemSets") is .Array(sets) {
+                let count = 0i32
+                for si in 0..sets.len() {
+                    if count >= max_items { break }
+                    if sets[si].get_struct_field("ItemEntries") is .Array(entries) {
+                        for ei in 0..entries.len() {
+                            if count >= max_items { break }
+                            let items_field = entries[ei].get_struct_field("Items")
+                            if items_field is .Array(classes) && !classes.is_empty() {
+                                let cls = class_arg_name(classes[0u64])
+                                if !cls.is_empty() {
+                                    let _ = host.try_native(id, "BPAddItemOfTemplate", [.Class(.Some(cls)), .Bool(false), .Bool(false)])
+                                    added = true
+                                    count += 1i32
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             host.keep(id, "bConfigOverriden", .Bool(true))
-            .Some(.Bool(false))
+            .Some(.Bool(added))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindClass (0x12ef920)
         "findclass" => {

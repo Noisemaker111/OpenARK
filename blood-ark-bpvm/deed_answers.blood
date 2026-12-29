@@ -76,12 +76,39 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !on.is_empty() { host.keep(id, "PlayersOnMission", .Array(move stay)) }
             .None
         }
-        // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow LeaderboardType
-        "addmissionleaderboardrow" => if who.is_none() || no_class(host.held(id, "LeaderboardType")) { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::AddMissionLeaderboardRow (0x38f6a0) LeaderboardType
+        "addmissionleaderboardrow" => {
+            let .Some(pc) = who else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "Role").as_i32() != 3i32 || no_class(host.held(id, "LeaderboardType")) {
+                return .Some(.Some(.Bool(false)))
+            }
+            let row = Value.Struct {
+                type_name: "LeaderboardRow",
+                fields: [
+                    StructFieldEntry { name: "MissionTag", val: host.held(id, "MissionTag") },
+                    StructFieldEntry { name: "TribeId", val: host.held(pc, "TargetingTeam") },
+                    StructFieldEntry { name: "TimestampUtc", val: .Double(arg_at(args, 1).as_f64()) },
+                    StructFieldEntry { name: "FloatValue", val: .Float(arg_at(args, 2).as_f32()) },
+                    StructFieldEntry { name: "IntValue", val: .Int(arg_at(args, 3).as_i32()) },
+                    StructFieldEntry { name: "NameValue", val: arg_at(args, 4) },
+                    StructFieldEntry { name: "StringValue", val: arg_at(args, 5) },
+                ],
+            }
+            let rows: Vec<Value> = match host.held(id, "LeaderboardRows") { .Array(l) => l.clone(), _ => [] }
+            rows.push(move row)
+            host.keep(id, "LeaderboardRows", .Array(move rows))
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb AMissionType::SetDinoAINavigationTargetActor, SetDinoAIForcedTargetActor, SetDinoAITargetActor APrimalDinoAIController
         "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "setdinoaitargetactor" => {
             let mind: Option<ObjectId> = match who { .Some(w) => host.creature_mind(w), .None => .None }
-            if mind.is_none() { .Some(.Bool(false)) } else { return .None }
+            let .Some(ai) = mind else { return .Some(.Some(.Bool(false))) }
+            let tgt = arg_at(args, 1).as_object()
+            let st = match host.ai_controllers.remove(ai.id) { .Some(ex) => ex, .None => AiControllerState.new() }
+            st.target = tgt
+            host.ai_controllers.insert(ai.id, move st)
+            host.keep(ai, "TargetActor", .Object(tgt))
+            .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb AMissionType::ClearDinoAIForcedTargetActor (0x384120)
         "cleardinoaiforcedtargetactor" => .Some(.Bool(who.is_some()))
@@ -183,8 +210,30 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 1u64 { args[1] = .Array(move at) }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger
-        "cantakepassenger" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger (0x617ec0)
+        // @runs APrimalDinoCharacter::BPCanTakePassenger
+        "cantakepassenger" => {
+            let .Some(passenger) = who else { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsDead") || host.held_flag(passenger, "bIsDead") {
+                return .Some(.Some(.Bool(false)))
+            }
+            let seat_idx = arg_at(args, 1).as_i32()
+            let seats = held_many(host, id, "PassengerPerSeat")
+            let has_open = if seat_idx >= 0i32 {
+                seat_idx.to_u64() < seats.len() && seats[seat_idx.to_u64()].as_object().is_none()
+            } else {
+                let open = false
+                for i in 0..seats.len() { if seats[i].as_object().is_none() { open = true; break } }
+                open
+            }
+            if !has_open { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bUseBPCanTakePassenger") {
+                if host.raise(id, "BPCanTakePassenger", [.Object(.Some(passenger)), .Int(seat_idx), arg_at(args, 2), arg_at(args, 3)]) is .Some(v) {
+                    return .Some(.Some(.Bool(v.as_bool())))
+                }
+            }
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GiveSaddle MyInventoryComponent
         "givesaddle" => if host.held(id, "MyInventoryComponent").as_object().is_none() && host.lists_nobody { .Some(.Object(.None)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterCharacter::HideWeapon CurrentWeapon
