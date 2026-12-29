@@ -421,7 +421,7 @@ export const REGISTRY: Delegation[] = [
   // server & live
   { name: "plan", group: "server", blurb: "what the running game does not have as server.json says: settings read back from its memory, mods, maps (`--json`)", script: { ark: "../tools/server-file.ts" }, prefix: ["plan"], ownsFlags: true },
   { name: "apply", group: "server", blurb: "make the running game what server.json says, changing only what differs, players staying on", script: { ark: "../tools/server-file.ts" }, prefix: ["apply"], ownsFlags: true },
-  { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
+  { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server [--prod|--target <env>] <cmd>` (help lists them; mutating prod requires --prod), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   { name: "chat", group: "server", blurb: "Jon's in-game chat as a control line for his server (Gemini Helium on Vertex): `ai <request>` changes live settings on his map in seconds or queues a mod idea through build, checks and hot swap; only while he is alone on the map (watch | ask <text> --map <map> [--dry-run] | undo | log | mod-run <id>)", script: { ark: "../tools/chat-agent.ts" }, ownsFlags: true },
