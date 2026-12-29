@@ -35,3 +35,15 @@ test "wave64_eval_projectile_arc_default_speed_and_can_pull_char" {
     host.keep(dino, "DragWeight", .Float(100.0f32))
     assert(host.try_native(buff, "CanPullChar", [.Object(.Some(dino)), .Bool(true)]) is .Some(.Bool(true)))
 }
+
+test "wave65_spline_empty_reparam_and_class_ue_eq" {
+    let host = ArkNativeHost.new()
+    let sp = host.spawn_actor_at("SplineComponent", Vec3.zero(), .None)
+    host.keep(sp, "SplineReparamTable", .Struct { type_name: "InterpCurveFloat", fields: [StructFieldEntry { name: "Points", val: .Array([]) }] })
+    let len = host.try_native(sp, "GetSplineLength", [])
+    assert(len is .Some(.Float(f)) && f > 99.0f32 && f < 101.0f32)
+
+    let c1: Value = .Class(.Some("/Game/Genesis/CoreBlueprints/Buffs/Buff_Heatstroke.Buff_Heatstroke_C"))
+    let c2: Value = .Class(.Some("Buff_Heatstroke"))
+    assert(c1.ue_eq(c2))
+}

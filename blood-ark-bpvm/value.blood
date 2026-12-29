@@ -708,11 +708,25 @@ pub fn Value.ue_eq(a: Value, b: Value) -> bool {
         .WeakObject(oa) => match b { .Object(ob) => oa == ob, .WeakObject(ob) => oa == ob, _ => false }
         .Class(ca) => match b {
             .Class(cb) => match ca {
-                .Some(xa) => match cb { .Some(xb) => eq_ignore_ascii_case(xa, xb), .None => false }
+                .Some(xa) => match cb { .Some(xb) => eq_ignore_ascii_case(short_class_tail(xa), short_class_tail(xb)), .None => false }
                 .None => cb.is_none()
             }
             _ => false
         }
         _ => a == b
     }
+}
+
+priv fn short_class_tail(s: str) -> str {
+    let start = 0u64
+    let n = s.len()
+    for i in 0..n {
+        let b = s.byte(i)
+        if b == 46u8 || b == 47u8 { start = i + 1u64 }
+    }
+    let end = n
+    if end >= start + 2u64 && s.byte(end - 2u64) == 95u8 && (s.byte(end - 1u64) == 67u8 || s.byte(end - 1u64) == 99u8) {
+        end -= 2u64
+    }
+    s[start..end].clone()
 }
