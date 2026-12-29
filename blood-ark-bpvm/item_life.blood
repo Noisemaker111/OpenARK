@@ -129,9 +129,10 @@ pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, BPPreventEquip (0x01366bc0), BPEquippedItemOnXPEarning (0x01365b70), APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
-/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments UPrimalItem::BPPreventEquip UPrimalItem::BPEquippedItemOnXPEarning APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, BPPreventEquip (0x01366bc0), BPEquippedItemOnXPEarning (0x01365b70), OverrideCrouchingSound (0x01367530), APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments UPrimalItem::BPPreventEquip UPrimalItem::BPEquippedItemOnXPEarning UPrimalItem::OverrideCrouchingSound APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
 pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
+    let _ = host.raise(item, "OverrideCrouchingSound", [.Object(.None), .Bool(false), .Int(0i32)])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         if host.raise(item, "BPPreventEquip", [.Object(.Some(bag))]) is .Some(no) && no.as_bool() { return }
         if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
@@ -155,8 +156,8 @@ pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), BPCanUnequipSaddleWithStructures (0x013656b0), BPTributeItemUploaded (0x013670f0), BPTributeItemDownloaded (0x01367090), AActor::BPInventoryItemDropped (0x029fc2f0), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
-/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped UPrimalItem::BPCanUnequipSaddleWithStructures UPrimalItem::BPTributeItemUploaded UPrimalItem::BPTributeItemDownloaded AActor::BPInventoryItemDropped APrimalCharacter::BPRemovedAttachmentsForItem
+/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications, UPrimalItem::BPNotifyDropped (0x01366790), BPCanUnequipSaddleWithStructures (0x013656b0), BPTributeItemUploaded (0x013670f0), BPTributeItemDownloaded (0x01367090), AActor::BPInventoryItemDropped (0x029fc2f0), AActor::OnInventoryItemGrind (0x029fcd60), APrimalCharacter::BPRemovedAttachmentsForItem (0x0139e6b0)
+/// @runs UPrimalItem::BlueprintUnequipped UPrimalItem::BPNotifyDropped UPrimalItem::BPCanUnequipSaddleWithStructures UPrimalItem::BPTributeItemUploaded UPrimalItem::BPTributeItemDownloaded AActor::BPInventoryItemDropped AActor::OnInventoryItemGrind APrimalCharacter::BPRemovedAttachmentsForItem
 pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
     let _ = host.raise(item, "BPCanUnequipSaddleWithStructures", [.Object(.None)])
     let _ = host.raise(item, "BPTributeItemUploaded", [.Object(.None)])
@@ -168,6 +169,7 @@ pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) {
             if host.is_a(owner, "PrimalCharacter") { let _ = host.raise(owner, "BPRemovedAttachmentsForItem", [.Object(.Some(item))]) }
             let _ = host.raise(item, "BPNotifyDropped", [.Object(.Some(owner)), .Bool(false)])
             let _ = host.raise(owner, "BPInventoryItemDropped", [.Object(.Some(item))])
+            let _ = host.raise(owner, "OnInventoryItemGrind", [])
         }
     }
 }
