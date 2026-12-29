@@ -66,15 +66,12 @@ jobs:
             blood-ark-client/.blood
           key: client-linux-for-${{ github.sha }}
           restore-keys: client-linux-for-
+      - uses: ./.github/actions/setup-blood
       - run: |
           bash tools/gpu-setup.sh & gpu=$!
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
           # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
           # Only the tests draw, so only they wait for what draws: its download takes 9 s, or 27.
-          cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && wait $gpu && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
+          cd blood-ark-client && blood build --dev -o "$RUNNER_TEMP/client" && wait $gpu && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed
@@ -88,10 +85,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/with-main
+      - uses: ./.github/actions/setup-blood
       - run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           rustup toolchain install
           bash tools/mod-check.sh
   checks:
@@ -122,10 +117,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-cache-${{ hashFiles('bun.lock', 'ark-render/bun.lock') }}
+          restore-keys: bun-cache-
       - name: Date each file by its content
         # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
         run: |
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - if: steps.changed.outputs.blood
+        uses: ./.github/actions/setup-blood
       - if: steps.changed.outputs.blood
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
         with:
@@ -149,13 +151,8 @@ jobs:
             cat "$RUNNER_TEMP/ts.log"
             exit $code
           fi
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
           set -o pipefail
           fail=0
-          blood pkg fetch || fail=1
           # Each package runs in its own folder with `.`: Blood keeps its incremental checking state (k2) only there,
           # and running the same full test set warm.yml built avoids recompiling the whole package on every PR.
           run_pkg() {

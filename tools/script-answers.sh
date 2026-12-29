@@ -16,11 +16,13 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
 out=$cache/script-runs
-one=0 of=1 part="" ask=1 plan="" kept="" number="" since="" all=""
+one=0 of=1 part="" ask=1 plan="" kept="" shelve_only="" run_kept="" number="" since="" all=""
 case "${1:-}" in
   --share) one=$2 of=$3 ;;
   --plan) plan=$(realpath -m "$2") all=${3:-} ;;
   --part) number=$2 folder=$(realpath "$3") ;;
+  --shelve) shelve_only=$(realpath "$2") since=${3:-} all=${4:-} ask="" ;;
+  --run-kept) run_kept=$(realpath "$2") ask="" ;;
   --kept) kept=$(realpath "$2") since=${3:-} all=${4:-} ask="" ;;
   --ours) ask="" ;;
   *) part=${1:-} ;;
@@ -124,10 +126,10 @@ if [ -n "$number" ]; then
   for k in $(seq 0 $((cores - 1))); do mv "$out/$k.gz" "$folder/part-$number-$k.gz"; done
   exit
 fi
-if [ -n "$kept" ]; then
-  # ARK's half of every script, on sixteen shelves: what is kept of it is put together with what is new, and ours runs on
-  # what a change since `since` can reach (or all of it when `all` is passed).
-  export kept content=${ARK_CONTENT:-$cache/content/ShooterGame/Content} out
+if [ -n "$shelve_only" ] || [ -n "$kept" ]; then
+  # ARK's half of every script, on sixteen shelves: merge new part-*.gz into .xz + index.tsv and prepare run/need files.
+  shelf_dir=${shelve_only:-$kept}
+  export kept=$shelf_dir content=${ARK_CONTENT:-$cache/content/ShooterGame/Content} out
   python3 stock-answers/kept_answers.py reach "$kept" "$kept/last.tsv" "$since" $all
   rm -f "$out"/run-*.txt "$out"/need-*.txt "$out"/verdicts-*.tsv "$kept"/index-*.tsv
   prepare_shelf() {
@@ -151,6 +153,13 @@ if [ -n "$kept" ]; then
   }
   export -f prepare_shelf
   seq 0 15 | xargs -P "$(nproc)" -I{} bash -c 'prepare_shelf {}'
+  python3 stock-answers/kept_answers.py index "$kept"
+  rm -f "$kept"/part-*.gz
+  if [ -n "$shelve_only" ]; then exit 0; fi
+  run_kept=$kept
+fi
+if [ -n "$run_kept" ]; then
+  export kept=$run_kept content=${ARK_CONTENT:-$cache/content/ShooterGame/Content} out
   if [ -z "${ARK_CONTENT:-}" ]; then
     sort -u "$out"/need-*.txt >"$want.before"
     grep -v '^MODS$' "$want.before" >"$want" || true
@@ -174,7 +183,7 @@ if [ -n "$kept" ]; then
   export -f run_shelf
   seq 0 15 | xargs -P "$(nproc)" -I{} bash -c 'run_shelf {}'
   python3 stock-answers/kept_answers.py merge "$kept" "$kept/last.tsv" stock-answers/script-verdicts.tsv "$kept/client-last.tsv" client-answers/script-verdicts.tsv "$out"/verdicts-*.tsv
-  rm -f "$out"/verdicts-*.tsv "$kept"/part-*.gz
+  rm -f "$out"/verdicts-*.tsv
   exit
 fi
 content=${ARK_CONTENT:-$cache/content/ShooterGame/Content}
