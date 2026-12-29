@@ -697,8 +697,8 @@ pub fn Value.ue_eq(a: Value, b: Value) -> bool {
     match a {
         .Name(sa) => match b { .Name(sb) => eq_ignore_ascii_case(sa, sb), _ => false }
         .Bool(ba) => match b { .Bool(bb) => ba == bb, _ => false }
-        .Byte(ba) => match b { .Byte(bb) => ba == bb, _ => false }
-        .Int(ia) => match b { .Int(ib) => ia == ib, _ => false }
+        .Byte(ba) => match b { .Byte(bb) => ba == bb, .Int(ib) => ba.to_i32() == ib, .None => ba == 0u8, _ => false }
+        .Int(ia) => match b { .Int(ib) => ia == ib, .Byte(bb) => ia == bb.to_i32(), .None => ia == 0i32, _ => false }
         .Int64(ia) => match b { .Int64(ib) => ia == ib, _ => false }
         .Float(fa) => match b { .Float(fb) => fa == fb, _ => false }
         .Double(da) => match b { .Double(db) => da == db, _ => false }

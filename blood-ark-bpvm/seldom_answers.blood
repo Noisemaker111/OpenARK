@@ -687,15 +687,28 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .Some(.Bool(drags <= limit))
         }
-        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0)
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0) ReservedTetherTags, CurrentGrappleTethers
         "addgrappletether" => {
             if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
                 return .Some(.Some(.Int(-1i32)))
             }
-            let add_at = if args.len() > 2u64 { arg_at(args, 2).as_i32() } else { -1i32 }
             let list: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
-            if add_at >= 0i32 && add_at.to_u64() != list.len() {
-                return .Some(.Some(.Int(-1i32)))
+            let tag = first.get_struct_field("WithTag").as_str_value()
+            if !tag.is_empty() && host.held(id, "ReservedTetherTags") is .Array(res) {
+                for ri in 0..res.len() {
+                    if eq_ignore_ascii_case(res[ri].as_str_value(), tag) {
+                        while list.len() <= ri { list.push(.Struct { type_name: "GrappleTether", fields: [] }) }
+                        list[ri] = first.clone()
+                        host.keep(id, "CurrentGrappleTethers", .Array(move list))
+                        return .Some(.Some(.Int(ri.to_i32())))
+                    }
+                }
+            }
+            let add_at = if args.len() > 2u64 { arg_at(args, 2).as_i32() } else { -1i32 }
+            if add_at >= 0i32 && add_at.to_u64() < list.len() {
+                list[add_at.to_u64()] = first.clone()
+                host.keep(id, "CurrentGrappleTethers", .Array(move list))
+                return .Some(.Some(.Int(add_at)))
             }
             list.push(first.clone())
             let idx = (list.len() - 1u64).to_i32()

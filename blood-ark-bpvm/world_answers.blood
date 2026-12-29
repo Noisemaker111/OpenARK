@@ -943,14 +943,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(broke))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850)
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850) PreviousRider, Role, Rider, bHasRider
         // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
         "setrider" => {
             if target is .Some(id) {
                 let prev = host.held(id, "Rider").as_object()
+                let prev_rider = host.held(id, "PreviousRider").as_object()
                 if first.as_object() is .Some(rider) {
-                    if prev != .Some(rider) && !host.held_flag(id, "bIsDead") {
+                    let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                    if role == 3i32 && host.lists_nobody && host.held(rider, "Controller").as_object().is_none() {
+                        return .Some(.None)
+                    }
+                    if prev != .Some(rider) && prev_rider != .Some(rider) && !host.held_flag(id, "bIsDead") {
                         let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
+                        let _ = host.memory.try_set_property(id, "PreviousRider", .Object(.Some(rider)))
                         host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
                         let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
                         let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
