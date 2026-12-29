@@ -86,8 +86,22 @@ def beside(a, name, place=PLACE):
     a._imports(image, raw, opt)
     a.uc.mem_map(at, len(image))
     a.uc.mem_write(at, bytes(image))
+    written = bytearray(len(image))
+    if name == "SimulBase_MD":
+        # `simul::base::Timer::OverheadTicks` is a zero-initialized static int64_t in .bss.
+        written[0x4f560:0x4f568] = b"\1" * 8
+    elif name == "SimulSky_MD":
+        # Zero-initialized empty MSVC 2013 STL tag objects (`piecewise_construct`, `_Nil_obj`) and
+        # sky debug step flags (`fix_step` etc.) in .bss.
+        written[0x139320:0x139380] = b"\1" * 0x60
     for start, end in unset:
-        a.uc.hook_add(U.UC_HOOK_MEM_READ, lambda uc, access, address, *_: a._stop(Unanswered(f"read of {name}+{address - at:#x}, which nothing set")), begin=start, end=end - 1)
+        def on_write(uc, access, address, size, value, _, base=at, buf=written):
+            buf[address - base:address - base + size] = b"\1" * size
+        def on_read(uc, access, address, size, value, _, base=at, buf=written, lib=name):
+            if not all(buf[address - base:address - base + size]):
+                a._stop(Unanswered(f"read of {lib}+{address - base:#x}, which nothing set"))
+        a.uc.hook_add(U.UC_HOOK_MEM_WRITE, on_write, begin=start, end=end - 1)
+        a.uc.hook_add(U.UC_HOOK_MEM_READ, on_read, begin=start, end=end - 1)
     text = lambda rva: bytes(image[rva:image.index(0, rva)]).decode()
     table = word("I", opt + 112)[0]
     count, functions, names, places = word("4I", table + 24, image)
@@ -102,42 +116,103 @@ def beside(a, name, place=PLACE):
 def install(a):
     import ark_image as image
     from ark_image import BASE
-    from engine_calls import _double, _float, _memcpy, _memset
+    from engine_calls import _double, _float, _memcpy, _memset, performance_counter
     # The nearest single to the true value. This box's own `expf` is one off in every two thousandth answer.
     single = lambda name: lambda a: ctypes.c_float(getattr(math, name)(a.farg(0))).value
     a.class_names, a.classes = {}, {}
+    a.scalar_services = {}
     c = "MSVCR120"
-    for n in ("tanf", "asinf", "acosf", "sqrtf", "logf"):
-        a.handlers[f"{c}!{n}"] = _float(n)
+
+    def scalar(name, types, handler):
+        label = f"{c}!{name}"
+        a.handlers[label] = handler
+        a.scalar_services[label] = (types, handler)
+
+    for n in ("tanf", "asinf", "acosf", "atanf", "sqrtf", "floorf", "ceilf", "logf", "log10f"):
+        scalar(n, ("float",), _float(n))
     for n in ("sin", "cos", "exp"):
-        a.handlers[f"{c}!{n}f"] = single(n)
-    for n in ("powf", "atan2f"):
-        a.handlers[f"{c}!{n}"] = _float(n, 2)
-    for n in ("sin", "cos", "asin", "acos", "exp", "sqrt", "fabs", "log", "floor", "ceil"):
-        a.handlers[f"{c}!{n}"] = _double(n)
-    for n in ("pow", "atan2"):
-        a.handlers[f"{c}!{n}"] = _double(n, 2)
+        scalar(f"{n}f", ("float",), single(n))
+    for n in ("powf", "atan2f", "fmodf"):
+        scalar(n, ("float", "float"), _float(n, 2))
+    for n in ("sin", "cos", "tan", "asin", "acos", "atan", "exp", "sqrt", "fabs", "log", "log10", "floor", "ceil"):
+        scalar(n, ("double",), _double(n))
+    for n in ("pow", "atan2", "fmod"):
+        scalar(n, ("double", "double"), _double(n, 2))
+    scalar("_isnan", ("double",), lambda a: int(math.isnan(a.darg(0))))
     a.handlers[f"{c}!memmove"] = _memcpy
+    a.handlers[f"{c}!memcpy"] = _memcpy
     a.handlers[f"{c}!memset"] = _memset
-    a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
+
+    def strlen(a):
+        return len(a.text(a.arg(0)))
+
+    def memcmp(a):
+        b1, b2 = a.read(a.arg(0), a.arg(2)), a.read(a.arg(1), a.arg(2))
+        return (b1 > b2) - (b1 < b2)
+
+    def strcmp(a):
+        s1, s2 = a.text(a.arg(0)), a.text(a.arg(1))
+        return (s1 > s2) - (s1 < s2)
+
+    def stricmp(a):
+        s1, s2 = a.text(a.arg(0)).lower(), a.text(a.arg(1)).lower()
+        return (s1 > s2) - (s1 < s2)
+
+    def strcpy_s(a):
+        dst, cap, src = a.arg(0), a.arg(1), a.arg(2)
+        text = a.text(src)
+        if len(text) + 1 > cap:
+            return 34  # ERANGE
+        a.write(dst, text + b"\0")
+        return 0
+
+    def query_frequency(a):
+        a.write(a.arg(0), struct.pack("<Q", 10_000_000))
+        return 1
+
+    a.handlers[f"{c}!strlen"] = strlen
+    a.handlers[f"{c}!memcmp"] = memcmp
+    a.handlers[f"{c}!strcmp"] = strcmp
+    a.handlers[f"{c}!_stricmp"] = stricmp
+    a.handlers[f"{c}!strcpy_s"] = strcpy_s
+    a.handlers[f"{c}!malloc"] = lambda a: a.alloc(max(a.arg(0), 1), note="malloc", zero=False)
+    a.handlers[f"{c}!calloc"] = lambda a: a.alloc(max(a.arg(0) * a.arg(1), 1), note="calloc", zero=True)
+    a.handlers[f"{c}!free"] = lambda a: None
+    a.handlers["KERNEL32!QueryPerformanceFrequency"] = query_frequency
+    a.handlers["KERNEL32!QueryPerformanceCounter"] = performance_counter
+    # Release-mode MSVC 2013 STL debug iterator tracking is a no-op (`_Myproxy = nullptr`).
+    a.handlers["MSVCP120!?_Orphan_all@_Container_base0@std@@QEAAXXZ"] = lambda a: None
+    def container_base12_ctor(a):
+        a.write(a.arg(0), bytes(8))
+        return a.arg(0)
+    a.handlers["MSVCP120!??0_Container_base12@std@@QEAA@XZ"] = container_base12_ctor
+    a.handlers["MSVCP120!??1_Container_base12@std@@QEAA@XZ"] = lambda a: None
+    a.handlers["MSVCP120!?_Orphan_all@_Container_base12@std@@QEAAXXZ"] = lambda a: None
     # `errno`: no error, ever.
     fine = a.alloc(16, note="errno", keep=True)
     a.handlers[f"{c}!_errno"] = lambda a: fine
-    a.handlers[f"{c}!??2@YAPEAX_K@Z"] = lambda a: a.alloc(max(a.arg(0), 1), note="new", zero=False)
+    a.handlers[f"{c}!??2@YAPEAX_K@Z"] = lambda a: a.alloc(max(a.arg(0), 1), note="new", zero=True)
     a.handlers[f"{c}!??3@YAXPEAX@Z"] = a.handlers[f"{c}!??_V@YAXPEAX@Z"] = lambda a: None
     a.handlers[f"{c}!??_U@YAPEAX_K@Z"] = a.handlers[f"{c}!??2@YAPEAX_K@Z"]
+    a.answer("_onexit", lambda a: a.arg(0))
+    # Empty 1-byte MSVC 2013 STL tag objects in .bss (one per translation unit).
+    for tag in ("piecewise_construct", "_Nil_obj"):
+        for rva, size, kind, _ in a.by_name.get(tag, ()):
+            if kind == "data" and size == 1:
+                a.write(BASE + rva, b"\0")
     if image.PROGRAM.name == PROGRAMS["clouds"]:
+        beside(a, "SimulBase_MD")
+        beside(a, "SimulMeta_MD")
         a.maths = beside(a, "SimulMath_MD")
-        # What is to be done when the program ends: it never does.
-        a.answer("_onexit", lambda a: a.arg(0))
-        a.handlers["SimulBase_MD!??0Referenced@base@simul@@QEAA@XZ"] = lambda a: a.arg(0)
-        # The sky library's part of a keyframe: its time, which every question gives.
-        a.handlers["SimulSky_MD!??0BaseKeyframe@sky@simul@@QEAA@XZ"] = lambda a: a.arg(0)
+        beside(a, "SimulGeometry_MD")
+        beside(a, "SimulCrossPlatform_MD")
+        beside(a, "SimulTerrain_MD")
+        beside(a, "SimulSky_MD")
         return
-    # What a sky inherits from the library's graph of nodes: who points at it, which no number here is made of.
-    a.handlers["SimulMeta_MD!??0Node@meta@graph@simul@@QEAA@XZ"] = lambda a: a.arg(0)
-    # A table let go of before it is filled again.
-    a.handlers["SimulBase_MD!?PrepareToDestroy@Referenced@base@simul@@MEAAXXZ"] = lambda a: None
+    beside(a, "SimulBase_MD")
+    beside(a, "SimulMeta_MD")
+    a.maths = beside(a, "SimulMath_MD")
+    beside(a, "SimulGeometry_MD")
     # Air added above 20 km: a constant without a name or a start value, which only that one line reads.
     a.write(BASE + 0x13932C, bytes(4))
     # `fix_step`, a step length for its makers to try: only read, and zero leaves the steps as they are.
