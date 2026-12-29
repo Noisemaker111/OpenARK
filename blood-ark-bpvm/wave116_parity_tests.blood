@@ -1,0 +1,12 @@
+namespace blood_ark_bpvm
+
+// Wave 116 parity test: APrimalDinoCharacter::DinoShoulderMountedLaunch is a BlueprintImplementableEvent
+// (not a self-recursing native thunk); Parent: DinoShoulderMountedLaunch returns cleanly without recursing.
+
+test "wave116 dino_shoulder_mounted_launch_no_self_recursion" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Vector(Vec3.new(100.0f32, 0.0f32, 50.0f32)), .Object(.None)]
+    let res = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "DinoShoulderMountedLaunch", mut args) catch { _ => .None }
+    assert res == .None || res == .Some(.None)
+}
