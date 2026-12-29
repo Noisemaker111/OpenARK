@@ -181,3 +181,37 @@ test "decode real cooked ARK CELT 48kHz frame headers and coarse energy" {
         assert(frames_decoded == 42u32)
     }
 }
+
+test "celt_init_caps_lm3, celt_compute_allocation, PVQ cwrsi, and Vorbis window120" {
+    let caps_m = celt_init_caps_lm3(1i32)
+    assert(caps_m.len() == 21u64)
+    assert(caps_m[0u64] == ((193i32 + 64i32) * 8i32) >> 2i32)
+    let caps_s = celt_init_caps_lm3(2i32)
+    assert(caps_s[0u64] == ((204i32 + 64i32) * 8i32 * 2i32) >> 2i32)
+
+    let zeros: [i32; 21] = [0i32; 21]
+    let alloc = celt_compute_allocation(800i32 << 3i32, zeros, 5i32, 21i32, false, 1i32)
+    assert(alloc.coded_bands >= 15i32)
+    assert(alloc.pulses[0u64] > 0i32)
+
+    // RFC 6716 PVQ V(N, K): V(3, 1) = 6, V(3, 2) = 18, V(4, 2) = 32
+    assert(celt_pvq_v(3u64, 1u64) == 6u64)
+    assert(celt_pvq_v(3u64, 2u64) == 18u64)
+    assert(celt_pvq_v(4u64, 2u64) == 32u64)
+    // Decode every pulse vector in V(3, 2) and verify L1 norm == 2
+    for idx in 0u64..18u64 {
+        let v = celt_cwrsi(3u64, 2u64, idx)
+        let l1 = (if v[0u64] < 0i32 { -v[0u64] } else { v[0u64] })
+            + (if v[1u64] < 0i32 { -v[1u64] } else { v[1u64] })
+            + (if v[2u64] < 0i32 { -v[2u64] } else { v[2u64] })
+        assert(l1 == 2i32)
+    }
+
+    // Vorbis Princen-Bradley power-complementarity: w(i)^2 + w(119-i)^2 == 1.0
+    for i in 0u64..60u64 {
+        let w0 = celt_window120(i)
+        let w1 = celt_window120(119u64 - i)
+        let sum = w0 * w0 + w1 * w1
+        assert(sum > 0.9999f32 && sum < 1.0001f32)
+    }
+}
