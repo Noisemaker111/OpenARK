@@ -3,14 +3,28 @@ name = "arkpdb"
 version = "0.1.0"
 edition = "2024"
 
+# The renderer and its build script read layouts, bindings and symbols.
+# Keep disassembly, offline indexing and the command-line tools in the normal tool build.
+[features]
+default = ["tools"]
+tools = ["dep:iced-x86", "dep:msvc-demangler", "dep:cpp_demangle", "dep:rustc-demangle", "dep:object", "dep:ark-contracts"]
+
+[[bin]]
+name = "pdbscan"
+required-features = ["tools"]
+
+[[bin]]
+name = "symxfer"
+required-features = ["tools"]
+
 [dependencies]
-iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info"] }
-msvc-demangler = "0.10"
-cpp_demangle = "0.4"
-rustc-demangle = "0.1"
-object = { version = "0.36", default-features = false, features = ["read_core", "pe", "elf", "std"] }
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info"], optional = true }
+msvc-demangler = { version = "0.10", optional = true }
+cpp_demangle = { version = "0.4", optional = true }
+rustc-demangle = { version = "0.1", optional = true }
+object = { version = "0.36", default-features = false, features = ["read_core", "pe", "elf", "std"], optional = true }
 pdb = "0.8"
-ark-contracts = { path = "../../../helpers/ark-contracts" }
+ark-contracts = { path = "../../../helpers/ark-contracts", optional = true }
 
 [lints]
 workspace = true
