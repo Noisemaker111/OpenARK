@@ -293,7 +293,7 @@ exact	animation	FRawCurveTracks::GetCurveData
 there	animation	FTransform::SetToRelativeTransform
 exact	animation	FUMGDragDropOp::GetOperation
 there	animation	UAnimBlueprintGeneratedClass::Link
-there	animation	UAnimInstance::AddAnimNotifies
+exact	animation	UAnimInstance::AddAnimNotifies
 exact	animation	UAnimInstance::AnimNotify_Sound
 exact	animation	UAnimInstance::ApplyAdditiveSequence
 exact	animation	UAnimInstance::BlendRotationOffset
@@ -2332,6 +2332,7 @@ exact	drawing	FScopedMovementUpdate::IsTransformDirty
 exact	drawing	FShadowDepthDrawingPolicyFactory::AddStaticMesh
 exact	drawing	FShadowMap2D::GetTexture
 exact	drawing	FShadowMap::AddRef
+exact	drawing	FSharedPoolPolicyData::GetPoolBucketIndex
 exact	drawing	FSimpleElementCollector::SetHitProxy
 exact	drawing	FSkeletalMeshObjectCPUSkin::GetLOD
 exact	drawing	FSkeletalMeshObjectCPUSkin::HaveValidDynamicData
@@ -2978,6 +2979,7 @@ exact	drawing	UMaterial::GetUsageByFlag
 exact	drawing	UMaterial::GetUsageName
 exact	drawing	UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal
 exact	drawing	UMaterial::HasDuplicateDynamicParameters
+exact	drawing	UMaterial::IsDefaultMaterial
 exact	drawing	UMaterial::IsMasked_Internal
 exact	drawing	UMaterial::IsPropertyActive
 exact	drawing	UMaterial::IsSecondaryTarget_Internal
@@ -3032,6 +3034,7 @@ exact	drawing	UMaterialInstance::IsTwoSidedOverride
 exact	drawing	UMaterialInstance::NeedsSetMaterialUsage_Concurrent
 there	drawing	UMaterialInstance::OverrideBlendableSettings
 exact	drawing	UMaterialInstance::PostInitProperties
+exact	drawing	UMaterialInterface::AssertDefaultMaterialsExist
 exact	drawing	UMaterialInterface::GetBlendMode
 exact	drawing	UMaterialInterface::GetDiffuseBoost
 exact	drawing	UMaterialInterface::GetDownsampleFactor
@@ -4442,6 +4445,7 @@ exact	reading	FGPUSkinVertexPassthroughFactoryShaderParameters::Serialize
 exact	reading	FGPUSpriteVertexFactoryShaderParameters::Serialize
 exact	reading	FGenerateClutterCS::Serialize
 exact	reading	FGenerationInfo::Serialize
+exact	reading	FGlobalDynamicMeshPoolPolicy::GetPoolBucketIndex
 exact	reading	FHZBTestPS::Serialize
 exact	reading	FHeightfieldComponentQuadVS::Serialize
 exact	reading	FIESLightProfilePS::Serialize
@@ -6651,6 +6655,7 @@ exact	shared	UNavigationSystem::UnregisterNavData
 exact	shared	UObject::AreAllOuterObjectsValid
 exact	shared	UObject::CanCreateInCurrentContext
 there	shared	UObject::GetArchetypeFromRequiredInfo
+exact	shared	UObject::GetDetailedInfo
 exact	shared	UObject::GetDetailedInfoInternal
 exact	shared	UObject::GetExporterName
 exact	shared	UObject::GetWorld
@@ -6758,7 +6763,9 @@ exact	shared	UStructurePaintingComponent::PaintingCache
 exact	shared	UTerrainGenerator::DeleteTemporaryMaps
 exact	shared	UTerrainGenerator::PostCreateTerrain
 exact	shared	UTerrainGenerator::PreGenerateTerrain
+exact	shared	UTexture2D::CalcTextureMemorySize
 exact	shared	UTexture2D::GetMaterialType
+exact	shared	UTexture2D::GetNumNonStreamingMips
 exact	shared	UTexture::CleanupCachedRunningPlatformData
 exact	shared	UVerticalBoxSlot::BuildSlot
 exact	shared	UVictoryCore::CountCharactersResolvingGroundLocationInSphere
