@@ -31,4 +31,8 @@ test "wave71_untamed_team_canland_and_attached_chars" {
     assert(host.try_native(gr, "GetMaxTetherLength", [empty_tether.clone()]) is .Some(.Float(mx)) && mx == -1.0f32)
     assert(host.try_native(gr, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [empty_tether.clone()]) is .Some(.Float(bl)) && bl == -1.0f32)
     assert(host.try_native(gr, "ShouldUseDynamicTetherTension", [empty_tether]) is .Some(.Bool(false)))
+
+    let rot_tf = Transform { rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)), translation: Vec3.zero(), scale3d: Vec3.one() }
+    let inv_r = host.try_native(carcha, "BPRTransformInverse", [.Transform(rot_tf), .Rotator(Rotator.zero())])
+    assert(inv_r is .Some(.Rotator(rr)) && rr.yaw < -89.0f32 && rr.yaw > -91.0f32)
 }

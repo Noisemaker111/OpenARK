@@ -1403,9 +1403,10 @@ priv fn call_ark_ext4_world_math_ui(
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
             .Some(.Vector(loc))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetGPSCoords: returns FVector(lon, lat, 0)
         "getgpscoords" => {
-            let loc = arg_at(args, 0).as_vector()
-            .Some(make_vector2d(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32))
+            let loc = arg_at(args, 1).as_vector()
+            .Some(.Vector(Vec3.new(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32, 0.0f32)))
         }
         "getinputmousedelta" => {
             if args.len() > 0u64 { args[0] = .Float(0.0f32) }
@@ -1416,9 +1417,12 @@ priv fn call_ark_ext4_world_math_ui(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Rotator(rot))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPRTransformInverse (Transform, Rotator) -> Rotator
         "bprtransforminverse" => {
-            let tr = arg_at(args, 0)
-            .Some(if tr is .Transform(_) { tr } else { .Transform(Transform.identity()) })
+            let tf = arg_at(args, 0).as_transform()
+            let r = arg_at(args, 1).as_rotator()
+            let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
+            .Some(.Rotator(quat_to_rotator(quat_mul(inv_q, rotator_to_quat(r)))))
         }
         "getmypointofinterestdata" => {
             let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }
