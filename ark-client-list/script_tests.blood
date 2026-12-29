@@ -17,10 +17,10 @@ test "only client dispatch and its qualified calls count, and the client verdict
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
     read_line("/// @derived AActor::Begin", "file", mut ours)
     read_line("let example = \"@runs UWidget::Begin\"", "file", mut ours)
-    assert(client_starts(client, ours.runs, targets, Set.new(), "", "", "").is_empty())
+    assert(client_starts(client, ours.runs, targets, Set.new(), "", "", "", "").is_empty())
     read_line("/// @runs AActor::Begin except AExcluded", "file", mut ours)
     read_line("// @runs /Game/B::Bound", "file", mut ours)
-    let starts = client_starts(client, ours.runs, targets, Set.new(), "", "", "")
+    let starts = client_starts(client, ours.runs, targets, Set.new(), "", "", "", "")
     assert(starts.len() == 4u64 && starts.contains("/Game/B::Bound"))
     let exact = client_exact("/Game/A\tBegin\texact\n/Game/A\tHelper\texact\n/Game/B\tHelper\texact\n/Game/B\tBegin\texact\n", "/Game/B\tHelper\tdiffers\n/Game/B\tNext\texact\n")
     assert(script_mark("/Game/A::Begin", starts, exact) == "exact")
@@ -90,9 +90,9 @@ test "only verified replicated fields start their class's event and its typed ca
     let bindings = rep_bindings("/Game/A\tState\tChanged\n/Game/B\t\tChanged\n/Game/C\tState\tChanged\n/Game/D\tState\tChanged\n")
     let runs: Set<str> = Set.new()
     ark_server_list.note_runs("/// @runs AActor::OnRep_*", mut runs)
-    assert(client_starts(client, runs, targets, bindings, "", "", "").is_empty())
+    assert(client_starts(client, runs, targets, bindings, "", "", "", "").is_empty())
     ark_server_list.note_runs("/// @runs AActor::RepNotifyFunc except ALevelScriptActor", mut runs)
-    let reached = client_starts(client, runs, targets, bindings, "", "", "")
+    let reached = client_starts(client, runs, targets, bindings, "", "", "", "")
     assert(reached.len() == 2u64 && reached.contains("/Game/A::Changed") && reached.contains("/Game/A::Show"))
 }
 
@@ -109,9 +109,9 @@ test "animation needs a constructed actor, its mesh and the actual method owner"
     let links = "/Game/Dino\tCharacterMesh0\t/Game/Child\t/Game/Base::BlueprintUpdateAnimation\n/Game/Dino\tCharacterMesh0\t/Game/Child\t/Game/Dino::AnimNotify_Foot\n/Game/Dino\tTail\t/Game/Child\t/Game/Dino::AnimNotify_Tail\n/Game/Map\tMesh\t/Game/Other\t/Game/Other::BlueprintUpdateAnimation\n"
     let runs: Set<str> = Set.new()
     ark_server_list.note_runs("/// @runs APrimalCharacter::AnimBlueprintGeneratedClass UAnimInstance::AnimBlueprintGeneratedClass", mut runs)
-    assert(client_starts(client, runs, "", Set.new(), links, "", "").is_empty())
+    assert(client_starts(client, runs, "", Set.new(), links, "", "", "").is_empty())
     ark_server_list.note_runs("/// @runs AActor::UserConstructionScript except ALevelScriptActor", mut runs)
-    let starts = client_starts(client, runs, "", Set.new(), links, "", "")
+    let starts = client_starts(client, runs, "", Set.new(), links, "", "", "")
     assert(starts.len() == 2u64 && starts.contains("/Game/Base::BlueprintUpdateAnimation") && starts.contains("/Game/Dino::AnimNotify_Foot"))
 }
 
@@ -125,7 +125,7 @@ test "input requires the actual pawn, action and default key" {
     let keys = "/Game/A\tJump\tIE_Pressed\tSpaceBar\tPressed\n/Game/B\tJump\tIE_Pressed\t\tPressed\n/Game/C\tJump\tIE_Pressed\tSpaceBar\tPressed\n"
     let runs: Set<str> = Set.new()
     ark_server_list.note_runs("/// @runs APawn::InputDelegateBinding APawn::InpActEvt_*", mut runs)
-    let starts = client_starts(client, runs, "", Set.new(), "", keys, "")
+    let starts = client_starts(client, runs, "", Set.new(), "", keys, "", "")
     assert(starts.len() == 1u64 && starts.contains("/Game/A::Pressed"))
 }
 
@@ -137,8 +137,28 @@ test "a widget constructor must belong to a mounted screen and have a live dispa
     client.bases.insert("UPanel", "UUserWidget")
     let screens = "hud\tbar\t/Game/Child\t/Game/A::Construct\ninventory\tlist\t/Game/C\t/Game/C::Construct\n"
     let runs: Set<str> = Set.new()
-    assert(client_starts(client, runs, "", Set.new(), "", "", screens).is_empty())
+    assert(client_starts(client, runs, "", Set.new(), "", "", screens, "").is_empty())
     ark_server_list.note_runs("/// @runs UUserWidget::WidgetTree", mut runs)
-    let starts = client_starts(client, runs, "", Set.new(), "", "", screens)
+    let starts = client_starts(client, runs, "", Set.new(), "", "", screens, "")
     assert(starts.len() == 1u64 && starts.contains("/Game/A::Construct"))
+}
+
+
+test "a graph handler needs its own node, attached class, defining package and both client dispatches" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::ReceiveBeginPlay", "AActor", true),
+        client_entry("/Game/Base::EvaluateGraphExposedInputs_X", "UAnimInstance", true),
+        client_entry("/Game/Other::EvaluateGraphExposedInputs_X", "UAnimInstance", true),
+        client_entry("/Game/Base::EvaluateGraphExposedInputs_Y", "UAnimInstance", true),
+    ] }
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs AActor::UserConstructionScript UAnimInstance::AnimBlueprintGeneratedClass", mut runs)
+    let meshes = "/Game/Dino\tMesh\t/Game/Child\t/Game/Base::BlueprintUpdateAnimation"
+    let handlers = "/Game/Child\tAnimGraphNode_X\t/Game/Base::EvaluateGraphExposedInputs_X\n/Game/Absent\tAnimGraphNode_X\t/Game/Other::EvaluateGraphExposedInputs_X\n/Game/Child\t\t/Game/Base::EvaluateGraphExposedInputs_Y"
+    assert(client_starts(client, runs, "", Set.new(), meshes, "", "", handlers).is_empty())
+    ark_server_list.note_runs("/// @runs UAnimInstance::EvaluateGraphExposedInputs", mut runs)
+    let reached = client_starts(client, runs, "", Set.new(), meshes, "", "", handlers)
+    assert(reached.len() == 1u64 && reached.contains("/Game/Base::EvaluateGraphExposedInputs_X"))
+    let _ = runs.remove("UAnimInstance::AnimBlueprintGeneratedClass")
+    assert(client_starts(client, runs, "", Set.new(), meshes, "", "", handlers).is_empty())
 }

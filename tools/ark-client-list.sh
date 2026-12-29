@@ -67,6 +67,9 @@ PYTHON
   blood run blood-ark-client -- script-meshes "$work/bound-packages" "$@" >"$work/script-meshes.tsv"
   test -s "$work/script-meshes.tsv"
   mv "$work/script-meshes.tsv" ark-client-list/script-meshes.tsv
+  blood run blood-ark-client -- script-graph-inputs ark-client-list/script-meshes.tsv "$@" >"$work/script-graph-inputs.tsv"
+  test -s "$work/script-graph-inputs.tsv"
+  mv "$work/script-graph-inputs.tsv" ark-client-list/script-graph-inputs.tsv
   awk -F '\t' '/^@/ {p=substr($1,2)} /^Inp(Act|Axis)Evt_/ {print p}' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/input-packages"
   blood run blood-ark-client -- script-inputs "$work/input-packages" "$@" >"$work/script-inputs.tsv"
   blood run blood-ark-client -- script-widgets "$@" >"$work/script-widgets.tsv"

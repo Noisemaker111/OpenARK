@@ -51,7 +51,7 @@ fn rep_bindings(text: str) -> Set<str> {
 
 /// A bound mesh belongs to an actor our client can construct. The application names the component,
 /// resolves the animation class and walks its parents to the package implementing the method.
-fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<str> {
+fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs: str) -> Set<str> {
     let found: Set<str> = Set.new()
     if text.is_empty() { return found }
     let actors: Map<str, bool> = Map.new()
@@ -70,6 +70,7 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set
             at = client.bases.lookup(at) ?? break
         }
     }
+    let attached: Set<str> = Set.new()
     for line in text.lines() {
         let c = line.split("\t")
         if c.len() != 4u64 || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
@@ -80,6 +81,18 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set
         if event == "BlueprintInitializeAnimation" || event == "BlueprintUpdateAnimation" ||
             character && c[1] == "CharacterMesh0" && event.starts_with("AnimNotify_") && event.len() > 11u64 {
             let _ = found.insert(c[3].clone())
+            let _ = attached.insert(c[2].clone())
+        }
+    }
+    // The actor must actually have a mesh of this graph class. The last column is the
+    // defining package after virtual dispatch through the animation Blueprint's parents.
+    if runs.contains("UAnimInstance::EvaluateGraphExposedInputs") {
+        for line in graphs.lines() {
+            let c = line.split("\t")
+            if c.len() != 3u64 || !attached.contains(c[0]) || !c[1].starts_with("AnimGraphNode_") { continue }
+            let key = c[2].split("::")
+            if key.len() != 2u64 || !key[0].starts_with("/Game/") || !key[1].starts_with("EvaluateGraphExposedInputs_") { continue }
+            let _ = found.insert(c[2].clone())
         }
     }
     found
