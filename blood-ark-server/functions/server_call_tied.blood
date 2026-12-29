@@ -2158,6 +2158,89 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             AShooterProjectile.client_net_impact_fx_implementation(this, arg0, mut f.heard)
             f.give("-")
         }
+        "AShooterProjectile_Swarm::MultiSyncSwarm_Implementation" => {
+            let row1: Vec<FBoid> = []
+            for i in 0..f.count("this.SwarmData") {
+                row1.push(FBoid { location_x: f.f32(["this.SwarmData.$i.Location.X"]), location_y: f.f32(["this.SwarmData.$i.Location.Y"]), location_z: f.f32(["this.SwarmData.$i.Location.Z"]), rotation_pitch: f.f32(["this.SwarmData.$i.Rotation.Pitch"]), rotation_yaw: f.f32(["this.SwarmData.$i.Rotation.Yaw"]), rotation_roll: f.f32(["this.SwarmData.$i.Rotation.Roll"]), velocity_x: f.f32(["this.SwarmData.$i.Velocity.X"]), velocity_y: f.f32(["this.SwarmData.$i.Velocity.Y"]), velocity_z: f.f32(["this.SwarmData.$i.Velocity.Z"]), acceleration_x: f.f32(["this.SwarmData.$i.Acceleration.X"]), acceleration_y: f.f32(["this.SwarmData.$i.Acceleration.Y"]), acceleration_z: f.f32(["this.SwarmData.$i.Acceleration.Z"]), max_speed: f.f32(["this.SwarmData.$i.MaxSpeed"]), max_force: f.f32(["this.SwarmData.$i.MaxForce"]), turn_rate: f.f32(["this.SwarmData.$i.TurnRate"]), b_use_targeting: f.bool(["this.SwarmData.$i.bUseTargeting"]), b_has_reached_target: f.bool(["this.SwarmData.$i.bHasReachedTarget"]), b_is_alive: f.bool(["this.SwarmData.$i.bIsAlive"]), spiral_time: f.f32(["this.SwarmData.$i.SpiralTime"]), target_location_x: f.f32(["this.SwarmData.$i.TargetLocation.X"]), target_location_y: f.f32(["this.SwarmData.$i.TargetLocation.Y"]), target_location_z: f.f32(["this.SwarmData.$i.TargetLocation.Z"]), type_: f.number(["this.SwarmData.$i.Type"]).to_u8() })
+            }
+            let this = AShooterProjectile_Swarm { swarm_data: row1, swarm_data_data: f.thing(["this.SwarmData#data"]), swarm_data_count: f.number(["this.SwarmData#num"]).to_i32() }
+            let row2: Vec<FBoid> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FBoid { location_x: f.f32(["arg0.$i.Location.X"]), location_y: f.f32(["arg0.$i.Location.Y"]), location_z: f.f32(["arg0.$i.Location.Z"]), rotation_pitch: f.f32(["arg0.$i.Rotation.Pitch"]), rotation_yaw: f.f32(["arg0.$i.Rotation.Yaw"]), rotation_roll: f.f32(["arg0.$i.Rotation.Roll"]), velocity_x: f.f32(["arg0.$i.Velocity.X"]), velocity_y: f.f32(["arg0.$i.Velocity.Y"]), velocity_z: f.f32(["arg0.$i.Velocity.Z"]), acceleration_x: f.f32(["arg0.$i.Acceleration.X"]), acceleration_y: f.f32(["arg0.$i.Acceleration.Y"]), acceleration_z: f.f32(["arg0.$i.Acceleration.Z"]), max_speed: f.f32(["arg0.$i.MaxSpeed"]), max_force: f.f32(["arg0.$i.MaxForce"]), turn_rate: f.f32(["arg0.$i.TurnRate"]), b_use_targeting: f.bool(["arg0.$i.bUseTargeting"]), b_has_reached_target: f.bool(["arg0.$i.bHasReachedTarget"]), b_is_alive: f.bool(["arg0.$i.bIsAlive"]), spiral_time: f.f32(["arg0.$i.SpiralTime"]), target_location_x: f.f32(["arg0.$i.TargetLocation.X"]), target_location_y: f.f32(["arg0.$i.TargetLocation.Y"]), target_location_z: f.f32(["arg0.$i.TargetLocation.Z"]), type_: f.number(["arg0.$i.Type"]).to_u8() })
+            }
+            let arg0 = TArray_FBoid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            AShooterProjectile_Swarm.multi_sync_swarm_implementation(mut this, arg0, mut f.heard)
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Location.X"], f.heard.f32(this.swarm_data[i].location_x))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Location.Y"], f.heard.f32(this.swarm_data[i].location_y))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Location.Z"], f.heard.f32(this.swarm_data[i].location_z))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Rotation.Pitch"], f.heard.f32(this.swarm_data[i].rotation_pitch))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Rotation.Yaw"], f.heard.f32(this.swarm_data[i].rotation_yaw))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Rotation.Roll"], f.heard.f32(this.swarm_data[i].rotation_roll))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Velocity.X"], f.heard.f32(this.swarm_data[i].velocity_x))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Velocity.Y"], f.heard.f32(this.swarm_data[i].velocity_y))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Velocity.Z"], f.heard.f32(this.swarm_data[i].velocity_z))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Acceleration.X"], f.heard.f32(this.swarm_data[i].acceleration_x))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Acceleration.Y"], f.heard.f32(this.swarm_data[i].acceleration_y))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Acceleration.Z"], f.heard.f32(this.swarm_data[i].acceleration_z))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.MaxSpeed"], f.heard.f32(this.swarm_data[i].max_speed))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.MaxForce"], f.heard.f32(this.swarm_data[i].max_force))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.TurnRate"], f.heard.f32(this.swarm_data[i].turn_rate))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.bUseTargeting"], if this.swarm_data[i].b_use_targeting { "T" } else { "F" })
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.bHasReachedTarget"], if this.swarm_data[i].b_has_reached_target { "T" } else { "F" })
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.bIsAlive"], if this.swarm_data[i].b_is_alive { "T" } else { "F" })
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.SpiralTime"], f.heard.f32(this.swarm_data[i].spiral_time))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.TargetLocation.X"], f.heard.f32(this.swarm_data[i].target_location_x))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.TargetLocation.Y"], f.heard.f32(this.swarm_data[i].target_location_y))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.TargetLocation.Z"], f.heard.f32(this.swarm_data[i].target_location_z))
+            }
+            for i in 0..this.swarm_data.len() {
+                f.put(["this.SwarmData.$i.Type"], "${this.swarm_data[i].type_}")
+            }
+            f.give("-")
+        }
         "AShooterWeapon::ClientSetClipAmmo" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2302,6 +2385,13 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Instant.simulate_instant_hit(this, arg0, arg1, arg2, arg3, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_call_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Instant::SimulateInstantHit_Implementation" => {
             let this = AShooterWeapon_Instant { role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]) }
             let arg0 = FVector {  }
@@ -2313,13 +2403,6 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Instant.simulate_instant_hit_implementation(this, arg0, arg1, arg2, arg3, this_my_pawn, this_my_pawn_controller, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn server_call_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_PlacerTransGPS::ClientShowTransponders" => {
             let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
             let arg0 = f.bool(["arg0"])
