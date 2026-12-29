@@ -32,8 +32,7 @@ priv fn item_made_answer(function: str, q: StockAnswer, c: ClassSettings, recipe
         return [craft_worth(c, true, roll.quality, 1.0f32 - kept), text_number(cost_text(cost))]
     }
     let made = made_of(c)
-    // Only a tribute's portal is stood up by the server.
-    let stands = if c.text("BossArenaManagerClass").is_empty() { "" } else { package_of_class_path(made.stands) }
+    let stands = if !made.stands.is_empty() && !made.stands.starts_with("/") && !made.stands.contains("'/Game/") { "A${package_of_class_path(made.stands)}" } else { package_of_class_path(made.stands) }
     let along = Vec.new<str>()
     let listed = c.list("CraftingAdditionalItemsToGive")
     for i in 0..listed.len() { along.push(package_of_class_path(listed[i].as_text())) }

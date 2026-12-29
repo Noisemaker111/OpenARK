@@ -88,6 +88,8 @@ struct ItemUser {
     /// How they move: not at all in a saddle or a seat.
     mode: u8 = MODE_WALKING
     wet: bool = false
+    /// There is a water volume where a water-only spawned actor would be placed.
+    on_water: bool = false
     durability: f32 = 1.0f32
     /// They carry what mending it takes.
     can_mend: bool = false
@@ -174,6 +176,7 @@ fn ItemUser.can_use(u: ItemUser, s: ClassSettings, w: ClassSettings, body: Class
     let wanted = s.list("UseRequiresOwnerActorClasses")
     if !wanted.is_empty() && !body.is_listed(wanted) { return false }
     if s.on("bOnlyCanUseInWater") { return u.wet }
+    if s.on("bUseSpawnActor") && s.on("bSpawnActorOnWaterOnly") && !u.on_water { return false }
     let only = s.list("OnlyUsableOnSpecificClasses")
     if !only.is_empty() {
         let fits = for k in 0..only.len() { if ascii_lower_str(package_of_class_path(only[k].as_text())) == ascii_lower_str(body.package) { break true } } else { false }
@@ -207,6 +210,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
         seated: if peer is .Some(p) { srv.seat_of(p).is_some() } else { false },
         mode: if srv.gameplay.mounted_dino_idx[owner] >= 0i32 || peer is .Some(p) && srv.seat_of(p).is_some() { MODE_NONE } else { srv.actors.mode[owner] },
         wet: srv.stands_in_water(owner),
+        on_water: srv.stands_in_water(owner),
         durability: it.durability,
         rested: remote || srv.cooldown_over(owner, s, srv.bag_use_wait(.Actor { i: owner }, it, s.number("MinimumUseInterval"))),
         script_allows: srv.item_class_allows_use(owner, it, s, remote),
@@ -268,6 +272,8 @@ struct UseCase {
     /// The user stands where such a class fills up.
     in_water: bool = false
     submerged: bool = false
+    /// There is a water volume where a water-only spawned actor would be placed.
+    on_water: bool = false
     /// What the user has of each status and the most of it, by the name the class gives it.
     have: Map<str, (f32, f32)> = Map.new<str, (f32, f32)>()
 }
@@ -321,7 +327,7 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
         animation: if u.creature { "" } else { s.text("PlayAnimationOnUse") },
         affinity: if u.creature { std.f32.max(s.number("UseGiveDinoTameAffinityPercent"), 0.0f32) } else { 0.0f32 },
         sound: s.text("UseItemSound"),
-        spent: if s.on("bConsumeItemOnUse") && !s.native.ends_with("PrimalItem_Dye") { 1u32 } else { 0u32 },
+        spent: if s.on("bConsumeItemOnUse") && !s.native.ends_with("PrimalItem_Dye") && !(s.on("bUseSpawnActor") && s.on("bSpawnActorOnWaterOnly") && !u.on_water) { 1u32 } else { 0u32 },
         filled: s.on("bUseInWaterRestoreDurability") && u.in_water || s.on("bUseInAirRestoreDurability") && !u.submerged,
     }
     let step = s.number("UseDecreaseDurability")
@@ -355,6 +361,8 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
             label: v.field("StatusValueModifierDescriptionIndex").as_number().to_i32(),
             most: v.field("LimitExistingModifierDescriptionToMaxAmount").as_number(),
             replaces: v.field("bResetExistingModifierDescriptionIndex").as_flag(),
+            sets: v.field("bSetValue").as_flag(),
+            sets_extra: v.field("bSetAdditionalValue").as_flag(),
         })
     }
     out
@@ -363,7 +371,8 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
 /// How things stand between `owner` and their item `it`.
 /// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40)
 priv fn ArkServer.use_case(srv: ArkServer, owner: u64, s: ClassSettings, it: InventoryItem) -> UseCase {
-    let u = UseCase { creature: srv.actors.kind[owner] != KIND_PLAYER, blueprint: it.is_blueprint, quality: stat_rule_of(s, 0u8).modifier(it.roll.stats[0]), durability: it.durability, unworn: srv.durability_share(s, it), in_water: srv.stands_in_water(owner), submerged: srv.actors.mode[owner] == MODE_SWIMMING }
+    let in_water = srv.stands_in_water(owner)
+    let u = UseCase { creature: srv.actors.kind[owner] != KIND_PLAYER, blueprint: it.is_blueprint, quality: stat_rule_of(s, 0u8).modifier(it.roll.stats[0]), durability: it.durability, unworn: srv.durability_share(s, it), in_water, submerged: srv.actors.mode[owner] == MODE_SWIMMING, on_water: in_water }
     let list = s.list("UseItemAddCharacterStatusValues")
     for k in 0..list.len() {
         let name = status_name_of(list[k])
