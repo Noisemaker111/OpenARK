@@ -444,4 +444,7 @@ test "generated_event covers timeline callbacks and actor bound delegates" {
     assert(generated_event("BndEvt__PPVol_K2Node_ActorBoundEvent_42_PostprocessVolumeEnteredSignature__DelegateSignature") == "BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature")
     assert(generated_event("BndEvt__PPVol_K2Node_ActorBoundEvent_7_PostprocessVolumeLeftSignature__DelegateSignature") == "BndEvt__*_PostprocessVolumeLeftSignature__DelegateSignature")
     assert(generated_event("BndEvt__Mat_K2Node_ActorBoundEvent_1_ActorMatineeUpdated__DelegateSignature") == "BndEvt__*_ActorMatineeUpdated__DelegateSignature")
+    assert(generated_event("K2Node_MatineeController_15_Finished") == "K2Node_MatineeController_*")
+    assert(generated_event("K2Node_MatineeController_1_Particles") == "K2Node_MatineeController_*")
+    assert(generated_event("K2Node_MatineeController_") == "")
 }
