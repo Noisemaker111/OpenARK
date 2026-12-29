@@ -192,3 +192,29 @@ test "actor starts require a reachable receiver, enabled flag, defining handler 
     let _ = runs.insert("not APrimalDinoCharacter::ReceiveTick")
     assert(actor_starts(client, runs, rows).len() == 2u64)
 }
+
+test "a client use reply needs the controller while opening a menu needs an eligible receiver" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Chest::BPClientDoMultiUse", "AActor", true),
+        client_entry("/Game/Chest::BPGetMultiUseEntries", "AActor", true),
+        client_entry("/Game/Chest::BPTryMultiUse", "AActor", true),
+        client_entry("/Game/Child::ReceiveBeginPlay", "APrimalStructureDoor", true),
+        client_entry("/Game/Else::BPGetMultiUseEntries", "APrimalBuff", true),
+        client_entry("/Game/Unbound::BPGetMultiUseEntries", "APrimalStructure", true),
+    ] }
+    client.bases.insert("APrimalStructureDoor", "APrimalStructure")
+    client.bases.insert("APrimalStructure", "AActor")
+    client.bases.insert("APrimalBuff", "AActor")
+    let rows = "/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPClientDoMultiUse\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPTryMultiUse\n/Game/Child\tbBlueprintMultiUseEntries\t/Game/Else::BPGetMultiUseEntries\n/Game/Unbound\tbUseBuffTickClient\t/Game/Unbound::BPGetMultiUseEntries\n"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "AActor::ClientMultiUse", "APrimalStructure::bBlueprintMultiUseEntries"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AShooterPlayerController::ClientDoMultiUse")
+    let reply = actor_starts(client, runs, rows)
+    assert(reply.len() == 1u64 && reply.contains("/Game/Chest::BPClientDoMultiUse"))
+    let child = "/Game/Child\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n"
+    let both = actor_starts(client, runs, "$rows$child")
+    assert(both.len() == 2u64 && both.contains("/Game/Chest::BPGetMultiUseEntries"))
+    let _ = runs.insert("not APrimalStructureDoor::UserConstructionScript")
+    assert(actor_starts(client, runs, "$rows$child").len() == 1u64)
+}

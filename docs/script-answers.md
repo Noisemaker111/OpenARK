@@ -125,7 +125,10 @@ start level scripts, and an unloaded class cannot dispatch an event.
 The client list joins `script-actor-events.tsv` to the shipped dispatch by package, native ancestry,
 enable flag and implementing event. Each timer also needs the frame hook. An inherited handler counts
 once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
-supplies no start. Calls from a started handler follow the same typed graph as other scripts.
+supplies no start. A use menu requires a character, buff or recognized structure with the matching
+client hook. A use reply requires both the controller receiver and the actor dispatch. Neither path
+starts the server selection handler. Calls from a started handler follow the same typed graph as
+other scripts.
 
 ## HUD and inventory script objects
 
