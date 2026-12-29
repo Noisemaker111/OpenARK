@@ -415,6 +415,7 @@ exact	answering	AActor::SetActorRelativeRotation
 exact	answering	AActor::ThrottledTick
 there	answering	AActor::Tick
 exact	answering	AActor::TryMultiUse
+exact	answering	ACharacter::OnRep_RootMotion
 exact	answering	ADroppedItem::IsAllowedToPickupItem
 exact	answering	AFadingDestructibleActor::SetupFade
 exact	answering	AGameState::OnRep_MatchState
@@ -448,6 +449,7 @@ exact	answering	APartyBeaconClient::GetBeaconType
 exact	answering	APartyBeaconHost::GetMaxPlayersPerTeam
 exact	answering	APartyBeaconHost::GetPartyBeaconHostClass
 exact	answering	APartyBeaconHost::InitFromBeaconState
+exact	answering	APartyBeaconHost::NewPlayerAdded
 exact	answering	APlayerController::ClientIgnoreLookInput_Implementation
 exact	answering	APlayerController::ClientIgnoreMoveInput_Implementation
 there	answering	APlayerController::ClientProcessNetExecCommandBP_Implementation
@@ -524,6 +526,7 @@ there	answering	APrimalDinoCharacter::PlayDying
 exact	answering	APrimalDinoCharacter::PlayHardEndChargingShake
 exact	answering	APrimalDinoCharacter::RidingTick
 there	answering	APrimalDinoCharacter::Tick
+exact	answering	APrimalProjectileBoomerang::AddToHitHurtList
 exact	answering	APrimalRaft::BPAllowMovementSound
 exact	answering	APrimalShip::OnRep_CurrentGear
 exact	answering	APrimalStructure::BPGetAmmoBoxReloadPercent
@@ -1495,6 +1498,7 @@ exact	camera	UCameraShake::GetRotOscillationMagnitude
 exact	camera	UKismetMaterialLibrary::SetScalarParameterValue
 exact	camera	UVictoryCore::RLerp
 there	change it shows	AActor::OnRep_ReplicatedMovement
+exact	change it shows	ACharacter::OnRep_RootMotion
 exact	change it shows	AGameState::OnRep_MatchState
 exact	change it shows	AMissionType::OnRep_MissionPhaseIndex
 exact	change it shows	APrimalBuff_Companion::OnRep_CompanionState
@@ -1612,6 +1616,7 @@ exact	drawing	FAnimationRuntime::LerpBoneTransforms
 there	drawing	FApplyLightShaftsPixelShader::SetParameters
 exact	drawing	FArrowSceneProxy::GetMemoryFootprint
 exact	drawing	FArrowSceneProxy::OnTransformChanged
+exact	drawing	FBatchedElements::AddReserveLines
 exact	drawing	FBoneContainer::GetAsset
 exact	drawing	FBoneContainer::IsValid
 exact	drawing	FBoxSphereBounds::ContainsNaN
@@ -1660,6 +1665,7 @@ exact	drawing	FIndirectLightingCache::CalculateBlockScaleAndAdd
 exact	drawing	FIndirectLightingCache::FindPrimitiveAllocation
 exact	drawing	FIndirectLightingCache::ReleaseDynamicRHI
 exact	drawing	FIndirectLightingCache::UpdateTransitionsOverTime
+exact	drawing	FInstancedStaticMeshSceneProxy::CreateHitProxies
 exact	drawing	FInstancedStaticMeshSceneProxy::GetMeshElement
 exact	drawing	FInstancedStaticMeshSceneProxy::SingleInstanceLargestRadius
 exact	drawing	FInstancedStaticMeshVertexFactory::GetType
@@ -1730,6 +1736,8 @@ exact	drawing	FPooledRenderTarget::AddRef
 exact	drawing	FPooledRenderTargetDesc::IsValid
 there	drawing	FPostProcessMaterialPS::SetParameters
 there	drawing	FPostProcessing::Process
+exact	drawing	FPrecomputedVisibilityHandler::ApplyWorldOffset
+exact	drawing	FPrimitiveSceneProxy::CreateHitProxies
 exact	drawing	FPrimitiveSceneProxy::DrawDynamicElements
 exact	drawing	FPrimitiveSceneProxy::GetAllocatedSize
 exact	drawing	FPrimitiveSceneProxy::GetBounds
@@ -1837,6 +1845,7 @@ exact	drawing	FSpriteSceneProxy::OnTransformChanged
 exact	drawing	FStaticLightingMesh::GetLightingGuid
 exact	drawing	FStaticMeshInstanceBuffer::GetFriendlyName
 exact	drawing	FStaticMeshSceneProxy::CanBeOccluded
+exact	drawing	FStaticMeshSceneProxy::GetDistancefieldAtlasData
 exact	drawing	FStaticMeshSceneProxy::GetLandscapeInfoMask
 exact	drawing	FStaticMeshSceneProxy::GetMemoryFootprint
 exact	drawing	FStaticMeshSceneProxy::GetStaticMesh
@@ -2464,7 +2473,9 @@ exact	drawing	UMaterial::NeedsSetMaterialUsage_Concurrent
 exact	drawing	UMaterial::SetMaterialUsage
 exact	drawing	UMaterialBillboardComponent::CalcBounds
 there	drawing	UMaterialExpression::GetInputs
+exact	drawing	UMaterialExpression::Modify
 exact	drawing	UMaterialExpressionBreakMaterialAttributes::GetInput
+exact	drawing	UMaterialExpressionComment::Modify
 exact	drawing	UMaterialExpressionFeatureLevelSwitch::GetInput
 exact	drawing	UMaterialExpressionFontSample::GetReferencedTexture
 exact	drawing	UMaterialExpressionFontSampleParameter::GetParameterExpressionId
@@ -2623,6 +2634,7 @@ exact	drawing	USkinnedMeshComponent::UnHideBone
 exact	drawing	USkinnedMeshComponent::UnHideBoneByName
 exact	drawing	USkinnedMeshComponent::UpdateLODStatus
 exact	drawing	USplineMeshComponent::GetBodySetup
+exact	drawing	USplineMeshComponent::Modify
 exact	drawing	UStaticMeshComponent::DoesSocketExist
 exact	drawing	UStaticMeshComponent::GetBodySetup
 exact	drawing	UStaticMeshComponent::GetDiffuseBoost
@@ -2721,6 +2733,7 @@ exact	movement	UCharacterMovementComponent::VerifyClientTimeStamp
 exact	network	APlayerState::RecalculateAvgPing
 exact	network	FBitReader::ReadBit
 exact	network	FBitReader::ReadInt
+exact	network	FBitWriter::Reset
 exact	network	FClassNetCacheMgr::GetClassNetCache
 exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FDinoSetup::NetSerialize
@@ -2733,6 +2746,7 @@ there	network	FPlane::NetSerialize
 exact	network	FQuat::NetSerialize
 exact	network	FRepLayout::AddPropertyCmd
 there	network	FRepLayout::CallRepNotifies
+exact	network	FRepLayout::InitChangedTracker
 there	network	FRepLayout::InitFromFunction
 there	network	FRepLayout::InitFromObjectClass
 exact	network	FRepLayout::InitFromProperty_r
@@ -2874,8 +2888,10 @@ exact	particles	FParticleEmitterInstance::PostSpawn
 there	particles	FParticleEmitterInstance::PreSpawn
 exact	particles	FParticleEmitterInstance::ProcessParticleEvents
 exact	particles	FParticleEmitterInstance::RequiredBytes
+exact	particles	FParticleEmitterInstance::ResetBurstList
 exact	particles	FParticleEmitterInstance::ResetParticleParameters
 exact	particles	FParticleEmitterInstance::Resize
+exact	particles	FParticleEmitterInstance::Rewind
 there	particles	FParticleEmitterInstance::SetCurrentLODIndex
 exact	particles	FParticleEmitterInstance::SetHaltSpawning
 exact	particles	FParticleEmitterInstance::SetupEmitterDuration
@@ -3203,6 +3219,7 @@ exact	player	APrimalStructureExplosive::LoadedFromSaveGame
 exact	player	APrimalStructureExplosive::SetPlayerConstructor
 exact	player	APrimalStructureExplosiveTransGPS::GetHitPawnCollisionGroup
 exact	player	APrimalStructureItemContainer::BPNotifyRemoteViewerChange
+exact	player	APrimalStructureItemContainer::ServerCloseRemoteInventory
 exact	player	APrimalStructureItemContainer::ServerOpenRemoteInventory
 there	player	APrimalStructurePlacer::CancelPlacingStructure
 there	player	APrimalStructurePlacer::ConfirmPlacingStructure
@@ -3299,6 +3316,7 @@ exact	player	AShooterPlayerController::UseWasPressedFromGamepad
 exact	player	AShooterSpectatorPawn::LookInput
 exact	player	AShooterSpectatorPawn::LookUpAtRate
 exact	player	AShooterSpectatorPawn::TurnAtRate
+exact	player	AShooterWeapon::AddToMeleeSwingHurtList
 exact	player	AShooterWeapon::AllowFiring
 exact	player	AShooterWeapon::AllowTargeting
 exact	player	AShooterWeapon::AllowUnequip
@@ -4357,6 +4375,7 @@ exact	screen	UPrimalUI::CacheLastHighlightedWidget
 exact	screen	UPrimalUI::CacheSplitScreenValues
 exact	screen	UPrimalUI::CanControlScene
 exact	screen	UPrimalUI::CheckGamepadActiveChanged
+exact	screen	UPrimalUI::CloseTooltip
 exact	screen	UPrimalUI::GetPC
 exact	screen	UPrimalUI::GetPawn
 exact	screen	UPrimalUI::GetPlayerOwner
@@ -4379,6 +4398,7 @@ exact	screen	UPrimalUI::UpdateHighlightedWidgets
 exact	screen	UPrimalUI::WantsVisible
 exact	screen	UProgressBar::SetFillColorAndOpacity
 exact	screen	URendererSettings::GetDPIScaleBasedOnSize
+exact	screen	USceneCaptureComponent::HideComponent
 exact	screen	UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct
 exact	screen	UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct
 exact	screen	UScrollBox::GetScrollContentSize
@@ -4411,6 +4431,7 @@ exact	screen	UStatsPanelWidget_Obelisk::DisableRefreshArkButton
 exact	screen	UStatsPanelWidget_Obelisk::EnableRefreshArkButton
 exact	screen	UStatsPanelWidget_Structure::GetEquipmentDataList
 exact	screen	UStructurePaintingComponent::BeginBulkUpdates
+exact	screen	UStructurePaintingComponent::GetLocalSavingPath
 exact	screen	UTradeItemButtonWidget::ClickedButton
 exact	screen	UTradeItemButtonWidget::GetButton
 exact	screen	UTradeItemButtonWidget::IsSelected
@@ -5391,6 +5412,7 @@ exact	shared	APrimalStructureUnderwaterBase::IsInsideBase
 exact	shared	APrimalStructureWaterPipe::BPOnWaterStateChange
 exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
 exact	shared	APrimalTargetableActor::IsInvincible
+exact	shared	APrimalWorldSettings::AddDynamicResourceReference
 exact	shared	APrimalWorldSettings::GetItemGlobalSpoilingTimeMultiplier
 exact	shared	APrimalWorldSettings::GetMissionMetaData
 exact	shared	APrimalWorldSettings::IsAllowedInLevelBounds
@@ -5524,6 +5546,7 @@ exact	shared	FAttachedInstancedHarvestingElement::GetWorld
 exact	shared	FAttachedInstancedHarvestingElement::IsVisibleAndActive
 exact	shared	FAudioEffectsManager::SetReverbSettings
 exact	shared	FAutoRooter::Pop
+exact	shared	FAutoRooter::Push
 exact	shared	FBaseGraphTask::GetSmallTaskAllocator
 exact	shared	FBasedPosition::Set
 exact	shared	FBitReader::AtEnd
@@ -5683,11 +5706,13 @@ exact	shared	FOnlineKeyValuePairs<FName,FVariantData>::Find
 exact	shared	FOnlineSessionSearchResult::IsValid
 exact	shared	FOnlineVoiceImpl::GetNumLocalTalkers
 exact	shared	FOutputDevice::CanBeUsedOnAnyThread
+exact	shared	FOutputDeviceRedirector::Flush
 exact	shared	FOverlapInfo::UpdateCachedPtr
 exact	shared	FOverlapResult::GetActor
 exact	shared	FOverlapResult::GetComponent
 exact	shared	FPaintGeometry::CommitTransformsIfUsingLegacyConstructor
 exact	shared	FPaintGeometry::GetLocalSize
+exact	shared	FPaths::GeneratedConfigDir
 exact	shared	FPingData::GetPingWorldLocation
 exact	shared	FPingData::IsValidPingData
 exact	shared	FPlayerCharacterGenderDefinition::GetInterpolatedColor
@@ -5737,6 +5762,7 @@ exact	shared	FRotator::UnrotateVector
 exact	shared	FRotator::Vector
 exact	shared	FRunnableThreadWin::GetThreadID
 exact	shared	FSceneViewFamily::ConstructionValues::SetRealtimeUpdate
+exact	shared	FScopedMovementUpdate::AppendOverlaps
 exact	shared	FSeamlessTravelHandler::CancelTravel
 there	shared	FShader::SerializeBase
 exact	shared	FSingleThreadEvent::Create
@@ -5774,6 +5800,7 @@ exact	shared	FTextLocalizationManager::IsEnglish
 exact	shared	FTexture::GetFriendlyName
 exact	shared	FThreadSafeCounter::Decrement
 exact	shared	FThreadSafeCounter::Increment
+exact	shared	FTickFunction::AddPrerequisite
 exact	shared	FTickFunction::IsTickFunctionEnabled
 exact	shared	FTickFunction::IsTickFunctionRegistered
 exact	shared	FTimeline::GetLastKeyframeTime
@@ -5895,6 +5922,7 @@ exact	shared	UActorComponent::OnComponentCreated
 exact	shared	UActorComponent::OnComponentDestroyed
 exact	shared	UActorComponent::RecreatePhysicsState
 exact	shared	UActorComponent::RecreateRenderState_Concurrent
+exact	shared	UActorComponent::SetIsReplicated
 exact	shared	UActorComponent::SetTickGroup
 there	shared	UAnimSequenceBase::GetAnimNotifies
 there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
@@ -6026,6 +6054,7 @@ exact	shared	UPrimalLocalProfile::HasReachedTributePlayerCharactersLimit
 exact	shared	UPrimalLocalProfile::IsGlobalExplorerNoteUnlocked
 exact	shared	UPrimalLocalProfile::ShouldHandleArkTribute
 exact	shared	UPrimalSubMenuUI::InitializeSubMenu
+exact	shared	UPrimalSubMenuUI::OnHide
 exact	shared	UPrimalSubMenuUI::StoreHighlightedState
 exact	shared	UPrimitiveComponent::GetDiffuseBoost
 exact	shared	UPrimitiveComponent::GetOverrideWalkableZ
@@ -6094,6 +6123,8 @@ exact	shared	UVictoryCore::IsXboxOneBuild
 exact	shared	UVictoryCore::ObjectIsChildOf
 exact	shared	UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition
 exact	shared	UVictoryCore::TimeSince_Network
+exact	shared	UWorld::AddController
+exact	shared	UWorld::AddNetworkActor
 exact	shared	UWorld::ContainsLevel
 exact	shared	UWorld::ForceGarbageCollection
 exact	shared	UWorld::GetAuthGameMode
@@ -6115,6 +6146,7 @@ exact	shared	UWorld::IsPaused
 exact	shared	UWorld::IsPreparingMapChange
 there	shared	UWorld::LineTraceSingle
 exact	shared	UWorld::RemoveController
+exact	shared	UWorld::RemoveNetworkActor
 exact	shared	UWorld::TimeSince
 exact	shared	UWorldComposition::FindTileByShortHandName
 exact	sky	ADayCycleManager::AdjustStructureItemInsulation
@@ -6159,6 +6191,7 @@ exact	sky	FTrueSkyPlugin::ShutdownModule
 exact	sky	TShaderMap<FGlobalShaderType>::GetShader<FAtmosphereDayCycleBlendPS>
 exact	sky	TShaderMap<FGlobalShaderType>::GetShader<FScreenVS>
 exact	sky	UExponentialHeightFogComponent::AddFogIfNeeded
+exact	sky	USkyLightComponent::PostInitProperties
 exact	sky	USkyLightComponent::SetIntensity
 exact	sky	UTextureRenderTarget::GetRenderTargetResource
 there	sound	FActiveSound::GetFloatParameter
@@ -7037,6 +7070,7 @@ exact	widget	FSlateWidgetRun::GetChildren
 exact	widget	FSlateWidgetRun::GetTextRange
 exact	widget	FSlateWidgetRun::SetTextRange
 exact	widget	FSpinBoxStyle::SetTextPadding
+exact	widget	FString::Append
 exact	widget	FTSFActivationProxy::AddRef
 exact	widget	FTextBlockLayout::CalculateWrappingWidth
 exact	widget	FTextBlockLayout::ComputeDesiredSize
@@ -7061,6 +7095,7 @@ exact	widget	FTextLayout::FRunModel::Measure
 exact	widget	FTextLayout::FlowLayout
 exact	widget	FTextLayout::FlowLineLayout
 exact	widget	FTextLayout::GetLineViewIndexForTextLocation
+exact	widget	FTextLayout::GetWordAt
 exact	widget	FTextLayout::GetWrappingDrawWidth
 exact	widget	FTextLayout::IsEmpty
 there	widget	FTextLayout::JustifyLayout
@@ -7281,6 +7316,7 @@ exact	widget	UKeyInputWidget::HandleFocusLost
 exact	widget	UKeyInputWidget::HandleMouseWheel
 exact	widget	UMenuAnchor::GetSWidget
 exact	widget	UMenuAnchor::SetIgnoreClicksOutside
+exact	widget	UMovieSceneBindings::SetRootMovieScene
 exact	widget	UMultiLineEditableTextBox::HandleOnTextChanged
 exact	widget	UObjectBaseUtility::IsA<UMaterialInterface>
 exact	widget	UOverlaySlot::BuildSlot
@@ -7370,6 +7406,7 @@ exact	widget	UWidget::IsHighlighted
 exact	widget	UWidget::IsHovered
 exact	widget	UWidget::IsVisible
 exact	widget	UWidget::IsVisibleRecursive
+exact	widget	UWidget::Modify
 exact	widget	UWidget::RemoveFromParent
 there	widget	UWidget::SetClipChildren
 exact	widget	UWidget::SetIsDesignTime
