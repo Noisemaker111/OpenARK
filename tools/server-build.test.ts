@@ -1,8 +1,9 @@
 // The rules GitHub gives out builds by; the server's side of the same file is blood/panel/follow_tests.blood.
 import { describe, expect, test } from "bun:test";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { changesOf, namedVersion, nextVersion, oldBuilds, signedBuild } from "./server-build.ts";
+import { changesOf, namedVersion, nextVersion, oldBuilds, plan, signedBuild } from "./server-build.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -43,5 +44,29 @@ describe("a build for the server", () => {
   test("is kept while anything may go back to it", () => {
     const builds = ["v0.1.27", "v0.1.28", "v0.1.29", "v0.1.30"];
     expect(oldBuilds(builds, ["v0.1.27", undefined], 2)).toEqual(["v0.1.28"]);
+  });
+});
+
+describe("release build dependencies", () => {
+  const workflow = Bun.YAML.parse(readFileSync(resolve(ROOT, ".github/workflows/build.yml"), "utf8")) as {
+    jobs: Record<string, { needs: string | string[]; if?: string; strategy?: { matrix: { check: string[] } }; steps: { run?: string; with?: { name?: string } }[] }>;
+  };
+  const { jobs } = workflow;
+
+  test("the manual client build never signs or publishes", () => {
+    expect(plan("client")).toEqual({ build: "false", server: "false", panel: "false", client: "true" });
+    expect(jobs.client!.if).toContain("outputs.client == 'true'");
+    for (const name of ["pack", "app"]) expect(jobs[name]!.if).toContain("outputs.build == 'true'");
+  });
+
+  test("compile before packing, then require both Windows checks on the same bundled image", () => {
+    expect(jobs.app!.needs).toBe("plan");
+    expect(jobs.pack!.needs).toEqual(["plan", "linux", "client"]);
+    expect(jobs.pack!.steps.map(s => s.with?.name)).toEqual(expect.arrayContaining(["linux", "client"]));
+    expect(jobs.prove!.needs).toEqual(["plan", "app", "pack"]);
+    expect(jobs.prove!.strategy!.matrix.check).toEqual(["idle", "player"]);
+    expect(jobs.keep!.needs).toContain("prove");
+    expect(jobs.keep!.if).toContain("needs.prove.result == 'success'");
+    expect(jobs.keep!.steps.some(s => s.run?.includes("sha256sum app/OpenARK.exe"))).toBe(true);
   });
 });

@@ -8,13 +8,20 @@ on:
   push:
     branches: ["build/**"]
   workflow_dispatch: # a release starts it when main has work no build holds (tools/release.ts)
+    inputs:
+      target:
+        description: The full build or just the unsigned Windows payload and loader
+        type: choice
+        options: [full, client]
+        default: full
 permissions:
   contents: write
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.target || 'full' }}
   cancel-in-progress: false
 jobs:
-  plan: # seconds when nothing that ships has changed. Never skipped: a skipped run would take the place of one that waits
+  plan: # A full run compares with the last signed build. A client-only dispatch never signs or publishes.
+    # Planning also counts draft version numbers, which require push access.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -28,8 +35,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-          filter: blob:none
+          fetch-depth: ${{ inputs.target == 'client' && 1 || 0 }}
+          # changesSince compares the previous published commit to HEAD.
+          sparse-checkout: |
+            tools
+            ark-render
+            games
+            helpers
+            blood
+            blood-mods
+            openark-blood-ui
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
@@ -39,11 +54,11 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          bun install --frozen-lockfile
-          (cd ark-render && bun install --frozen-lockfile)
-          bun tools/server-build.ts plan
+          TARGET: ${{ inputs.target || 'full' }}
+        run: bun tools/server-build.ts plan "$TARGET"
   linux:
+    permissions:
+      contents: read
     needs: plan
     if: needs.plan.outputs.server == 'true' || needs.plan.outputs.panel == 'true'
     runs-on: ubuntu-24.04 # the server has the same glibc
@@ -52,15 +67,47 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: |
+            .cargo
+            ark-render
+            games
+            helpers
+            blood-mods
+            tools
+            blood
+            blood-ark-restore
+            blood-ark-core
+            blood-ark-client
+            blood-ark-bpvm
+            blood-ark-server
+            openark-mod-check
+            openark-blood-studio
+            ark-server-list
+            ark-client-list
+            stock-answers/files
           persist-credentials: false
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ark-render/target
-          key: server-release-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml') }}
+          key: server-release-v2-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}-${{ hashFiles('ark-render/crates/**', 'helpers/**', 'games/**', 'blood-mods/**', 'ark-render/tools/**') }}
+          restore-keys: server-release-v2-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}-
+      - uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+      - if: needs.plan.outputs.panel == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/blood
+            blood/.blood
+            .blood
+          key: linux-panel-v1-${{ hashFiles('blood/package.lock', 'package.lock') }}-${{ hashFiles('blood/**/*.blood', 'blood-ark-restore/**', 'blood-ark-server/*.blood') }}
+          restore-keys: linux-panel-v1-${{ hashFiles('blood/package.lock', 'package.lock') }}-
       - name: Compile
         env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
           SERVER: ${{ needs.plan.outputs.server }}
           PANEL: ${{ needs.plan.outputs.panel }}
         run: |
@@ -87,6 +134,8 @@ jobs:
           path: out
           retention-days: 1
   client:
+    permissions:
+      contents: read
     needs: plan
     if: needs.plan.outputs.client == 'true'
     runs-on: windows-latest
@@ -95,16 +144,28 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: |
+            .cargo
+            ark-render
+            games
+            helpers
+            blood-mods
+            tools
           persist-credentials: false
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ark-render/target
-          key: client-release-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml') }}
+          key: client-release-v2-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}-${{ hashFiles('ark-render/crates/**', 'helpers/**', 'games/**', 'blood-mods/**', 'ark-render/tools/**') }}
+          restore-keys: client-release-v2-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}-
+      - uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
       - name: Compile
         shell: bash
         env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
           ARK_PREGEN_BINDINGS_DIR: ${{ github.workspace }}/ark-render/crates/ark-render/generated
         run: |
           (cd ark-render && CARGO_TARGET_DIR="$PWD/target" cargo build --release -p ark-render -p ark-loader)
@@ -117,6 +178,8 @@ jobs:
           path: out
           retention-days: 1
   pack:
+    permissions:
+      contents: read
     needs: [plan, linux, client]
     if: ${{ !cancelled() && needs.plan.outputs.build == 'true' && needs.linux.result != 'failure' && needs.client.result != 'failure' }}
     runs-on: ubuntu-24.04
@@ -125,15 +188,28 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: |
+            tools
+            ark-render
+            helpers
+            games
+            blood
+            blood-mods
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - run: bun install --frozen-lockfile && cd ark-render && bun install --frozen-lockfile
-      - uses: actions/download-artifact@v5
+      - if: needs.linux.result == 'success'
+        uses: actions/download-artifact@v5
         with:
+          name: linux
           path: compiled
-          merge-multiple: true
+      - if: needs.client.result == 'success'
+        uses: actions/download-artifact@v5
+        with:
+          name: client
+          path: compiled
       - name: The server's archive and the players' files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,33 +227,100 @@ jobs:
           retention-days: 1
           compression-level: 0
   app:
-    needs: [plan, pack]
-    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    permissions:
+      contents: read
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/actions/app-blood
+            tools
+            openark-blood-ui
+            blood-ark-client
+            blood-ark-bpvm
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - uses: actions/download-artifact@v5
+      - name: Give unchanged Blood sources the same dates as the restored index
+        shell: bash
+        run: git ls-files -sz openark-blood-ui blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      # The packager mirrors into RUNNER_TEMP. The checkout itself has no store.
+      - uses: actions/cache@v4
         with:
-          name: packed
-          path: packed
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            ${{ runner.temp }}/openark-build/.blood
+            ${{ runner.temp }}/openark-build-client/.blood
+            ${{ runner.temp }}/openark-build-client/blood-ark-client/.blood
+            ${{ runner.temp }}/openark-build-client/wgpu-native.zip
+          key: app-release-v1-${{ hashFiles('.github/actions/app-blood/**', 'openark-blood-ui/package.lock') }}-${{ hashFiles('openark-blood-ui/**', 'blood-ark-client/**', 'blood-ark-bpvm/**') }}
+          restore-keys: app-release-v1-${{ hashFiles('.github/actions/app-blood/**', 'openark-blood-ui/package.lock') }}-
       - uses: ./.github/actions/app-blood
-      - name: Build and prove OpenARK.exe
-        # Its tests, a privacy scan, its version, the players' files inside it, and what it costs the PC beside a running game.
+      - name: Compile, test and audit OpenARK.exe
+        # The app pins the Blood client and wgpu. Only the final overlay needs the signed payload.
         shell: pwsh
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           bun tools/app-files.ts stamp $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw 'the version was not set' }
-          ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\openark-build" -ReleaseDir "$env:GITHUB_WORKSPACE\app" -Bundle "$env:GITHUB_WORKSPACE\packed\bundle.zip"
+          ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\openark-build" -ReleaseDir "$env:GITHUB_WORKSPACE\app" -PrepareBundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unbundled
+          path: app
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  prove:
+    permissions:
+      contents: read
+    needs: [plan, app, pack]
+    if: ${{ !cancelled() && needs.pack.result == 'success' && needs.app.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [idle, player]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: openark-blood-ui
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: unbundled
+          path: app
+      - uses: actions/download-artifact@v5
+        with:
+          name: packed
+          path: packed
+      - name: Embed and verify the signed bundle
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          CHECK: ${{ matrix.check }}
+        run: |
+          $build = "$env:RUNNER_TEMP\openark-build"
+          New-Item -ItemType Directory -Force $build | Out-Null
+          Move-Item app\OpenARK.exe $build
+          $player = $env:CHECK -eq 'player'
+          ./openark-blood-ui/finish-release.ps1 -BuildDir $build -ReleaseDir "$env:GITHUB_WORKSPACE\app" -AppVersion $env:VERSION -Bundle "$env:GITHUB_WORKSPACE\packed\bundle.zip" -ForPlayerCheck:$player
+          if ($player) { Move-Item "$build\OpenARK.exe" app }
+          (Get-FileHash app\OpenARK.exe -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii checked.sha256
       - name: Prove it where it once broke on players' PCs
+        if: matrix.check == 'player'
         # The real window: updating from v0.1.20, closing it mid-download or behind the folder picker, starting it twice.
         shell: pwsh
         env:
@@ -185,20 +328,28 @@ jobs:
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
           ./openark-blood-ui/player-check.ps1 -Exe app\OpenARK.exe -Out seen
-      - if: always() # what it looked like
+      - if: always() && matrix.check == 'player' # what it looked like
         uses: actions/upload-artifact@v4
         with:
           name: player-check
           path: seen
           retention-days: 7
+      - if: matrix.check == 'player'
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-proof
+          path: checked.sha256
+          retention-days: 1
       - name: What it says it is
+        if: matrix.check == 'idle'
         shell: bash
         env:
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           app/OpenARK.exe --version | tr -d '\r' | tee app/version.txt
           echo "$SHA" > app/source-commit.txt
-      - uses: actions/upload-artifact@v4
+      - if: matrix.check == 'idle'
+        uses: actions/upload-artifact@v4
         with:
           name: app
           path: |
@@ -211,19 +362,22 @@ jobs:
           retention-days: 1
           compression-level: 0
   keep:
-    needs: [plan, pack, app]
-    if: ${{ !cancelled() && needs.app.result == 'success' }}
+    needs: [plan, pack, prove]
+    if: ${{ !cancelled() && needs.prove.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          sparse-checkout: |
+            tools
+            ark-render/tools
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - run: bun install --frozen-lockfile && cd ark-render && bun install --frozen-lockfile
       - uses: actions/download-artifact@v5
         with:
           name: packed
@@ -232,6 +386,12 @@ jobs:
         with:
           name: app
           path: app
+      - uses: actions/download-artifact@v5
+        with:
+          name: player-proof
+          path: player-proof
+      - name: Require the same executable in both Windows checks
+        run: test "$(sha256sum app/OpenARK.exe | cut -d' ' -f1)" = "$(tr -d '\r\n' < player-proof/checked.sha256)"
       - name: One build, kept hidden
         env:
           GH_TOKEN: ${{ github.token }}
