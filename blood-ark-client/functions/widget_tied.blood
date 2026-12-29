@@ -2177,7 +2177,7 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Options.$i.Object*") {
                     row2.push(f.number(["this.Options.$i.Object*.$i2"]).to_u16())
                 }
-                this_options_each_object_at.push(FString { items_____: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
+                this_options_each_object_at.push(FString { items__________: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
             }
             let given = UComboBoxString.find_option_index(this, arg0, this_options_each_object_at, mut f.heard)
             f.give("${given}")

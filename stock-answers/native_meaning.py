@@ -2998,15 +2998,18 @@ class Reader:
             lx = self.unwrap_array_ptr(self.solid(x)[0], s)
             unwrapped[lx] = unwrapped.get(lx, 0) + k
         terms = {x: k for x, k in unwrapped.items() if k}
-        holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and (
-            x.a[-1].kind == "data" or (x.a[-1].kind == "obj" and x.a[-1].paths[0].endswith(".Data")))]
+        holders = [x for x, k in terms.items() if k == 1 and (
+            x.op == "leaf" or (x.op == "elem" and x.a[1].op != "pair" and x.a[0].count("[]") == 1
+                               and x.a[0] in self.kinds and not x.a[0].startswith("*"))
+        ) and (x.a[-1].kind == "data" or (x.a[-1].kind == "obj" and x.a[-1].paths[0].endswith(".Data")))]
         if len(holders) != 1:
             return None
         holder = holders[0]
         leaf = holder.a[-1]
         to_type = self.to_level(holder, leaf.to)
         at = holder.a[0] + (leaf.paths[0].replace("#data", "[]") if leaf.kind == "data" else leaf.paths[0] + "[]")
-        if not to_type or to_type in ("void", "FScriptContainerElement") or at.count("[]") != 1:
+        want_depth = 2 if holder.op == "elem" else 1
+        if not to_type or to_type in ("void", "FScriptContainerElement") or at.count("[]") != want_depth:
             return None
         try:
             size = self.places.size(to_type)
@@ -3023,7 +3026,9 @@ class Reader:
                 if x is not skip:
                     out = add(out, x if k == size else mul(x, const(k // size, 64)))
             return out
-        return holder, at, to_type, size, idx_of(terms, off, holder), idx_of(cnt_terms, cnt_off)
+        inner_idx = idx_of(terms, off, holder)
+        idx = node("pair", 64, holder.a[1], inner_idx) if holder.op == "elem" else inner_idx
+        return holder, at, to_type, size, idx, idx_of(cnt_terms, cnt_off)
 
     def flush_array_mem(self, s, at):
         """Flush uncommitted element writes to `at` in `s.mem` into `s.calls` as `put` entries, or return `False`."""
@@ -3031,7 +3036,8 @@ class Reader:
         if not keys:
             return True
         for b, _ in keys:
-            if b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1):
+            pair_ok = b[1].op == "pair" and b[1].a[0].op != "pair" and b[1].a[1].op != "pair" and b[0].count("[]") == 2
+            if not pair_ok and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)):
                 return False
         for k in keys:
             val = s.mem.pop(k)
@@ -3053,8 +3059,11 @@ class Reader:
         h_wh, at_wh, t_wh, _, src_idx, _ = src
         if t_to != t_wh:
             return None
-        if any(isinstance(b, tuple) and b[0] in (at_to, at_wh) and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)) for b, _ in s.mem):
-            return None
+        for b, _ in s.mem:
+            if isinstance(b, tuple) and b[0] in (at_to, at_wh):
+                pair_ok = b[1].op == "pair" and b[1].a[0].op != "pair" and b[1].a[1].op != "pair" and b[0].count("[]") == 2
+                if not pair_ok and (b[1].op == "pair" or not (b[0][0] == "*" or b[0].count("[]") == 1)):
+                    return None
         self.flush_array_mem(s, at_to)
         if h_to is not h_wh:
             self.flush_array_mem(s, at_wh)
@@ -5037,11 +5046,13 @@ class Reader:
     def load(self, s, base, off, n):
         if base in self.allocations:
             data = self.temporary(s, base, off, n)
-            return cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
+            v = cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
+            return given_facts(v, s.facts) if v.hole and s.facts else v
         if base == "stack":
             if getattr(self, "omitted", None) and any(k in self.omitted and k not in s.stack for k in range(off, off + n)):
                 raise NotPlain("reads an omitted stack argument")
-            return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
+            v = cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
+            return given_facts(v, s.facts) if v.hole and s.facts else v
         if isinstance(base, tuple):
             whole = base
             base, index = base
@@ -5267,7 +5278,7 @@ class Reader:
             if n.op == "var":
                 # What a loop carries is of the class it was when the loop began, and of what each round leaves.
                 todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
-            todo.extend(x for x in n.a if isinstance(x, Node))
+            todo.extend(x for x in (n.a[1:] if n.op == "ite" else n.a) if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
     def really(self, p, kind, held, s):

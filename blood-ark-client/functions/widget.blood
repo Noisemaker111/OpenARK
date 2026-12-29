@@ -40,7 +40,7 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                 heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                 if this.player != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 128))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 131))})")
                 }
                 if !v2 {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -1140,7 +1140,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 129))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 132))})")
     }
     0u64
 }
@@ -2624,7 +2624,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 130))},${heard.name(0x80000264u64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000264u64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -4079,7 +4079,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 117))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 120))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
@@ -4184,7 +4184,7 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
             let v2 = ark_row_FString(this_options_each_object_at, round1).count.to_u32() == 0u32
             round2 = 0u64
             loop {
-                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
+                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__________, round2)
                 let v4 = if v2 { 0u16 } else { v3 }
                 let v5 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
                 let v6 = (if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) == (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 })
@@ -4216,7 +4216,7 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
                 round2 = round2.wrapping_add(1u64)
             }
             let v11 = way1 == 1u8
-            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
+            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__________, round2)
             let v13 = if v2 { 0u16 } else { v12 }
             let v14 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
             let v15 = (if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) == (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })
@@ -4346,7 +4346,7 @@ pub fn UMovieSceneBindings.set_root_movie_scene(mut this: UMovieSceneBindings, a
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 131))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 134))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -6654,7 +6654,7 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 132)
+    ark_place(5, 135)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget

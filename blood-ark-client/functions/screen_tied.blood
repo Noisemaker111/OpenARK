@@ -1933,6 +1933,68 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UDataListPanel::UpdateFolderStatus" => {
+            let row1: Vec<FString> = []
+            for i in 0..f.count("this.CustomFolders") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.CustomFolders.$i") {
+                    row2.push(f.number(["this.CustomFolders.$i.$i2"]).to_u16())
+                }
+                row1.push(FString { items_______: row2, data: f.thing(["this.CustomFolders.$i#data"]) })
+            }
+            let row3: Vec<u16> = []
+            for i in 0..f.count("this.CustomFolderFilter") {
+                row3.push(f.number(["this.CustomFolderFilter.$i"]).to_u16())
+            }
+            let this = UDataListPanel { custom_folders: row1, custom_folders_data: f.thing(["this.CustomFolders#data"]), custom_folders_count: f.number(["this.CustomFolders#num"]).to_i32(), custom_folders_room: f.number(["this.CustomFolders#max"]).to_i32(), b_create_folders: f.bool(["this.bCreateFolders"]), folder_level: f.number(["this.FolderLevel"]).to_i8(), custom_folder_filter: row3, custom_folder_filter_data: f.thing(["this.CustomFolderFilter#data"]), custom_folder_filter_count: f.number(["this.CustomFolderFilter#num"]).to_i32(), custom_folder_filter_room: f.number(["this.CustomFolderFilter#max"]).to_i32(), my_data_list_provider_interface: f.thing(["this.MyDataListProviderInterface"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let row4: Vec<FString> = []
+            for i in 0..f.count("arg3") {
+                let row5: Vec<u16> = []
+                for i2 in 0..f.count("arg3.$i") {
+                    row5.push(f.number(["arg3.$i.$i2"]).to_u16())
+                }
+                row4.push(FString { items________: row5, data: f.thing(["arg3.$i#data"]), count: f.number(["arg3.$i#num"]).to_i32() })
+            }
+            let arg3 = TArray_FString_TSizedDefaultAllocator_32 { items: row4, data: f.thing(["arg3#data"]), count: f.number(["arg3#num"]).to_i32() }
+            let arg4 = f.bool(["arg4"])
+            let arg5 = f.number(["arg5"]).to_i32()
+            let row6: Vec<u16> = []
+            for i in 0..f.count("arg6") {
+                row6.push(f.number(["arg6.$i"]).to_u16())
+            }
+            let arg6 = FString { items_________: row6, data: f.thing(["arg6#data"]), count: f.number(["arg6#num"]).to_i32() }
+            let row7: Vec<FString> = []
+            for i in 0..f.count("this.MyDataListProviderInterface.CurrentFolderPath") {
+                row7.push(FString { data: f.thing(["this.MyDataListProviderInterface.CurrentFolderPath.$i#data"]) })
+            }
+            let this_my_data_list_provider_interface = IDataListProviderInterface { current_folder_path: row7, current_folder_path_data: f.thing(["this.MyDataListProviderInterface.CurrentFolderPath#data"]), current_folder_path_count: f.number(["this.MyDataListProviderInterface.CurrentFolderPath#num"]).to_i32(), current_folder_path_room: f.number(["this.MyDataListProviderInterface.CurrentFolderPath#max"]).to_i32(), b_ignore_folders: f.bool(["this.MyDataListProviderInterface.bIgnoreFolders"]) }
+            UDataListPanel.update_folder_status(mut this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut this_my_data_list_provider_interface, mut f.heard)
+            for i in 0..this.custom_folders.len() {
+                for j in 0..this.custom_folders[i].items_______.len() {
+                    f.put(["this.CustomFolders.$i.$j"], "${this.custom_folders[i].items_______[j]}")
+                }
+            }
+            f.grow_list("this.CustomFolderFilter", this.custom_folder_filter.len())
+            for i in 0..this.custom_folder_filter.len() {
+                f.put(["this.CustomFolderFilter.$i"], "${this.custom_folder_filter[i]}")
+            }
+            f.put(["this.CustomFolders#data"], f.heard.thing(this.custom_folders_data))
+            f.put(["this.CustomFolders#num"], "${this.custom_folders_count}")
+            f.put(["this.CustomFolders#max"], "${this.custom_folders_room}")
+            f.put(["this.bCreateFolders"], if this.b_create_folders { "T" } else { "F" })
+            f.put(["this.FolderLevel"], "${this.folder_level}")
+            f.put(["this.CustomFolderFilter#data"], f.heard.thing(this.custom_folder_filter_data))
+            f.put(["this.CustomFolderFilter#num"], "${this.custom_folder_filter_count}")
+            f.put(["this.CustomFolderFilter#max"], "${this.custom_folder_filter_room}")
+            f.put(["this.MyDataListProviderInterface.CurrentFolderPath#data"], f.heard.thing(this_my_data_list_provider_interface.current_folder_path_data))
+            f.put(["this.MyDataListProviderInterface.CurrentFolderPath#num"], "${this_my_data_list_provider_interface.current_folder_path_count}")
+            f.put(["this.MyDataListProviderInterface.CurrentFolderPath#max"], "${this_my_data_list_provider_interface.current_folder_path_room}")
+            f.put(["this.MyDataListProviderInterface.bIgnoreFolders"], if this_my_data_list_provider_interface.b_ignore_folders { "T" } else { "F" })
+            f.give("-")
+        }
         "UDinoAncestryEntryWidget::SetIconVisibility" => {
             let this = UDinoAncestryEntryWidget { arrow_icon: f.thing(["this.ArrowIcon"]) }
             let arg0 = f.bool(["arg0"])
@@ -2654,6 +2716,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UInventoryStatsPanel.get_active_tab_button(this, this_stats_widget_switcher, this_stats_widget_switcher_my_widget_switcher_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UInventoryStatsPanel::GetCurrentlyViewingInventory" => {
             let this = UInventoryStatsPanel { inventory_ui: f.thing(["this.InventoryUI"]), stats_widget_switcher: f.thing(["this.StatsWidgetSwitcher"]), remote_stats_panel: f.thing(["this.RemoteStatsPanel"]) }
             let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
@@ -2688,13 +2757,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UInventoryStatsPanel.get_currently_viewing_inventory(this, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, every_u_primal_inventory_component, program, this_inventory_ui, this_remote_stats_panel, this_stats_widget_switcher, this_stats_widget_switcher_my_widget_switcher_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UInventoryStatsPanel::GetParentPrimalUI" => {
             let this = UInventoryStatsPanel { inventory_ui: f.thing(["this.InventoryUI"]) }
             let given = UInventoryStatsPanel.get_parent_primal_ui(this)
@@ -3603,11 +3665,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             if this_my_scroll_box_object.desired_scroll_offset.to_bits() != was_1.to_bits() { f.put(["this.MyScrollBox.Object.DesiredScrollOffset"], f.heard.f32(this_my_scroll_box_object.desired_scroll_offset)) }
             f.give("-")
         }
-        "UShooterGameUserSettings::BPGetScreenResolution" => {
-            let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
-            let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
-            f.give("(IntPoint X=${given.x},Y=${given.y})")
-        }
         _ => return false
     }
     true
@@ -3615,6 +3672,11 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "UShooterGameUserSettings::BPGetScreenResolution" => {
+            let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
+            let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
+            f.give("(IntPoint X=${given.x},Y=${given.y})")
+        }
         "UShooterGameUserSettings::GetAmbientSoundVolume" => {
             let this = UShooterGameUserSettings { ambient_sound_volume: f.f32(["this.AmbientSoundVolume"]) }
             let given = UShooterGameUserSettings.get_ambient_sound_volume(this)
@@ -4541,6 +4603,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_target_character(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_DyeItem::IsTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4555,13 +4624,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_target_dino_character(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::IsTargetStrcture" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -5919,6 +5981,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_ListSessions::GetCurrentDLCSearchType" => {
             let row1: Vec<u32> = []
             for i in 0..f.count("this.ShowServerMapComboBox_Mapping") {
@@ -5933,13 +6002,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_ListSessions.get_current_dlc_search_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_ListSessions::GetSelectedGameModeType" => {
             let row1: Vec<u32> = []
             for i in 0..f.count("this.ShowServerGameModeComboBox_Mapping") {
@@ -6841,6 +6903,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_TribeManager.get_selected_group_ranks_button_index(this, this_group_rank_widgets_each_at, this_group_rank_widgets_each_at_button_at, this_group_rank_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_TribeManager::GetSelectedMemberRankButtonIndex" => {
             let this = UUI_TribeManager { member_rank_widgets_count: f.number(["this.MemberRankWidgets#num"]).to_i32() }
             let this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -6850,13 +6919,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_TribeManager.get_selected_member_rank_button_index(this, this_member_rank_widgets_each_at_my_data_list_button_at)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_TribeManager::GetSelectedPlayerButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EntryWidgets") {

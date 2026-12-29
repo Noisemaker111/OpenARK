@@ -15079,6 +15079,110 @@ pub fn APrimalDinoCharacter.override_based_characters_camera_interp_speed(this: 
     }
 }
 
+/// @derived ShooterGame.exe APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure
+/// Holds where the allocator is initialized.
+pub fn APrimalDinoCharacter.remove_dino_reference_from_latching_structure(mut this: APrimalDinoCharacter, mut this_latched_on_structures_each_at: Vec<APrimalStructure>, mut heard: Heard) {
+    let was_latched_on_structures_room = this.latched_on_structures_room
+    let x1: u32 = 0
+    let x2: u8 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let x5: u32 = 0
+    let v1 = was_latched_on_structures_room == 0i32
+    let v2 = this.latched_on_structures_data == 0u64
+    x1 = 0u32
+    loop {
+        let v3 = ark_row_u64(this.latched_on_structures, x1.to_i32().to_i64().to_u64())
+        let v4 = v3.wrapping_add(2032u64)
+        let v5 = ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos_count
+        let v6 = ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos_data
+        let v7 = ark_row_u64(ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos, 0u64)
+        if x1.to_i32() < this.latched_on_structures_count {
+            if v3 != 0u64 {
+                heard.call(">folded%5bTArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Remove/+12%5d(${heard.thing(v4)},${"@stack65552;"})")
+                heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+130%5d(${"@stack65680;"},${"@stack65552;"})")
+                heard.call(">folded%5bTArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_12515266c4eb81f95e4065f27b643968%3e %3e/+12%5d(${heard.thing(v4)},${"@stack65680;"})")
+                if v5.to_u32() != 0u32 {
+                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v6)})")
+                    x2 = if (v7 == ark_place(1, 0)) { 0u8 } else { 1u8 }
+                    x3 = 0u32
+                    x4 = 0u32
+                    loop {
+                        let v8 = x2 == 0u8
+                        x5 = x3.wrapping_add(1u32)
+                        loop {
+                            let v9 = !(x5.to_i32() < v5) || (x2 != (if (ark_row_u64(ark_row_APrimalStructure(this_latched_on_structures_each_at, x1.to_i32().to_i64().to_u64()).latched_dinos, x5.to_i32().to_i64().to_u64()) == ark_place(1, 0)) { 0u8 } else { 1u8 }))
+                            let v10 = v6.wrapping_add((x5.to_i32().to_i64().to_u64() << 3u64))
+                            if v9 {
+                                if x5.to_i32() < v5 {
+                                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v10)})")
+                                }
+                            } else {
+                                heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65680;"},${heard.thing(v10)})")
+                            }
+                            if v9 { break }
+                            x5 = x5.wrapping_add(1u32)
+                        }
+                        let v11 = x5.wrapping_sub(x3)
+                        let v12 = if v8 { x4 } else { x4.wrapping_add(v11) }
+                        if x2 != 0u8 {
+                            if x4 != x3 {
+                                heard.call(">MSVCR120%21memmove(${heard.thing(v6.wrapping_add((x4.to_i32().to_i64().to_u64() << 3u64)))},${heard.thing(v6.wrapping_add((x3.to_i32().to_i64().to_u64() << 3u64)))},${"${(v11.to_i32().to_i64().to_u64() << 3u64)}"})")
+                                let mm_out_1 = x1.to_i32().to_i64().to_u64()
+                                if mm_out_1 < this_latched_on_structures_each_at.len() {
+                                    let mm_dst_1 = x4.to_i32().to_i64().to_u64()
+                                    let mm_src_1 = x3.to_i32().to_i64().to_u64()
+                                    let mm_n_1 = v11.to_i32().to_i64().to_u64()
+                                    if mm_dst_1 <= mm_src_1 {
+                                        let mm_i_1 = 0u64
+                                        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() && mm_dst_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() {
+                                            this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_dst_1 + mm_i_1] = this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_src_1 + mm_i_1]
+                                            mm_i_1 += 1u64
+                                        }
+                                    } else {
+                                        let mm_i_1 = mm_n_1
+                                        while mm_i_1 > 0u64 {
+                                            mm_i_1 -= 1u64
+                                            if mm_src_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() && mm_dst_1 + mm_i_1 < this_latched_on_structures_each_at[mm_out_1].latched_dinos.len() {
+                                                this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_dst_1 + mm_i_1] = this_latched_on_structures_each_at[mm_out_1].latched_dinos[mm_src_1 + mm_i_1]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !(x5.to_i32() < v5) { break }
+                        let next_x2 = if v8 { 1u8 } else { 0u8 }
+                        let next_x3 = x5
+                        let next_x4 = v12
+                        x2 = next_x2
+                        x3 = next_x3
+                        x4 = next_x4
+                    }
+                    let v13 = x2 == 0u8
+                    if x1.to_i32().to_i64().to_u64() < this_latched_on_structures_each_at.len() { this_latched_on_structures_each_at[x1.to_i32().to_i64().to_u64()].latched_dinos_count = if v13 { x4.to_i32() } else { x4.to_i32().wrapping_add(x5.to_i32().wrapping_sub(x3.to_i32())) } }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.latched_on_structures_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    heard.call(">TArray<APrimalStructure *%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 6568))},${"${0i32}"})")
+    if was_latched_on_structures_room != 0i32 {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 6568))},${"${0i32}"},${"${0i32}"},${"${8u64}"})")
+        if this.latched_on_structures_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.latched_on_structures_data)},${"${0u64}"},${"${0u32}"})")
+        }
+    }
+    this.latched_on_structures_count = 0i32
+    this.latched_on_structures_room = 0i32
+    if was_latched_on_structures_room != 0i32 {
+        if this.latched_on_structures_data != 0u64 {
+            this.latched_on_structures_data = 0u64
+        }
+    }
+}
+
 /// @derived ShooterGame.exe APrimalDinoCharacter::RequestDisplayEmbryoData
 /// Holds where a `APrimalBuff` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalDinoCharacter.request_display_embryo_data(this: APrimalDinoCharacter, arg0: u64, arg1: bool, every_a_primal_buff: Map<u64, APrimalBuff>, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_level: Map<u64, ULevel>, every_u_world: Map<u64, UWorld>, arg0_at: AShooterPlayerController, program: ArkProgram, mut heard: Heard) {
