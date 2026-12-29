@@ -36,4 +36,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
 - a build that plays, since a merge that is being looked for
-- a build that plays, since a merge that is being looked for
+- a build that plays, since #1232
