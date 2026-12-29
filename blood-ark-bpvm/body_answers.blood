@@ -537,12 +537,15 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if host.held(id, "RootComponent").as_object() is .Some(root) { host.keep(root, "Mobility", .Byte(0u8)) }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState (0xa68b80), APrimalStructureItemContainer::RefreshWaterState
+        // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState (0xa68b80), APrimalStructureItemContainer::RefreshWaterState, BPIsValidWaterSourceForPipe (0x13889e0)
+        // @runs APrimalStructureItemContainer::BPIsValidWaterSourceForPipe
         "refreshwaterstate" => {
             if !host.lists_nobody { return .None }
             if host.is_a(id, "PrimalStructureWaterPipe") {
                 host.keep(id, "bIsWatered", .Bool(false))
                 host.keep(id, "bIsWateredByIntake", .Bool(false))
+            } else if host.is_a(id, "PrimalStructureItemContainer") && host.held_flag(id, "bUseBPIsValidWaterSourceForPipe") {
+                let _ = host.raise(id, "BPIsValidWaterSourceForPipe", [.Object(.None)])
             }
             .None
         }

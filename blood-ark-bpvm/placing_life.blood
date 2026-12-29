@@ -58,9 +58,10 @@ pub fn ArkNativeHost.placement_reply(mut host: ArkNativeHost, piece: ObjectId, w
 }
 
 /// Whether snap point `theirs` of a standing piece takes the new one, by the standing piece's own script.
-/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340)
-/// @runs APrimalStructure::IsValidSnapPointTo
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340), BPAllowSnappingWith (0x01385f10)
+/// @runs APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith
 pub fn ArkNativeHost.piece_takes(mut host: ArkNativeHost, standing: ObjectId, piece: ObjectId, theirs: i32) -> bool {
+    if host.raise_if(standing, "bUseBPAllowSnappingWith", "BPAllowSnappingWith", [.Object(.Some(piece)), .Object(.None)]) is .Some(v) && !v.as_bool() { return false }
     match host.raise(standing, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(theirs)]) { .Some(v) => v.as_bool(), .None => true }
 }
 

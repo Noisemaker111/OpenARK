@@ -156,12 +156,14 @@ pub fn ArkNativeHost.creature_runs(mut host: ArkNativeHost, who: ObjectId, runs:
 pub fn ArkNativeHost.creature_sets_flight(mut host: ArkNativeHost, who: ObjectId, flies: bool) { let _ = host.raise(who, "BPOnSetFlight", [.Bool(flies)]) }
 
 /// It came down from a fall onto the ground under it.
-/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded
-/// @runs APrimalCharacter::OnLanded
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0)
+/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage
 pub fn ArkNativeHost.creature_lands(mut host: ArkNativeHost, who: ObjectId) {
     let at = host.get_actor_location(who)
     let up = Vec3.new(0.0f32, 0.0f32, 1.0f32)
-    let _ = host.raise_if(who, "bUseBPOnLanded", "OnLanded", [make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: up, impact_normal: up, user_id: 0u32, face_index: -1i32 }, .None)])
+    let hit = make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: up, impact_normal: up, user_id: 0u32, face_index: -1i32 }, .None)
+    let _ = host.raise_if(who, "bUseBPOnLanded", "OnLanded", [hit.clone()])
+    let _ = host.raise_if(who, "bUseBPPreventFallDamage", "BPPreventFallDamage", [hit, .Float(0.0f32)])
 }
 
 /// Whose it is has changed.
