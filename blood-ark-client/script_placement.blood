@@ -1,0 +1,91 @@
+/// Resolve what the player actually holds before asking a structure about the proposed ground position.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb UPrimalItem::GetStructureToBuild
+fn held_structure(files: DropContent, item: str) -> Option<str> needs { std.sys.Fs } {
+    if !mounted_blueprint(item) { return .None }
+    let .Ok(chain) = drop_chain(files, item) else { return .None }
+    let piece = drop_ref_package(drop_ref(drop_class_value(chain, "StructureToBuild")))
+    if !mounted_blueprint(piece) { return .None }
+    .Some(piece)
+}
+
+/// The inventory class must name this structure. Its cooked switch chooses exactly one hook.
+fn ClientScripts.placement_binding(mut s: ClientScripts, files: DropContent, item: str) -> Option<str> needs { std.sys.Fs } {
+    let package = held_structure(files, item) ?? return .None
+    let class = s.load_class(files, package) ?? return .None
+    if !s.host.class_is_child_of(class, "PrimalStructure") { return .None }
+    let default_piece = s.host.default_object(class)
+    let ex = s.host.held(default_piece, "bUseBPIsAllowedToBuildEx").as_bool()
+    let event = if ex { "BPIsAllowedToBuildEx" } else { "BPIsAllowedToBuild" }
+    let key = s.actor_handler(class, event) ?? return .None
+    .Some("$package\tStructureToBuild\t$key\t$item")
+}
+
+/// @derived ShooterGame.pdb APrimalStructure::TickPlacingStructure, APrimalStructure::IsAllowedToBuild
+/// @runs APrimalStructure::IsAllowedToBuild
+fn ClientScripts.placement(mut s: ClientScripts, files: DropContent, item: str, pc: u32, pose: BuildPose, reason: i32,
+                           confirm: bool) -> Option<i32> needs { std.sys.Fs } {
+    let package = held_structure(files, item) ?? return .None
+    let class = s.load_class(files, package) ?? return .None
+    if !s.host.class_is_child_of(class, "PrimalStructure") || !s.host.minds_placing(class) { return .None }
+    let controller = s.actors.lookup(pc) ?? return .None
+    if !s.host.is_valid_object(controller) || !s.host.is_a(controller, "ShooterPlayerController") { return .None }
+    let at = blood_ark_bpvm.Vec3.new(pose.x, pose.y, pose.z)
+    let turned = blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: pose.yaw_deg, roll: 0.0f32 }
+    let transform = blood_ark_bpvm.Transform { translation: at, rotation: blood_ark_bpvm.rotator_to_quat(turned), scale3d: blood_ark_bpvm.Vec3.one() }
+    let id = s.host.spawn_actor_with_transform(class, transform, .None)
+    s.host.construct_actor(id)
+    if !s.host.is_valid_object(id) { return .None }
+    let data = blood_ark_bpvm.PlacingData { at, turned, snapped: pose.snapped }
+    let result = s.host.placement_reply(id, data, reason, .Some(controller), confirm, false)
+    if s.host.is_valid_object(id) { s.host.leave_world(id) }
+    result
+}
+
+fn LiveUdpSession.check_placement(mut sess: LiveUdpSession, item: ReplicatedInventoryItem, pose: BuildPose, confirm: bool) -> Option<i32> needs { std.sys.Fs } {
+    if item.quantity == 0u32 { return .None }
+    let path = sess.guid_cache.full_path(item.archetype_guid)
+    let package = if path.starts_with("/Game/") { path.split(".")[0].clone() } else { item.class_name.split(".")[0].clone() }
+    if !mounted_blueprint(package) { return .None }
+    let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? return .None
+    let .Some(files) = sess.files else { return .None }
+    let scripts = std.mem.replace(mut sess.scripts, .None) ?? return .None
+    // A proposed pose has passed the client's ground check. Collision and ownership are still judged by the server.
+    let result = scripts.placement(files, package, pc, pose, 1i32, confirm)
+    sess.scripts = .Some(move scripts)
+    result
+}
+
+fn BuildMode.permits(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool needs { std.sys.Fs } {
+    let held = bm.held_item()
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        let it = sess.rpc_events.inventory_items[i]
+        if it.item_id1 == held.0 && it.item_id2 == held.1 {
+            let reason = sess.check_placement(it.clone(), bm.pose, true) ?? return true
+            return reason > 0i32
+        }
+    }
+    true
+}
+
+@tag("game-files")
+test "a held mod item resolves its own structure and runs the placement hook on a temporary client actor" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let item = "/Game/Mods/StructuresPlusMod/Crafting/Campfire/PrimalItemStructure_CampfirePlus"
+        let piece = "/Game/Mods/StructuresPlusMod/Crafting/Campfire/BP_CampfirePlus"
+        assert(held_structure(files, item) == .Some(piece.clone()))
+        let s = ClientScripts.new("")
+        assert(s.placement_binding(files, item) == .Some("$piece\tStructureToBuild\t$piece::BPIsAllowedToBuild\t$item"))
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(1u32, pc)
+        let p = BuildPose { x: 120.0f32, y: 30.0f32, z: 60.0f32, yaw_deg: 90.0f32, snapped: false }
+        assert(s.placement(files, item, 2u32, p, 1i32, false).is_none())
+        assert(s.placement(files, item, 1u32, p, -9i32, false) == .Some(1i32))
+        assert(s.placement(files, item, 1u32, p, -5i32, true) == .Some(-5i32))
+        assert(s.host.has_run("BP_CampfirePlus_C", "BPIsAllowedToBuild"))
+        assert(s.actors.len() == 1u64 && s.host.is_valid_object(pc))
+    }
+}
