@@ -5826,6 +5826,18 @@
       ]
     },
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
       "ids": [
         "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
         "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
@@ -5928,19 +5940,6 @@
     {
       "broken": true,
       "tracing": true,
-      "from": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
-      "to": "60f1ff4ac88509c5aabce37137f7166469f15cc7",
-      "tip": "d7cd5eb57afac11b1d5de752a7c5666761ffcd53",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with SIGTERM: SystemError: spawnSync blood ETIMEDOUT"
-      ],
-      "job": "client",
-      "twice": false
-    },
-    {
-      "broken": true,
-      "tracing": true,
       "from": "6034969c4f6a5c90f9bd2990c27dd7201b6c1261",
       "to": "d67f5e67f9d699cc75f6a7e7404ad2697f7c3864",
       "tip": "9d84181530ae38eec6c84a0a12b3795b59c4b56b",
@@ -5964,16 +5963,17 @@
       "twice": false
     },
     {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
+      "broken": true,
+      "tracing": true,
+      "from": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
+      "to": "60f1ff4ac88509c5aabce37137f7166469f15cc7",
+      "tip": "73baa2b9604c2cf5160c4ddb222d089da4b1d6ce",
       "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: blood build ended with SIGTERM: SystemError: spawnSync blood ETIMEDOUT"
       ],
-      "job": "game-files"
+      "job": "client",
+      "twice": false
     }
   ],
   "judged": {
@@ -5989,5 +5989,5 @@
     "server": 1798523747528
   },
   "commit": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
-  "at": "2026-12-29T10:03:05.791Z"
+  "at": "2026-12-29T10:06:00.077Z"
 }
