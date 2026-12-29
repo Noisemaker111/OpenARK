@@ -1,0 +1,23 @@
+namespace blood_ark_bpvm
+
+@test
+fn test_client_started_script_missing_natives() {
+    let host = ArkNativeHost.new_test()
+    let smc = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
+    let pin_struct = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    let empty: Vec<Value> = []
+
+    // UPrimitiveComponent::UpdateStencilValuesWithStenilDepth
+    let st_a: Vec<Value> = [.Int(7i32)]
+    let _ = host.call_native(.Some(smc), .None, "UpdateStencilValuesWithStenilDepth", mut st_a) catch { _ => .None }
+    assert host.held(smc, "CustomDepthStencilValue") == .Int(7i32)
+
+    // APrimalStructureWaterPipe::SP_IsConnectedToInfiniteWaterSource
+    host_set_prop_quiet(mut host, pin_struct, "bIsWatered", .Bool(true))
+    assert (host.call_native(.Some(pin_struct), .None, "SP_IsConnectedToInfiniteWaterSource", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+
+    // APrimalStructureItemContainer::ServerSetItemBalloonLocation
+    let bal_a: Vec<Value> = [.Vector(Vec3.new(12.0f32, 34.0f32, 56.0f32))]
+    let _ = host.call_native(.Some(pin_struct), .None, "ServerSetItemBalloonLocation", mut bal_a) catch { _ => .None }
+    assert host.held(pin_struct, "BalloonLocation") == .Vector(Vec3.new(12.0f32, 34.0f32, 56.0f32))
+}

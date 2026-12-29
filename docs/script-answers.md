@@ -290,7 +290,15 @@ Per-frame client HUD, movement, and mission updates also evaluate `HideBuffFromH
 `CanJumpInternal`, `GetPerPlayerWorldIndicators`, `GetCurrentWorldIndicators`,
 `BPGetMissionTimerText`, `OnMissionPhaseEnded`, `HandleMissionGetPerPlayerIndicators`,
 `GetModuleRequirementsMessage`, `BPFormatLeaderboardRow`, `BPFiredWeapon`,
-`BPAccessedInventory`, and `BPUsedOntoItem`, and the client input stack delivers
+`BPAccessedInventory`, `BPUsedOntoItem`, `BPGetAddForwardVelocityOnJump`,
+`BPDinoARKDownloadedEnd`, `BP_InterceptTurnInput`, `HasSelfBuried`, `OnGameStateReady`,
+`GetAllMissionTriggerKeys`, `GetHUDProgressBarPercent`, `BPBPGetCameraShakeScalar`,
+`BP_OverrideMoveForwardInput`, `CanBeViewed`, `GetPointCustomData`,
+`BP_OverrideCharacterFlyingVelocity`, `BPShouldLimitRightDirection`,
+`BPModifyRightDirectionInput`, `BPDinoTooltipCustomTorpidityProgressBar`,
+`BPLocalUnpossessed`, `BP_OnBasedPawnRemovedNotify`, `PreventsTargeting`,
+`GetDinoLevelUpAnimation`, `BPAttachedRootComponent`, `BPGetCustomIconMaterialParent`,
+and `SelectedCustomContextMenuItem`, and the client input stack delivers
 `InputKeyDelegateBinding` and active `APrimalBuff` input delegates.
 
 ## Client animation events
