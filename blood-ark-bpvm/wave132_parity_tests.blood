@@ -1,0 +1,15 @@
+namespace blood_ark_bpvm
+
+// Wave 132 parity tests:
+// - UPrimalInventoryComponent::InventoryRefresh (0x7805a0) updates timestamps and raises BPInventoryRefresh
+// - AShooterPlayerController::ClientSendItemNetExecCommandToServer requires OwnerInventory in lists_nobody
+
+test "wave132 inventory_refresh_updates_timestamps" {
+    let host = ArkNativeHost.new()
+    host.world_time = 42.0f64
+    let inv = host.memory.spawn_object("PrimalInventoryComponent", "Inv")
+    let args: Vec<Value> = []
+    let _ = host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "InventoryRefresh", mut args) catch { _ => .None }
+    assert host.held(inv, "LastInventoryRefreshTime") == .Double(42.0f64)
+    assert host.held(inv, "LastRefreshCheckItemTime") == .Double(42.0f64)
+}

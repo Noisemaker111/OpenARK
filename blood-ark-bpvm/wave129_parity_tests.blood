@@ -1,0 +1,44 @@
+namespace blood_ark_bpvm
+
+// Wave 129 parity tests:
+// - Blow.event_value defaults empty DamageTypeClass to DamageType with Impulse=0.0, InstanceBodyIndex=-1
+// - UMissionModuleBase::GetWorld (0x35c900) vs AActor::GetWorld
+// - AMissionType::AddMissionLeaderboardRow (0x38f6a0) returns false when controller has no PlayerCharacter
+// - APrimalStructureTurret::BPTurretPreventsTargeting default returns false without recursing
+
+test "wave129 blow_event_value_defaults_damage_type_and_fields" {
+    let ev = Blow.plain(.None).event_value(100.0f32)
+    assert ev.get_struct_field("DamageTypeClass") == .Class(.Some("DamageType"))
+    assert ev.get_struct_field("Impulse") == .Float(0.0f32)
+    assert ev.get_struct_field("OriginalDamage") == .Float(100.0f32)
+    assert ev.get_struct_field("InstanceBodyIndex") == .Int(-1i32)
+}
+
+test "wave129 get_world_returns_world_for_actors_and_checks_outer_for_uobjects" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let args: Vec<Value> = []
+    assert (host.call_native(.Some(mission), .Some("MissionType"), "GetWorld", mut args) catch { _ => .None }) == .Some(.Object(.Some(host.singleton_world)))
+    let module_obj = host.memory.spawn_object("MissionModuleBase", "Mod")
+    assert (host.call_native(.Some(module_obj), .Some("MissionModuleBase"), "GetWorld", mut args) catch { _ => .None }) == .Some(.Object(.None))
+}
+
+test "wave129 add_mission_leaderboard_row_requires_player_character" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    host.keep(mission, "Role", .Byte(3u8))
+    host.keep(mission, "LeaderboardType", .Class(.Some("Leaderboard")))
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(pc)), .Double(1.0f64), .Float(10.0f32), .Int(1i32), .Name("None"), .Str("")]
+    assert (host.call_native(.Some(mission), .Some("MissionType"), "AddMissionLeaderboardRow", mut args) catch { _ => .None }) == .Some(.Bool(false))
+}
+
+test "wave129 bp_turret_prevents_targeting_returns_false_in_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let turret = host.spawn_actor_at("PrimalStructureTurret", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(turret), .Some("PrimalStructureTurret"), "BPTurretPreventsTargeting", mut args) catch { _ => .None }) == .Some(.Bool(false))
+}

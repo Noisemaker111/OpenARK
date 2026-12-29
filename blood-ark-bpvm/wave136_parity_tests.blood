@@ -1,0 +1,16 @@
+namespace blood_ark_bpvm
+
+// Wave 136 parity test: AShooterPlayerController::IsPawnAcknowledged (0xeda590)
+// returns !(Role == 3 && AcknowledgedPawn != Pawn).
+
+test "wave136 is_pawn_acknowledged_matches_0xeda590" {
+    let host = ArkNativeHost.new()
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let args: Vec<Value> = []
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "IsPawnAcknowledged", mut args) catch { _ => .None }) == .Some(.Bool(true))
+    let pawn = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host.keep(pc, "Pawn", .Object(.Some(pawn)))
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "IsPawnAcknowledged", mut args) catch { _ => .None }) == .Some(.Bool(false))
+    host.keep(pc, "AcknowledgedPawn", .Object(.Some(pawn)))
+    assert (host.call_native(.Some(pc), .Some("ShooterPlayerController"), "IsPawnAcknowledged", mut args) catch { _ => .None }) == .Some(.Bool(true))
+}

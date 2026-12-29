@@ -1293,7 +1293,7 @@ pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Ro
 }
 
 pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
-    let q = rotator_to_quat(rot)
+    let q = if rot.pitch == 0.0f32 && rot.yaw == 0.0f32 && rot.roll == 0.0f32 { Quat.identity() } else { rotator_to_quat(rot) }
     let tf = match host.transforms.remove(id.id) {
         .Some(cur) => Transform { rotation: q, translation: cur.translation, scale3d: cur.scale3d }
         .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
@@ -1335,7 +1335,12 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
                 }
             }
             if has_rel {
-                let own = Transform { rotation: rotator_to_quat(rel_rot), translation: rel_loc, scale3d: rel_scale }
+                let q = if rel_rot.pitch == 0.0f32 && rel_rot.yaw == 0.0f32 && rel_rot.roll == 0.0f32 {
+                    Quat.new(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+                } else {
+                    rotator_to_quat(rel_rot)
+                }
+                let own = Transform { rotation: q, translation: rel_loc, scale3d: rel_scale }
                 return compose_transforms(own, parent_tf)
             }
             return parent_tf
@@ -1540,22 +1545,45 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
         }
     }
     host.buffs_feel_blow(victim, dmg, blow)
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x4bc940) BuffToGiveVictimCharacter, OverrideBuffToGiveVictimCharacter
     if dmg > 0.0f32 && !blow.kind.is_empty() && host.is_a(victim, "PrimalCharacter") {
         let dt_cdo = host.default_object(blow.kind)
         let usual = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
-        let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
-        if !buff_cls.is_empty() {
-            let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
+        let allow_buff = !usual.is_empty()
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnTamed") || host.held(victim, "TargetingTeam").as_i32() > 50000i32)
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnPlayers") || host.is_a(victim, "ShooterCharacter"))
+            && (!host.held_flag(dt_cdo, "bBuffToGiveVictimOnlyOnDinos") || host.is_a(victim, "PrimalDinoCharacter"))
+        if allow_buff {
+            let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
+            if !buff_cls.is_empty() {
+                let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
+            }
         }
     }
-    if dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
-        let imp_ev = Value.Struct { type_name: "DamageEvent", fields: [
-            StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
-            StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
-            StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
-            StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
-        ] }
-        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), imp_ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
+    // @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x529d50) bNoDamageImpulse
+    if dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") && !host.held_flag(victim, "bNoDamageImpulse") {
+        let ev_imp = match blow.event {
+            .Some(passed) => passed.get_struct_field("Impulse").as_f32()
+            .None => 0.0f32
+        }
+        let imp = if ev_imp != 0.0f32 {
+            ev_imp
+        } else if !blow.kind.is_empty() {
+            let dt_cdo = host.default_object(blow.kind)
+            host.held_or(dt_cdo, "DamageImpulse", 800.0f32)
+        } else {
+            0.0f32
+        }
+        let has_move = !host.lists_nobody || host.held(victim, "CharacterMovement").as_object().is_some()
+        if imp > 3.0f32 && has_move {
+            let imp_ev = Value.Struct { type_name: "DamageEvent", fields: [
+                StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
+                StructFieldEntry { name: "Impulse", val: .Float(ev_imp) },
+                StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
+                StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+            ] }
+            let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), imp_ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
+        }
     }
     if next_hp <= 0.0f32 && dmg > 0.0f32 && (host.is_a(victim, "PrimalCharacter") || host.is_a(victim, "PrimalTargetableActor")) && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }

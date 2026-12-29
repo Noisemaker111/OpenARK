@@ -1,0 +1,16 @@
+namespace blood_ark_bpvm
+
+// Wave 133 parity test: set_actor_rotation(Rotator.zero()) keeps FQuat::Identity (+0.0 Y)
+// without breaking FRotator::Quaternion() / MakeTransform.
+
+test "wave133 set_actor_rotation_zero_is_positive_identity" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.new(1500.0f32, -3000.0f32, 650.0f32), .None)
+    host.set_actor_rotation(actor, Rotator.zero())
+    let tf = host.get_actor_transform(actor)
+    assert tf.rotation.x.to_bits() == 0u32
+    assert tf.rotation.y.to_bits() == 0u32
+    assert tf.rotation.z.to_bits() == 0u32
+    assert tf.rotation.w == 1.0f32
+    assert tf.translation == Vec3.new(1500.0f32, -3000.0f32, 650.0f32)
+}

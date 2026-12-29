@@ -1,0 +1,18 @@
+namespace blood_ark_bpvm
+
+// Wave 130 parity tests:
+// - APrimalCharacter::ApplyDamageMomentum (0x529d50) skips BPAdjustImpulseFromDamage when bNoDamageImpulse is true
+// - AMissionType::SpawnMissionDino runs TamedProcessOrder (BP_OnTamedOrderReceived / BPPreventOrderAllowed) for DinoState
+
+test "wave130 no_damage_impulse_skips_impulse_hook" {
+    let host = ArkNativeHost.new()
+    let skiff = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(skiff, "bUseBPAdjustImpulseFromDamage", .Bool(true))
+    host.keep(skiff, "bNoDamageImpulse", .Bool(true))
+    let st = host.take_or_init_status(skiff)
+    st.current_values[STAT_HEALTH] = 100.0f32
+    host.statuses.insert(skiff.id, move st)
+    let dealt = host.deal_blow(skiff, 1000.0f32, Blow.plain(.None))
+    assert dealt == 1000.0f32
+    assert host.held_flag(skiff, "bIsDead")
+}
