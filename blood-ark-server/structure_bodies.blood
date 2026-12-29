@@ -277,8 +277,7 @@ priv fn bag_counts(rt: ServerBpRuntime, bag: blood_ark_bpvm.ObjectId) -> Vec<(st
 priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) {
     let (object, bag) = (srv.structure_scripts.bodies[k].object, srv.structure_scripts.bodies[k].bag)
     let kind = srv.structures.structures[si].kind
-    let layout = stock_layout_for(kind)
-    srv.extend_turret_layout(kind, mut layout)
+    let layout = srv.piece_layout_for(kind)
     let vals = srv.native_structure_values(si, layout)
     let native = Vec.new<(str, blood_ark_bpvm.Value)>()
     for i in 0..vals.len() {
