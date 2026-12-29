@@ -147,7 +147,7 @@ fn ParticleFlow.deal(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStag
 
 /// One tick of an emitter of the card.
 /// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::Tick
-fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
     let .Some(card) = e.emitters[f.emitter].card else { return }
     let wait = f.go_on(e, mut s, e.emitters[f.emitter].lods[f.level].required, dt)
     let loops = e.emitters[card.from].lods[0u64].required.loops
@@ -162,8 +162,8 @@ fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         burst = f.card.find_room(burst, mut s.tiles, mut living)
         let (count, since, every) = f.by_rate(e, card, mut s, dt)
         count = f.card.find_room(count, mut s.tiles, mut living)
-        f.bear_card(e, card, mut s, first, burst, 0.0f32, 0.0f32)
-        f.bear_card(e, card, mut s, first + burst.to_u64(), count, since, every)
+        f.bear_card(e, card, mut s, siblings, first, burst, 0.0f32, 0.0f32)
+        f.bear_card(e, card, mut s, siblings, first + burst.to_u64(), count, since, every)
         if s.warming { for i in first..f.card.born.len() { f.card.born[i].run_ahead(card.sheet.acceleration, ahead) } }
     }
     f.card.free_tiles(card.tiles_kept(loops), mut s.tiles)
@@ -278,16 +278,15 @@ priv fn ParticleFlow.by_rate(mut f: ParticleFlow, e: ParticleEffect, card: Parti
 
 /// Takes `count` new particles, from the `first`, through the emitter's modules, and packs them for the card.
 /// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::BuildNewParticles
-priv fn ParticleFlow.bear_card(mut f: ParticleFlow, e: ParticleEffect, card: ParticleCard, mut s: ParticleStage, first: u64, count: i32, since: f32, every: f32) {
+priv fn ParticleFlow.bear_card(mut f: ParticleFlow, e: ParticleEffect, card: ParticleCard, mut s: ParticleStage, siblings: [ParticleFlow], first: u64, count: i32, since: f32, every: f32) {
     let r = e.emitters[card.from].lods[0u64].required
     let modules = e.emitters[card.from].lods[0u64].modules
     let gone = if r.local { PARTICLE_ZERO } else { f.old.minus(f.place) }
     let ago = since
-    let no_siblings: Vec<ParticleFlow> = []
     for n in 0i32..count {
         for k in 0u64..f.stride { f.data[k] = 0.0f32 }
         f.set(PARTICLE_PLACE, f.to_stage.o)
-        for m in card.at_spawn { f.born(e, e.modules[modules[m]], m, mut s, no_siblings.view_of(), 0u64, ago) }
+        for m in card.at_spawn { f.born(e, e.modules[modules[m]], m, mut s, siblings, 0u64, ago) }
         let orbit = f.card.roll()
         let part = (count - n).to_f32() / count.to_f32()
         let velocity = f.vec(PARTICLE_VELOCITY_BASE)
