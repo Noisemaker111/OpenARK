@@ -168,7 +168,7 @@ def _c_text(a):
     a.handlers[c + "isspace"] = lambda a: int(a.arg(0) & 0xFF in b" \t\n\v\f\r")
 
 
-def start(a):
+def start(a, *, directory="Content/Localization/ICU"):
     """`FInternationalization::Initialize`, for a machine set to American English. ARK makes every language of the world
     ready; only the machine's own is ever asked for, so that is the one it is told of."""
     a.library, a.keeping = {}, True
@@ -176,7 +176,7 @@ def start(a):
     a.answer("FICUDataCallbacks::OpenDataFile", _open)
     a.answer("FICUDataCallbacks::CloseDataFile", lambda a: None)
     # The game's own folder holds no rules, the engine's does (folders are named from the program's here).
-    a.answer("FFileManagerGeneric::DirectoryExists", lambda a: int(a.wide(a.arg(1)) == "Content/Localization/ICU"))
+    a.answer("FFileManagerGeneric::DirectoryExists", lambda a: int(a.wide(a.arg(1)) == directory))
     english = a.alloc(a.layouts.size("icu_53::Locale"), note="the languages there are", keep=True)
     word = a.alloc(8, note="en_US", keep=True)
     a.write(word, b"en_US\0")

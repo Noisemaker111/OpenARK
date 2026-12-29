@@ -473,10 +473,14 @@ def _object_list(a):
 def construct(a, kind, more=0, before=None):
     """A new object of a native class, as its own C++ constructor leaves it, with room behind it for `more` bytes of
     Blueprint variables. `before` is told where it is before the constructor runs."""
+    return construct_at(a, kind, a.alloc(a.layouts.size(kind) + more, kind), before)
+
+
+def construct_at(a, kind, obj, before=None):
+    """Construct in fresh storage reserved before the object's dependencies were connected."""
     # One constructor may make an object of its own.
     outer = a.building, a.subobject_classes, a.sealed
     a.subobject_classes, a.sealed = {}, []
-    obj = a.alloc(a.layouts.size(kind) + more, kind)
     a.set(obj, kind, "Class", class_of(a, kind))
     register(a, obj)
     if before:

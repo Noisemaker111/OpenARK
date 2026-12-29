@@ -306,6 +306,18 @@ times from its clock. The asker restores the temporary settings and platform rep
 question. No window, platform application or renderer is created. Methods that still need those
 services stay open.
 
+For a client using American English, `--icu` after `--application` runs the same text-library startup
+as the script asker. Point `ARK_CONTENT` at the private ShooterGame/Content directory. Its sibling
+engine depot must have the ICU files listed in `stock-answers/text_library.py`. The initialized
+library and break iterator manager must both be present. The startup file and locale replies are
+removed before measurements. Functions requiring additional imports still report what was missing.
+Re-ask the entire sheet to reproduce object indices and shared reference counts. Constructing a
+different set of receivers can change those inputs.
+
+```
+ARK_CONTENT="$ARK_DIR/ShooterGame/Content" bash tools/native-answers.sh client /var/tmp/text.tsv --linked --icu --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-language.tsv
+```
+
 Widget references borrow the client's own SNullWidget::NullWidget. Its shared owner, weak reference
 and virtual table must agree. For a widget passed by value, AsShared must return a second reference
 and increment its owner's count. The emulator restores the count after each question.
@@ -353,6 +365,21 @@ Numbers are local to the actor and its construction order. A class default gets 
 Building all components gets the same instruction block budget as constructing the initial level.
 The measured call keeps its own smaller limit. If construction fails, the emulator rolls back its
 writes, including any static initialization guard set before the value was ready.
+
+Use `--materials` with a private Windows depot root for the default materials. The client or server
+program supplies the configuration keys in material domain order. The loader reads BaseEngine,
+DefaultEngine and WindowsEngine in order and requires a single matching top-level Material export
+in each configured package. It reserves the objects together because their constructors consult the
+same table. It runs the program's table initializer and each material constructor, then applies the
+cooked values. The final domain and the pointer in every slot must match. A frame that names a
+default material includes its class and domain, even if it only returns its address. For a linked
+material field the asker tries each cooked default in turn. It restores the original link after each
+sample and keeps distinct inputs even when a getter returns the same value. This supplies
+the default objects, leaving resource compilation and unavailable expression data open.
+
+```
+bash tools/native-answers.sh client /var/tmp/materials.tsv --linked --materials "$ARK_DIR" --null-rhi --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-materials.tsv
+```
 
 On either list, `--linked` retries an unsuccessful call when the receiver read an empty object
 pointer. The full eight bytes must name one field in its PDB layout. The asker uses an existing

@@ -349,3 +349,26 @@ def owning_reference(frame, widget, owner, controller):
             or a.get(owner, controller, "SharedReferenceCount") != before+1):
         raise Unanswered("widget reference was not acquired")
     return at
+
+
+def start_text(frame):
+    """Use the script asker's locale startup. Keep its platform services out of measured calls."""
+    import text_library
+    if not text_library.here():
+        raise Unanswered("missing ICU data under ARK_CONTENT's Engine sibling")
+    a = frame.a
+    before, mark = a.handlers.copy(), len(a.replaced)
+    try:
+        # An ordinary client uses no localization test mode. Create requires
+        # the process-wide break iterator manager to be empty on entry.
+        frame.budget = 46000000
+        a.set_global("GTestLocalization", bytes(4))
+        a.set_global("FICUBreakIteratorManager::Singleton", bytes(8))
+        text_library.start(a, directory="../../../Engine/Content/Localization/ICU")
+        if not a.u64(BASE+a.rva("FICUBreakIteratorManager::Singleton")):
+            raise Unanswered("the client did not publish its break iterator manager")
+    finally:
+        a.put_back(mark)
+        a.uc.ctl_flush_tb()
+        a.handlers.clear()
+        a.handlers.update(before)
