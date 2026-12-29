@@ -69,6 +69,48 @@ class Batches(TestCase):
                 raise RuntimeError()
             self.assertFalse(path.is_symlink())
 
+    def test_cached_replay_resumes_and_withholds_partial_results(self):
+        client = self.root/"reader"
+        client.write_bytes(b"reader one")
+        batches = []
+        for name in ("0", "1024"):
+            batch = self.root/name
+            (batch/"answers").mkdir(parents=True)
+            (batch/"answers"/"data.tsv").write_text(name)
+            (batch/"ours.tsv").write_text(name)
+            (batch/"verdicts.tsv").write_text(name)
+            batches.append(batch)
+
+        def stage(work, parts):
+            staged = work/"result"
+            staged.mkdir()
+            for name in ("player_recordings.tsv", "recording-samples.tsv", "mesh-shapes.tsv"):
+                (staged/name).write_text("numbers")
+            return staged
+
+        def compare(command, **kwargs):
+            source, dest = command[-2:]
+            for name in ("ours.tsv", "verdicts.tsv"):
+                (dest/name).write_text((source/"data.tsv").read_text())
+
+        with (patch.object(index, "COPY", self.root/"absent"),
+              patch.object(index, "publish", stage),
+              patch.object(index, "recording_stamp", return_value="stamp"),
+              patch.object(index.subprocess, "run", side_effect=compare) as run):
+            self.assertFalse(index.replay(self.root, batches, client, 1))
+            self.assertFalse((self.root/"result").exists())
+            self.assertTrue(index.replay(self.root, batches, client, 1))
+            self.assertTrue((self.root/"result"/"mesh-shapes.tsv").exists())
+            self.assertEqual(run.call_count, 2)
+            self.assertTrue(index.replay(self.root, batches, client, 1))
+            self.assertEqual(run.call_count, 2)
+            client.write_bytes(b"reader two")
+            self.assertTrue(index.replay(self.root, batches, client, 2))
+            self.assertEqual(run.call_count, 4)
+            (batches[0]/"verdicts.tsv").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "differs in 0/verdicts"):
+                index.replay(self.root, batches, client, 1)
+
     def test_source_or_reader_disagreements_are_not_silently_merged(self):
         row = "F\t/Game/A\t0\t1\n"
         original = "# F\tx\ty\n% F\t1\t2\n"+row+"%= F\t/Game/A\t/Game/A\n"

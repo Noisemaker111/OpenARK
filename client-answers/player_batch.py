@@ -258,6 +258,61 @@ def recording_stamp(answers):
     return subprocess.check_output(["bash", "-eo", "pipefail", "-c", command, "stamp", answers], text=True, cwd=ROOT).strip()
 
 
+def fingerprint(files):
+    """Include file boundaries and names. A regenerated batch must prove its own numbers."""
+    signature = hashlib.sha256()
+    for path in files:
+        signature.update(path.name.encode() + b"\0")
+        with path.open("rb") as stream:
+            signature.update(hashlib.file_digest(stream, "sha256").digest())
+    return signature.hexdigest()
+
+
+def replay(work, batches, client, limit):
+    """Verify bounded groups without the player copy. Expose all five tables together."""
+    if COPY.exists() or COPY.is_symlink():
+        raise ValueError("cannot replay the cache with a player copy mounted")
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        staged = publish(Path(tmp), batches)
+        tables = sorted(staged.iterdir())
+        version = fingerprint([client, *tables])
+        env = os.environ.copy()
+        env["RECORDINGS_CODE"] = recording_stamp(staged / "player_recordings.tsv")
+        for key, name in CACHES.items():
+            env[key+"_KEPT"] = str(staged / name)
+        groups = [b for b in batches if (b/"answers").exists()]
+        checked = 0
+        for i, batch in enumerate(groups):
+            outputs = [batch/"ours.tsv", batch/"verdicts.tsv"]
+            signature = version + " " + fingerprint([*sorted((batch/"answers").glob("*.tsv")), *outputs])
+            receipt = batch / "replayed"
+            if receipt.exists() and receipt.read_text() == signature:
+                continue
+            if limit is not None and checked >= limit:
+                print(f"Verified {i} of {len(groups)} cached batches. Resume with the same command.")
+                return False
+            with tempfile.TemporaryDirectory(dir=tmp) as folder:
+                check = Path(folder)
+                (check/"answers").symlink_to((batch/"answers").resolve())
+                subprocess.run([client, "stock-answers", check/"answers", check],
+                               check=True, env=env, stdout=subprocess.DEVNULL)
+                for original in outputs:
+                    if (check/original.name).read_bytes() != original.read_bytes():
+                        raise ValueError(f"cached replay differs in {batch.name}/{original.name}")
+            pending = Path(tmp) / "checked"
+            pending.write_text(signature)
+            pending.replace(receipt)
+            checked += 1
+        result = work / "result"
+        if result.exists():
+            if fingerprint(sorted(result.iterdir())) != fingerprint(tables):
+                raise ValueError("previous result differs, use a fresh work directory")
+        else:
+            staged.rename(result)
+        print("Cached replay agrees. Staged numeric tables in", result)
+        return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ask", type=Path, help=argparse.SUPPRESS)
@@ -269,7 +324,7 @@ def main():
     parser.add_argument("--work", type=Path, default=HOME / "index")
     parser.add_argument("--mib", type=int, default=256)
     parser.add_argument("--limit", type=int, default=6000)
-    parser.add_argument("--batches", type=int, help="stop after this many new batches and keep the checkpoint")
+    parser.add_argument("--batches", type=int, help="cap new archive batches and cache checks per invocation")
     args = parser.parse_args()
     if args.ask:
         return ask_batch(json.load(sys.stdin), args.ask)
@@ -324,26 +379,7 @@ def main():
             offset = json.loads((batch/"next").read_text())
     if not any((b/"answers").exists() for b in batches):
         raise ValueError("archive contains no listed packages")
-    result = publish(work, batches)
-    # Prove the numbers are sufficient on their own, with no mounted copy.
-    if COPY.exists():
-        raise ValueError("cannot replay the cache with a player copy mounted")
-    env = os.environ.copy()
-    env["RECORDINGS_CODE"] = recording_stamp(result / "player_recordings.tsv")
-    for key, name in CACHES.items():
-        env[key+"_KEPT"] = str(result / name)
-    for b in batches:
-        if not (b/"answers").exists():
-            continue
-        with tempfile.TemporaryDirectory(dir=work) as temp:
-            replay = Path(temp)
-            (replay/"answers").symlink_to(b/"answers")
-            subprocess.run([args.client, "stock-answers", replay/"answers", replay],
-                           check=True, env=env, stdout=subprocess.DEVNULL)
-            for name in ("ours.tsv", "verdicts.tsv"):
-                if (replay/name).read_bytes() != (b/name).read_bytes():
-                    raise ValueError(f"cached replay differs in {b.name}/{name}")
-    print("Cached replay agrees. Staged numeric tables in", result)
+    replay(work, batches, args.client, args.batches)
 
 
 if __name__ == "__main__":

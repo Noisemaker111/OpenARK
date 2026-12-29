@@ -53,6 +53,12 @@ work directory. Only the final batch assembles the combined sheets. Conflicting 
 the same key stop the merge. Existing map copies and standalone copies keep separate identities.
 
 The tool replays every batch with the files gone and requires the same numbers and verdicts.
+`--batches` bounds each phase. For example, a limit of one reads at most one new archive
+batch and verifies at most one cached batch per invocation. Repeat the same command through
+the message confirming the cached replay. The checkpoint covers the comparison binary,
+all five combined tables and the batch's answers, numbers and verdicts. A change to any
+of these invalidates the corresponding check. The result folder appears only after every
+comparison agrees. A previous result with different numbers is left untouched.
 Only after that check, review the five tables in `/var/tmp/openark-player-copy/index/result`
 (or the chosen work directory's result folder). The three answers go in `client-answers/answers`
 and the two reader caches in `client-answers`. Commit them together as answers. Never commit the
