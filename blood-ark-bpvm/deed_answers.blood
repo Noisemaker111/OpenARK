@@ -430,7 +430,14 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb AShooterGameState::BaseGetCustomActors
         "basegetcustomactors" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport InitiatedByActor
-        "startmassteleport" => if arg_at(args, 1).as_object().is_none() || arg_at(args, 3).as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport (0xd96770): (OutData, Dest, Initiator, TeleportActors, ...)
+        "startmassteleport" => {
+            let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+            if role < 3i32 { return .Some(.Some(.Bool(false))) }
+            let has_actors = match arg_at(args, 3) { .Array(arr) => !arr.is_empty(), _ => false }
+            let ok = has_actors || arg_at(args, 2).as_object().is_some()
+            .Some(.Bool(ok))
+        }
         // @derived ShooterGameServer.pdb AMissionType::MissionFindPathAsync UWorld NavigationSystem
         "missionfindpathasync" => if host.lists_nobody { .Some(.Int(-1i32)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetSocketLocation Mesh

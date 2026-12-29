@@ -303,7 +303,7 @@ pub fn call_actor_thunk(
         "k2_getworld" => .Some(.Object(match target {
             .Some(id) => {
                 let name = host.memory.get_object_name(id) ?? ""
-                if name.starts_with("Default__") { .None } else { .Some(host.singleton_world) }
+                if name.starts_with("Default__") || name.starts_with("default ") { .None } else { .Some(host.singleton_world) }
             }
             .None => .None
         }))
@@ -869,9 +869,12 @@ pub fn call_actor_thunk(
             }
             if host.is_a(id, "DecalComponent") || host.is_a(id, "DecalActor") {
                 let comp = if host.is_a(id, "DecalComponent") { id } else { host.held(id, "Decal").as_object() ?? id }
-                let parent = host.held(comp, "DecalMaterial").as_object()
+                let .Some(p) = host.held(comp, "DecalMaterial").as_object() else { return .Some(.Some(Value.Object(.None))) }
+                if host.memory.get_class_name(p) is .Some(cls) && eq_ignore_ascii_case(cls, "MaterialInstanceDynamic") {
+                    return .Some(.Some(.Object(.Some(p))))
+                }
                 let made = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), .Some(comp))
-                if parent is .Some(p) { host_set_prop_quiet(mut host, made, "Parent", .Object(.Some(p))) }
+                host_set_prop_quiet(mut host, made, "Parent", .Object(.Some(p)))
                 host_set_prop_quiet(mut host, comp, "DecalMaterial", .Object(.Some(made)))
                 return .Some(.Some(.Object(.Some(made))))
             }
@@ -1169,9 +1172,17 @@ pub fn call_actor_thunk(
 
 /// The material a part shows at one of its places: override, component slot, or mesh asset slot.
 /// @derived ShooterGameServer.exe UMeshComponent::GetMaterial, UMeshComponent::SetMaterial, UPrimitiveComponent::GetMaterial
+// @derived ShooterGameServer.pdb UParticleSystemComponent::GetMaterial (0x28bed40), UMeshComponent::GetMaterial
 fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Option<ObjectId> {
-    if at < 0i32 || (!host.is_a(part, "MeshComponent") && !host.is_a(part, "ParticleSystemComponent")) { return .None }
+    if at < 0i32 { return .None }
     let idx = at.to_u64()
+    if host.is_a(part, "ParticleSystemComponent") {
+        if host.held(part, "EmitterMaterials") is .Array(em) && idx < em.len() {
+            if em[idx].as_object() is .Some(m) { return .Some(m) }
+        }
+        return .None
+    }
+    if !host.is_a(part, "MeshComponent") { return .None }
     if host.held(part, "OverrideMaterials") is .Array(ov) && idx < ov.len() {
         if ov[idx].as_object() is .Some(m) { return .Some(m) }
     }
@@ -1185,8 +1196,20 @@ fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Op
     .None
 }
 
+// @derived ShooterGameServer.pdb UParticleSystemComponent::SetMaterial (0x28bedb0): requires Template != null and ElementIndex < Template->Emitters.Num()
 fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, material: Option<ObjectId>) {
-    if at < 0i32 || at > 255i32 || (!host.is_a(part, "MeshComponent") && !host.is_a(part, "ParticleSystemComponent")) { return }
+    if at < 0i32 || at > 255i32 { return }
+    if host.is_a(part, "ParticleSystemComponent") {
+        let .Some(tmpl) = host.held(part, "Template").as_object() else { return }
+        let .Array(emitters) = host.held(tmpl, "Emitters") else { return }
+        if at.to_u64() >= emitters.len() { return }
+        let all = match host.held(part, "EmitterMaterials") { .Array(v) => v.clone(), _ => Vec.new<Value>() }
+        while all.len() <= at.to_u64() { all.push(.Object(.None)) }
+        all[at.to_u64()] = .Object(material)
+        host_set_prop_quiet(mut host, part, "EmitterMaterials", .Array(move all))
+        return
+    }
+    if !host.is_a(part, "MeshComponent") { return }
     let all = match host.held(part, "Materials") { .Array(v) => v.clone(), _ => Vec.new<Value>() }
     while all.len() <= at.to_u64() { all.push(.Object(.None)) }
     all[at.to_u64()] = .Object(material)

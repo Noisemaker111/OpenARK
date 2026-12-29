@@ -265,9 +265,13 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionItem
         "spawnmissionitem" => .Some(.Object(host.mission_drop(id, args)))
         // @derived ShooterGameServer.pdb AMissionType::TeleportCharacterForMission (0x37f500)
+        // @derived ShooterGameServer.pdb AMissionType::TeleportCharacterForMission (0x37f500): requires Character->GetActiveMission() == this
         "teleportcharacterformission" => {
             let .Some(who) = arg_at(args, 0).as_object() else { return .Some(.Some(.Bool(false))) }
             if !host.is_valid_object(who) { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody && host.held(who, "ActiveMission").as_object() != .Some(id) {
+                return .Some(.Some(.Bool(false)))
+            }
             host.set_actor_location(who, arg_at(args, 1).as_vector())
             if arg_at(args, 2).as_bool() { host.set_actor_rotation(who, arg_at(args, 3).as_rotator()) }
             .Some(.Bool(true))

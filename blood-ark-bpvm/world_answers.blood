@@ -96,7 +96,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getgestationdata" | "forcerepopulateallharvestelements"
         | "makerepairingrequirementsstring" | "generatefallbackseeds"
         | "canland" | "iswithinattackrangeandcalculatebestattack"
-        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" | "multicastdrawdebugcapsule" => true
+        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" | "multicastdrawdebugcapsule" | "getkeynamefromactionname" => true
         _ => false
     }
 }
@@ -2609,6 +2609,14 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsule: debug draw no-op on dedicated server
         "multicastdrawdebugcapsule" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::GetKeyNameFromActionName: returns "Unknown" when no local player input binding exists
+        "getkeynamefromactionname" => {
+            let bound = match arg_at(args, 1).as_object() {
+                .Some(pc) => host.held(pc, "ActionKey_${first.as_str_value()}").as_str_value()
+                .None => ""
+            }
+            .Some(.Str(if bound.is_empty() { "Unknown" } else { bound }))
+        }
         _ => return .None
     }
     .Some(answer)
