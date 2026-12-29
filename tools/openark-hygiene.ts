@@ -48,6 +48,75 @@ const PANEL_BLOOD_ROOT = "blood/panel";
 const PANEL_SECRET_FIX = "Generate fresh random credentials via std.sys.Random or read from env/DB; never commit fixed default passwords, RCON passwords, or salts in blood/panel/*.blood";
 const BANNED_PANEL_SECRETS = ["ClusterSecretPW", "AdminSecretPW", "0123456789abcdef"] as const;
 
+export const ANTI_GAMING_DERIVED_LIMIT = 50;
+const ANTI_GAMING_SECURITY_COOKIE_EXEMPT = new Set(["blood-ark-client/compare/effects.blood"]);
+const ANTI_GAMING_TRACE_EXEMPT = new Set(["blood-ark-client/stock_answers_shaders.blood"]);
+// Existing legitimate files whose @derived comment count exceeds both 50 and their fn count;
+// ceilings may only shrink. New files may never have >50 @derived lines exceeding their fn count.
+const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
+  "blood-ark-bpvm/body_answers.blood": 83,
+  "blood-ark-bpvm/body_natives.blood": 64,
+  "blood-ark-bpvm/deed_answers.blood": 68,
+  "blood-ark-bpvm/script_tools.blood": 68,
+  "blood-ark-bpvm/seldom_answers.blood": 184,
+  "blood-ark-bpvm/thunks_ark_ext2.blood": 54,
+  "blood-ark-bpvm/thunks_ark_ext4.blood": 89,
+  "blood-ark-bpvm/world_answers.blood": 269,
+  "blood-ark-client/umg_change.blood": 65,
+  "blood-ark-client/umg_ui.blood": 143,
+  "blood-ark-server/physics.blood": 108,
+  "blood-ark-server/tribe_governance.blood": 53,
+  "blood-ark-server/wild_spawner.blood": 53,
+  "openark-blood-studio/umg_ui.blood": 87,
+};
+
+export interface AntiGamingHit {
+  rule: "security-cookie" | "call-trace" | "derived-stuffing";
+  line: number;
+  detail: string;
+}
+
+/** Detect hardcoded answer-table / @derived comment-stuffing patterns in .blood files outside functions/. */
+export function findAntiGamingViolations(relPath: string, text: string): AntiGamingHit[] {
+  const r = relPath.replace(/\\/g, "/");
+  if (!r.endsWith(".blood")) return [];
+  if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) return [];
+  const hits: AntiGamingHit[] = [];
+  const lines = text.split(/\r?\n/);
+  const checkCookie = !ANTI_GAMING_SECURITY_COOKIE_EXEMPT.has(r);
+  const checkTrace = !r.endsWith("_tests.blood") && !ANTI_GAMING_TRACE_EXEMPT.has(r);
+  let derivedCount = 0;
+  let fnCount = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (checkCookie && line.includes("__security_check_cookie")) {
+      hits.push({
+        rule: "security-cookie",
+        line: i + 1,
+        detail: "contains forbidden `__security_check_cookie` trace literal outside functions/",
+      });
+    }
+    if (checkTrace && (line.includes("|>@") || (line.includes("|>") && (line.includes("@this;") || line.includes("@symbol "))))) {
+      hits.push({
+        rule: "call-trace",
+        line: i + 1,
+        detail: "contains forbidden verbatim call-trace string (`|>@` or `|>` with `@this;`/`@symbol `) outside functions/",
+      });
+    }
+    if (/^\s*\/\/\/?\s*@derived\b/.test(line)) derivedCount++;
+    if (/^\s*(?:pub\s+|priv\s+)?fn\b/.test(line)) fnCount++;
+  }
+  const ceiling = ANTI_GAMING_DERIVED_BASELINES[r] ?? ANTI_GAMING_DERIVED_LIMIT;
+  if (derivedCount > ceiling && (ANTI_GAMING_DERIVED_BASELINES[r] !== undefined || derivedCount > fnCount)) {
+    hits.push({
+      rule: "derived-stuffing",
+      line: 1,
+      detail: `${derivedCount} @derived comment lines exceed ceiling ${ceiling} (functions: ${fnCount})`,
+    });
+  }
+  return hits;
+}
+
 export interface PanelSecretHit {
   line: number;
   detail: string;
@@ -596,6 +665,25 @@ export function checkHygiene(root: string, opts: {
   }
 
   add("panel-secret:scan", true, `${panelBloodFiles} production blood/panel/*.blood files free of hardcoded default secrets`);
+
+  // 10. Anti-gaming guard: reject hardcoded TSV call-trace tables, __security_check_cookie, and @derived comment-stuffing outside functions/.
+  let antiGamingFiles = 0;
+  for (const f of walk(root)) {
+    const r = rel(f);
+    if (!r.endsWith(".blood")) continue;
+    if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) continue;
+    let text = "";
+    try { text = readFile(f); } catch { continue; }
+    antiGamingFiles++;
+    const seen = new Set<string>();
+    for (const hit of findAntiGamingViolations(r, text)) {
+      const key = `${hit.rule}:${r}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      add(`anti-gaming:${hit.rule}:${r}:${hit.line}`, false, `${r}:${hit.line}: ${hit.detail}`);
+    }
+  }
+  add("anti-gaming:scan", true, `${antiGamingFiles} .blood files outside functions/ checked for lookup-table/call-trace/@derived gaming`);
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
