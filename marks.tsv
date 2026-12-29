@@ -480,6 +480,7 @@ there	answering	APrimalCharacter::ClientStopAnimation_Implementation
 there	answering	APrimalCharacter::GetMultiUseEntries
 exact	answering	APrimalCharacter::GetNearestBoneIndexForDrag
 exact	answering	APrimalCharacter::HasBuffPreventTargetting
+there	answering	APrimalCharacter::PlayDying
 exact	answering	APrimalCharacter::UseFastTurretTargeting
 exact	answering	APrimalDinoCharacter::BPAllowClaiming
 exact	answering	APrimalDinoCharacter::BPCanAutodrag
@@ -495,6 +496,7 @@ exact	answering	APrimalDinoCharacter::BlueprintPlayDying
 exact	answering	APrimalDinoCharacter::FedWakingTameDino
 exact	answering	APrimalDinoCharacter::HasSelfBuried
 there	answering	APrimalDinoCharacter::OnRep_Rider
+there	answering	APrimalDinoCharacter::PlayDying
 exact	answering	APrimalDinoCharacter::PlayHardEndChargingShake
 exact	answering	APrimalDinoCharacter::RidingTick
 there	answering	APrimalDinoCharacter::Tick
@@ -503,6 +505,7 @@ exact	answering	APrimalStructure::BPGetAmmoBoxReloadPercent
 exact	answering	APrimalStructure::BPStructurePreGetMultiUseEntries
 exact	answering	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation
 exact	answering	APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
+there	answering	APrimalStructure::PlayDying
 exact	answering	APrimalStructure::UpdateTribeGroupStructureRank
 exact	answering	APrimalStructureBearTrap::BPNotifyImmobilizedCharacterIsDeadOrInConscious
 exact	answering	APrimalStructureBearTrap::IsTrapPrepared
@@ -560,6 +563,7 @@ exact	answering	AShooterPlayerController::ClientStartReceivingTribeLog_Implement
 exact	answering	AShooterPlayerController::Get3DValuesAreDirty
 exact	answering	AShooterPlayerController::RPCStayAlive
 exact	answering	AShooterPlayerController::ServerSetVRPlayer
+there	answering	AShooterProjectile::ClientNetExplode_Implementation
 exact	answering	AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity
 exact	answering	AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
 exact	answering	AShooterProjectile_Swarm::TimeSinceProjectileSpawn
@@ -4203,6 +4207,7 @@ exact	screen	UUI_MissionList::GetMissionIndexAtSortOrder
 exact	screen	UUI_MissionList::GetMissionRequirementEntryByTag
 exact	screen	UUI_MissionList::GetSelectedMissionIndex
 exact	screen	UUI_MissionList::OnHide
+exact	screen	UUI_OptionsMenu::OnGraphicsPresetValueChanged
 there	screen	UUI_PreviewWidget::AddToViewport
 exact	screen	UUI_ProceduralSettings::SetHostSessionUI
 exact	screen	UUI_Subtitles::OnHideSubtitles
@@ -5133,6 +5138,7 @@ exact	shared	AShooterPlayerState::ServerSetSelectedDinoOrderGroup
 exact	shared	AShooterPlayerState::ServerUnlockEngram
 exact	shared	AShooterProjectile::BPDamageScalarApplied
 exact	shared	AShooterProjectile::ClearHomingTarget
+there	shared	AShooterProjectile::ClientNetExplode
 exact	shared	AShooterProjectile::Colorize
 exact	shared	AShooterSpectatorPawn::TurnInput
 there	shared	AVolume::EncompassesPoint
@@ -6893,7 +6899,6 @@ exact	widget	UUserWidget::IsAddedToViewport
 exact	widget	UUserWidget::PlayAnimation
 exact	widget	UUserWidget::PostInitProperties
 exact	widget	UUserWidget::RebuildWidget
-exact	widget	UUserWidget::RemoveFromViewport
 exact	widget	UUserWidget::SetZOrderInViewport
 exact	widget	UVerticalBox::RebuildWidget
 exact	widget	UWidget::CanNavigateToDifferentPanelRecursive
@@ -7549,11 +7554,14 @@ exact	script	/Game/ScorchedEarth/Effects/Blueprints/BP_GodRays_01::UserConstruct
 there	script	/Game/ScorchedEarth/Effects/Blueprints/BP_GodRays_01_2::ReceiveTick
 there	script	/Game/ScorchedEarth/Effects/Blueprints/BP_GodRays_01_2::UserConstructionScript
 exact	script	/Game/Extinction/Matinee/Ascension/Effects/PostProcess/BP_EXT_ASC_Fade_Camera::UserConstructionScript
+exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::HandleGrappleHookImpacted
 exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::ReceiveBeginPlay
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::Get Golem MeshClass
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::GetVar_FKArenaLoc
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::GetVar_IKArenaLoc
+exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::GetVar_KKArenaAscenscionLoc
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::GetVar_KKArenaLoc
+exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::SetVar_Boss_ElectricalStormActive
 exact	script	/Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis::Get Teleport Transfer World PP
 exact	script	/Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis::Get VR World PP
 exact	script	/Game/Genesis/CoreBlueprints/Environment/DayCycleManager_Genesis::ManageStormVectors
@@ -7595,6 +7603,7 @@ exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Valguero_DayCycleManager:
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get Golem MeshClass
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get Teleport Transfer World PP
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get VR World PP
+exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::HandleGrappleHookImpacted
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Overheat_DayCycleManager::Is SuperheatActive
 exact	script	/Game/ScorchedEarth/CoreBlueprints/Core/ScorchedEarthDayCycle::Get Golem MeshClass
@@ -7606,7 +7615,9 @@ exact	script	/Game/PrimalEarth/Test/DestroyedMeshBase_IgnoreSelf_FastFade::Recei
 exact	script	/Game/PrimalEarth/Test/DestroyedMeshBase_IgnoreSelf_FastFade::ReceiveTick
 exact	script	/Game/PrimalEarth/Test/DestroyedMesh_SimpleFadeOut::ReceiveTick
 exact	script	/Game/PrimalEarth/Test/DestroyedMesh_SimpleFadeOut::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiff_Deathsplosion::InitDeathsplosion
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiff_Deathsplosion::ReceiveDestroyed
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Deathsplosion_WhaleRescue_Emitter::InitDeathsplosion
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_ShieldExplosionEmitter_WhaleRescue_Back::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_ShieldExplosionEmitter_WhaleRescue_Front::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_ShieldExplosionEmitter_WhaleRescue_sides::ReceiveBeginPlay
@@ -7871,6 +7882,7 @@ exact	script	/Game/Genesis/Missions/VRBattle/MissionServerSidePoint_VRBattleCosm
 exact	script	/Game/Genesis/Missions/VRBattle/MissionServerSidePoint_VRBattleCosmeticsManager::StartVRBattle
 exact	script	/Game/Genesis/Missions/VRBattle/MissionServerSidePoint_VRBattleCosmeticsManager::UserConstructionScript
 exact	script	/Game/Genesis/Missions/VRBattle/MissionServerSidePoint_VRBattleSpawnPortal::UserConstructionScript
+exact	script	/Game/Genesis/Missions/VRBattle/VRBattle_StageLandingLocation::Cancel Request
 exact	script	/Game/Genesis/Missions/VRBattle/VRBattle_StageLandingLocation::Find A Dino Character Landing Location
 exact	script	/Game/Genesis/Missions/VRBattle/VRBattle_StageLandingLocation::Find A Shooter Character Landing Location
 exact	script	/Game/Genesis/Missions/VRBattle/VRBattle_StageLandingLocation::Process Shooter Character Requests
@@ -8008,7 +8020,9 @@ exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::Multi_Sp
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::Multi_ToggleSpline
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::OnRep_ReplicatedRemainingTime
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::ReceiveTick
+there	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::SpawnDinoForStructure
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::SpawnLastCheckpointEmitter
+exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::SpawnRetrieveItem
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::StartHLNARandomWandering
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::UserConstructionScript
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::begin wait event
@@ -8141,9 +8155,12 @@ exact	script	/Game/Genesis/Missions/Debugging/PointOfInterestBP_MissionStart_Deb
 exact	script	/Game/Genesis/Missions/PointOfInterestBP_MissionStart::UserConstructionScript
 exact	script	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPostProcess_Base::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPostProcess_Base::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/Bots/Bot_Character_BP::BPPlayDying
+exact	script	/Game/Genesis/Dinos/Bots/Bot_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/Bots/Bot_Character_BP::UserConstructionScript
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::BPAnimNotifyCustomState_Begin
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::BPAnimNotifyCustomState_End
+exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::Multi_AtackCancel
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP::OnWeaponEquipStartEnd
@@ -8157,6 +8174,7 @@ exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Char
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP_AltAnim::OnWeaponEquipStartEnd
 exact	script	/Game/Genesis2/Dinos/CorruptHumans/RockwellSpawn/RockwellSpawn_Character_BP_AltAnim::UpdateWeaponMeshAttachment
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/CorruptHuman_WithTekRifle_Character_BP_WhaleRescue::BPClientHandleNetExecCommand
+there	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/CorruptHuman_WithTekRifle_Character_BP_WhaleRescue::BPPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/CorruptHuman_WithTekRifle_Character_BP_WhaleRescue::OnRep_MyAttachedParent
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/CorruptHuman_WithTekRifle_Character_BP_WhaleRescue::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/CorruptHuman_WithTekRifle_Character_BP_WhaleRescue::ReceiveDestroyed
@@ -8767,7 +8785,9 @@ exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::BPPreventInstigatorMovementMode
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::ClientSyncDesiredFallVelocity
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::ClientUpdateVelocity
+exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::ForceInstigatorNetUpdate
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::MultiOnSetupGravityForce
+exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::SetupGravityForce
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce::StopGravityEffect
 exact	script	/Game/Extinction/CoreBlueprints/Buffs/Buff_TitanDownloadSickness::BPDeactivated
 exact	script	/Game/Extinction/CoreBlueprints/Environment/Env_DesertGeyser::Multi_ToggleParticles
@@ -8883,6 +8903,7 @@ there	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::BuffTickClient
 exact	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::IsLocalScout
 exact	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::ReceiveTick
+exact	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::Scout PossessionChange Pending
 exact	script	/Game/Extinction/Dinos/Scout/Buff_ScoutVision::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/Spindles/Buff_MinigunNearingOverheat::BuffTickClient
 exact	script	/Game/Extinction/Dinos/Spindles/Buff_MinigunNearingOverheat::ReceiveBeginPlay
@@ -8906,6 +8927,7 @@ exact	script	/Game/Fjordur/Boss/Buff_FenrirBossSpectralDismount::UserConstructio
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_FjordurRuneExplorerChestHud_Client::UserConstructionScript
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BPClientDoMultiUse
 there	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BPGetMultiUseEntries
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BPInstigatorDied
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BPSetupForInstigator
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BossArenaDisableBuff
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::BossArenaEnableBuff
@@ -9309,6 +9331,7 @@ exact	script	/Game/Genesis/Missions/Race/Buff_RacePowerUp_Speed::DoSpeedBoostVel
 exact	script	/Game/Genesis/Missions/Race/Buff_RacePowerUp_Speed::SpawnBoostStartFX
 there	script	/Game/Genesis/Missions/Retrieve/Buff_Mission_Retrieve_DinoDrop::BuffTickClient
 exact	script	/Game/Genesis/Missions/Retrieve/Buff_Mission_Retrieve_DinoDrop::UserConstructionScript
+exact	script	/Game/Genesis/Missions/TestMission/Buff_DebugMissionWeapon::BPInstigatorDied
 there	script	/Game/Genesis/Missions/TestMission/Buff_DebugMissionWeapon::BuffTickClient
 exact	script	/Game/Genesis/Missions/TestMission/Buff_DebugMissionWeapon::ReceiveDestroyed
 exact	script	/Game/Genesis/Missions/TestMission/Buff_DebugMissionWeapon::UserConstructionScript
@@ -9350,6 +9373,7 @@ exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer:
 there	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer::OwningClient_DoneTeleporting
 there	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer::OwningClient_StartTeleporting
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer::UserConstructionScript
+exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportTamedDino::BPInstigatorDied
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportTamedDino::UserConstructionScript
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_CruiseMissileStopMovement::ReceiveBeginPlay
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_CruiseMissileStopMovement::UserConstructionScript
@@ -9373,6 +9397,7 @@ exact	script	/Game/Genesis/Weapons/FishingNet/Buff_FishingNetXrayVision::clear c
 exact	script	/Game/Genesis/Weapons/FishingNet/Buff_FishingNetXrayVision::set all components custom depth stencil value
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::BPClientDoMultiUse
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::BPGetMultiUseEntries
+exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::BPInstigatorDied
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::Generate Slot Wheel EntriesMU
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::GetItemShortName
 there	script	/Game/Genesis/Weapons/TekGrenadeLauncher/Buff_TekGrenadeLauncherHelper::GetValidAmmoTypes
@@ -9549,6 +9574,7 @@ exact	script	/Game/Genesis2/CoreBlueprints/Environment/Mutagen/Buff_MutatingEffe
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/Mutagen/Buff_MutatingEffectMinor::UserConstructionScript
 exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BPDeactivated
 exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BPGetMultiUseEntries
+exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BPInstigatorDied
 exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BPPreSetupForInstigator
 exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BPSetupForInstigator
 exact	script	/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl::BeginPossessionResponse
@@ -9889,6 +9915,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Buf
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Buff_SummonerLink::UserConstructionScript
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Buff_VRMazeDino::BPSetupForInstigator
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Buff_VRMazeDino::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/Maze/ExampleActors/Buff_MazeBoss::BPInstigatorDied
 there	script	/Game/Genesis2/Missions/ModularMission/Maze/ExampleActors/Buff_MazeBoss::BPSetupForInstigator
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/ExampleActors/Buff_MazeBoss::MultiSpawnDamageEmitter
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/ExampleActors/Buff_MazeBoss::OnRep_bArmorActive
@@ -10310,6 +10337,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsBeingCarried::Receive
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_KillFrenzy::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech::BPGetMultiUseEntries
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech::BPInstigatorDied
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech::BPSetupForInstigator
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech_Diseased::BPSetupForInstigator
@@ -10597,6 +10625,7 @@ exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::Mu
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::RefreshStaticFleeing
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::BPDeactivated
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::BPGetMultiUseEntries
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::BPInstigatorDied
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::BuffTickClient
 there	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::GenerateBabyInfo
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Impregnation/Buff_RhynioImpregnated::GetBabyBirthParticleScale
@@ -10654,6 +10683,7 @@ exact	script	/Game/PrimalEarth/Dinos/Tusoteuthis/Buff_SquidInk::UserConstruction
 exact	script	/Game/PrimalEarth/Dinos/Tusoteuthis/SquidInkCloud::UserConstructionScript
 exact	script	/Game/PrimalEarth/General/ExplosionEmitter_Phoenix::DeTime
 exact	script	/Game/PrimalEarth/General/ExplosionEmitter_Phoenix::ReceiveBeginPlay
+exact	script	/Game/ScorchedEarth/CoreBlueprints/Buffs/Buff_Base_Persistent_Heatstroke::BPInstigatorDied
 exact	script	/Game/ScorchedEarth/CoreBlueprints/Buffs/Buff_Base_Persistent_Heatstroke::BuffTickClient
 exact	script	/Game/ScorchedEarth/CoreBlueprints/Buffs/Buff_Base_Persistent_Heatstroke::Get Stroke Percent
 exact	script	/Game/ScorchedEarth/CoreBlueprints/Buffs/Buff_Base_Persistent_Heatstroke::ReceiveBeginPlay
@@ -10727,6 +10757,7 @@ exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::Awaiting Set
 there	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::BPClientDoMultiUse
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::BPDeactivated
 there	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::BPGetMultiUseEntries
+exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::BPInstigatorDied
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::Bind Dino Death Reaction
 there	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::BuffTickClient
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::CalculateHLNaHeightOffset
@@ -10908,15 +10939,18 @@ exact	script	/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_AIController_
 exact	script	/Game/ScorchedEarth/Dinos/Manticore/Manticore_AIController_BP::CommandDeathworm Minions
 there	script	/Game/ScorchedEarth/Dinos/Manticore/Manticore_AIController_BP::KillAllMinions
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::AttackWithTentacles
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::BP_OnSetDeath
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::BigReveal
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::CanSpawnElementBubbles
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::CheckForStartVulnerableState
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ClearUseVOPlayingTick
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::DamagePlayersInFrontOfTentacle
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::DestroyAllElementBubbles
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::DestroyAllMinions
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::DestroyAllTentacles
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ElementBubbleBarrageOnEmerge
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::EndVulnerabilityState
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::GetElementPoolTargetZ
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::GetNewTentaclePersonalityIndex
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::InitRockwell
@@ -10935,21 +10969,27 @@ exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::Multi_SetActi
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::Multi_SetHiddenInElementAfterDelay
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::Multi_SyncVarsByVulnerableState
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::On Tentacle_Shock
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::OnElementBubbleExplode
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::OnTentacleDeath
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::OnTentacle_Slap
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ReceiveBeginPlay
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ResetAttackTimes
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ResetChangingVulnerableStateAfterDelay
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::Rockwell_QuickStart
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SetCustomActorListRefs
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SetElementPoolRaised
+there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SetVulnerabilityState
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::ShouldAttackPrimalChar
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SpawnAllTentacles
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SpawnElementBubble
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SpawnTentacle
+exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::StartVulnerableStateAfterDelay
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::StopTentaShock
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::SummonElementProjectiles
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::UpdateArenaEnemiesArray
 exact	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::UpdateElementPoolTargetZ
 there	script	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP::VOPlayingTick
+exact	script	/Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP::BP_OnSetDeath
 exact	script	/Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP::DoTentacleAttack
 exact	script	/Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP::EmergeFromElement
@@ -11076,8 +11116,11 @@ exact	script	/Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP::TryAttaching
 exact	script	/Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP::UpdateTPVViewOffset
 exact	script	/Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP::ValidateZipLineTransform
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::Add Dino to Pack
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::BPCharacterSleeped
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::BP_OnSetDeath
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::CanDiveIn
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::CanDiveOut
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::Charge Variable Event Boolean Interface
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::Charge Variable Event Boolean MulticastInterface
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::Charge Variable Event Double MulticastInterface
@@ -11110,6 +11153,7 @@ exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::IsPlayin
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::IsValidClassForPack
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::IsValidSurfaceToDiveIn
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::NetPlayDiveOutAnim
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::OnChupacabraSleeped
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::OnDiveIn
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::OnDiveOut
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::OnRep_isUnderground
@@ -11126,10 +11170,12 @@ exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::StopDiss
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::StopSuperminionSpawn
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::StopSuperminionSpawn_Multicast
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::TryDiveIn
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::TryDiveOut
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::TrySetAlphaDino
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP::UpdateVisibilityAndCollision
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly::OnDiveOut
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Minion::ReceiveBeginPlay
+exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface::CanDiveOut
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface::OnStartDayTime_Chupa
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface::ReceiveBeginPlay
 exact	script	/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface::ReceiveDestroyed
@@ -11141,6 +11187,7 @@ exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::AnimNotify_MidGrabTr
 there	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::AnimNotify_ReleaseGrabbedCharacters
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::AnimNotify_StartGrabLeftTracing
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::AnimNotify_StartGrabRightTracing
+exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::BPCharacterSleeped
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::BPNotifyClearRider
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::BPNotifySetRider
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::BPOnMovementModeChangedNotify
@@ -11184,8 +11231,10 @@ exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::TraceGrab
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::UpdateAllJumpRotation
 exact	script	/Game/Aberration/Dinos/Crab/Crab_Character_BP::UpdateJumpRotation
 exact	script	/Game/Aberration/Dinos/Lamprey/Lamprey_Character::UserConstructionScript
+exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::BPCharacterUnsleeped
 exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::BPOnMovementModeChangedNotify
 exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::BPTimerNonDedicated
+exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::BP_OnSetDeath
 exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::Charge Variable Event Boolean Interface
 exact	script	/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP::Charge Variable Event Boolean MulticastInterface
@@ -11288,9 +11337,11 @@ exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female::Anim
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female::BPTimerNonDedicated
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female::DisableEyeGlow
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female::ReadyToImpregnate
+exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::BP_OnSetDeath
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::DiveEnd
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::ForceDiveEnd
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::GetDefaultXeno
+exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::KillSelf
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female_InitialBuryOnly::ReceiveBeginPlay
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male::AnimNotify_ChestBurst
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male::AnimNotify_EndBury
@@ -11301,8 +11352,10 @@ exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male::GetDef
 there	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male::OnRep_bIsOffspringMode
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male::SetupOffspringMeshAndSettings
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Chupa::AnimNotify_StartBury
+exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::BP_OnSetDeath
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::ForceDiveEnd
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::GetDefaultXeno
+exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::KillSelf
 there	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::ReceiveBeginPlay
 there	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::SetupStaticBaby
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_InitialBuryOnly::UpdateAttackDestOffset
@@ -11318,6 +11371,7 @@ exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Surface
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Surface::ReceiveBeginPlay
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Surface::ReceiveDestroyed
 there	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed::AnimNotify_JumpStart
+exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed::BPCharacterSleeped
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed::BPNotifyClearRider
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed::BPNotifySetRider
 exact	script	/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed::BPOnMovementModeChangedNotify
@@ -11364,12 +11418,14 @@ exact	script	/Game/Aberration/Dinos/Pteroteuthis/Pteroteuthis_Char_BP_Surface::R
 exact	script	/Game/Aberration/Dinos/Pteroteuthis/Pteroteuthis_Char_BP_Surface::ReceiveDestroyed
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::ActivateRiderCamoParticles
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::AddRiderToCamoFadeQueue
+exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BPCharacterSleeped
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BPNotifyClearRider
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BPNotifySetRider
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BPOnStartJump
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BP_OnSetDeath
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BeginPounceAnims
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP::Can Use Camo
@@ -11480,6 +11536,7 @@ exact	script	/Game/Abyss/Dinos/Abyssal/Stego/Stego_Character_BP_Abyssal::Receive
 exact	script	/Game/Abyss/Dinos/Abyssal/Therizinosaurus/Therizino_Character_BP_Abyssal::ReceiveBeginPlay
 exact	script	/Game/Abyss/Dinos/Abyssal/Thylacoleo/Thylacoleo_Character_BP_Abyssal::ReceiveBeginPlay
 exact	script	/Game/Abyss/Dinos/Abyssal/Yutyrannus/Yutyrannus_Character_BP_Abyssal::ReceiveBeginPlay
+exact	script	/Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP::BP_OnSetDeath
 exact	script	/Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP::MC_OpenPearl
 exact	script	/Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP::BlueprintAnimNotifyCustomEvent
 there	script	/Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP::DoGroundSlam
@@ -11508,6 +11565,7 @@ exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::AnimNotify_GroundPo
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::AnimNotify_MidGrabTrace
 there	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::AnimNotify_ReleaseGrabbedCharacters
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::AnimNotify_StartGrabRightTracing
+exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::BPCharacterSleeped
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::BPNotifyClearRider
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::BPNotifySetRider
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::BPOnMovementModeChangedNotify
@@ -11549,9 +11607,12 @@ exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::UpdateAllJumpRotati
 exact	script	/Game/Abyss/Dinos/Homarus/Homarus_Character_BP::UpdateJumpRotation
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::ActivateRiderCamoParticles
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::Add Rider to Camo Fade Queue
+exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::BPCharacterSleeped
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::BPNotifyClearRider
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::BPNotifySetRider
+exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::BP_OnSetDeath
+exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::Can Use Camo
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::CanFeedTame
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::GetClosestMimicTarget
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::GetMimicIndexForDino
@@ -11561,6 +11622,7 @@ exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::InitKathrepti
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::MC_PlayMimicMontage
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::Multi_HardSetCamoActive
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::Multi_OnRiderEquipWeapon
+exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::Net Set Use Camo
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::OnRep_CurrentMimicStats
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::OnRep_bIsUsingCamo
 exact	script	/Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP::PlayFromStart_FadeCamo_Rider
@@ -11599,10 +11661,12 @@ exact	script	/Game/Abyss/Dinos/Ocepechelon/Ocepechelon_Character_BP::CanCarryFis
 exact	script	/Game/Abyss/Dinos/Ocepechelon/Ocepechelon_Character_BP::CreateFishGrabEntry
 exact	script	/Game/Abyss/Dinos/Ocepechelon/Ocepechelon_Character_BP::HasPearls
 exact	script	/Game/Abyss/Dinos/Ocepechelon/Ocepechelon_Character_BP::ShowHUDNotification
+exact	script	/Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP::BP_OnSetDeath
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP::MC_DissolveOff
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP::MC_DissolveOn
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP::OnRep_IsVis
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP::ReceiveBeginPlay
+exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP::BP_OnSetDeath
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP::FireBeamNum
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP::GetScaleDissolveInfo
@@ -11663,6 +11727,7 @@ exact	script	/Game/Abyss/Dinos/WaterWyvern/Alpha/MegaWyvern_Character_BP_Water::
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Alpha/MegaWyvern_Character_BP_Water::Stationary Combat Logic Loop
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Alpha/MegaWyvern_Character_BP_Water::UserConstructionScript
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Alpha/MegaWyvern_Character_BP_Water::Using Main Ability Logic Loop
+exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BPCharacterUnsleeped
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BPNotifyClearRider
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BPNotifySetRider
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BPOnMovementModeChangedNotify
@@ -11684,6 +11749,7 @@ exact	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP::Update Turn Anims 
 exact	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP::Update Visual Roll and Pitch
 exact	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP::UpdateAccel
 exact	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP::UpdateDamageEffect
+exact	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned::BP_OnSetDeath
 there	script	/Game/EndGame/Dinos/Drone/EndDrone_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/EndGame/Dinos/Endboss/EndBoss_Character::AddShieldHitResponse
 exact	script	/Game/EndGame/Dinos/Endboss/EndBoss_Character::AttemptToSpawnMinions
@@ -11761,25 +11827,30 @@ exact	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP::SetUnrolledSettings
 exact	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP::Unroll
 exact	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP::UpdateDamageFX
 exact	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP::UpdateNoTargetRollState
+exact	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned::BP_OnSetDeath
 there	script	/Game/EndGame/Dinos/Tank/EndTank_Character_BP_Malfunctioned::ReceiveBeginPlay
+exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Carno/Carno_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Chalicotherium/Chalico_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::ReceiveTick
@@ -11787,66 +11858,78 @@ exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Cor
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Deathworm/Deathworm_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Dimorphodon/Dimorph_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Giganotosaurus/Gigant_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::BP_OnSetDeath
+exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::KillSelf
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Paraceratherium/Paracer_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Ptero/Ptero_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Rex/Rex_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/RockDrake/RockDrake_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::SetSpawnLoc
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::Teleported
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Spino/Spino_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Stego/Stego_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Stego/Stego_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Stego/Stego_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Stego/Stego_Character_BP_Corrupt::SetSpawnLoc
@@ -11857,6 +11940,7 @@ exact	script	/Game/Extinction/Dinos/Corrupt/Trike/MegaTrike_Character_BP_Corrupt
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/MegaTrike_Character_BP_Corrupt::OnComponentBeginOverlap_Event
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/MegaTrike_Character_BP_Corrupt::ShowSmallDino
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/MegaTrike_Character_BP_Corrupt::Stop Ram Attack Buildup
+exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::SetSpawnLoc
@@ -11865,6 +11949,7 @@ exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::Te
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::TemporarilySetTeleporting
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::TickSpawnMaterial
 exact	script	/Game/Extinction/Dinos/Corrupt/Trike/Trike_Character_BP_Corrupt::TurnOffTeleporting
+exact	script	/Game/Extinction/Dinos/Corrupt/Wyvern/Wyvern_Character_BP_Fire_Corrupt::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Corrupt/Wyvern/Wyvern_Character_BP_Fire_Corrupt::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Corrupt/Wyvern/Wyvern_Character_BP_Fire_Corrupt::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Corrupt/Wyvern/Wyvern_Character_BP_Fire_Corrupt::SetSpawnLoc
@@ -11875,6 +11960,7 @@ exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::Activa
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPTimerNonDedicated
 there	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BP_OnJumpPressed
+exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BlinkDamageNodeInterp
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::ClientUpdateNodeStatus
@@ -11923,6 +12009,7 @@ exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::TickLi
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::Update Locomotion
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::UpdateLightningTargetVFXLocation
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::multi_drawnode
+exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_FirstFlockChar_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_FirstFlockChar_BP::CleanupBoids
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_FirstFlockChar_BP::GetFlockAvoidanceArea
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_FirstFlockChar_BP::GetFlockGroupMaterial
@@ -11939,6 +12026,7 @@ exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::BPNotifySetR
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::BP_OnJumpReleased
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::BP_PreventMovementMode
+exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::BlueprintPlayDying
 there	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::CalcBlinkTarget
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::CanEnforcerRunSeek
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::Check For Prevent Stop Climbing
@@ -11983,6 +12071,8 @@ exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::SweepTestBli
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::Update Blink Target VFX Location
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::UpdateEnforcerSeeking
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP::UpdateMoveDir
+exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP_Malfunctioned::BP_OnSetDeath
+exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP_Malfunctioned::BlueprintPlayDying
 exact	script	/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::ActivateNode
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::AnimNotify_BeginDying
@@ -11999,6 +12089,7 @@ exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPOnAn
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPTimerNonDedicated
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BlinkDamageNodeInterp
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::Client_SetDoingRootAttack
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::CreateDynamicMATS
@@ -12073,6 +12164,7 @@ there	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::Stagge
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::UpdateGrabAttackTPVOffset
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::WantsLocomotionTransition
 exact	script	/Game/Extinction/Dinos/ForestKaiju/Minion/Wyvern_Character_BP_Fire_Minion::BPNotifySetRider
+exact	script	/Game/Extinction/Dinos/ForestKaiju/Minion/Wyvern_Character_BP_Fire_Minion::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/ForestKaiju/Minion/Wyvern_Character_BP_Fire_Minion::Multi_ClearRider
 exact	script	/Game/Extinction/Dinos/ForestKaiju/Minion/Wyvern_Character_BP_Fire_Minion::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Gacha/Gacha_Character_BP::AnimNotify_CheckForCrystal
@@ -12160,6 +12252,8 @@ exact	script	/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP::StartEating
 exact	script	/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP::Stop Eating
 exact	script	/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP::TamedDigestion
 exact	script	/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP::TamingTick
+exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPCharacterSleeped
+exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPCharacterUnsleeped
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPGetGravityZScale
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPNotifySetRider
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPOnMovementModeChangedNotify
@@ -12199,6 +12293,7 @@ exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPGetMulti
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPNotifyClearRider
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPNotifySetRider
 there	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::Clear Any Active Ability State
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::ClientDamagedTarget
@@ -12271,6 +12366,7 @@ exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPOnAnimPlay
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPTimerNonDedicated
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BlinkDamageNodeInterp
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::ClearLeap
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::ClearLeapTarget
@@ -12331,6 +12427,7 @@ there	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::TraceForLeap
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::UpdateAllJumpRotation
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::UpdateFur
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::UpdateJumpRotation
+exact	script	/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP::GetScale
 exact	script	/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP::Multi_DestroyExplosionFX
@@ -12361,8 +12458,10 @@ exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::AnimNotify
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::AnimNotify_TurnOffInvulnerable
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::AnimNotify_WipeoutSmallKnockback
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::BPOnAnimPlayedNotify
+exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::DebugCapsuleSweep
 there	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::DoStepDmg
+exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::EnableMeks
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::GetKingKaijuCharStatusComponent
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::GetMovementMontage
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::GetVar_DifficultyIndex
@@ -12388,6 +12487,7 @@ exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SetDamageS
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SetVar_FinishCurrentHordeMode
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SetVar_KKArenaManager
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SetVar_PlayersLostHordeMode
+exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::Spawn Loot Crate on Ascension Platform
 there	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SpawnCorruptionWave
 exact	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::Stun KaijusFromCharge
 there	script	/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP::SummonCorruptDinos
@@ -12404,6 +12504,7 @@ exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::MultiSetBlinkProgr
 exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::SetMegaMekBlinkProgress
+exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::StartSelfDestruct
 exact	script	/Game/Extinction/Dinos/Mek/MegaMek_Character_BP::StartSelfDestructNow
 exact	script	/Game/Extinction/Dinos/Mek/Mek_Character_BP::AllowedToAutoRepair
 exact	script	/Game/Extinction/Dinos/Mek/Mek_Character_BP::BPGetMultiUseEntries
@@ -12482,6 +12583,7 @@ exact	script	/Game/Extinction/Dinos/Owl/Owl_Character_BP::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::AnimNotify_RepairHandLeft
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::AnimNotify_RepairHandRight
 there	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::BPAdjustDamage
+exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::BP_OnSetDeath
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::CheckConsumeResource
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::CheckMek
@@ -12508,6 +12610,7 @@ exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::CrouchTick
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::DestroyScout
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::DisableAI
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::EndBeam VFX
+exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::GetPossessedByPlayer
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::InpActEvt_Crouch_K2Node_InputActionEvent_177
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::InpActEvt_Crouch_K2Node_InputActionEvent_178
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::InpActEvt_Jump_K2Node_InputActionEvent_175
@@ -12541,6 +12644,7 @@ exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::ServerIsUsingTrack
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::Set StatsFromItem
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::SetFirstPersonMaterial
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::SpawnEnd
+exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::Spawned From Projectile
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::StartImpactVFX
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::StopPossessingPlayerMovement
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::TickStaminaMeter
@@ -12551,8 +12655,10 @@ exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::Update Beam VFX Im
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::Update Scout Vision
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::Update Target Impact VFX_Implementation
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::UpdateBeamVFX
+exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::UpdateScoutVisionBuff
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::UpdateTargetImpactVFX
 exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Scout/Scout_Character_BP::VerifyPossessingSurvivor
 there	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::AllowPlayMontage
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::AnimNotify_AttackTurnFinished
 there	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::AnimNotify_TickAOEStaminaCost
@@ -12606,22 +12712,26 @@ exact	script	/Game/Extinction/Dinos/Tank/Defender_Character_BP::UpdateDamageFX
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::ApplyBoneModifiers
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::BPAnimNotifyCustomState_Begin
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::BPAnimNotifyCustomState_End
+there	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::BP_OnSetDeath
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::DoGroundSpikes
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::FireSpectralProj
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::IceBreathTick
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::IceBreathVFXTick
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::InitFenrir
+exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::LaunchBlizzardProjs
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::OnRep_bBlizzardActive
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::PrepGroundSpike
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::ReceiveBeginPlay
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::ShrinkIceBreathVFX
+there	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::SpawnAndCryoRewardDino
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::ToggleIceBreathCosmetics
 there	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Boss::UserConstructionScript
 exact	script	/Game/Fjordur/Boss/Fenrir_Character_BP_Minion::ReceiveBeginPlay
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::AggroOntoActorAfterRiding
 there	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::AllowPlayMontage
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::AnimNotify_Jump
+there	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::BPCharacterSleeped
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::BPGetRiderSocket
 there	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::BPNotifyClearRider
@@ -12667,11 +12777,13 @@ there	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::Updat
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::UpdateLegIK
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::UpdateMovementVars
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP::UpdateSliding
+exact	script	/Game/Fjordur/Dinos/Beyla/BeylaMinion_Character_BP::BP_OnSetDeath
 exact	script	/Game/Fjordur/Dinos/Beyla/BeylaMinion_Character_BP::K2_OnMovementModeChanged
 exact	script	/Game/Fjordur/Dinos/Beyla/BeylaMinion_Character_BP::PlayDissolve
 exact	script	/Game/Fjordur/Dinos/Beyla/BeylaMinion_Character_BP::ReceiveBeginPlay
 exact	script	/Game/Fjordur/Dinos/Beyla/BeylaMinion_Character_BP::UpdateAnimBPOffset
 exact	script	/Game/Fjordur/Dinos/Beyla/Beyla_Character_BP::ApplyBoneModifiers
+exact	script	/Game/Fjordur/Dinos/Beyla/Beyla_Character_BP::BP_OnSetDeath
 there	script	/Game/Fjordur/Dinos/Beyla/Beyla_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Fjordur/Dinos/Beyla/Beyla_Character_BP::FirePoisProj
 exact	script	/Game/Fjordur/Dinos/Beyla/Beyla_Character_BP::FireStingerProj
@@ -12741,7 +12853,9 @@ exact	script	/Game/Fjordur/Dinos/Desmodus/Desmodus_Character_BP::UpdateHUD
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::AllowPlayMontage
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BPNotifyClearRider
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BPNotifySetRider
+exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BP_OnSetDeath
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::ClearEmissive
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::InitFenir_Event
 there	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::InitFenrir
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::InitFenrir_NextTick
@@ -12763,6 +12877,7 @@ exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::UnriddenEndIceState
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::UpdateNaturalArmor
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::UpdateRiderBuff
 exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::AllowLanding
+exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::BPPlayDying
 there	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::CanEatCharacter
 exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::CheckForLootDrop
@@ -12795,6 +12910,7 @@ exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::UserConstruct
 exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::VerifyLootTarget
 exact	script	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP::WildLookForCorpses
 exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::ApplyBoneModifiers
+exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::BP_OnSetDeath
 there	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::FireSpectralProj
 exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::GetMinionLevel
@@ -12807,12 +12923,15 @@ there	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::SpawnMi
 exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::UpdateHurtVFX
 there	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::UserConstructionScript
 exact	script	/Game/Fjordur/Dinos/HatiSkoll/Fenrir_Character_BP_MiniBoss::ValidateMinions
+exact	script	/Game/Fjordur/Dinos/Steinbjorn/Direbear_Character_BP_SteinbjornMinion::BP_OnSetDeath
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Direbear_Character_BP_SteinbjornMinion::MakeIceRockBear
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Direbear_Character_BP_SteinbjornMinion::ReceiveBeginPlay
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::ApplyBoneModifiers
+exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::BP_OnSetDeath
 there	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::GetMinionLevel
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::GetSpawnLocsForMinions
+exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::LaunchBlizzardProjs
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::LimitIK
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::MakeIceRockBear
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP::Multi_ShrinkAttachedMeshComps
@@ -12831,6 +12950,7 @@ exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::AddTamingAffi
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::AdjustClimbTraceTransform
 there	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::AllowPlayMontage
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::AutoSetDesiredGrappleState
+exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPCharacterSleeped
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPClientDoMultiUse
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPGetMultiUseEntries
 there	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPNotifyClearRider
@@ -12838,6 +12958,7 @@ there	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPNotifySetRi
 there	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPOnStartJump
 there	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BPTimerServer
+exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BlendSpiderVision_Play
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BlendSpiderVision_Reverse
 exact	script	/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP::BlueprintAnimNotifyCustomEvent
@@ -13091,6 +13212,7 @@ exact	script	/Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP::StartBulletHell
 exact	script	/Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP::StartGoingBackToHole
 exact	script	/Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP::TickSounds
 exact	script	/Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP::BPPostInitializeComponents
+exact	script	/Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP::OnRep_IsDoingAoe
 exact	script	/Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP::ReceiveBeginPlay
@@ -13103,12 +13225,14 @@ exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::AllowPlay
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::AnimBpSetBreathing
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::BPNotifyClearRider
 there	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::BPNotifySetRider
+exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::BPPlayDying
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::BubbleAttackToggle
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::CheckCave
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::CheckFullyInWater
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::CheckRaftMode
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::DestroyHudWidget
+exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::DestroySaddle
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::GetAllowMating
 there	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::GetPlayersOnSeats
 exact	script	/Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP::K2_OnMovementModeChanged
@@ -13154,6 +13278,7 @@ exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Chara
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Gauntlet::Create Charge Manager
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Gauntlet::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Gauntlet::TrySetAlphaDino
+exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/Deathworm_Character_BP_Gauntlet::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/Deathworm_Character_BP_Gauntlet::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/Deathworm_Character_BP_Gauntlet::DiveIn
 exact	script	/Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/Deathworm_Character_BP_Gauntlet::OnRep_IsUnderground
@@ -13194,6 +13319,7 @@ exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Arctic/Purlovia_Charac
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Arctic/Purlovia_Character_BP_Polar_Retrieve::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Arctic/Purlovia_Character_BP_Polar_Retrieve::Show Mound Out Particles
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Lunar/BionicTrike_Character_BP_Malfunctioned_Retrieve::DoRamImpact
+exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Lunar/Xenomorph_Character_BP_Male_InitialBuryOnly_Brute_Retrieve::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Lunar/Xenomorph_Character_BP_Male_InitialBuryOnly_Brute_Retrieve::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Liopleurodon_Character_BP_Retrieve::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Basilisk_Character_BP_Retrieve::DiveEnd
@@ -13201,6 +13327,7 @@ exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Basilisk_Char
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Cherufe_Character_BP_Retrieve::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Purlovia_Character_BP_Retrieve::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Volcano_Trike_Character_BP_Retrieve::DoRamImpact
+exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Volcano_Trike_Character_BP_Retrieve_Alpha::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Volcano_Trike_Character_BP_Retrieve_Alpha::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Sport/Dodo_Character_BP_Basketball::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/MissionVariants/Sport/Dodo_Character_BP_Basketball::ReceiveTick
@@ -13247,6 +13374,7 @@ exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_La
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BPOnAnimPlayedNotify
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BPOverrideTamingDescriptionLabel
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BP_OnJumpReleased
+there	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BackupDestroy
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP::BerzerkPassout
@@ -13333,6 +13461,7 @@ there	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Sm
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::BPOverrideTamingDescriptionLabel
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::BPTimerNonDedicated
+there	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::Calculate Current Element Count Required for Transform
 exact	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::CalculateTransformationCountRequiredForTame
 there	script	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP::Check Wild Should Random TransformFn
@@ -13372,6 +13501,7 @@ exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BPNotifyCle
 there	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BPNotifySetRider
 exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BlueprintAnimNotifyCustomEvent
 there	script	/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP::BreakGrapples
@@ -13449,6 +13579,7 @@ exact	script	/Game/Genesis/Dinos/Swarms/BaseSwarmChar_BP::SpottedTarget
 exact	script	/Game/Genesis/Dinos/Swarms/BaseSwarmChar_BP::StartAttackingTarget
 there	script	/Game/Genesis/Dinos/Swarms/BaseSwarmChar_BP::TickFlock
 exact	script	/Game/Genesis/Dinos/Swarms/InsectSwarmChar_BP::AdjustSwarmAudio
+exact	script	/Game/Genesis/Dinos/Swarms/InsectSwarmChar_BP::BPPlayDying
 exact	script	/Game/Genesis/Dinos/Swarms/InsectSwarmChar_BP::Can Damage Victim in Radius
 there	script	/Game/Genesis/Dinos/Swarms/InsectSwarmChar_BP::Check for Water Avoidance
 exact	script	/Game/Genesis/Dinos/Swarms/InsectSwarmChar_BP::FinishedAttackingTarget
@@ -13471,6 +13602,7 @@ exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::BPOnS
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::BPOnStopJump
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::BPTimerNonDedicated
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::BP_PreventMovementMode
+exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::BlueprintPlayDying
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::CalculateBeamViewTracePoints
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::CalculateTotalAlternateFuel
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::CanActivateBeamCamera
@@ -13482,6 +13614,7 @@ exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::CanUs
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::ClearAllBeamChars
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::ConsumeFuel
 there	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::CrashTimeout
+exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::DestroySkiff
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::DestroySkiffHudWidget
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::DisableLevelUps
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::DoHoverSlopeCheck
@@ -13517,6 +13650,7 @@ exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::IsPhy
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::IsSkiffChangingHoverHeight
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::IsSkiffRunning
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::IsValidHoverTraceHit
+exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::KillSkiff
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::Multi_OnBeamGrabCharacter
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::Multi_OnBeamStartGrabbingChar
 exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::Multi_OnSkiffBeamStateChanged
@@ -13599,6 +13733,7 @@ exact	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::Wants
 there	script	/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP::safely release carried character
 there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::BPAdjustDamage
 there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::BPGetMultiUseEntries
+exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::CheckConsumeResource
 there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::CheckSubmerged
@@ -13649,9 +13784,11 @@ exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::
 there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::manual explode
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::validate proper impact location
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::warn time almost up
+exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::BPCharacterSleeped
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::BPNotifyClearRider
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::BPTimerNonDedicated
+exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::ChangeControllers
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::ClearBrainJump
 exact	script	/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP::ClearBrainSlugAttachment
@@ -13702,8 +13839,10 @@ exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BPOnStartJump
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BPOnStopJump
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BP_OnJumpPressed
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BP_OnJumpReleased
+exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BindReceivedStructuresDelegate
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BlueprintPlayDying
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::CanAttachStructure
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::CanUseChestBeam
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::ClearHUDReference
@@ -13775,6 +13914,7 @@ exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPNoti
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPOnStartJump
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPOnStopJump
+exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPPlayDying
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPTimerNonDedicated
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BPTimerServer
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::BP_GetCustomModifier_MaxSpeed
@@ -13978,6 +14118,7 @@ exact	script	/Game/Genesis2/Dinos/Macrophage/Macrophage_Swarm_Character::Should 
 exact	script	/Game/Genesis2/Dinos/Macrophage/Macrophage_Swarm_Character::SpawnTentacles
 exact	script	/Game/Genesis2/Dinos/Macrophage/Macrophage_Swarm_Character::Update Macrophage Open Close Visual
 exact	script	/Game/Genesis2/Dinos/Macrophage/Macrophage_Swarm_Character::UserConstructionScript
+exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::BPCharacterSleeped
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::BPClientDoMultiUse
 there	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::BPNotifyClearRider
@@ -13998,6 +14139,7 @@ exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::ClearJump
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::Client Tick Gliding
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::Client Tick Sliding
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::DelayedPress
+exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::DisableNursing
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::DiveBomb
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::EnableNursing
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::Event_Init
@@ -14042,6 +14184,7 @@ exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::UpdateJump
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::UpdateNursingFx
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::UpdateSlidingState
 exact	script	/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP::UserConstructionScript
+exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::DoElementBlast
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::DoGroundSpikes
@@ -14232,6 +14375,7 @@ exact	script	/Game/Genesis2/Dinos/Summoner/SummonedDinos/Thylacoleo_Character_BP
 exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::BPNotifyClearRider
 exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::BPNotifySetRider
 there	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::BPTimerNonDedicated
+exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::CleanMinionsArray
 exact	script	/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP::DespawnMinions
@@ -14277,6 +14421,7 @@ exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BPOnSt
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BPTimerNonDedicated
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BlueprintPlayDying
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::BoostBonusDisplayTimer
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::CalculateTotalAlternateFuel
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::CanHover
@@ -14290,6 +14435,7 @@ exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::Comple
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::ConsumeFuel
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::CrashTimeout
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::DeactivateGroundFX
+exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::DestroySkiff
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::DisableLevelUps
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::DoHoverSlopeCheck
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::DoSkiffHoverTraces
@@ -14313,6 +14459,7 @@ exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::IsPhys
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::IsSkiffChangingHoverHeight
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::IsSkiffRunning
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::IsValidHoverTraceHit
+exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::KillSkiff
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::Lerp To Sail Open Socket Location
 exact	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::Lerp To Weapon Out Location
 there	script	/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP::MultiTrickActivationText
@@ -14548,6 +14695,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Exosuit
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Exosuit_Character_BP_FinalFight::UpdateEnergyRates
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Exosuit_Character_BP_FinalFight::UserConstructionScript
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss::BPClientHandleNetExecCommand
+exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss::BP_OnSetDeath
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss::EventPlayFaceAnim
 there	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss::Multi_BossIsDying
@@ -14570,7 +14718,11 @@ exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Rockwel
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_FinalFight::SetEnvLights
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Summoner_Character_BP_FinalFight::Multi_BreakShield
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Basilisk_Character_BP_STA::InitializeDive
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Bee_Character_BP_STA::BP_OnSetDeath
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Bee_Character_BP_STA::OnDied_Event
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Bee_Queen_Character_BP_STA::OnDied_Event
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/BrainSlug_Character_BP_STA::BP_OnSetDeath
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/BrainSlug_Character_BP_STA::DestroyAfterCorpseDecompTime
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/BrainSlug_Character_BP_STA::IsAllowedToControl
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/CaveWolf_Character_BP_STA::Can Join Pack
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/ChupaCabra_Character_BP_InitialBuryOnly_Alpha_STA::Create Charge Manager
@@ -14581,6 +14733,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/ChupaCab
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Deathworm_Character_BP_STA::OnRep_IsUnderground
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Deathworm_Character_BP_STA::Set Death Worm CollisionState
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Deathworm_Character_BP_STA::UpdateUndergroundMesh
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Enforcer_Character_BP_STA::BlueprintPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/InsectSwarmChar_BP_STA::SendTargetedMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LanternBird_Character_BP_STA::RandomizeUntamedStart
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LanternGoat_Character_BP_STA::RandomizeUntamedStart
@@ -14625,6 +14778,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Dragon_Character_BP_STA::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Dragon_Character_BP_STA::ReceiveTick
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Dragon_Character_BP_STA::SpawnAttackProjectile
+exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Enforcer_Character_BP_TameSTA::BlueprintPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Enforcer_Character_BP_TameSTA::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Gorilla_Character_BP_STA::BPAnimNotifyCustomState_End
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Gorilla_Character_BP_STA::ReceiveTick
@@ -14650,14 +14804,20 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Stego_Character_BP_TameSTA::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Trike_Character_BP_TameSTA::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Mek_Character_BP_LifeSupport::BPAnimNotifyCustomState_Begin
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Mek_Character_BP_LifeSupport::BP_OnSetDeath
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Mek_Character_BP_LifeSupport::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Mek_Character_BP_LifeSupport::Multi_UpdateAnimSpeeds
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Mek_Character_BP_LifeSupport::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/TekStrider_Character_BP_LifeSupport::BP_OnSetDeath
 there	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/TekStrider_Character_BP_LifeSupport::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Allo_Character_BP_ExpG_Pod::SwapMaterials
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Argent_Character_BP_ExpG_Pod::SwapMaterials
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Bigfoot_Character_BP_ExpG_Pod::SwapMaterials
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Chalico_Character_BP_ExpG_Pod::SwapMaterials
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::BPCharacterSleeped
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::BPCharacterUnsleeped
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::BP_OnSetDeath
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::DissolveExComps
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::HideTail
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::Multi_TentacleAttack
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Gigant_Character_BP_ExpG::Multi_UpdateDeathAnim
@@ -14678,6 +14838,8 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndS
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Therizino_Character_BP_ExpG_Pod::SwapMaterials
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Yutyrannus_Character_BP_ExpG_Pod::SwapMaterials
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Moth_Character_BP_CorrMaze::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze::BP_OnSetDeath
+exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze::DissolveMacrophage
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze::Multi_SpawnMacrophageVFX
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze::ReceiveTick
@@ -14686,11 +14848,13 @@ there	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/EndD
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/EndDrone_Character_BP_WhaleRescue_PassiveSplineFormation::BPAnimNotifyCustomState_End
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/EndDrone_Character_BP_WhaleRescue_PassiveSplineFormation::MC_VisualizeServerLocation
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::BPNotifySetRider
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::BPPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::OnRep_SuperFlight
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::PlayWoosh
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::StopWoosh
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue::UpdateSuperFlightStateData
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue_Bot::BPPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue_Bot::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue_Bot::CanBarrelRoll
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue_Bot::GetSaddleColor
@@ -14703,6 +14867,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/Spac
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceDolphin_Character_BP_WhaleRescue_Bot::UpdateSuperFlightStateData
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceWhale_Character_BP_WhaleRescue::K2_OnMovementModeChanged
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/SpaceWhale_Character_BP_WhaleRescue::SetDefaultFlySpeed
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue::BPPlayDying
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue::CalculateBeamViewTracePoints
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue::CanSkiffUseRepairMode
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue::ClearAllBeamChars
@@ -14781,6 +14946,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBo
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::UpdateTracking
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::UserConstructionScript
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::delayed reaction to forewarn players of incoming beam attacks
+exact	script	/Game/Genesis2/Missions/Race2/Enforcer/Enforcer_Character_BP_Race::BlueprintPlayDying
 exact	script	/Game/Genesis2/Missions/Race2/Enforcer/Enforcer_Character_BP_Race::ClimberStopSeeking
 exact	script	/Game/Genesis2/Missions/Race2/Enforcer/Enforcer_Character_BP_Race::IsBlinkOnCooldown
 exact	script	/Game/Genesis2/Missions/Race2/Enforcer/Enforcer_Character_BP_Race::OnRep_RaceBlinkTypeIndex
@@ -14796,6 +14962,7 @@ exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/SpaceDolphin_Character_B
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/SpaceDolphin_Character_BP_Race::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/SpaceDolphin_Character_BP_Race::RidingTick
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/SpaceDolphin_Character_BP_Race::TryDoStarFoxModeCollisionDamage
+exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ClearExpiredDinoAIData
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ClientActivateCamera
@@ -14810,16 +14977,19 @@ exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::C
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::DelayedActivateCamera
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::DelayedReleaseCamera
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::DestroyCameraHUD
+exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::DisableAI
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::GetCameraLocation
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::InpActEvt_Crouch_K2Node_InputActionEvent_187
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::InpActEvt_Jump_K2Node_InputActionEvent_183
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::IsClientOrSinglePlayer
+exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::IsServerOrSinglePlayer
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::MULTI_ReleasePossessingSurvivor
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::OnRep_LowStamina
 there	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::PossessedByPlayer
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ReceiveDestroyed
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ReceiveTick
+exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::Release Possessing Survivor
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::ReleaseCamera
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::RemoveCamera
 exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::RemoveCameraData
@@ -14832,6 +15002,7 @@ exact	script	/Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP::T
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::AllowPlayMontage
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::ApplyBoneModifiers
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::BPServerHandleNetExecCommand
+exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::BP_OnSetDeath
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::InitBoss
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::JumpToTarget
@@ -14851,6 +15022,7 @@ exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::UpdateBossRot
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::UpdateIK
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::UserConstructionScript
 exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP::WakeupCheck
+exact	script	/Game/LostIsland/Boss/BossDinopithecus_Character_BP_Hard::BP_OnSetDeath
 there	script	/Game/LostIsland/Boss/Minions/Amargasaurus_Character_BP_Minion::AttemptSetPassengerDinopith
 exact	script	/Game/LostIsland/Boss/Minions/Amargasaurus_Character_BP_Minion::GetNextSpikeType
 exact	script	/Game/LostIsland/Boss/Minions/Amargasaurus_Character_BP_Minion::ReceiveBeginPlay
@@ -15006,6 +15178,7 @@ exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::OnPo
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::OnRep_LatchIdleAnimRep
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::OnRep_PounceStateReplicated
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::OnUberpounceStateChanged
+exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::PackMemberDied
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::PickupPoop
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::PlaySplashVFXAWaterSurfaceFromLocation
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP::ReceiveBeginPlay
@@ -15179,6 +15352,8 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP::UserConstructio
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::AddRiderToFinalCameraRotationArrays
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::AdjustClimbTraceTransform
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::Attach Climber to Surface
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPCharacterSleeped
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPCharacterUnsleeped
 there	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPNotifyClearRider
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPNotifySetRider
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPOnMovementModeChangedNotify
@@ -15186,6 +15361,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPOnSta
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BPTimerServer
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BP_OnJumpPressed
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BP_OnJumpReleased
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BP_PreventMovementMode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Climber::CacheServerClimberMoveData
@@ -15487,6 +15663,8 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_DivingFlyer::Ret
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_DivingFlyer::Set Is Diving
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_DivingFlyer::UpdateDivingFX
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::AllowNocturnalLogic
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::BPCharacterSleeped
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::BPCharacterUnsleeped
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::Check Time Of Day
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::DinoNeedsToSleep
@@ -15517,6 +15695,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::Updat
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Nocturnal::WakeUp
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::Add Dino to Pack
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::BPTimerServer
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::Can Join Pack
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::CanDinoBeAddedToPack
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::ClearPack
@@ -15525,6 +15704,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::Get Radius
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::InitPackDino
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::IsPackLeader
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::IsValidClassForPack
+exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::PackMemberDied
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::Put Join Pack On Cooldown
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack::UpdatePack
@@ -15556,6 +15736,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_RootMotion::Rece
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_RootMotion::TickLocomotion
 exact	script	/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP_RootMotion::WantsLocomotionTransition
 exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::BPCharacterSleeped
+exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::BPCharacterUnsleeped
 exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::BPTimerNonDedicated
 exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::OnDied_Event
@@ -15563,6 +15744,7 @@ exact	script	/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP::ReceiveBegi
 exact	script	/Game/PrimalEarth/Dinos/Ammonite/Ammonite_Character::AnimNotify_CallForHelp
 exact	script	/Game/PrimalEarth/Dinos/Ammonite/Ammonite_Character::Apply Rage Buff on Character
 there	script	/Game/PrimalEarth/Dinos/Ammonite/Ammonite_Character::SpawnLastInk
+there	script	/Game/PrimalEarth/Dinos/Archaeopteryx/Archa_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Archaeopteryx/Archa_Character_BP::GiveSap
 exact	script	/Game/PrimalEarth/Dinos/Archaeopteryx/Archa_Character_BP::MultiFinishAttachingToTree
 exact	script	/Game/PrimalEarth/Dinos/Archaeopteryx/Archa_Character_BP::OnRep_bPreventGlide
@@ -15584,6 +15766,7 @@ exact	script	/Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Character_BP::BPGetMultiU
 exact	script	/Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Character_BP::K2_OnMovementModeChanged
 exact	script	/Game/PrimalEarth/Dinos/Basilosaurus/Basilosaurus_Character_BP::AnimNotify_StopMove
 exact	script	/Game/PrimalEarth/Dinos/Basilosaurus/Basilosaurus_Character_BP::ReceiveBeginPlay
+exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Character_BP::BlueprintPlayDying
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Character_BP::ReceiveBeginPlay
 there	script	/Game/PrimalEarth/Dinos/Bee/Bee_Character_BP::UpdateTimeSinceHadAValidTarget
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::AddBeeReference
@@ -15594,6 +15777,7 @@ exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::GetHiveSocketNa
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::HideInHive
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::HideNotify
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::Init
+exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::On Drone Died
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::OnDied_Event
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::OnRep_bIsHidden
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::ReceiveBeginPlay
@@ -15604,6 +15788,7 @@ exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::SpawnedDronePar
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::TimerUpdateDrones
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::Try to Spawn Drones
 exact	script	/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP::UpdateDrones
+exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPNotifyClearRider
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPNotifySetRider
@@ -15689,14 +15874,30 @@ exact	script	/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP::Up
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::BPOnAnimPlayedNotify
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::CanThrowMud
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::CheckForNewBiome
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::ClearChalicoFocus
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::CloseRetaliation
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::DeactivateThrowMode
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::Is FriendlyTarget in Range
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::QuickLoadSitState
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::ReactToMudHit
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::ReceiveBeginPlay
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::SelectMudMesh
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::SetChalicoFocus
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::StandUp
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::StartMudThrow
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP::TryThrowMud
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::AnimNotify_FXTakeOff
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::AnimNotify_FlameFXStart
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::BPCharacterUnsleeped
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::BPClientDoMultiUse
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::BPTimerNonDedicated
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::BP_OnSetDeath
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::DelayAggroToMilkingChar
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::DelayDissolveCrystalMesh
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::DissolveSkull
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::ExtraFlameFXSetup
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::GetCrystalMeshes
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::ManualDissolve
@@ -15706,6 +15907,7 @@ exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Ba
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::UpdateAnimBP
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Base::UpdateCrystalsAndParticles
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Ember::ExtraFlameFXSetup
+exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Mega::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Mega::GetCrystalMeshes
 exact	script	/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_WS::Multi_UpdateBuffTime
 exact	script	/Game/PrimalEarth/Dinos/Daeodon/Daeodon_Character_BP::BPClientHandleNetExecCommand
@@ -15758,6 +15960,8 @@ exact	script	/Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP_Boss::Force to W
 exact	script	/Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP_Boss::ForceToFlying
 exact	script	/Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP_Boss::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP_Boss::ReceiveTick
+exact	script	/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP::BPCharacterSleeped
+exact	script	/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP::BPCharacterUnsleeped
 exact	script	/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP::OnDied_Event
 exact	script	/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP::ReceiveBeginPlay
@@ -15780,6 +15984,7 @@ exact	script	/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP::Server_PlayStoleF
 exact	script	/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP::SetAllowRiding
 exact	script	/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP::Setup Buck Taming Stats
 exact	script	/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP::StartMount
+exact	script	/Game/PrimalEarth/Dinos/Giganotosaurus/BionicGigant_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Giganotosaurus/BionicGigant_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Giganotosaurus/Gigant_Character_BP::BPNotifyClearRider
 exact	script	/Game/PrimalEarth/Dinos/Giganotosaurus/Gigant_Character_BP::BPNotifySetRider
@@ -15843,12 +16048,14 @@ exact	script	/Game/PrimalEarth/Dinos/IceGolem/IceGolem_Character_BP::ReceiveDest
 there	script	/Game/PrimalEarth/Dinos/IceGolem/IceGolem_Character_BP::SetupDisguise
 exact	script	/Game/PrimalEarth/Dinos/IceGolem/IceGolem_Character_BP::StartDisguise
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::ApplyChewDamage
+exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::BPClientHandleNetExecCommand
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::Calculate Dive Up Impulse
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::Calculate DiveDown Impulse
+exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::CancelAttack
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::CheckForWaterEffects
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::Clear FocusAndAggression
 exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::DebugTrajectory
@@ -16033,12 +16240,14 @@ exact	script	/Game/PrimalEarth/Dinos/Oviraptor/Oviraptor_Character_BP::DoCheckEg
 exact	script	/Game/PrimalEarth/Dinos/Oviraptor/Oviraptor_Character_BP::FindCarriedEgg
 exact	script	/Game/PrimalEarth/Dinos/Oviraptor/Oviraptor_Character_BP::OnRep_CarriedItem
 there	script	/Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/PrimalEarth/Dinos/Para/BionicPara_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Para/BionicPara_Character_BP_Malfunctioned::ReceiveBeginPlay
 there	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::AlertTick
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::BPClientDoMultiUse
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::BPNotifyClearRider
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::BPNotifySetRider
+exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::ClassifyScanningTarget
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::GetNearbyEnemies
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::Is Frighten On Cooldown
@@ -16054,6 +16263,7 @@ exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::SetTurretMode
 there	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::StartAlertTick
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::StopAlertTick
 exact	script	/Game/PrimalEarth/Dinos/Para/Para_Character_BP::UpdateWarningMode
+exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::BPClientHandleNetExecCommand
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::BPOnAnimPlayedNotify
@@ -16066,6 +16276,8 @@ exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::Restore
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::ShouldStopHolding
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::ShowBag
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::ShowBagAfterDelay
+exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::Stop FleeingWithLoot
+exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::StopHoldingAfterFleeing
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::StopHoldingImmediate
 exact	script	/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP::UpdateHoldingStatus
 exact	script	/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP::BPNotifyClearRider
@@ -16074,6 +16286,7 @@ exact	script	/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP::InterpCamera 
 exact	script	/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP::ReceiveTick
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::AnimNotify_JumpStart
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::AnimNotify_KickHop
+exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::BPClientDoMultiUse
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::BPNotifyClearRider
@@ -16102,6 +16315,7 @@ exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::Start
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::TryPouchGrab
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::UpdateAllJumpRotation
 exact	script	/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP::UpdateJumpRotation
+exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::BPOnAnimPlayedNotify
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::BPOnMovementModeChangedNotify
@@ -16125,6 +16339,7 @@ exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::IsValidSurf
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnBuried
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnComeOut
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnMovementChanged
+exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnPurloviaSleeped
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnRep_isBuried
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnTamedServerConnect
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::OnWildServerConnect
@@ -16140,7 +16355,9 @@ exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::TryComeOutN
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::Update Bury Mesh Transform Variable
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::UpdateCollisions
 exact	script	/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP::UpdateMeshesAfterDelay
+exact	script	/Game/PrimalEarth/Dinos/Quetzalcoatlus/BionicQuetz_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Quetzalcoatlus/BionicQuetz_Character_BP_Malfunctioned::ReceiveBeginPlay
+exact	script	/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::CheckInterpToLocations
@@ -16288,6 +16505,7 @@ exact	script	/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP:
 there	script	/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP::UpdateUberpounceFn
 there	script	/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP::on Jump Input Released
 exact	script	/Game/PrimalEarth/Dinos/Rex/BionicRex_Character_BP::ReceiveBeginPlay
+exact	script	/Game/PrimalEarth/Dinos/Rex/BionicRex_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Rex/BionicRex_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Rex/BionicRex_Character_BP_Malfunctioned_Adolescent::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP::BPGetMultiUseEntries
@@ -16296,6 +16514,7 @@ exact	script	/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP::BPNotifySetRider
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::AllowPlayMontage
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::AttemptInitialFlight
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::AttemptRapidFireRangedProjectile
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPClientHandleNetExecCommand
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPNotifyClearRider
@@ -16303,6 +16522,7 @@ there	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPNotifyS
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPOnMovementModeChangedNotify
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPOnStartJump
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BPTimerNonDedicated
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BindReceivedStructuresDelegate
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::BlueprintCanRiderAttack
@@ -16313,6 +16533,7 @@ exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::ClearWate
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::ClientInitAttachedStructure
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::Controller Follow ActorRotation
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::DisableCameraInterpolation
+there	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::DisableSelectRagdollBones
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::DisplayInsufficientResinMessage
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::DisplayInsufficientStaminaMessage
 there	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP::DoAttachStructure
@@ -16410,7 +16631,9 @@ exact	script	/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP::StanceSwitch_Dela
 exact	script	/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP::ToggleStance
 exact	script	/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP::UpdateMoveSpeed
 exact	script	/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP::UpdateStance
+exact	script	/Game/PrimalEarth/Dinos/Stego/BionicStego_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Stego/BionicStego_Character_BP_Malfunctioned::ReceiveBeginPlay
+exact	script	/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP::BPCharacterSleeped
 exact	script	/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP::BPNotifyClearRider
 exact	script	/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP::BPNotifySetRider
 exact	script	/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP::BlueprintAnimNotifyCustomEvent
@@ -16529,6 +16752,7 @@ there	script	/Game/PrimalEarth/Dinos/Titanosaur/Titanosaur_Character_BP::BPPostI
 there	script	/Game/PrimalEarth/Dinos/Titanosaur/Titanosaur_Character_BP::ForceTamedTick
 exact	script	/Game/PrimalEarth/Dinos/Titanosaur/Titanosaur_Character_BP::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Titanosaur/Titanosaur_Character_BP::ReceiveTick
+exact	script	/Game/PrimalEarth/Dinos/Trike/BionicTrike_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Trike/BionicTrike_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP::BP_OnJumpPressed
 exact	script	/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP::BlueprintAnimNotifyCustomEvent
@@ -16715,6 +16939,8 @@ exact	script	/Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Character_BP::Try Add
 exact	script	/Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Character_BP::WildOrderFollowersAttackTarget
 exact	script	/Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Character_BP::WildTryAddCourageToFollowers
 exact	script	/Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Character_BP::WildYuty Can Add Fear
+exact	script	/Game/ScorchedEarth/Dinos/Camelsaurus/camelsaurus_Character_BP::BPCharacterSleeped
+exact	script	/Game/ScorchedEarth/Dinos/Camelsaurus/camelsaurus_Character_BP::BPCharacterUnsleeped
 exact	script	/Game/ScorchedEarth/Dinos/Camelsaurus/camelsaurus_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/ScorchedEarth/Dinos/Camelsaurus/camelsaurus_Character_BP::ReceiveBeginPlay
 exact	script	/Game/ScorchedEarth/Dinos/Deathworm/Deathworm_Character_BP::BPTimerNonDedicated
@@ -16782,6 +17008,7 @@ exact	script	/Game/ScorchedEarth/Dinos/Moth/Moth_Character_BP::SpawnSpores
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::AnimNotify_FlyIdle_NoDed
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::ApplyFireToNearbyCreatures
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::BPGetMultiUseEntries
+exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::BPPlayDying
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::BP_OnJumpPressed
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::BP_OnJumpReleased
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::BlueprintAnimNotifyCustomEvent
@@ -16791,6 +17018,7 @@ exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::Die_AshFire
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::Die_BodyFireParticles
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::DissolveMound
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::DoChargeImpulse
+exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::DropInventory
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::FakeDie
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::FakeDieFailsafe
 exact	script	/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP::GetSuperheatState
@@ -16823,6 +17051,7 @@ exact	script	/Game/ScorchedEarth/Dinos/RockGolem/RockGolem_Character_BP::SetupDi
 exact	script	/Game/ScorchedEarth/Dinos/RockGolem/RockGolem_Character_BP::StartDisguise
 exact	script	/Game/ScorchedEarth/Dinos/RockGolem/RockGolem_Character_BP::StopDisguise
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_Base::AnimNotify_FXTakeOff
+exact	script	/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_Base::BPCharacterUnsleeped
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_ZombieBase::ReceiveBeginPlay
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_ZombieBase::RequestModData
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_ZombieBase::SendModData
@@ -16881,12 +17110,16 @@ exact	script	/Game/PrimalEarth/General/UnderwaterBaseDestroyEmitter::UserConstru
 exact	script	/Game/PrimalEarth/Structures/PopOutCake/ConfettiEmitter::PlayBdayMusic
 exact	script	/Game/PrimalEarth/Structures/PopOutCake/ConfettiEmitter::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Structures/PopOutCake/ConfettiEmitter::UserConstructionScript
+exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::CheckForInvisibleWall
+exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::HitValidForAttachment
+exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::OnExplode
 there	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::ReceiveBeginPlay
 exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::ReceiveDestroyed
 exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::ReceiveTick
 exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::SpawnBreakEmitter
 exact	script	/Game/Aberration/CoreBlueprints/Projectiles/ProjZiplineAnchor::SpawnBreakEmitter_Multicast
 there	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::ClientSetLightningPulse
+exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::Explode
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::GetLosOffsetCheckPosition
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::GetSquaredDistance
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::HasLosFromPosition
@@ -16901,13 +17134,22 @@ exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::SetColor
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::TickLightningPulse
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::TimedExpandingAudio
 exact	script	/Game/Fjordur/CoreBlueprints/Weapons/Mjolnir/Proj_Mjolnir::UserConstructionScript
+exact	script	/Game/Fjordur/Dinos/Beyla/BeylaStingerProj::OnExplode
 exact	script	/Game/Fjordur/Dinos/Beyla/BeylaStingerProj::UserConstructionScript
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjArrow_Bolt_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjArrow_Compound_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjArrow_Flame_Crossbow_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjArrow_Flame_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjArrow_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjSpear_Flame_Gauntlet::OnExplode
+exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Mission/ProjSpear_Gauntlet::OnExplode
 exact	script	/Game/Genesis/CoreBlueprints/Projectiles/ProjRock_Slide::ReceiveBeginPlay
 exact	script	/Game/Genesis/CoreBlueprints/Projectiles/ProjRock_Slide::UserConstructionScript
 exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Proj_Avalanche_Rock::ReceiveBeginPlay
 exact	script	/Game/Genesis/CoreBlueprints/Projectiles/Proj_Avalanche_Rock::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/BiomeVariants/Lava_Golem/ProjGiantRock_RockElemental_Fire::ExplodeFireRock
 exact	script	/Game/Genesis/Dinos/BiomeVariants/Lava_Golem/ProjGiantRock_RockElemental_Fire::ReceiveBeginPlay
+exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_RockFragment::OnExplode
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_RockFragment::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_RockFragment::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/Shapeshifter/ProjArctic_ShapeShifter::ReceiveBeginPlay
@@ -16916,11 +17158,15 @@ exact	script	/Game/Genesis/Dinos/Shapeshifter/ProjPoop_Shapeshifter::ReceiveBegi
 exact	script	/Game/Genesis/Dinos/Shapeshifter/ProjPoop_Shapeshifter::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/Shapeshifter/ProjRock_ShapeShifter::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/Shapeshifter/ProjRock_ShapeShifter::UserConstructionScript
+exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_Summoner::OnExplode
 exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_Summoner::UserConstructionScript
+there	script	/Game/Genesis2/Weapons/FireBoulder/ProjCatapultBoulder_Fire::OnExplode
 exact	script	/Game/Genesis2/Weapons/NetAmmo/ProjArrow_Net::Multicast_OpenNet
+exact	script	/Game/Genesis2/Weapons/NetAmmo/ProjArrow_Net::OnExplode
 exact	script	/Game/Genesis2/Weapons/NetAmmo/ProjArrow_Net::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Weapons/NetAmmo/ProjArrow_Net::UserConstructionScript
 exact	script	/Game/Genesis2/Weapons/TekBow/ProjArrow_Compound_TekBow::UserConstructionScript
+exact	script	/Game/Genesis2/Weapons/TekBow/ProjArrow_Explosive::OnExplode
 exact	script	/Game/Genesis2/Weapons/TekBow/ProjArrow_Explosive::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Weapons/TekBow/ProjArrow_Explosive::UserConstructionScript
 exact	script	/Game/Genesis2/Weapons/TekBow/ProjArrow_Explosive_TekBow::UserConstructionScript
@@ -16932,6 +17178,9 @@ exact	script	/Game/LostIsland/Boss/Minions/ProjRock_DinopithMinion::UserConstruc
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_Bolt::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_Compound::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_CupidArrow::OnExplode
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_CupidArrow_Flame::OnExplode
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArrow_CupidArrow_Tranq::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjHarpoon::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjHarpoon::ReceiveTick
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjHarpoon::UserConstructionScript
@@ -16952,6 +17201,7 @@ exact	script	/Game/Extinction/Dinos/Corrupt/Arthropluera/ProjArthro_Corrupt::Use
 exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotArrow::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjDrakeFireball::ClientHideProjectile
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjDrakeFireball::Multi_DeactivateFragments
+exact	script	/Game/Genesis/Dinos/Cherufe/ProjDrakeFireball::OnExplode
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjDrakeFireball::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjDrakeFireball::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjArthro::UserConstructionScript
@@ -16965,6 +17215,7 @@ exact	script	/Game/ScorchedEarth/Dinos/Wyvern/ProjWyvPoisonBall::UserConstructio
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjFlare::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjFlare::ReceiveEndPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjFlare::UserConstructionScript
+there	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrapHook::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrapHook::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjLasso::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjLasso::ReceiveTick
@@ -16974,9 +17225,11 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjSpiderAcid::UserCo
 there	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::BPGetMultiUseEntries
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::BPOnMovementModeChangedNotify
 there	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::BPTimerNonDedicated
+exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::BP_OnSetDeath
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::BP_PreventMovementMode
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::CanDynamicalyPreventExitingWater
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::CanUsePassengerReplicatedInputQueue
+exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::CleanUpAllOarWeapons
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::ConvertServerReceivedPassengerInputsIntoVector2Ds
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::DebugCanoeMovementVars
 exact	script	/Game/Genesis2/Dinos/Canoe/Canoe_BP::DebugPerPassengerMovementVars
@@ -17014,8 +17267,10 @@ exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BPGetMultiUseEnt
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BPNotifyClearRider
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BPNotifySetRider
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BP_ModifyInputAcceleration
+exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BP_OnSetDeath
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::BP_PreventMovementMode
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::CanUseServerYawCorrection
+exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::CleanUpAllOarWeapons
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::FetchLocallyControlledPassengerInputs
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::GetCurrentPassengerAxisInputs
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::OnUpdateCanoePreventExitingWater
@@ -17025,6 +17280,7 @@ exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::UpdateCanoeAtRes
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::UpdateCanoeHudTextOverlay
 exact	script	/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race::UpdateCurrentPassengerInputs
 exact	script	/Game/PrimalEarth/Items/Raft/MotorRaft_BP::BPGetMultiUseEntries
+there	script	/Game/PrimalEarth/Items/Raft/MotorRaft_BP::BPPlayDying
 exact	script	/Game/PrimalEarth/Items/Raft/MotorRaft_BP::BPTimerNonDedicated
 exact	script	/Game/PrimalEarth/Items/Raft/MotorRaft_BP::DoPlayKnockAnimation
 exact	script	/Game/PrimalEarth/Items/Raft/MotorRaft_BP::NetDoTurnOff
@@ -17239,6 +17495,7 @@ exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Structures/WindowWall_Tek_Aqua
 exact	script	/Game/Abyss/Dinos/Riftwalker/Riftwalker_BP::LavaDamage
 exact	script	/Game/Abyss/Dinos/Riftwalker/Riftwalker_BP::ReceiveBeginPlay
 exact	script	/Game/Abyss/Dinos/Riftwalker/Riftwalker_BP::ReceiveDestroyed
+exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementWall_Horde::BPPlayDying
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementWall_Horde::DelayedDie
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementWall_Horde::DestroySmokeEmitter
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementWall_Horde::RaiseStructure
@@ -17260,7 +17517,9 @@ exact	script	/Game/Extinction/Dinos/ForestKaiju/FK_PoisonTree::ReceiveDestroyed
 exact	script	/Game/Extinction/Dinos/ForestKaiju/FK_PoisonTree::TickGrowth
 exact	script	/Game/Extinction/Dinos/ForestKaiju/FK_PoisonTree::UserConstructionScript
 exact	script	/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem::ReceiveDestroyed
+there	script	/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem::SpawnItemOrDino
 exact	script	/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem::UserConstructionScript
+exact	script	/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem_OnDestruction::BPPlayDying
 exact	script	/Game/Genesis/Structures/OceanPlatform/OceanPlatform_Base_BP::ReceiveBeginPlay
 exact	script	/Game/Genesis/Structures/OceanPlatform/OceanPlatform_Wood/OceanPlatfom_Metal_BP::ReceiveBeginPlay
 exact	script	/Game/Genesis/Structures/OceanPlatform/OceanPlatform_Wood/OceanPlatfom_Wood_BP::ReceiveBeginPlay
@@ -17748,6 +18007,7 @@ exact	script	/Game/Extinction/Structures/Structure_TaxidermyBase::UserConstructi
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::Activate
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::ActivationTick
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::Assign Platform Materials
+there	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::BPPlayDying
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::ClientCompleteActivation
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::ClientIsPlaced
 exact	script	/Game/Extinction/Structures/TekBridge/PrimalStructure_TekBridge::ClientMaterialUpdate
@@ -18101,6 +18361,7 @@ exact	script	/Game/ScorchedEarth/Structures/WaterWell/WaterWell::UpdateWaterSpaw
 exact	script	/Game/PrimalEarth/Structures/BeerBarrel::UserConstructionScript
 exact	script	/Game/PrimalEarth/Structures/BuildingBases/WaterTankBaseBP_NoInv::UserConstructionScript
 exact	script	/Game/PrimalEarth/Structures/IndustrialCookingPot::UserConstructionScript
+exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde::BPPlayDying
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde::ColorizeForHarvest
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde::ConfigureWaves
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde::DestroyStructuresAtLocation
@@ -18120,6 +18381,7 @@ there	script	/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde:
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::AddToAggro
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::BPClientDoMultiUse
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::BPGetMultiUseEntries
+exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::BPPlayDying
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::BPPostInitializeComponents
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::BeginWaveSpawnTimer
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde::CanForceComplete
@@ -18652,6 +18914,7 @@ exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::ReceiveEndPlay
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::SERVER_ReleasedPossessingSurvivor
+exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::Scout Launched
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::ScoutGrenadeReturned
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::Setup Goggle Anim Instance Class 
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::Setup Grenade Anim Instance Class
@@ -18714,6 +18977,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapBola::UserConstruction
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapTekGrenade::UserConstructionScript
 exact	script	/Game/ScorchedEarth/WeaponOilJar/WeapOilJar::UserConstructionScript
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/WeapPlantSpeciesZ::UserConstructionScript
+there	script	/Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy::BPPlayDying
 exact	script	/Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy::InpActEvt_Jump_K2Node_InputActionEvent_94
 exact	script	/Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy::InpActEvt_Jump_K2Node_InputActionEvent_95
 exact	script	/Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_45
@@ -18894,6 +19158,7 @@ exact	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::DestroyNe
 there	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::FindNewHomingTarget
 exact	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::HomeInOnClosestTarget
 exact	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::IsCurrentTargetValid
+there	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::OnExplode
 exact	script	/Game/Aberration/Boss/Rockwell/ProjRockwellElementBubble::ReceiveBeginPlay
 exact	script	/Game/Aberration/Dinos/Nameless/ProjXenomorphNeedle::UserConstructionScript
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::Check For Fade Out
@@ -18904,6 +19169,7 @@ exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::GetGlowstickOw
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::Hide Weapon
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::HideAttachedComponents
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::InitGlowStickProjectile
+exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::OnExplode
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::ReceiveBeginPlay
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::ReceiveTick
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::Set Collision
@@ -18912,15 +19178,25 @@ exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::Update Emissiv
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick::UserConstructionScript
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick_Self::GetGlowstickOwner
 exact	script	/Game/Aberration/WeaponGlowStickThrow/ProjGlowStick_Self::ReceiveBeginPlay
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::GetAngleBetween
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::IsActorValidForPVEorIsPVP
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::IsShielded
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::IsWearingProtection
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::OnExplode
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::ROC_DisableProjectile
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::ReceiveBeginPlay
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::SpawnCharge_Emitter
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/ProjPlantSpeciesZFruit::UserConstructionScript
+exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol::OnExplode
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol::UserConstructionScript
+exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol_Tranq::OnExplode
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol_Tranq::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianPistol_Tranq::UserConstructionScript
+exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle::OnExplode
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle::UserConstructionScript
+exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle_Tranq::OnExplode
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle_Tranq::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRifle_Tranq::UserConstructionScript
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/ProjThalassianRocket::UserConstructionScript
@@ -18979,6 +19255,7 @@ exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent::Up
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent::UpdateProjectileBeam
 exact	script	/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent::UserConstructionScript
 exact	script	/Game/Abyss/Dinos/WaterWyvern/WyvProjWaterSonar::UserConstructionScript
+exact	script	/Game/Abyss/Vehicles/Ships/Stinger_Base/Blueprints/ProjMissle_Ship_BP::OnExplode
 exact	script	/Game/Abyss/Vehicles/Ships/Stinger_Base/Blueprints/ProjMissle_Ship_BP::ReceiveBeginPlay
 exact	script	/Game/Abyss/Vehicles/Ships/Stinger_Base/Blueprints/ProjMissle_Ship_BP::UserConstructionScript
 exact	script	/Game/EndGame/Dinos/Drone/ProjEndDrone::UserConstructionScript
@@ -18999,10 +19276,14 @@ exact	script	/Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam_Medium::UserCons
 exact	script	/Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam_PreFire::UpdateProjectileBeam
 exact	script	/Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam_PreFire::UserConstructionScript
 exact	script	/Game/EndGame/Dinos/Endboss/EndbossSpider/ProjWebBall_EndSpider::UserConstructionScript
+exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjCryopod::OnExplode
 exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjCryopod::UserConstructionScript
+exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjTekGravityGrenade::ApplyImpulseToDroppedItems
+exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjTekGravityGrenade::OnExplode
 exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjTekGravityGrenade::ReceiveBeginPlay
 exact	script	/Game/Extinction/CoreBlueprints/Projectiles/ProjTekGravityGrenade::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ProjPoisonTreeSeed::Multi_PlayLandingVFX
+exact	script	/Game/Extinction/Dinos/ForestKaiju/ProjPoisonTreeSeed::OnExplode
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ProjPoisonTreeSeed::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ProjPoisonTreeSeed::ReceiveTick
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ProjPoisonTreeSeed::UserConstructionScript
@@ -19027,6 +19308,8 @@ exact	script	/Game/Extinction/Dinos/IceKaiju/ProjLiquidBomb::ReceiveEndPlay
 exact	script	/Game/Extinction/Dinos/IceKaiju/ProjLiquidBomb::ReceiveTick
 exact	script	/Game/Extinction/Dinos/IceKaiju/ProjLiquidBomb::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::Client_PlayWarningFX
+exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::OnExplode
+exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::On_Impact
 exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::PlayWarningFX
 exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju::ReceiveTick
@@ -19036,9 +19319,12 @@ exact	script	/Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball::ReceiveEndP
 exact	script	/Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball::ReceiveTick
 exact	script	/Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/KingKaiju/Proj_CorruptionWave::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Mek/ProjMekPistol::OnExplode
 exact	script	/Game/Extinction/Dinos/Mek/ProjMekPistol::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Mek/ProjMekPistol::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Mek/ProjMekSiegeCannon::OnExplode
 exact	script	/Game/Extinction/Dinos/Mek/ProjMekSiegeCannon::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Scout/ProjScoutLauncher::OnExplode
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutLauncher::ReceiveBeginPlay
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutLauncher::UserConstructionScript
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutTracker::ClientSpawnImpactVFX
@@ -19049,9 +19335,13 @@ exact	script	/Game/Extinction/Dinos/Scout/ProjScoutTracker::SpawnImactVFXAndSche
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutTracker::SpawnImpactVFX
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutTracker::TraceForTrackerHits
 exact	script	/Game/Extinction/Dinos/Scout/ProjScoutTracker::UserConstructionScript
+exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor::OnExplode
+exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor::On_Impact
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor::ReceiveBeginPlay
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor::ReceiveTick
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor::UserConstructionScript
+exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment::OnExplode
+exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment::On_Impact
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment::ReceiveBeginPlay
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment::ReceiveTick
 exact	script	/Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment::Update_Visuals
@@ -19063,6 +19353,7 @@ exact	script	/Game/Fjordur/Boss/FenrirBossSpectralProj::UserConstructionScript
 there	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::Multi_Explode
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::ReceiveBeginPlay
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::ReceiveTick
+exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::SetDisableOrbit
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::UpdateCollision
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj::UserConstructionScript
 exact	script	/Game/Fjordur/Dinos/Steinbjorn/OrbitAroundInstProj_Icicle::ReceiveBeginPlay
@@ -19076,9 +19367,12 @@ exact	script	/Game/Genesis/CoreBlueprints/Environment/Hazards/Lunar/Proj_Comet::
 exact	script	/Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Proj_Volcano::BPPostInitializeComponents
 exact	script	/Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Proj_Volcano::ReceiveTick
 exact	script	/Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Proj_Volcano::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotGrenadeTek::OnExplode
 exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotGrenadeTek::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotTekRifle::OnExplode
 exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotTekRifle::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/Bots/WeaponAssets/ProjBotTekRifle::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_Fragment::OnExplode
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_Fragment::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/Cherufe/ProjCherufe_Fragment::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/EelBoss/Proj_EelBoss_ElectricityBall::BPPostInitializeComponents
@@ -19091,9 +19385,11 @@ exact	script	/Game/Genesis/Dinos/EelBoss/Proj_EelMinion_ElectricityBall::Receive
 there	script	/Game/Genesis/Dinos/EelBoss/Proj_EelMinion_ElectricityBall::ReceiveTick
 exact	script	/Game/Genesis/Dinos/EelBoss/Proj_EelMinion_ElectricityBall::UpdateBeam
 exact	script	/Game/Genesis/Dinos/EelBoss/Proj_EelMinion_ElectricityBall::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb::OnExplode
 exact	script	/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb::ReceiveTick
 exact	script	/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb::UserConstructionScript
+exact	script	/Game/Genesis/Dinos/SpaceWhale/Proj_SpaceWhale_Turret::OnExplode
 exact	script	/Game/Genesis/Dinos/SpaceWhale/Proj_SpaceWhale_Turret::ReceiveBeginPlay
 exact	script	/Game/Genesis/Dinos/SpaceWhale/Proj_SpaceWhale_Turret::UserConstructionScript
 exact	script	/Game/Genesis/Dinos/VRDrone/VRDrone_ProjectileEmitter::UserConstructionScript
@@ -19107,10 +19403,12 @@ exact	script	/Game/Genesis/Weapons/FishingNet/ProjFishingNet::UserConstructionSc
 exact	script	/Game/Genesis/Weapons/FishingNet/ProjFishingNet::destroy on clients
 exact	script	/Game/Genesis/Weapons/FishingNet/ProjFishingNet::initial fish trace
 exact	script	/Game/Genesis/Weapons/FishingNet/ProjFishingNet::scale net on toss
+exact	script	/Game/Genesis/Weapons/ShoulderCannon/ProjTekShoulderCannon_Base::OnExplode
 exact	script	/Game/Genesis/Weapons/ShoulderCannon/ProjTekShoulderCannon_Base::ReceiveBeginPlay
 exact	script	/Game/Genesis/Weapons/ShoulderCannon/ProjTekShoulderCannon_Base::UserConstructionScript
 exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::Multi_PlayHitFX
 exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::Multi_SetLifeSpan
+exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::OnExplode
 exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::ReceiveDestroyed
 exact	script	/Game/Genesis2/Dinos/RockwellNode/ProjRockwellNodeAcid::ReceiveTick
@@ -19123,11 +19421,15 @@ exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinBomb::ReceiveBegi
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinBomb::ReceiveTick
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinBomb::UserConstructionScript
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::GetExtraTriggerExplosionOffsetForTarget
+exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::OnExplode
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::ReceiveDestroyed
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::ReceiveTick
 exact	script	/Game/Genesis2/Dinos/SpaceDolphin/ProjSpaceDolphinChargedLaser0::UserConstructionScript
+there	script	/Game/Genesis2/Dinos/Summoner/Projectile_SummonerEyeball::AttemptSpawnTentacles
+exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_SummonerEyeball::OnExplode
 exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_SummonerTumor::Multi_SetLifeSpan
+exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_SummonerTumor::OnExplode
 exact	script	/Game/Genesis2/Dinos/Summoner/Projectile_SummonerTumor::UserConstructionScript
 exact	script	/Game/Genesis2/Dinos/TekWyvern/Proj_TekWyvern_Projectile_Mine::BPPostInitializeComponents
 exact	script	/Game/Genesis2/Dinos/TekWyvern/Proj_TekWyvern_Projectile_Mine::ReceiveBeginPlay
@@ -19137,8 +19439,10 @@ exact	script	/Game/Genesis2/Dinos/TekWyvern/Proj_TekWyvern_Projectile_Mine::User
 exact	script	/Game/Genesis2/Environment/Hazards/TentacleHazard/TestTentacleProjectile::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Environment/Hazards/TentacleHazard/TestTentacleProjectile::ReceiveTick
 exact	script	/Game/Genesis2/Environment/Hazards/TentacleHazard/TestTentacleProjectile::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/ProjMekPistol_LifeSupport::OnExplode
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/ProjMekPistol_LifeSupport::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/GigaExpGProj::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/Proj_ModularMission_Base::OnExplode
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_Homing_WhaleRescue::MC_VisualizeServerLocation
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_Homing_WhaleRescue::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_WhaleRescue_BossArrival::DoClearLookAtRotation
@@ -19148,6 +19452,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Pro
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_WhaleRescue_BossArrival::UpdateDynMats
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_WhaleRescue_BossArrival::UpdatePlayerInSightBehaviour
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Comets/Proj_MM_Comet_WhaleRescue_BossArrival::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/ProjSpaceDolphinBomb_WhaleRescue::OnExplode
 there	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Proj_SplineBeam_Shmup_Laser::ReceiveTick
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Proj_SplineBeam_Shmup_Laser::UpdateLength
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Proj_SplineBeam_Shmup_Laser::UserConstructionScript
@@ -19155,6 +19460,7 @@ exact	script	/Game/Genesis2/Missions/Proj_SplineBeam::InitializeBeam
 exact	script	/Game/Genesis2/Missions/Proj_SplineBeam::ReceiveTick
 exact	script	/Game/Genesis2/Missions/Proj_SplineBeam::UpdateLength
 exact	script	/Game/Genesis2/Missions/Proj_SplineBeam::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/ProjSpaceDolphinBomb_Race_ReduceSpeed::OnExplode
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/ProjSpaceDolphinBomb_Race_ReduceSpeed::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/ProjSpaceDolphinBomb_Race_ReduceSpeed::ReceiveTick
 exact	script	/Game/Genesis2/Missions/Race2/SpaceDolphin/ProjSpaceDolphinBomb_Race_ReduceSpeed::UserConstructionScript
@@ -19166,6 +19472,7 @@ exact	script	/Game/LostIsland/Boss/ProjPoop_Dinopithecus_Boss::ReceiveBeginPlay
 exact	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::LerpSpikeMesh
 exact	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::Multi_AddMoveIgnoreActor
 exact	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::Multi_PostExplode
+there	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::OnExplode
 exact	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::ReceiveBeginPlay
 exact	script	/Game/LostIsland/Dinos/Amargasaurus/ProjAmargaSpike::UserConstructionScript
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ProjPoop_Dinopithecus::ReceiveTick
@@ -19182,33 +19489,45 @@ exact	script	/Game/Mods/Ragnarok/Custom_Assets/Environment/Lava/Volcano/Rag_Proj
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Environment/Lava/Volcano/Rag_Volcano_Fragment::ReceiveTick
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Environment/Lava/Volcano/Rag_Volcano_Fragment::UserConstructionScript
 exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Boss/ProjDragonFireBall_Dud::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ClientExplodingProjectile::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ClientExplodingProjectile::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjBola::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjBola::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjChainBola::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjChainBola::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjDragonFireBall::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGasGrenade::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGasGrenade::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrenade::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrenade::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrenadeTek::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjGrenadeTek::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjPhoenixFireBall::UserConstructionScript
+exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjPoisonGrenade::OnExplode
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjPoisonGrenade::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjWebBall_small::UserConstructionScript
+exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/ChalicoProj_Base::OnExplode
 exact	script	/Game/PrimalEarth/Dinos/Chalicotherium/ChalicoProj_Base::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::BPPostInitializeComponents
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::Multi_ClientDestroy
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::Multi_Explode
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::OnExplode
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::ReceiveDestroyed
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::SetupIgnoreActors
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj::UserConstructionScript
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj_Glob_Homing::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/RhynioResinProj_Glob_Homing::ReceiveDestroyed
+exact	script	/Game/PrimalEarth/Dinos/Tropeognathus/ProjTropeFlakCannon::OnExplode
 exact	script	/Game/PrimalEarth/Dinos/Tropeognathus/ProjTropeFlakCannon::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Tropeognathus/ProjTropeFlakCannon::ReceiveTick
 exact	script	/Game/PrimalEarth/Dinos/Tropeognathus/ProjTropeFlakCannon::UserConstructionScript
 exact	script	/Game/PrimalEarth/Test/ProjRocket::UserConstructionScript
 exact	script	/Game/PrimalEarth/Test/ProjRocketFirework::UserConstructionScript
+exact	script	/Game/PrimalEarth/Test/ProjTekDinoHelmet::OnExplode
 exact	script	/Game/PrimalEarth/Test/ProjTekDinoHelmet::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Test/ProjTekDinoHelmet::UserConstructionScript
+exact	script	/Game/PrimalEarth/Test/ProjTekRifle::OnExplode
 exact	script	/Game/PrimalEarth/Test/ProjTekRifle::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Test/ProjTekRifle::UserConstructionScript
 exact	script	/Game/ScorchedEarth/Dinos/Manticore/ProjFragmentManticoreQuill::UserConstructionScript
@@ -19223,6 +19542,7 @@ exact	script	/Game/ScorchedEarth/Dinos/Wyvern/WyvProjLightingBall::ReceiveTick
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/WyvProjLightingBall::UserConstructionScript
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/WyvProjLightingBall_Gauntlet::ReceiveBeginPlay
 exact	script	/Game/ScorchedEarth/Dinos/Wyvern/WyvProjLightingBall_Gauntlet::ReceiveTick
+exact	script	/Game/ScorchedEarth/WeaponClusterGrenade/ProjClusterGrenade::OnExplode
 exact	script	/Game/ScorchedEarth/WeaponClusterGrenade/ProjClusterGrenade::UserConstructionScript
 exact	script	/Game/ScorchedEarth/WeaponClusterGrenade/ProjClusterGrenadeFragment::UserConstructionScript
 exact	script	/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile::CheckDistToTarget
@@ -19230,7 +19550,10 @@ exact	script	/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile::Is
 exact	script	/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile::ReceiveBeginPlay
 exact	script	/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile::ReceiveTick
 exact	script	/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile::UserConstructionScript
+exact	script	/Game/ScorchedEarth/WeaponOilJar/ProjOilJar::OnExplode
 exact	script	/Game/ScorchedEarth/WeaponOilJar/ProjOilJar::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Mek/ProjMekSwarm::DisableMissleParticles
+exact	script	/Game/Extinction/Dinos/Mek/ProjMekSwarm::OnExplode
 exact	script	/Game/Extinction/Dinos/Mek/ProjMekSwarm::ReceiveTick
 exact	script	/Game/Extinction/Dinos/Mek/ProjMekSwarm::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapFishingRod::AllowFishing
@@ -23172,11 +23495,19 @@ exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_AttackState_AttackRo
 exact	script	/Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_Charge::FinishChargeHitKaiju
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::CraftItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::HasEnoughResources
+exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::Initial Set Crafting Times
 there	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::TryToCraft
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::UnsetAll
 exact	script	/Game/PrimalEarth/Structures/BeeHive/PrimalInventoryBP_BeeHive::TryToConsumeFlowers
 exact	script	/Game/Aberration/WeaponGlowStickCharge/PrimalItem_ChargeBattery::AddDurabilitySafe
+there	script	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base::CopyDinoStatsFromDino
+there	script	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod::CanDeploy
+exact	script	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod::CanFit
+there	script	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod::GetContainedDinoClass
+there	script	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod::TryDeploy
 exact	script	/Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote::Can FireWeapon
+exact	script	/Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote::GetScoutStats
+exact	script	/Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote::ScoutPossessedBySurvivor
 exact	script	/Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote::ScoutReleasedPossessingSurvivor
 exact	script	/Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote::SetScoutCharacterStatusValues
 exact	script	/Game/Genesis/Items/Armor/PrimalItemArmor_ShoulderCannon::HasAmmoOrElement
@@ -23324,6 +23655,7 @@ exact	script	/Game/Mods/LethalReusable/Misc/Buff_NoHairGrowth_LR::ReceiveBeginPl
 exact	script	/Game/Mods/LethalReusable/Misc/Buff_StatRep_LR::MCStats
 exact	script	/Game/Mods/LethalReusable/Misc/Buff_StatRep_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/Buff_StatRep_LR::UserConstructionScript
+there	script	/Game/Mods/LethalReusable/Misc/ProjGrapple_LR::OnExplode
 exact	script	/Game/Mods/LethalReusable/Misc/ProjGrapple_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/ProjGrapple_LR::ReceiveDestroyed
 exact	script	/Game/Mods/LethalReusable/Misc/ProjGrapple_LR::UserConstructionScript
@@ -23333,6 +23665,7 @@ exact	script	/Game/Mods/LethalReusable/Misc/ConverterWellStructure_LR::OnRep_Sav
 exact	script	/Game/Mods/LethalReusable/Misc/ConverterWellStructure_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/WaterTankStructure_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/WaterTankStructure_LR::UserConstructionScript
+there	script	/Game/Mods/LethalReusable/Misc/DeliveryCrateStructure_LR::BPPlayDying
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::BPStartEquippedNotify
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::UserConstructionScript
@@ -23371,6 +23704,8 @@ there	script	/Game/Mods/Shiny/ShinyCCA::InitializeRemaps
 exact	script	/Game/Mods/Shiny/ShinyCCA::Is Valid Dino For Conversion
 exact	script	/Game/Mods/Shiny/ShinyCCA::LoadConfiguration
 there	script	/Game/Mods/Shiny/ShinyCCA::NotifyRegularUpdate
+exact	script	/Game/Mods/Shiny/ShinyCCA::NotifyShinyDinoKilled
+exact	script	/Game/Mods/Shiny/ShinyCCA::NotifyShinyDinoRewardTek
 exact	script	/Game/Mods/Shiny/ShinyCCA::PopulateSpawnsOnStart
 exact	script	/Game/Mods/Shiny/ShinyCCA::ProcessConsoleCommand
 exact	script	/Game/Mods/Shiny/ShinyCCA::Protected From Despawn
@@ -23383,9 +23718,11 @@ exact	script	/Game/Mods/Shiny/ShinyCCA::SetupPersistentDataActor
 exact	script	/Game/Mods/Shiny/ShinyCCA::StartSpawnTimer
 there	script	/Game/Mods/Shiny/ShinyCCA::Test Random Distribution
 there	script	/Game/Mods/Shiny/ShinyCCA::TransformDino
+exact	script	/Game/Mods/Shiny/ShinyCCA::UnlockTekEngramsForPlayer
 exact	script	/Game/Mods/Shiny/ShinyCCA::UpdateLastSpawnTimer
 exact	script	/Game/Mods/Shiny/ShinyCCA::UserConstructionScript
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyEssenceEnraged::BPDeactivated
+there	script	/Game/Mods/Shiny/Buffs/Buff_ShinyEssenceEnraged::BPInstigatorDied
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyEssenceEnraged::SetupDinoVariant
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyEssenceEnraged::ShinyOnDinoTamed
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyVariantBurning::On Initial Player Buff Applied
@@ -23459,8 +23796,11 @@ exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyVariantTaser::UpdateBeam
 there	script	/Game/Mods/Shiny/Buffs/Buff_ShinyVariantTrickOrTreat::Dino Is Compatible
 there	script	/Game/Mods/Shiny/Buffs/Buff_ShinyVariantTrickOrTreat::ShinyOnDinoTamed
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::BPDeactivated
+exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::BPInstigatorDied
+exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::Give Loot
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::NotifyUnstasis_Event
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::On Buff Deactivated
+exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::OnDinoKilled
 there	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::ReceiveBeginPlay
 exact	script	/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino::ReceiveDestroyed
 exact	script	/Game/Mods/Shiny/Buffs/ShoulderPets/Buff_ShinyVariantLuminous::BuffTickClient
@@ -23511,6 +23851,7 @@ exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBaseResize::ScaleDino
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBaseResize::SetupDinoVariant
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBaseResize::SetupRiderEvents
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBase_ShoulderBuff::BPDeactivated
+exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBase_ShoulderBuff::BPInstigatorDied
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBase_ShoulderBuff::BPSetupForInstigator
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBase_ShoulderBuff::OnClearMountedDino_Event
 exact	script	/Game/Mods/Shiny/Buffs/_Base/Buff_ShinyVariantBase_ShoulderBuff::OnSetMountedDino_Event
@@ -23552,6 +23893,7 @@ exact	script	/Game/Mods/Shiny/Items/Tracker/Buff_ShinyTracker::Close UI
 exact	script	/Game/Mods/Shiny/Items/Tracker/Buff_ShinyTracker::ROC_SendData
 there	script	/Game/Mods/Shiny/Items/Tracker/Buff_ShinyTracker::ROC_StartUI
 there	script	/Game/Mods/Shiny/Items/Tracker/Buff_ShinyTracker::SpawnUI
+exact	script	/Game/Mods/Shiny/Items/ShinyHarpoon/ProjHarpoon_Shiny::OnExplode
 exact	script	/Game/Mods/Shiny/Items/ShinyHarpoon/ProjHarpoon_Shiny::OnRep_bHitShiny
 exact	script	/Game/Mods/Shiny/Items/Loot/SupplyCrateBaseBP_Shiny::UserConstructionScript
 exact	script	/Game/Mods/Shiny/ShinyPersistentDataActor::UserConstructionScript
@@ -23670,6 +24012,7 @@ there	script	/Game/Mods/StructuresPlusMod/SPlusPersistentActor::UpdateSplusEngra
 exact	script	/Game/Mods/StructuresPlusMod/SPlusPersistentActor::UserConstructionScript
 exact	script	/Game/Mods/StructuresPlusMod/Misc/AutoTurretFlame/Buff_AutoTurret_Flame::UserConstructionScript
 exact	script	/Game/Mods/StructuresPlusMod/Misc/BedTek/Buff_TekBedPlus::BuffTickClient
+exact	script	/Game/Mods/StructuresPlusMod/Misc/GachaGavager/Buff_GavagerImmobilize::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GachaGavager/Buff_GavagerImmobilize::ReceiveBeginPlay
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GachaGavager/Buff_GavagerImmobilize::ReceiveDestroyed
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GachaGavager/Buff_GavagerImmobilize::UpdateDinoEvent
@@ -23678,6 +24021,7 @@ exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_AgeStop::Rec
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_AllowBreeding::BPDeactivated
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_AllowBreeding::OnRep_BreedingEnabled
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_AllowBreeding::ReceiveBeginPlay
+exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_CorruptedConversion::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_GenderAssign::BPDeactivated
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_GenderAssign::OnRep_Gender
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_GenderAssign::ReceiveBeginPlay
@@ -23688,9 +24032,11 @@ exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_GrowthBoost:
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_GrowthBoost::ReceiveBeginPlay
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_Mutator::ReceiveBeginPlay
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_Mutator::ReceiveDestroyed
+exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_VRConversion::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/Misc/GenomicsChamber/Buff_VRConversion::ReceiveBeginPlay
 exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::BPDeactivated
 exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::BPGetMultiUseEntries
+exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::IsHitchedTo
 exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::OnRep_EndPosition
 exact	script	/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize::ReceiveBeginPlay
@@ -23742,6 +24088,7 @@ exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_Mannequin::
 there	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_Mannequin::CreateUI
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::BPClientHandleNetExecCommand
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::BPDeactivated
+exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::BuffTickClient
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::EnableInputEvent
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::GetTraceTypes
@@ -23763,6 +24110,7 @@ there	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_MultiTool::UpdateTarget
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::BPClientHandleNetExecCommand
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::BPDeactivated
+exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::EnableInputEvent
 there	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::Inventory_-_CreateUI
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::ReceiveBeginPlay
@@ -23773,6 +24121,7 @@ there	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::T
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::Transfer_-_SendLogToWidget
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool::Transfer_-_SendMessageToWidget
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool_Spyglass::BPDeactivated
+exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool_Spyglass::BPInstigatorDied
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool_Spyglass::EnableInputEvent
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool_Spyglass::GetColorsFromIndices
 exact	script	/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool_Spyglass::ReceiveBeginPlay
@@ -24658,6 +25007,7 @@ exact	script	/Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus::Upd
 exact	script	/Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus::UserConstructionScript
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::Activate
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::ActivationTick
+there	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::BPPlayDying
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::ClientCompleteActivation
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::ClientMaterialUpdate
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus::DeactivationComplete
