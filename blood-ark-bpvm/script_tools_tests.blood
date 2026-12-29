@@ -47,6 +47,13 @@ test "script helpers: each gives what ARK's own code gives for the same input" {
     let tp_ok: Vec<Value> = [.Object(.Some(survivor)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(false), .Rotator(Rotator.zero())]
     assert ask(mut host, .Some(mission), "TeleportCharacterForMission", mut tp_ok) == .Bool(true)
     assert host.get_actor_location(survivor) == Vec3.new(10.0f32, 20.0f32, 30.0f32)
+    // IsXboxOneBuild, GetObjectFName, GetFirstPlayerController
+    let empty: Vec<Value> = []
+    assert ask(mut host, nobody, "IsXboxOneBuild", mut empty) == .Bool(false)
+    let none_obj: Vec<Value> = [.Object(.None)]
+    assert ask(mut host, nobody, "GetObjectFName", mut none_obj) == .Name("None")
+    let gpc: Vec<Value> = [.Object(.Some(host.singleton_world))]
+    assert ask(mut host, nobody, "GetFirstPlayerController", mut gpc) == .Object(.None)
 }
 
 test "a character hears its buttons, lets go of who holds it, and stays off a screen it does not have" {
