@@ -1,10 +1,5 @@
-/// Stock v361.7 replication for placed `APrimalStructure` actors (`stock_structures.blood`).
-///
-/// Handles 1..45 are `APrimalStructure` and 46..59 the leading `APrimalStructureItemContainer`
-/// fields, taken from the live stock `FRepLayout` dump
-/// (`games/evolved/ark-server-net/src/stock_layouts.rs`); `COND_InitialOnly` fields match
-/// `APrimalStructure::GetLifetimeReplicatedProps`. Blood clients keep the separate compact layout
-/// in `structures.blood`.
+/// Common structure handles and the native fields inherited by each cooked piece.
+/// Rebuild the class table with tools/gen-piece-layouts.py in the offline server environment.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
@@ -38,7 +33,7 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     l.add(38u16, "StructureID", .UInt32, .InitialOnly)
     l.add(39u16, "AttachedToDinoID1", .UInt32, .InitialOnly)
     l.add(40u16, "TribeGroupStructureRank", .Byte, .InitialOnly)
-    l.add(41u16, "BedID", .Int32, .None)
+    add_piece_fields(mut l, "PrimalStructure")
     l.add(42u16, "RuntimeMaxStructuresInRangeRadius", .Float, .None)
     l.add(43u16, "PlaceUsingItemID.ItemID1", .UInt32, .None)
     l.add(44u16, "PlaceUsingItemID.ItemID2", .UInt32, .None)
@@ -72,44 +67,36 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     l
 }
 
-/// The layout a stock client reads for a placed structure of `kind`.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::GetLifetimeReplicatedProps
-pub fn stock_layout_for(kind: u16) -> RepLayout {
-    let spec = structure_spec(kind)
-    let l = build_stock_structure_layout(structure_category_has_inventory(spec.category) || spec.category == STRUCT_CAT_BED)
-    if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
-    if is_pipe_class(kind) { l.add(46u16, "bHasWater", .Bool, .None) }
-    // A sign's one property follows `APrimalStructure`'s.
-    if cooked_sign_chars(spec.class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
-    if spec.category == STRUCT_CAT_DOOR {
-        l.add(46u16, "bIsPinLocked", .Bool, .None)
-        l.add(47u16, "bAdminOnlyAccess", .Bool, .None)
-        l.add(48u16, "bIsLocked", .Bool, .None)
-        l.add(49u16, "DoorOpenState", .Int8, .None)
-    } else if spec.category == STRUCT_CAT_BED {
-        l.add(78u16, "SeatedCharacter", .Object, .None)
-        l.add(80u16, "LinkedPlayerID", .UInt32, .None)
-        l.add(81u16, "LinkedPlayerName", .Str, .None)
-        l.add(82u16, "BedName", .Str, .None)
-        l.add(83u16, "NextAllowedUseTime", .Double, .None)
+/// Native class ancestry determines the wire layout even when a container
+/// has no inventory component. Parent fields precede every derived field.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass, UClass::ClassReps
+fn piece_layout(native: str) -> RepLayout {
+    let bases = Vec.new<str>()
+    let base = native.clone()
+    while !base.is_empty() && base != "PrimalStructure" && base != "PrimalStructureItemContainer" {
+        bases.push(base.clone())
+        let .Some((parent, _)) = native_class(base) else { break }
+        base = parent
+    }
+    let l = build_stock_structure_layout(base == "PrimalStructureItemContainer")
+    for i in 0..bases.len() {
+        let owner = bases[bases.len() - i - 1u64]
+        add_piece_fields(mut l, owner)
+        if owner == "PrimalStructureTurret" { set_turret_defaults(mut l) }
     }
     l
 }
 
-/// The crop plot's ten properties after the container's 77, in the order of the running client's
-/// `ClassReps` (bit flags that share a byte are not in bit order).
-/// @derived ShooterGame.pdb APrimalStructureItemContainer_CropPlot offsets 0xf0d..0xf60
-priv fn add_stock_crop_props(mut l: RepLayout) {
-    l.add(78u16, "bIsWatered", .Bool, .None)
-    l.add(79u16, "bIsInWaterVolume", .Bool, .None)
-    l.add(80u16, "bIsSeeded", .Bool, .None)
-    l.add(81u16, "bHasFruitItems", .Bool, .None)
-    l.add(82u16, "bIsFertilized", .Bool, .None)
-    l.add(83u16, "CurrentCropPhase", .Enum { max_value: 5u32 }, .None)
-    l.add(84u16, "PlantedCrop", .Object, .None)
-    l.add(85u16, "FertilizerAmount", .Int32, .None)
-    l.add(86u16, "WaterAmount", .Float, .None)
-    l.add(87u16, "NumGreenHouseStructures", .Byte, .None)
+/// The catalog's cooked parents are also available before the world loads.
+/// @derived ShooterGame/Content BlueprintGeneratedClass SuperStruct
+pub fn stock_layout_for(kind: u16) -> RepLayout {
+    piece_layout(catalog_piece_base(package_of_class_path(structure_spec(kind).blueprint_path)))
+}
+
+/// The actual world includes additional classes from saves and mods.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass
+fn ArkServer.piece_layout_for(srv: ArkServer, kind: u16) -> RepLayout {
+    srv.structure_scripts.layouts.lookup(kind) ?? stock_layout_for(kind)
 }
 
 /// Seeds a structure channel's initial `RepState` so stock `bNetInitial` structure flags

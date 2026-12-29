@@ -41,6 +41,8 @@ For creatures whose native base is `APrimalDinoCharacter`, the questioner also r
 
 For structures, the questioner runs the lifetime function on every listed cooked class. Classes can share a sender trial only if their native type, registered indices and conditions all agree. A row beginning with `@ ` names the packages in one such group. Blood resolves its own catalog by package and native base and tests every matching layout, including turret, seat and script extensions. A difference on any tested package fails that value. Packages outside the catalog remain untested. The dropped egg uses its separate channel layout.
 
+The server builds the native structure layout once when loading each class, including classes from saves and mods. Run `/var/tmp/stock-answers/venv/bin/python tools/gen-piece-layouts.py` to regenerate its Blood table from the private class registrations and cooked packages. The generator reads the native property descriptors, commands and lifetime conditions independently of the bit replies. The catalog also keeps each package's native parent for use before loading the world. The table includes fields enabled on any observed descendant. It does not prove the gameplay change that supplies each value or suppression on inactive classes. The two underwater porthole bit arrays still need a codec.
+
 To regenerate the replies with the private server image, symbols and cooked classes from `bash tools/stock-answers.sh files`, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
 
 ```sh
