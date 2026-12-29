@@ -69,4 +69,14 @@ test "client started-script missing natives" {
     assert (host.call_native(.None, .None, "SaveGameToSlot", mut sg_empty) catch { _ => .None }) == .Some(.Bool(false))
     let sg_ok: Vec<Value> = [.Object(.Some(dcm)), .Str("Slot1"), .Int(0i32)]
     assert (host.call_native(.None, .None, "SaveGameToSlot", mut sg_ok) catch { _ => .None }) == .Some(.Bool(true))
+
+    // UKismetStringLibrary::Conv_TransformToString (matches ARK's FQuat::Rotator R=-0.000000 on identity)
+    let tf_a: Vec<Value> = [.Transform(Transform.identity())]
+    assert (host.call_native(.None, .None, "Conv_TransformToString", mut tf_a) catch { _ => .None }) == .Some(.Str("Translation: X=0.000 Y=0.000 Z=0.000 Rotation: P=0.000000 Y=0.000000 R=-0.000000 Scale X=1.000 Y=1.000 Z=1.000"))
+
+    // UVictoryCore::GetAllLocalPlayerCameraManagers respects lists_nobody when WorldContextObject is null
+    let _cam = host.spawn_actor_at("PlayerCameraManager", Vec3.zero(), .None)
+    host.lists_nobody = true
+    let cam_null: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.None, .None, "GetAllLocalPlayerCameraManagers", mut cam_null) catch { _ => .None }) == .Some(.Array([]))
 }

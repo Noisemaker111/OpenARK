@@ -152,15 +152,21 @@ fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: Drop
     for i in 0..tree.members.len() {
         let member = tree.members[tree.members.len() - 1u64 - i]
         let _ = scripts.host.raise(member.id, "Construct", [])
+        if scripts.host.is_valid_object(member.id) && scripts.host.is_a(member.id, "PrimalUI") {
+            let _ = scripts.host.raise(member.id, "AddedToViewport", [])
+        }
     }
 }
 
-/// @derived ShooterGame.pdb UPrimalUI::RemovedFromViewport, UUserWidget::RemoveFromParent
-/// @runs UPrimalUI::RemovedFromViewport
+/// @derived ShooterGame.pdb UPrimalUI::AddedToViewport, UPrimalUI::RemovedFromViewport, UUserWidget::RemoveFromParent, UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
+/// @runs UPrimalUI::AddedToViewport UPrimalUI::RemovedFromViewport UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
 fn ScreenTree.close(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost) {
     if !tree.opened { return }
     for member in tree.members {
         if host.is_valid_object(member.id) {
+            if host.is_a(member.id, "HUDPointOfInterestWidget") {
+                let _ = host.raise(member.id, "DestroyPointOfInterestWidget", [])
+            }
             let _ = host.raise(member.id, "RemovedFromViewport", [])
             host.destroy_actor(member.id)
         }
@@ -182,12 +188,19 @@ fn ScreenTree.tick(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, dt:
 }
 
 /// Listen to the same painted hit boxes that the inventory uses. Dragging off the button cancels a click.
-/// @derived ShooterGame.pdb SButton::OnMouseButtonUp, UButton::SlateHandleClicked
-/// @runs UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature
+/// @derived ShooterGame.pdb SButton::OnMouseButtonUp, UButton::SlateHandleClicked, UUserWidget::OnMouseButtonDown
+/// @runs UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature UUserWidget::OnMouseButtonDown
 fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, input: WindowPollState, hits: [UmgHitEntry]) {
     let down = (input.key_mask & WIN_KEY_LMB) != 0u32
     if tree.down == down { return }
     tree.down = down
+    if down && tree.opened {
+        let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+        let pe = blood_ark_bpvm.Value.Struct { type_name: "PointerEvent", fields: [] }
+        for member in tree.members {
+            if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnMouseButtonDown", [geo.clone(), pe.clone()]) }
+        }
+    }
     let was = std.mem.replace(mut tree.pressed, .None)
     let hit = umg_hit_test(hits, input.mouse_x.to_f32(), input.mouse_y.to_f32()) ?? return
     if !hit.scope_path.starts_with("hub_c/") { return }
@@ -308,16 +321,35 @@ fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ar
     (text, color)
 }
 
-/// Forward keyboard presses to mounted UMG screens via UUserWidget::OnKeyDown.
-/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, APrimalCharacter::BPNotifyToggleHUD
-/// @runs UUserWidget::OnKeyDown APrimalCharacter::BPNotifyToggleHUD
+/// Forward keyboard presses/releases and controller presses/releases to mounted UMG screens, plus POI widget data queries.
+/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, UUserWidget::OnKeyUp, UUserWidget::OnControllerButtonPressed, UUserWidget::OnControllerButtonReleased, UHUDPointOfInterestWidget::GetPointOfInterestData, APrimalCharacter::BPNotifyToggleHUD
+/// @runs UUserWidget::OnKeyDown UUserWidget::OnKeyUp UUserWidget::OnControllerButtonPressed UUserWidget::OnControllerButtonReleased UHUDPointOfInterestWidget::GetPointOfInterestData APrimalCharacter::BPNotifyToggleHUD
 fn ScreenTree.key_down(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
     if !tree.opened { return }
     let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
     let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(key_name.clone()) }] }
-    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: move key }] }
+    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: key.clone() }] }
+    let ce = blood_ark_bpvm.Value.Struct { type_name: "ControllerEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "EffectingButton", val: move key }] }
     for member in tree.members {
-        if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnKeyDown", [geo.clone(), ev.clone()]) }
+        if !host.is_valid_object(member.id) { continue }
+        let _ = host.raise(member.id, "OnKeyDown", [geo.clone(), ev.clone()])
+        let _ = host.raise(member.id, "OnControllerButtonPressed", [geo.clone(), ce.clone()])
+    }
+}
+
+fn ScreenTree.key_up(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
+    if !tree.opened { return }
+    let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+    let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(key_name.clone()) }] }
+    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: key.clone() }] }
+    let ce = blood_ark_bpvm.Value.Struct { type_name: "ControllerEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "EffectingButton", val: move key }] }
+    for member in tree.members {
+        if !host.is_valid_object(member.id) { continue }
+        let _ = host.raise(member.id, "OnKeyUp", [geo.clone(), ev.clone()])
+        let _ = host.raise(member.id, "OnControllerButtonReleased", [geo.clone(), ce.clone()])
+        if host.is_a(member.id, "HUDPointOfInterestWidget") {
+            let _ = host.raise(member.id, "GetPointOfInterestData", [])
+        }
     }
 }
 
@@ -348,6 +380,7 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
         if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
         sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
         if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
+        else { sess.menu_scripts.key_up(mut s.host, "E") }
         sess.menu_scripts.tick(mut s.host, dt)
     } else { sess.menu_scripts.close(mut s.host) }
     sess.scripts = .Some(move s)
