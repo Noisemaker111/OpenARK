@@ -41,7 +41,7 @@
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison	BuffTickClient	exact	17	17	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	BPDrawBuffStatusHUD	exact	40	40	4		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	BuffTickClient	missing	42	42	5	engine function ApplyBoneModifiers	ours stopped after BuffTickClient:470
-/Game/Aberration/CoreBlueprints/Buffs/Buff_PoisonousTrap_Base	BuffTickClient	missing	23	23	5	engine function AddControllerYawInput	ours stopped after BuffTickClient:405
+/Game/Aberration/CoreBlueprints/Buffs/Buff_PoisonousTrap_Base	BuffTickClient	missing	23	23	5	engine function AddControllerPitchInput	ours stopped after BuffTickClient:630
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Radiation_Sickness	BuffTickClient	exact	12	12	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Sunlight	LocalParticleFadeout__FinishedFunc	exact	16	16	4		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Sunlight	LocalParticleFadeout__UpdateFunc	exact	11	11	2		
@@ -173,7 +173,7 @@
 /Game/Aberration/WeaponRadioactiveLanternCharge/WeaponRadioactiveLanternCharge	LightTurnOffTimeline__UpdateFunc	exact	15	15	5		
 /Game/Aberration/WeaponTekSniper/Buff_TekSniper_XRay	BuffTickClient	exact	106	106	12	GetFireLocationAndDirection: access of 0x0 by AShooterWeapon::GetShootingCameraLocation+0xa2	
 /Game/Aberration/WeaponTekSniper/WeapTekSniper	BPOnScoped	exact	7	7	1		
-/Game/Aberration/WeaponTekSniper/WeapTekSniper	BPSpawnImpactEffects	missing	52	52	5	engine function StaticSpawnImpactEffects	ours stopped after BPSpawnImpactEffects:966
+/Game/Aberration/WeaponTekSniper/WeapTekSniper	BPSpawnImpactEffects	exact	52	52	8		
 /Game/Aberration/WeaponTekSniper/WeapTekSniper	FadeOutOverheatParticles__FinishedFunc	exact	20	20	5		
 /Game/Aberration/WeaponTekSniper/WeapTekSniper	FadeOutOverheatParticles__UpdateFunc	exact	14	14	5		
 /Game/Aberration/WeaponTekSniper/WeapTekSniper	NotOverheated	exact	21	21	6		
@@ -540,7 +540,7 @@
 /Game/Extinction/Dinos/Owl/Owl_Character_BP	ClientDoPredatorVision	exact	11	11	4		
 /Game/Extinction/Dinos/Scout/Buff_Scout	BuffTickClient	exact	43	43	6		
 /Game/Extinction/Dinos/Scout/Buff_ScoutVision	BPDrawBuffStatusHUD	exact	31	31	5		
-/Game/Extinction/Dinos/Scout/Buff_ScoutVision	BuffTickClient	missing	59	59	6	engine function IsInFrustum	ours stopped after BuffTickClient:1563
+/Game/Extinction/Dinos/Scout/Buff_ScoutVision	BuffTickClient	exact	59	59	9		
 /Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote	BPGetItemDescription	exact	103	103	5		
 /Game/Extinction/Dinos/Scout/PrimalItem_WeaponScoutRemote	OnRep_ScoutStats	exact	3	3	1		
 /Game/Extinction/Dinos/Scout/ProjScoutTracker	ClientSpawnImpactVFX	exact	11	11	1		
@@ -737,7 +737,7 @@
 /Game/Genesis/CoreBlueprints/Buffs/Buff_PlayingBasketball	BuffTickClient	exact	17	17	7		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_SpaceWhale_Passenger	BPDrawBuffStatusHUD	exact	23	23	4		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_SpaceWhale_Passenger	BuffTickClient	exact	19	19	5		
-/Game/Genesis/CoreBlueprints/Buffs/Buff_UnderwaterCyclone	BuffTickClient	missing	75	75	8	engine function DrawDebugCircle	ours stopped after BuffTickClient:946
+/Game/Genesis/CoreBlueprints/Buffs/Buff_UnderwaterCyclone	BuffTickClient	exact	75	75	8		
 /Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Volcanic_Eruption_Hazard	0-1__FinishedFunc	exact	13	13	4		
 /Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Volcanic_Eruption_Hazard	0-1__UpdateFunc	exact	52	52	7		
 /Game/Genesis/CoreBlueprints/Environment/Hazards/Volcanic/Eruption/Volcanic_Eruption_Hazard	ProjectileLaunchSFV	exact	15	15	5		
@@ -749,19 +749,19 @@
 /Game/Genesis/CoreBlueprints/Environment/Intro/BP_GEN1_Intro_VR_World	Timeline_2__UpdateFunc	exact	11	11	1		
 /Game/Genesis/CoreBlueprints/Environment/Intro/BP_GEN1_Intro_VR_World	Timeline_3__FinishedFunc	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/Environment/Intro/BP_GEN1_Intro_VR_World	Timeline_3__UpdateFunc	exact	11	11	1		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BuffTickClient	missing	545	559	8	engine function SetCinematicModeAdvanced	ours stopped after BuffTickClient:1773
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BuffTickClient	missing	545	559	8	engine function GetLoadedStreamingLevelNames	ours stopped after BuffTickClient:1404
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	ClientGen2IntroFinished	partly	28	104	5	its own K2Node_DynamicCast25_CastSuccess is never true	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	ClientGen2IntroStart	exact	12	12	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Client_OnMassTeleportEnded	exact	15	15	4		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Client_OnMassTeleportEventReceived	exact	13	13	4		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Client_OnMassTeleportStarted	differs	17	17	1	GreaterEqual_IntInt	CanPlayCompanionReaction:390: ARK T, ours Value.Bool { 0: false }
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	NotifyHasTamedDino	missing	207	207	5	engine function GetDinoEntry	ours stopped after NotifyHasTamedDino:2036
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	NotifyHasTamedDino	differs	207	207	8	a step without a call	NotifyHasTamedDino: ARK goes to 1063, ours goes to 151
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	OnMadeHexagonPurchase	exact	6	6	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	OnSpawnHexagons	exact	15	15	7		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	ResetHexTimer	differs	45	45	5	handed to Conv_IntToByte	ExecuteUbergraph_Buff_Companion_HLNA:38969 argument 1: ARK 3, ours Value.None
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Show Hexagon Conversion Shop on Client	exact	65	65	12	BPShowUIScene: access of 0x0 by CreateWidget<UPrimalUI>+0x3c	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Tell Client To React With Hlna After Respawn	exact	11	11	3		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Tick_CompanionEvents	missing	7	7	1	engine function Tick_CompanionEvents	ours stopped after Tick_CompanionEvents:10
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Tick_CompanionEvents	exact	7	7	4		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Tick_UpdateCompanionTransform	missing	126	126	10	engine function TraceForCompanionBlockersFromPlayer	ours stopped after Tick_UpdateCompanionTransform:2647
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Timeline_0__FinishedFunc	exact	63	63	10		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Timeline_0__UpdateFunc	exact	63	63	10		
@@ -806,7 +806,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPGetOverrideCameraInterpSpeed	exact	114	114	13		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOverrideCameraViewTarget	exact	199	199	17		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOverrideStencilAllianceForTarget	exact	69	69	14		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPTimerNonDedicated	differs	77	108	2	OnGrappleTethersChanged	OnGrappleTethersChanged: ARK goes to 1536, ours goes to 597
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPTimerNonDedicated	partly	77	108	10	Get ClimberState Index: more steps than are followed	
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BP_InterceptMoveRight	exact	8	8	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BP_OverrideRiderCameraCollisionSweep	exact	45	45	6		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BlendSpiderVision__FinishedFunc	exact	9	9	1		
@@ -821,7 +821,7 @@
 /Game/Genesis/Dinos/BogSpider/Buff_BogSpiderBioGrappled	Client_DidStruggle	exact	11	11	1		
 /Game/Genesis/Dinos/BogSpider/Buff_BogSpiderBioGrappled	StruggleShake__FinishedFunc	exact	9	9	1		
 /Game/Genesis/Dinos/BogSpider/Buff_BogSpiderBioGrappled	StruggleShake__UpdateFunc	exact	12	12	4		
-/Game/Genesis/Dinos/BogSpider/Buff_Grappled_BogSpider	BuffTickClient	missing	37	37	7	engine function GrappleTick	ours stopped after BuffTickClient:97
+/Game/Genesis/Dinos/BogSpider/Buff_Grappled_BogSpider	BuffTickClient	missing	37	37	7	engine function UpdateTethersByState	ours stopped after BuffTickClient:10
 /Game/Genesis/Dinos/Bots/PrimalBuff_ChangeMaterialScalarParamOverTime	ParamTimeline__FinishedFunc	exact	9	9	1		
 /Game/Genesis/Dinos/Bots/PrimalBuff_ChangeMaterialScalarParamOverTime	ParamTimeline__UpdateFunc	exact	22	22	4		
 /Game/Genesis/Dinos/Cherufe/Buff_MagmaAoE	Timeline_0__FinishedFunc	exact	9	9	1		
@@ -1045,7 +1045,7 @@
 /Game/Genesis/Missions/GauntletWaves/Buff_GauntletWaves_PowerUpTrigger	BuffTickClient	exact	27	27	5		
 /Game/Genesis/Missions/GauntletWaves/Buff_Mission_GauntletWaves	BPGetHUDElements	exact	7	7	3		
 /Game/Genesis/Missions/GauntletWaves/Buff_Mission_GauntletWaves	BuffTickClient	exact	109	109	13		
-/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base	BPGenerateMissionRewards	missing	86	86	2	engine function GivePlayerLoot	ours stopped after BPGenerateMissionRewards:509
+/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base	BPGenerateMissionRewards	missing	86	86	5	engine function CalculateMissionExperienceForPlayer	ours stopped after BPGenerateMissionRewards:249
 /Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base	BPGetMissionTimerText	exact	25	25	5		
 /Game/Genesis/Missions/Hunt/Buff_DissolvePawn	BuffTickClient	exact	32	32	6		
 /Game/Genesis/Missions/Hunt/Buff_Mission_Hunt	BuffTickClient	exact	22	22	5		
@@ -1137,7 +1137,7 @@
 /Game/Genesis/Weapons/CruiseMissile/Buff_Cruise_Missile_MaintainCameraClient	BPOverrideCameraViewTarget	exact	35	35	7		
 /Game/Genesis/Weapons/CruiseMissile/Buff_RocketSurfers	BuffTickClient	exact	14	14	6		
 /Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision	BPDrawBuffStatusHUD	exact	34	34	6		
-/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision	BuffTickClient	missing	66	66	7	engine function IsInFrustum	ours stopped after BuffTickClient:1626
+/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision	BuffTickClient	exact	66	66	10		
 /Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP	BPGetHUDElements	exact	84	84	6		
 /Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP	BPGetOverrideCameraInterpSpeed	exact	6	6	4		
 /Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP	BPHandleUseButtonPress	exact	20	20	5		
@@ -1173,7 +1173,7 @@
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	ClientPlayReloadAnim	exact	14	14	4		
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	ClientUpdateSlotMeshes	exact	16	16	2		
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	ClientUpdateSlots	exact	34	34	7		
-/Game/Genesis2/CoreBlueprints/Buff_Companion_HLNA_Gen2	PublicStopCompanionReaction	missing	13	13	1	engine function StopCompanionReaction	ours stopped after ExecuteUbergraph_Buff_Companion_HLNA_Gen2:155
+/Game/Genesis2/CoreBlueprints/Buff_Companion_HLNA_Gen2	PublicStopCompanionReaction	exact	13	13	1		
 /Game/Genesis2/CoreBlueprints/Buffs/AreaBuffs/Gen2_AreaBuff_Base	BPGetHUDElements	exact	20	20	5		
 /Game/Genesis2/CoreBlueprints/Buffs/AreaBuffs/Gen2_AreaBuff_Base	Clear in SPZ	exact	5	5	3		
 /Game/Genesis2/CoreBlueprints/Buffs/AreaBuffs/Gen2_AreaBuff_Base	SetInSPZ	exact	5	5	3		
@@ -1381,7 +1381,7 @@
 /Game/Genesis2/Dinos/SpaceDolphin/SpaceDolphin_Character_BP	OnRep_LastLaserLevelUpTime	exact	3	3	1		
 /Game/Genesis2/Dinos/Summoner/SummonedDinos/LionfishLion_Character_BP_Summoned	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
 /Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	BPOverrideHurtAnim	exact	18	18	6		
-/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	BPTimerNonDedicated	missing	176	176	5	engine function SetOuterConeAngle	ours stopped after BPTimerNonDedicated:5118
+/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	BPTimerNonDedicated	exact	176	176	16		
 /Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	OnRep_InSleepingState	exact	3	3	1		
 /Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	OnRep_bIsStunned	exact	23	23	7		
 /Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	Timeline_DoTeleportDissolve__FinishedFunc	exact	27	27	6		
@@ -1394,7 +1394,7 @@
 /Game/Genesis2/Dinos/TekHoverSail/Buff_NotifyHoversailFollow	BPGetHUDElements	differs	140	140	6	Multiply_FloatFloat	BPGetHUDElements:2807: ARK f3f7746f6, ours Value.Float { 0: 0.0 }
 /Game/Genesis2/Dinos/TekHoverSail/Buff_NotifyHoversailFollow	BuffTickClient	exact	27	27	8		
 /Game/Genesis2/Dinos/TekHoverSail/PrimalItem_Spawner_HoverSail_Main	BPGetCustomInventoryWidgetText	exact	58	58	9		
-/Game/Genesis2/Dinos/TekHoverSail/PrimalItem_Spawner_HoverSail_Main	BPInitIconMaterial	missing	29	29	1	engine function SetItemColors	ours stopped after BPInitIconMaterial:30
+/Game/Genesis2/Dinos/TekHoverSail/PrimalItem_Spawner_HoverSail_Main	BPInitIconMaterial	exact	29	29	3		
 /Game/Genesis2/Dinos/TekHoverSail/PrimalItem_Spawner_HoverSail_Parent	BPGetItemDescription	exact	26	26	7		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPCameraRotationFinal	exact	19	19	4		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPGetHUDElements	exact	238	238	10		
@@ -1592,7 +1592,7 @@
 /Game/Genesis2/Missions/ModularMission/Maze/PrimalItem_EscapeRoomKey	BPInitIconMaterial	exact	9	9	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	BPGetHUDElements	exact	87	87	7		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	PostProcessTimeline__FinishedFunc	exact	9	9	1		
-/Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	PostProcessTimeline__UpdateFunc	differs	45	45	8	AddToViewport	ExecuteUbergraph_Buff_Mission_Shmup: ARK runs AddedToViewport, ours goes to 3505
+/Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	PostProcessTimeline__UpdateFunc	exact	45	45	8		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	ROOC_AddHealthScoreBonus	exact	23	23	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	ROOC_AddTimeBonus	exact	23	23	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	ROOC_StartPPTimeline	exact	11	11	2		
@@ -1815,7 +1815,7 @@
 /Game/LostIsland/Effects/Particles/EggIncubator/IncubatorGestationEmitter	ReceiveBeginPlay	exact	5	5	1		
 /Game/LostIsland/Effects/Particles/EggIncubator/IncubatorGestationEmitter	UserConstructionScript	exact	3	3	1		
 /Game/Maps/Aberration/AB_Ascension	K2Node_MatineeController_13_Finished	exact	16	16	4		
-/Game/Maps/Aberration/AB_Ascension	K2Node_MatineeController_13_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours goes to 350
+/Game/Maps/Aberration/AB_Ascension	K2Node_MatineeController_13_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours runs AddedToViewport
 /Game/Maps/Aberration/AB_Ascension	K2Node_MatineeController_13_Start	unasked	0	11	0	StopMusic: access of 0x8 by FModuleManager::LoadModuleWithFailureReason+0xd0	
 /Game/Maps/Aberration/Aberration_P	BndEvt__AberrationAscensionPPVolume_K2Node_ActorBoundEvent_732_PostprocessVolumeEnteredSignature__DelegateSignature	exact	20	20	4		
 /Game/Maps/Aberration/Aberration_P	BndEvt__AberrationAscensionPPVolume_K2Node_ActorBoundEvent_857_PostprocessVolumeLeftSignature__DelegateSignature	exact	20	20	4		
@@ -2145,7 +2145,7 @@
 /Game/Maps/Extinction/Extinction	K2Node_MatineeController_40_DLIGHT	exact	15	15	5		
 /Game/Maps/Extinction/Extinction	K2Node_MatineeController_40_Finished	exact	11	11	3		
 /Game/Maps/Extinction/Extinction	K2Node_MatineeController_46_Finished	exact	23	23	5		
-/Game/Maps/Genesis/EndCinematic_Matinee	K2Node_MatineeController_13_CREDITS	differs	19	19	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours goes to 1316
+/Game/Maps/Genesis/EndCinematic_Matinee	K2Node_MatineeController_13_CREDITS	differs	19	19	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours runs AddedToViewport
 /Game/Maps/Genesis/EndCinematic_Matinee	K2Node_MatineeController_13_Finished	exact	9	9	1		
 /Game/Maps/Genesis/PersistentGameplaySublevel_VRMissions	K2Node_MatineeController_2_Finished	exact	9	9	1		
 /Game/Maps/Genesis/PersistentGameplaySublevel_VRMissions	K2Node_MatineeController_2_ShowLastWordSubtitles	exact	26	26	6		
@@ -2218,7 +2218,7 @@
 /Game/Maps/Genesis2/Mission_FinalBattle_EndCine	K2Node_MatineeController_145_ThrustersOn	exact	9	9	1		
 /Game/Maps/Genesis2/Mission_FinalBattle_EndCine	K2Node_MatineeController_145_UnloadAudio	exact	11	11	1		
 /Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_CREDITS	exact	28	28	4		
-/Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_Finished	differs	48	48	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours goes to 721
+/Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_Finished	differs	48	48	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours runs AddedToViewport
 /Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_HideSubtitle	exact	14	14	5		
 /Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_NextAudio	exact	26	26	7		
 /Game/Maps/Genesis2/Mission_FinalBattle_Stinger	K2Node_MatineeController_38_NextSubtitle	exact	14	14	5		
@@ -2238,7 +2238,7 @@
 /Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro	K2Node_MatineeController_49_Finished	exact	17	17	6		
 /Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro	K2Node_MatineeController_49_PLAY_VFX_WHY	exact	32	32	8		
 /Game/Maps/ScorchedEarth/SE_Ascension	K2Node_MatineeController_36_Finished	exact	13	13	3		
-/Game/Maps/ScorchedEarth/SE_Ascension	K2Node_MatineeController_36_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours goes to 1394
+/Game/Maps/ScorchedEarth/SE_Ascension	K2Node_MatineeController_36_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours runs AddedToViewport
 /Game/Maps/ScorchedEarth/SE_Ascension	K2Node_MatineeController_36_Start	unasked	0	13	0	StopMusic: access of 0x8 by FModuleManager::LoadModuleWithFailureReason+0xd0	
 /Game/Maps/ScorchedEarth/ScorchedEarth_P	BndEvt__Ascension_PostProcessVolume_K2Node_ActorBoundEvent_4068_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	4		
 /Game/Maps/ScorchedEarth/ScorchedEarth_P	BndEvt__Ascension_PostProcessVolume_K2Node_ActorBoundEvent_4111_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5		
@@ -2289,7 +2289,7 @@
 /Game/Maps/TheIslandSubMaps/Cave_Underwater_West	BndEvt__UnderwaterCave_WaterlinePostprocess_K2Node_ActorBoundEvent_1418_PostprocessVolumeLeftSignature__DelegateSignature	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/Cave_Underwater_West	BndEvt__UnderwaterCave_WaterlinePostprocess_K2Node_ActorBoundEvent_822_PostprocessVolumeEnteredSignature__DelegateSignature	exact	16	16	4		
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_Finished	exact	13	13	3		
-/Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours goes to 1404
+/Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_OpenCredits	differs	14	14	1	GetLastMapPlayed	Play Credits Music: ARK goes to 331, ours runs AddedToViewport
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_Start	unasked	0	17	0	StopMusic: access of 0x8 by FModuleManager::LoadModuleWithFailureReason+0xd0	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_67_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_92_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
@@ -2467,30 +2467,30 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Allow Player Targeting Check_K2Node_ComponentBoundEvent_1018_OnCheckBoxComponentStateChanged__DelegateSignature	exact	15	15	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Allow Structure Check_K2Node_ComponentBoundEvent_7333_OnCheckBoxComponentStateChanged__DelegateSignature	exact	15	15	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Close Delay Box_K2Node_ComponentBoundEvent_978_OnSpinBoxValueChangedEvent__DelegateSignature	exact	15	15	5		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Colour Bar Check_K2Node_ComponentBoundEvent_4465_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Colour Bar Check_K2Node_ComponentBoundEvent_4465_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Alpha_K2Node_ComponentBoundEvent_1663_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Blue_K2Node_ComponentBoundEvent_1637_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Green_K2Node_ComponentBoundEvent_1612_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Red_K2Node_ComponentBoundEvent_1588_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Style_K2Node_ComponentBoundEvent_356_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Discord Button_K2Node_ComponentBoundEvent_832_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Donate Button_K2Node_ComponentBoundEvent_609_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Admin Settings Button_K2Node_ComponentBoundEvent_1501_OnButtonClickedEvent__DelegateSignature	exact	22	22	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Button_K2Node_ComponentBoundEvent_130_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable GPS Check_K2Node_ComponentBoundEvent_44_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Force Zoom Dropdown_K2Node_ComponentBoundEvent_1514_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Alpha_K2Node_ComponentBoundEvent_1488_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Blue_K2Node_ComponentBoundEvent_1450_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
@@ -2501,7 +2501,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Keybind Drop Down_K2Node_ComponentBoundEvent_1008_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Outline Thickness Slider_K2Node_ComponentBoundEvent_2236_OnFloatValueChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Patreon Button_K2Node_ComponentBoundEvent_775_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Show Info On Tames Check_K2Node_ComponentBoundEvent_242_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Show Info On Tames Check_K2Node_ComponentBoundEvent_242_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Steam Icon_K2Node_ComponentBoundEvent_890_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Construct	exact	20	20	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Get Buffs	exact	38	38	6		
@@ -3999,7 +3999,7 @@
 /Game/Mods/StructuresPlusMod/Items/MultiTool/PrimalItem_SplusMultiTool	BPGetCustomInventoryWidgetTextColor	exact	22	22	3		
 /Game/Mods/StructuresPlusMod/Items/MultiTool/PrimalItem_SplusMultiTool	BPGetItemDescription	exact	20	20	4		
 /Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	BPSpawnImpactEffects	exact	4	4	4		
-/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	ForceUpdateWeaponEvent	missing	11	11	1	engine function ForceMeshUpdate	ours stopped after ExecuteUbergraph_BP_OmniTool:1533
+/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	ForceUpdateWeaponEvent	exact	11	11	1		
 /Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	InpActEvt_Drag_K2Node_InputActionEvent_471	exact	24	24	5		
 /Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	InpActEvt_Drag_K2Node_InputActionEvent_472	exact	11	11	3		
 /Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool	InpActEvt_Fire_K2Node_InputActionEvent_468	exact	24	24	4		
@@ -4408,7 +4408,7 @@
 /Game/Mods/StructuresPlusMod/Structures/Walls_L/Base_Wall_LargeSP	BlueprintDrawHUD	exact	15	15	4		
 /Game/Mods/StructuresPlusMod/Structures/Walls_XL/Base_Wall_XL	BlueprintDrawHUD	exact	15	15	4		
 /Game/Mods/StructuresPlusMod/Structures/WindowWalls/Base_WindowWall	BlueprintDrawHUD	exact	15	15	4		
-/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_DedicatedStorage	CreateUI	differs	29	29	1	a step without a call	ExecuteUbergraph_Widget_SPlusDedicatedStorageItemSelect:497: ARK #new /Game/Mods/StructuresPlusMod/_Widgets/Widget_SPlusDedicatedStorageItemSelect;ResourceButtonClicked;, ours Value.Delegate { 0: DelegateRef { object: Option.Some { value: ObjectId { id: 284 } }, function: ResourceButtonClicked } }
+/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_DedicatedStorage	CreateUI	differs	29	29	1	a step without a call	ExecuteUbergraph_Widget_SPlusDedicatedStorageItemSelect:497: ARK #new /Game/Mods/StructuresPlusMod/_Widgets/Widget_SPlusDedicatedStorageItemSelect;ResourceButtonClicked;, ours Value.Delegate { 0: DelegateRef { object: Option.Some { value: ObjectId { id: 346 } }, function: ResourceButtonClicked } }
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_Dynamic	CreateGatewayUI	exact	25	25	4		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_Dynamic	UpdateGatewayWidget	exact	22	22	6		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_DynamicGates	BuffTickClient	exact	24	24	7		
@@ -5907,7 +5907,7 @@
 /Game/PrimalEarth/CoreBlueprints/ActiveEventManagers/FearEvolvedSpecialEvents	MoonTimeline__UpdateFunc	exact	11	11	3		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/AscensionTeleporter	BuffTickClient	exact	87	87	8		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BuffTickClient	exact	88	88	8		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AberrationPlayerEarthQuake	BuffTickClient	missing	377	377	9	engine function MultiTraceProjectSphere	ours stopped after BuffTickClient:12045
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AberrationPlayerEarthQuake	BuffTickClient	exact	377	377	29		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AberrationPlayerEarthQuake	NetSpawnedItemAtLoc	exact	21	21	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AberrationPlayerEarthQuake	OnEarthquakeStarted	exact	12	12	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AberrationPlayerGlobal	BuffTickClient	exact	19	19	5		
@@ -6073,7 +6073,7 @@
 /Game/PrimalEarth/CoreBlueprints/Items/Consumables/Vday/PrimalItemConsumable_ValentinesDinoCandy	BPInitIconMaterial	exact	90	90	8		
 /Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote	BPDrawItemIcon	exact	51	51	9		
 /Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote	BPGetItemDescription	exact	106	106	12		
-/Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_FishBasketFilled	BPDrawItemIcon	missing	27	27	6	engine function GetDinoEntry	ours stopped after BPDrawItemIcon:269
+/Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_FishBasketFilled	BPDrawItemIcon	exact	27	27	7		
 /Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_FishBasketFilled	BPGetItemDescription	exact	16	16	5		
 /Game/PrimalEarth/CoreBlueprints/PlayerPawnTest	BPGetOverrideCameraInterpSpeed	exact	14	14	5		
 /Game/PrimalEarth/CoreBlueprints/PlayerPawnTest	BPGetShowDebugAnimationComponents	exact	35	35	6		
@@ -6202,7 +6202,7 @@
 /Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP	DrawDebugInfo	exact	13	13	4		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BPDrawToRiderHUD	exact	3	3	3		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BPGetHUDElements	differs	82	186	5	ProjectWorldLocationToScreenOrScreenEdgePosition	BPGetHUDElements:357: ARK T, ours Value.Bool { 0: false }
-/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BPOverrideCameraViewTarget	differs	100	100	6	ProjectVectorOnToPlane	BPOverrideCameraViewTarget:2424: at Y ours is Value.Float { 0: 0.0 }; ARK (Vector X=f4495fffe,Y=fba800000,Z=f440c0000), ours Value.Vector { 0: Vec3 { x: 1199.9998, y: 0.0, z: 560.0 } }
+/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BPOverrideCameraViewTarget	exact	100	100	10		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BPTimerNonDedicated	exact	5	5	1		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BP_InterceptMoveRight	exact	6	6	4		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	BP_InterceptTurnInput	exact	8	8	4		
