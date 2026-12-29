@@ -1018,10 +1018,14 @@ priv fn call_ark_ext4_world_math_ui(
             let c: Option<ObjectId> = match target { .Some(id) => host.held(id, "BoxCaptureComponent").as_object(), .None => .None }
             .Some(.Object(c))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::SpawnSaddleAttachedStructure(ForDino, StructureClass, RelLoc, RelRot, ...)
+        // @runs AActor::ReceiveBeginPlay
         "spawnsaddleattachedstructure" => {
-            let cls = class_arg_name(arg_at(args, 0))
-            if target is .Some(id) && !cls.is_empty() {
+            let dino: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let cls = class_arg_name(arg_at(args, 1))
+            if dino is .Some(id) && !cls.is_empty() {
                 let s = host.spawn_actor_at(cls, host.get_actor_location(id), .Some(id))
+                let _ = host.raise(s, "ReceiveBeginPlay", [])
                 .Some(.Object(.Some(s)))
             } else { .Some(.Object(.None)) }
         }

@@ -1482,8 +1482,7 @@ pub fn call_primal_thunk(
                 let team = if team_ov != 0i32 {
                     team_ov
                 } else if arg_at(args, 0).as_object() is .Some(pc) {
-                    let pt = host.held(pc, "TargetingTeam").as_i32()
-                    if pt >= 50_000i32 { pt } else { 50_000i32 }
+                    host.held(pc, "TargetingTeam").as_i32()
                 } else {
                     host.held(dino_id, "TamingTeamID").as_i32()
                 }
