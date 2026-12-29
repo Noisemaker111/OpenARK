@@ -11,6 +11,29 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ExactPing"], f.heard.f32(this.exact_ping))
             f.give("-")
         }
+        "FBitReader::ReadBit" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitReader { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, num: f.number(["this.Num"]).to_i64(), pos: f.number(["this.Pos"]).to_i64() }
+            let given = FBitReader.read_bit(mut this, mut f.heard)
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Pos"], "${this.pos}")
+            f.give("${given}")
+        }
+        "FBitReader::ReadInt" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitReader { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, num: f.number(["this.Num"]).to_i64(), pos: f.number(["this.Pos"]).to_i64() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FBitReader.read_int(mut this, arg0, mut f.heard)
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Pos"], "${this.pos}")
+            f.give("${given}")
+        }
         "FCraftingResourceRequirement::NetSerialize" => {
             let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

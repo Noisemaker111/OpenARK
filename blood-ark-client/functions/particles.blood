@@ -3685,7 +3685,7 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bUParticleSystemComponent::StaticClass/+3%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 90))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 91))})")
     }
     if !v3 {
         heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
@@ -5316,6 +5316,74 @@ pub fn UParticleSystemComponent.get_actor_parameter(this: UParticleSystemCompone
         }
     }
     ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v12 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v13 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe UParticleSystemComponent::GetColorParameter
+pub fn UParticleSystemComponent.get_color_parameter(this: UParticleSystemComponent, arg0: u64, mut arg1: FLinearColor) -> bool {
+    let was_r = arg1.r
+    let was_g = arg1.g
+    let was_b = arg1.b
+    let was_a = arg1.a
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let v1 = arg0.to_u32() == 0u32
+    let v2 = (arg0 >> 32u64).to_u32() == 0u32
+    let v3 = 0i32 < this.instance_parameters_count
+    if arg0.to_u32() != 0u32 {
+        if v3 {
+            round1 = 0u64
+            loop {
+                let v4 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).name
+                let v5 = v4.to_u32() == arg0.to_u32()
+                let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                let v7 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type == 5u8
+                way1 = if if v5 { (if v6 { (((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type != 5u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+        }
+    } else {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                round2 = 0u64
+                loop {
+                    let v8 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).name
+                    let v9 = v8.to_u32() == arg0.to_u32()
+                    let v10 = (v8 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                    let v11 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type == 5u8
+                    way2 = if if v9 { (if v10 { (((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type != 5u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
+                    if way2 != 0u8 { break }
+                    round2 = round2.wrapping_add(1u64)
+                }
+            }
+        }
+    }
+    let v12 = way2 == 1u8
+    let v13 = way1 == 1u8
+    if v1 {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                if way2 != 1u8 {
+                    arg1.r = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).color_r.to_u64()))
+                    arg1.g = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).color_g.to_u64()))
+                    arg1.b = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).color_b.to_u64()))
+                    arg1.a = ((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).color_a.to_u32().to_i32().to_f32() * 0.003921569f32)
+                }
+            }
+        }
+    } else {
+        if v3 {
+            if way1 != 1u8 {
+                arg1.r = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).color_r.to_u64()))
+                arg1.g = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).color_g.to_u64()))
+                arg1.b = std.f32.from_bits(ark_table_42bd040_4_256_32((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).color_b.to_u64()))
+                arg1.a = ((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).color_a.to_u32().to_i32().to_f32() * 0.003921569f32)
+            }
+        }
+    }
+    ((if v1 { (if v2 { ((arg0 & 0x100000000u64) != 0u64) } else { (v3 && (way2 != 1u8)) }) } else { (v3 && (way1 != 1u8)) }) || (v1 && (v2 && (((arg0 >> 33u64).to_u8() & 0x7fu8) != 0u8))))
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetFloatParameter

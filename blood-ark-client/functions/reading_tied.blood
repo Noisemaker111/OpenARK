@@ -3545,6 +3545,26 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.TranslucentInjectParameters.VolumeCascadeIndex.NumBytes"], "${this.translucent_inject_parameters_volume_cascade_index_num_bytes}")
             f.give(if given { "T" } else { "F" })
         }
+        "FURL::IsInternal" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.Protocol") {
+                row1.push(f.number(["this.Protocol.$i"]).to_u16())
+            }
+            let this = FURL { protocol: row1, protocol_count: f.number(["this.Protocol#num"]).to_i32() }
+            let program = ArkProgram {}
+            let given = FURL.is_internal(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FURL::IsLocalInternal" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.Protocol") {
+                row1.push(f.number(["this.Protocol.$i"]).to_u16())
+            }
+            let this = FURL { protocol: row1, protocol_count: f.number(["this.Protocol#num"]).to_i32(), host_count: f.number(["this.Host#num"]).to_i32() }
+            let program = ArkProgram {}
+            let given = FURL.is_local_internal(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FUniqueNetIdSteam::IsValid" => {
             let this = FUniqueNetIdSteam { unique_id_as_uint64: f.number(["this.UniqueIdAsUint64"]) }
             let given = FUniqueNetIdSteam.is_valid(this)
@@ -3697,6 +3717,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             FVoicePacket.serialize(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FWindowsApplication::IsMouseAttached" => {
             let this = FWindowsApplication { b_is_mouse_attached: f.bool(["this.bIsMouseAttached"]) }
             let given = FWindowsApplication.is_mouse_attached(this)
@@ -3766,13 +3793,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.SceneTextureParams.SceneDepthTextureNonMS.NumResources"], "${this.scene_texture_params_scene_depth_texture_non_ms_num_resources}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TGPUSkinAPEXClothVertexFactoryShaderParameters::Serialize" => {
             let this = TGPUSkinAPEXClothVertexFactoryShaderParameters { bone_index_offset_buffer_index: f.number(["this.BoneIndexOffset.BufferIndex"]).to_u16(), bone_index_offset_base_index: f.number(["this.BoneIndexOffset.BaseIndex"]).to_u16(), bone_index_offset_num_bytes: f.number(["this.BoneIndexOffset.NumBytes"]).to_u16(), mesh_origin_parameter_buffer_index: f.number(["this.MeshOriginParameter.BufferIndex"]).to_u16(), mesh_origin_parameter_base_index: f.number(["this.MeshOriginParameter.BaseIndex"]).to_u16(), mesh_origin_parameter_num_bytes: f.number(["this.MeshOriginParameter.NumBytes"]).to_u16(), mesh_extension_parameter_buffer_index: f.number(["this.MeshExtensionParameter.BufferIndex"]).to_u16(), mesh_extension_parameter_base_index: f.number(["this.MeshExtensionParameter.BaseIndex"]).to_u16(), mesh_extension_parameter_num_bytes: f.number(["this.MeshExtensionParameter.NumBytes"]).to_u16(), per_bone_motion_blur_buffer_index: f.number(["this.PerBoneMotionBlur.BufferIndex"]).to_u16(), per_bone_motion_blur_base_index: f.number(["this.PerBoneMotionBlur.BaseIndex"]).to_u16(), per_bone_motion_blur_num_bytes: f.number(["this.PerBoneMotionBlur.NumBytes"]).to_u16(), bone_matrices_base_index: f.number(["this.BoneMatrices.BaseIndex"]).to_u16(), bone_matrices_num_resources: f.number(["this.BoneMatrices.NumResources"]).to_u16(), previous_bone_matrices_base_index: f.number(["this.PreviousBoneMatrices.BaseIndex"]).to_u16(), previous_bone_matrices_num_resources: f.number(["this.PreviousBoneMatrices.NumResources"]).to_u16(), cloth_simul_positions_parameter_base_index: f.number(["this.ClothSimulPositionsParameter.BaseIndex"]).to_u16(), cloth_simul_positions_parameter_num_resources: f.number(["this.ClothSimulPositionsParameter.NumResources"]).to_u16(), cloth_simul_normals_parameter_base_index: f.number(["this.ClothSimulNormalsParameter.BaseIndex"]).to_u16(), cloth_simul_normals_parameter_num_resources: f.number(["this.ClothSimulNormalsParameter.NumResources"]).to_u16(), cloth_blend_weight_parameter_buffer_index: f.number(["this.ClothBlendWeightParameter.BufferIndex"]).to_u16(), cloth_blend_weight_parameter_base_index: f.number(["this.ClothBlendWeightParameter.BaseIndex"]).to_u16(), cloth_blend_weight_parameter_num_bytes: f.number(["this.ClothBlendWeightParameter.NumBytes"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

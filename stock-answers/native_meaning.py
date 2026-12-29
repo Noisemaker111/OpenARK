@@ -2889,8 +2889,8 @@ class Reader:
         if kind == "UObjectBase" and (own := self.weak(p)) and kind in self.p.above(own):
             kind = own
         self.told = {}
-        for fact in (*held, *(s.facts if s else ())):
-            for one, is_a in self.tests(fact):
+        for fact in (*held, *(sorted(s.facts, key=lambda f: -f.n) if s else ())):
+            for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
                 if one is p and is_a != kind and kind in self.p.above(is_a):
                     kind = is_a
         return kind
@@ -2923,11 +2923,66 @@ class Reader:
         self.pointers[base] = p
         return base
 
+    @staticmethod
+    def const_cases(n, limit=16):
+        """When `n` can only take at most `limit` constant values via `ite`, returns `[(cond, value)]`, else `None`."""
+        def go(x):
+            if x.op == "const":
+                return [(ONE, x.a[0])]
+            if x.op == "ite":
+                a, b = go(x.a[1]), go(x.a[2])
+                if a is None or b is None or len(a) + len(b) > limit:
+                    return None
+                return [(both(x.a[0], c), v) for c, v in a] + [(both(no(x.a[0]), c), v) for c, v in b]
+            if x.op == "cat":
+                res, at = [(ONE, 0)], 0
+                for part in x.a:
+                    a = go(part)
+                    if a is None or len(res) * len(a) > limit:
+                        return None
+                    res = [(both(c1, c2), v1 | (v2 << at)) for c1, v1 in res for c2, v2 in a]
+                    at += part.w
+                return res
+            if x.op == "ext":
+                a = go(x.a[0])
+                return None if a is None else [(c, (v >> x.a[1]) & ((1 << x.w) - 1)) for c, v in a]
+            if x.op == "sext":
+                a = go(x.a[0])
+                if a is None:
+                    return None
+                sw = x.a[0].w
+                mask = (1 << x.w) - 1
+                return [(c, (v - (1 << sw) if v >> (sw - 1) else v) & mask) for c, v in a]
+            if x.op in ("add", "sub", "mul"):
+                a, b = go(x.a[0]), go(x.a[1])
+                if a is None or b is None or len(a) * len(b) > limit:
+                    return None
+                mask = (1 << x.w) - 1
+                fn = (lambda u, v: (u + v) & mask) if x.op == "add" else (lambda u, v: (u - v) & mask) if x.op == "sub" else (lambda u, v: (u * v) & mask)
+                return [(both(ca, cb), fn(va, vb)) for ca, va in a for cb, vb in b]
+            return None
+        res = go(n)
+        if not res:
+            return None
+        # Deduplicate identical offsets by combining their conditions.
+        by_val = {}
+        for c, v in res:
+            by_val[v] = either(by_val[v], c) if v in by_val else c
+        return [(c, v) for v, c in by_val.items()]
+
     def picks(self, p, n, s=None):
         """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
         some, off = linear(p)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
-        if len(holders) != 1 or len(some) < 2 or holders[0] is node("ptr", 64, "stack", 0):
+        if len(holders) != 1 or len(some) < 2:
+            return None
+        if holders[0] is node("ptr", 64, "stack", 0):
+            delta = const(off, 64)
+            for x, k in sorted(some.items(), key=lambda t: t[0].n):
+                if x is not holders[0]:
+                    delta = add(delta, x if k == 1 else mul(x, const(k, 64)))
+            if cases := self.const_cases(delta, limit=16):
+                return [(c, node("ptr", 64, "stack", (v + (1 << 63)) % (1 << 64) - (1 << 63))) for c, v in cases]
             return None
         holder, = holders
         kind = None if holder.op == "ptr" else holder.a[-1].to
@@ -3074,15 +3129,20 @@ class Reader:
 
     @staticmethod
     def split_ite(p):
-        """Peels outer `add`s to find an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
-        base_p, more = p, const(0, 64)
-        while base_p.op == "add":
-            if base_p.a[0].op == "ite":
-                return base_p.a[0], add(base_p.a[1], more)
-            if base_p.a[1].op == "ite":
-                return base_p.a[1], add(base_p.a[0], more)
-            base_p, more = base_p.a[0], add(base_p.a[1], more)
-        return (base_p, more) if base_p.op == "ite" else (None, None)
+        """Peels linear terms around an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
+        if p.op == "ite":
+            return p, const(0, 64)
+        if p.op != "add":
+            return None, None
+        some, off = linear(p)
+        found = next((x for x, k in some.items() if k == 1 and x.op == "ite"), None)
+        if found is None:
+            return None, None
+        more = const(off, 64)
+        for x, k in sorted(some.items(), key=lambda t: t[0].n):
+            if x is not found:
+                more = add(more, x if k == 1 else mul(x, const(k, 64)))
+        return found, more
 
     def fetch(self, p, n, s):
         if p.op == "const":
@@ -3147,6 +3207,27 @@ class Reader:
             for c, one in reversed(row[:-1]):
                 v = ite(c, self.fetch(one, n, s), v)
             return v
+        if len(some) == 1 and n in (1, 2, 4, 8):
+            (idx, stride), = some.items()
+            if stride > 0 and (sec := next(((lo, hi) for lo, hi in self.sections if lo <= off < hi), None)):
+                lo, hi = sec
+                bound = None
+                if idx.op == "cat" and len(idx.a) == 2 and idx.a[0].w <= 8 and is_const(idx.a[1], 0):
+                    bound = 1 << idx.a[0].w
+                elif idx.op == "and" and idx.a[1].op == "const" and 0 < idx.a[1].a[0] < 256:
+                    bound = idx.a[1].a[0] + 1
+                elif stride == n and n in (1, 2) and self.a.name_of(off) == "`string'":
+                    k = 0
+                    while k < 256 and off + (k + 1) * n <= hi:
+                        val = int.from_bytes(self.a.read(off + k * n, n), "little")
+                        k += 1
+                        if val == 0:
+                            bound = k
+                            break
+                if bound == 1 and int.from_bytes(self.a.read(off, n), "little") == 0:
+                    return const(0, 8 * n)
+                if bound and off + (bound - 1) * stride + n <= hi:
+                    return node("table", 8 * n, off, stride, bound, idx)
         base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 

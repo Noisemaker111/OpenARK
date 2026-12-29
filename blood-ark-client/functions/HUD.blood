@@ -100,7 +100,7 @@ pub fn ACustomGameState.on_draw_hud(this: ACustomGameState, arg0: u64, program: 
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000214u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 109))},${heard.name(0x80000214u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 110))},${heard.name(0x80000214u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACustomGameState;,@stack65640;,nOnDrawHUD;)")
     heard.call(">folded-low32(nOnDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACustomGameState+56;)")
@@ -1015,7 +1015,7 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, this_cu
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 110))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 111))})")
     }
     if !v3 {
         heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v2 { this.current_radial_selector } else { 0u64 }) }))})")
@@ -1045,7 +1045,7 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 110))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 111))})")
     }
     !(v1 || (!heard.is_a(this_current_radial_selector.class, "URadialSelectorHUD_PlayerAction") || v1))
 }
@@ -1101,10 +1101,11 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
     let v7 = this_chat_box_ui_panel_container_slot.slot == 0u64
     let v8 = this_chat_box_ui_panel_container_slot.parent == 0u64
     let v9 = v8 || (!heard.is_a(this_chat_box_ui_panel_container_slot_parent.class, "UCanvasPanel") || v8)
-    let v10 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
-    let v11 = was_offset_attr_getter_delegate_instance == 0u64
-    let v12 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
-    let v13 = was_anchors_attr_getter_delegate_instance == 0u64
+    let v10 = this_chat_box_ui_panel_container.slot.wrapping_add(56u64)
+    let v11 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
+    let v12 = was_offset_attr_getter_delegate_instance == 0u64
+    let v13 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
+    let v14 = was_anchors_attr_getter_delegate_instance == 0u64
     if this.chat_box_ui != 0u64 {
         heard.call(">UUI_ChatBox::SetPanelLocation(${heard.thing(this.chat_box_ui)},${(if true { "T" } else { "F" })})")
         if this_chat_box_ui.panel_container != 0u64 {
@@ -1114,13 +1115,13 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                     heard.call(">UCanvasPanelSlot::GetSize(${heard.thing(this_chat_box_ui_panel_container.slot)},${"@stack65648;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(v6)},Y=${heard.f32(v5)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v10)})")
                         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v10)},${"@stack65816;"})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v11)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v10)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v11)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1131,13 +1132,13 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                     heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(this_chat_box_ui_chat_marker_inventory.slot)},${"@stack65688;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui_chat_marker_inventory_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_box_ui_chat_marker_inventory_slot.layout_data_offsets_top)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v10)})")
                         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v10)},${"@stack65816;"})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v11)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v10)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v11)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1150,20 +1151,20 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 98))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 99))})")
                         }
                         if v9 {
-                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v12)},${"@stack65816;"})")
+                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
                             if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                heard.call(">one of several functions with the same code()")
+                                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                             }
                         } else {
                             if !this_chat_box_ui_panel_container_slot_parent.b_dont_update_slot {
-                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v12)},${"@stack65816;"})")
+                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
                                 if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                    heard.call(">one of several functions with the same code()")
+                                    heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                     heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                     heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 }
@@ -1245,10 +1246,11 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
     let v5 = this_chat_box_ui_panel_container_slot.slot == 0u64
     let v6 = this_chat_box_ui_panel_container_slot.parent == 0u64
     let v7 = v6 || (!heard.is_a(this_chat_box_ui_panel_container_slot_parent.class, "UCanvasPanel") || v6)
-    let v8 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
-    let v9 = was_offset_attr_getter_delegate_instance == 0u64
-    let v10 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
-    let v11 = was_anchors_attr_getter_delegate_instance == 0u64
+    let v8 = this_chat_box_ui_panel_container.slot.wrapping_add(56u64)
+    let v9 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
+    let v10 = was_offset_attr_getter_delegate_instance == 0u64
+    let v11 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
+    let v12 = was_anchors_attr_getter_delegate_instance == 0u64
     if this.chat_box_ui != 0u64 {
         heard.call(">UUI_ChatBox::SetPanelLocation(${heard.thing(this.chat_box_ui)},${(if false { "T" } else { "F" })})")
         if this_chat_box_ui.panel_container != 0u64 {
@@ -1256,13 +1258,13 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                 if v4 {
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui.intial_pos_x)},Y=${heard.f32(this_chat_box_ui.intial_pos_y)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v8)})")
                         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65816;"})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v9)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v9)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1273,13 +1275,13 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                     heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(this_chat_box_ui_chat_marker_default.slot)},${"@stack65656;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui_chat_marker_default_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_box_ui_chat_marker_default_slot.layout_data_offsets_top)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v8)})")
                         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65816;"})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v9)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v9)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1292,20 +1294,20 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 98))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 99))})")
                         }
                         if v7 {
-                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v10)},${"@stack65816;"})")
+                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
                             if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                heard.call(">one of several functions with the same code()")
+                                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                             }
                         } else {
                             if !this_chat_box_ui_panel_container_slot_parent.b_dont_update_slot {
-                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v10)},${"@stack65816;"})")
+                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
                                 if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                    heard.call(">one of several functions with the same code()")
+                                    heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                     heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                     heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 }
@@ -2103,7 +2105,7 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, arg0_at: APl
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 111))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 112))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
@@ -2124,7 +2126,7 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, arg0_at: AP
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 111))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 112))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
@@ -2287,7 +2289,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
     round2 = 0u64
@@ -2310,7 +2312,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v11 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
     round3 = 0u64
@@ -2329,7 +2331,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v21 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
     round4 = 0u64
@@ -2348,7 +2350,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v27 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
     round5 = 0u64
@@ -2367,7 +2369,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v33 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
     round6 = 0u64
@@ -2386,7 +2388,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 112))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
     round7 = 0u64
@@ -2408,7 +2410,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
         heard.call(">folded%5bTClassCompiledInDefer<UImage%3e::Register/UImage::StaticClass%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 113))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 114))})")
     }
     if !v48 {
         if !v14 {
@@ -2546,13 +2548,13 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
         heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(arg0)},${"@stack65560;"})")
         heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(arg0)},${"(Vector2D X=${heard.f32(arg0_at.layout_data_offsets_left)},Y=${heard.f32(v2)})"})")
         if arg0_at.slot != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65672;"},${heard.thing(arg0.wrapping_add(56u64))})")
             heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65656;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v4)},${"@stack65656;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65656;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
             if was_offset_attr_getter_delegate_instance != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
             }
@@ -2579,7 +2581,7 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000224u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 114))},${heard.name(0x80000224u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 115))},${heard.name(0x80000224u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")
@@ -2863,7 +2865,7 @@ pub fn UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this: UScriptS
 }
 
 /// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>
-pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state: AGameState, mut heard: Heard) -> u64 {
+pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state: AShooterGameState, mut heard: Heard) -> u64 {
     let v1 = this.game_state == 0u64
     heard.call(">Cast<AShooterGameState%3e(${heard.thing(this.game_state)})")
     if this.game_state != 0u64 {

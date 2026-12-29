@@ -4,7 +4,7 @@ namespace blood_ark_functions
 
 /// @derived ShooterGame.exe APlayerController::GetSplitscreenPlayerCount
 /// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, program: ArkProgram, this_outer: ULevel, this_player: UChildConnection, this_player_parent: UNetConnection, this_player_u_local_player: ULocalPlayer, this_player_u_local_player_outer: UEngine, this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_u_local_player_viewport_client: UGameViewportClient, this_player_u_local_player_viewport_client_outer: UEngine, this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, mut heard: Heard) -> i32 {
+pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, program: ArkProgram, this_outer: ULevel, this_player: UChildConnection, this_player_package_map: UPackageMap, this_player_package_map_outer: UEngine, this_player_package_map_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_parent: UNetConnection, this_player_u_local_player: ULocalPlayer, this_player_u_local_player_outer: UEngine, this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, this_player_u_local_player_viewport_client: UGameViewportClient, this_player_u_local_player_viewport_client_outer: UEngine, this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext>, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance>, mut heard: Heard) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -95,12 +95,12 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                             }
                         } else {
                             heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
-                            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_u_local_player_viewport_client.outer)},${heard.thing(v14)})")
+                            heard.call(">UEngine::GetGamePlayers(${heard.thing(this_player_package_map.outer)},${heard.thing(v14)})")
+                            heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(this_player_package_map.outer)},${heard.thing(v14)})")
                             round2 = 0u64
                             loop {
-                                let v17 = round2.to_u32().to_i32() == this_player_u_local_player_viewport_client_outer.world_list_array_count
-                                way2 = if v17 { 1u8 } else if (round2.to_u32().to_i32() != this_player_u_local_player_viewport_client_outer.world_list_array_count) && ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
+                                let v17 = round2.to_u32().to_i32() == this_player_package_map_outer.world_list_array_count
+                                way2 = if v17 { 1u8 } else if (round2.to_u32().to_i32() != this_player_package_map_outer.world_list_array_count) && ((this_player_package_map_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).this_current_world == v14) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 round2 = round2.wrapping_add(1u64)
                             }
@@ -156,7 +156,7 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
         }
     }
     let v21 = 1i32 < (if ((this_player_u_local_player_outer_world_list_array_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count })
-    (if v1 { 0i32 } else { (if v2 { (if v3 { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { (if v7 { 0i32 } else { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) }) }) } else { (if v21 { (if v1 { 0i32 } else { (if v9 { (if v11 { (if v1 { 0i32 } else { (if v10 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v12 { this_player.children_count } else { this_player_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { 0i32 }) }) })
+    (if v1 { 0i32 } else { (if v2 { (if v3 { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { (if v7 { 0i32 } else { (if v1 { 0i32 } else { (if v2 { v8.to_i32() } else { (if ((this_player_package_map_outer_world_list_array_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) }) }) } else { (if v21 { (if v1 { 0i32 } else { (if v9 { (if v11 { (if v1 { 0i32 } else { (if v10 { this.player.to_u32().to_i32() } else { 0i32 }) }) } else { (if v12 { this_player.children_count } else { this_player_parent.children_count }).wrapping_add(1i32) }) } else { (if ((this_player_u_local_player_viewport_client_outer_world_list_array_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? FWorldContext {}).owning_game_instance == 0u64) { program.fake_empty_local_players_count } else { (this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UGameInstance {}).local_players_count }) }) }) } else { 0i32 }) }) })
 }
 
 /// @derived ShooterGame.exe FButtonStyle::SetNormalPadding
@@ -311,6 +311,64 @@ pub fn FPointerEvent.get_effecting_button(this: FPointerEvent, mut this_effectin
         this_effecting_button_key_details_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
     }
     FKey { key_name: this.effecting_button_key_name, key_details_object: this.effecting_button_key_details_object, key_details_shared_reference_count_reference_controller: this.effecting_button_key_details_shared_reference_count_reference_controller }
+}
+
+/// @derived ShooterGame.exe FPrimalImageDecorator::Supports
+pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRunParseResults, arg1: FString, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0.name_count == 0i32
+    let v2 = this.run_name_count == 0i32
+    round1 = 0u64
+    loop {
+        let v3 = arg0.name.get_cloned(round1) ?? 0u16
+        let v4 = if v1 { 0u16 } else { v3 }
+        let v5 = if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }
+        let v6 = this.run_name.get_cloned(round1) ?? 0u16
+        let v7 = if v2 { 0u16 } else { v6 }
+        let v8 = if (!(v7 < 65u16) && !(90u16 < v7)) { v7.wrapping_add(32u16) } else { v7 }
+        let v9 = v1 || (v3 == 0u16)
+        let v10 = v2 || (v6 == 0u16)
+        let v11 = if v9 { (!v10 && (v5 != v8)) } else { (v5 != v8) }
+        let v12 = v9 && v10
+        if v11 {
+            if !v9 {
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            } else {
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            }
+        } else {
+            if !v12 {
+                if !v9 {
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                } else {
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">TChar<wchar_t%3e::ToLower(${"${v7}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                }
+            }
+        }
+        way1 = if v11 { 1u8 } else if v12 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        round1 = round1.wrapping_add(1u64)
+    }
+    let v13 = arg0.name.get_cloned(round1) ?? 0u16
+    let v14 = if v1 { 0u16 } else { v13 }
+    let v15 = if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 }
+    let v16 = this.run_name.get_cloned(round1) ?? 0u16
+    let v17 = if v2 { 0u16 } else { v16 }
+    let v18 = if (!(v17 < 65u16) && !(90u16 < v17)) { v17.wrapping_add(32u16) } else { v17 }
+    ((way1 != 1u8) || (v15.to_u32().wrapping_sub(v18.to_u32()) == 0u32))
 }
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
@@ -628,7 +686,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 105))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 106))})")
     }
     0u64
 }
@@ -1534,6 +1592,22 @@ pub fn SCustomButtonWidget.get_combined_padding(this: SCustomButtonWidget, mut h
     FMargin { left: (if this.b_is_pressed { (this.content_padding_value_left + this.pressed_border_padding_left) } else { (this.border_padding_left + this.content_padding_value_left) }), top: (if this.b_is_pressed { (this.pressed_border_padding_top + this.content_padding_value_top) } else { (this.border_padding_top + this.content_padding_value_top) }), right: ((if this.b_is_pressed { this.pressed_border_padding_right } else { this.border_padding_right }) + this.content_padding_value_right), bottom: ((if this.b_is_pressed { this.pressed_border_padding_bottom } else { this.border_padding_bottom }) + this.content_padding_value_bottom) }
 }
 
+/// @derived ShooterGame.exe SCustomCanvasWidget::OnDragOver
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SCustomCanvasWidget.on_drag_over(this: SCustomCanvasWidget, arg0: FGeometry, arg1: FDragDropEvent, mut heard: Heard) -> FReply {
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(ark_place(1, 1056))})")
+    heard.call(">one of several functions with the same code()")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe SCustomCanvasWidget::OnDrop
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SCustomCanvasWidget.on_drop(this: SCustomCanvasWidget, arg0: FGeometry, arg1: FDragDropEvent, mut heard: Heard) -> FReply {
+    heard.call(">one of several functions with the same code()")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SCustomCanvasWidget::Tick
 /// Holds where a `UCustomCanvasWidget` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SCustomCanvasWidget.tick(this: SCustomCanvasWidget, arg0: FGeometry, arg1: f64, arg2: f32, mut heard: Heard) {
@@ -1690,7 +1764,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 106))},${heard.name(0x80000211u64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 107))},${heard.name(0x80000211u64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -1791,7 +1865,7 @@ pub fn SSlider.commit_value(mut this: SSlider, arg0: f32, mut heard: Heard) {
     let was_value_attribute_getter_delegate_instance = this.value_attribute_getter_delegate_instance
     let v1 = was_value_attribute_getter_delegate_instance == 0u64
     if was_value_attribute_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_value_attribute_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_value_attribute_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_value_attribute_getter_delegate_instance)})")
     }
@@ -2592,13 +2666,13 @@ pub fn UBorderSlot.synchronize_properties(this: UBorderSlot, mut this_parent: UB
     if this.border_object != 0u64 {
         heard.call(">UBorderSlot::SetPadding(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
         if this_parent.my_border_object != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65640;"},${"@stack65656;"})")
             heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65624;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65624;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65624;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
             if was_child_slot_slot_padding_getter_delegate_instance != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)},${"${1u32}"})")
                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)})")
                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)})")
             }
@@ -2646,13 +2720,13 @@ pub fn UButtonSlot.synchronize_properties(this: UButtonSlot, mut this_button_obj
     let v1 = this.button_object == 0u64
     let v2 = this.button_object.wrapping_add(840u64)
     if this.button_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_content_padding_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_content_padding_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_content_padding_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_content_padding_getter_delegate_instance)})")
         }
@@ -2694,13 +2768,13 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
     let v7 = this.slot.wrapping_add(96u64)
     let v8 = this.slot.wrapping_add(120u64)
     if this.slot != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65608;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v4)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
         if was_offset_attr_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
         }
@@ -2711,12 +2785,12 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 98))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 99))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
             if was_anchors_attr_getter_delegate_instance != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
             }
@@ -2724,7 +2798,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
             if !this_parent.b_dont_update_slot {
                 heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
                 if was_anchors_attr_getter_delegate_instance != 0u64 {
-                    heard.call(">one of several functions with the same code()")
+                    heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                     heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                     heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                 }
@@ -2732,13 +2806,13 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         }
     }
     if this.slot != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0UFVector2D%40%40%40?$$TAttribute%40UFVector2D%40%40%40%40QEAA%40AEBUFVector2D%40%40%40Z/TAttribute<FVector2D%3e::TAttribute<FVector2D%3e<FVector2D%3e%5d(${"@stack65608;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65600;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v7)},${"@stack65600;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65600;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v7)},${heard.thing(0u64)})")
         if was_alignment_attr_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_alignment_attr_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_alignment_attr_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_alignment_attr_getter_delegate_instance)})")
         }
@@ -2746,13 +2820,13 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65600;"})")
     }
     if this.slot != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0_N%40?$$TAttribute%40_N%40%40QEAA%40AEB_N%40Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${"@stack65608;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65600;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65600;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65600;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
         if was_auto_size_attr_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_auto_size_attr_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_auto_size_attr_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_auto_size_attr_getter_delegate_instance)})")
         }
@@ -2762,7 +2836,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
     if this.slot != 0u64 {
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(this.slot.wrapping_add(144u64))},${"@stack65600;"})")
         if was_z_order_attr_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)})")
         }
@@ -2801,6 +2875,63 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
             }
         }
     }
+}
+
+/// @derived ShooterGame.exe UComboBoxString::FindOptionIndex
+pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, this_options_each_object_at: Vec<FString>, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let way1: u8 = 0
+    let way2: u8 = 0
+    let v1 = 0i32 < this.options_count
+    if v1 {
+        round1 = 0u64
+        loop {
+            let v2 = ark_row_FString(this_options_each_object_at, round1).count.to_u32() == 0u32
+            round2 = 0u64
+            loop {
+                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__, round2)
+                let v4 = if v2 { 0u16 } else { v3 }
+                let v5 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items_, round2) }
+                let v6 = (if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) == (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 })
+                let v7 = v2 || (v3 == 0u16)
+                let v8 = v5 == v4
+                let v9 = if v7 { ((v5 != v4) && ((if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) != (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 }))) } else { ((if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) != (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 })) }
+                let v10 = v7 && v8
+                if v9 {
+                    if !v7 {
+                        heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                        heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                    } else {
+                        heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                        heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                    }
+                } else {
+                    if !v10 {
+                        if !v7 {
+                            heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                        } else {
+                            heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v5}"})")
+                        }
+                    }
+                }
+                way1 = if v9 { 1u8 } else if v10 { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round2 = round2.wrapping_add(1u64)
+            }
+            let v11 = way1 == 1u8
+            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__, round2)
+            let v13 = if v2 { 0u16 } else { v12 }
+            let v14 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items_, round2) }
+            let v15 = (if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) == (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })
+            way2 = if (way1 != 1u8) || v15 { 1u8 } else if v11 && (((if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) != (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.options_count)) { 2u8 } else { 0u8 }
+            if way2 != 0u8 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+    (if v1 { (if (way2 == 1u8) { round1.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) })
 }
 
 /// @derived ShooterGame.exe UComboBoxString::RefreshOptions
@@ -2854,13 +2985,13 @@ pub fn UEditableText.set_is_read_only(mut this: UEditableText, arg0: bool, mut t
     let v1 = this.my_editable_text_object == 0u64
     let v2 = this.my_editable_text_object.wrapping_add(808u64)
     if this.my_editable_text_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0_N%40?$$TAttribute%40_N%40%40QEAA%40AEB_N%40Z/TAttribute<bool%3e::TAttribute<bool%3e<bool%3e%5d(${"@stack65576;"},${heard.thing(ark_place(1, 1176))})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_is_read_only_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_is_read_only_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_is_read_only_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_is_read_only_getter_delegate_instance)})")
         }
@@ -2916,7 +3047,7 @@ pub fn UMenuAnchor.set_ignore_clicks_outside(mut this: UMenuAnchor, arg0: bool, 
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 107))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 108))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -2930,13 +3061,13 @@ pub fn UOverlaySlot.synchronize_properties(this: UOverlaySlot, mut this_slot: SO
     let v1 = this.slot == 0u64
     let v2 = this.slot.wrapping_add(48u64)
     if this.slot != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_slot_padding_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_slot_padding_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
         }
@@ -2982,13 +3113,13 @@ pub fn UScrollBoxSlot.synchronize_properties(this: UScrollBoxSlot, mut this_slot
     let v1 = this.slot == 0u64
     let v2 = this.slot.wrapping_add(40u64)
     if this.slot != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_slot_padding_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_slot_padding_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
         }
@@ -3014,13 +3145,13 @@ pub fn USizeBox.clear_max_desired_height(mut this: USizeBox, mut this_my_size_bo
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(672u64)
     if this.my_size_box_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<EVisibility%3e::TAttribute<EVisibility%3e<EVisibility%3e/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_max_desired_height_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)})")
         }
@@ -3043,13 +3174,13 @@ pub fn USizeBox.clear_max_desired_width(mut this: USizeBox, mut this_my_size_box
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(648u64)
     if this.my_size_box_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<EVisibility%3e::TAttribute<EVisibility%3e<EVisibility%3e/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_max_desired_width_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)})")
         }
@@ -3072,13 +3203,13 @@ pub fn USizeBox.clear_min_desired_height(mut this: USizeBox, mut this_my_size_bo
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(624u64)
     if this.my_size_box_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<EVisibility%3e::TAttribute<EVisibility%3e<EVisibility%3e/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_min_desired_height_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)})")
         }
@@ -3101,13 +3232,13 @@ pub fn USizeBox.clear_min_desired_width(mut this: USizeBox, mut this_my_size_box
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(600u64)
     if this.my_size_box_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<EVisibility%3e::TAttribute<EVisibility%3e<EVisibility%3e/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_min_desired_width_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)})")
         }
@@ -3136,7 +3267,7 @@ pub fn USizeBox.set_max_desired_height(mut this: USizeBox, arg0: f32, mut this_m
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_max_desired_height_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_desired_height_getter_delegate_instance)})")
         }
@@ -3166,7 +3297,7 @@ pub fn USizeBox.set_max_desired_width(mut this: USizeBox, arg0: f32, mut this_my
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_max_desired_width_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_desired_width_getter_delegate_instance)})")
         }
@@ -3196,7 +3327,7 @@ pub fn USizeBox.set_min_desired_height(mut this: USizeBox, arg0: f32, mut this_m
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_min_desired_height_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_desired_height_getter_delegate_instance)})")
         }
@@ -3226,7 +3357,7 @@ pub fn USizeBox.set_min_desired_width(mut this: USizeBox, arg0: f32, mut this_my
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_min_desired_width_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_desired_width_getter_delegate_instance)})")
         }
@@ -3252,13 +3383,13 @@ pub fn USizeBoxSlot.synchronize_properties(this: USizeBoxSlot, mut this_size_box
     let v1 = this.size_box_object == 0u64
     let v2 = this.size_box_object.wrapping_add(528u64)
     if this.size_box_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65560;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_child_slot_slot_padding_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_child_slot_slot_padding_getter_delegate_instance)})")
         }
@@ -3291,7 +3422,7 @@ pub fn USpinBox.clear_max_value(mut this: USpinBox, mut this_my_spin_box_object:
     let v5 = this.my_spin_box_object.wrapping_add(896u64)
     if this.my_spin_box_object != 0u64 {
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e/+4%5d(${"@stack65592;"})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0U?$$TOptional%40M%40%40%40?$$TAttribute%40U?$$TOptional%40M%40%40%40%40QEAA%40AEBU?$$TOptional%40M%40%40%40Z/TAttribute<TOptional<float%3e %3e::TAttribute<TOptional<float%3e %3e<TOptional<float%3e %3e%5d(${"@stack65584;"},${"@stack65592;"})")
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e%5d(${"@stack65584;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65576;"},${heard.thing(0u64)})")
         heard.call(">TOptional<float%3e::operator%3d(${heard.thing(v2)},${"@stack65584;"})")
@@ -3299,7 +3430,7 @@ pub fn USpinBox.clear_max_value(mut this: USpinBox, mut this_my_spin_box_object:
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65576;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
         if was_max_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_value_getter_delegate_instance)})")
         }
@@ -3350,7 +3481,7 @@ pub fn USpinBox.clear_min_value(mut this: USpinBox, mut this_my_spin_box_object:
     let v3 = this.my_spin_box_object.wrapping_add(832u64)
     if this.my_spin_box_object != 0u64 {
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e/+4%5d(${"@stack65592;"})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0U?$$TOptional%40M%40%40%40?$$TAttribute%40U?$$TOptional%40M%40%40%40%40QEAA%40AEBU?$$TOptional%40M%40%40%40Z/TAttribute<TOptional<float%3e %3e::TAttribute<TOptional<float%3e %3e<TOptional<float%3e %3e%5d(${"@stack65584;"},${"@stack65592;"})")
         heard.call(">folded%5bTOptional<float%3e::TOptional<float%3e%5d(${"@stack65584;"},${"@stack65592;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65576;"},${heard.thing(0u64)})")
         heard.call(">TOptional<float%3e::operator%3d(${heard.thing(v2)},${"@stack65584;"})")
@@ -3358,7 +3489,7 @@ pub fn USpinBox.clear_min_value(mut this: USpinBox, mut this_my_spin_box_object:
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65576;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
         if was_min_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_value_getter_delegate_instance)})")
         }
@@ -3407,7 +3538,7 @@ pub fn USpinBox.set_max_slider_value(mut this: USpinBox, arg0: f32, mut this_my_
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65584;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
         if was_max_slider_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_slider_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_slider_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_slider_value_getter_delegate_instance)})")
         }
@@ -3478,7 +3609,7 @@ pub fn USpinBox.set_max_value(mut this: USpinBox, arg0: f32, mut this_my_spin_bo
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
         if was_max_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_max_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_max_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_max_value_getter_delegate_instance)})")
         }
@@ -3538,7 +3669,7 @@ pub fn USpinBox.set_min_slider_value(mut this: USpinBox, arg0: f32, mut this_my_
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65584;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
         if was_min_slider_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_slider_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_slider_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_slider_value_getter_delegate_instance)})")
         }
@@ -3605,7 +3736,7 @@ pub fn USpinBox.set_min_value(mut this: USpinBox, arg0: f32, mut this_my_spin_bo
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
         if was_min_value_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_min_value_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_min_value_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_min_value_getter_delegate_instance)})")
         }
@@ -4047,7 +4178,7 @@ pub fn UWidget.convert_float_to_optional_float(this: UWidget, mut arg0: TAttribu
     heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::~TBaseDelegate_RetVal_NoParams<float%3e(${heard.thing(ark_place(16, 8))})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${heard.thing(ark_place(16, 8))})")
     if was_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_getter_delegate_instance)})")
     }
@@ -4067,7 +4198,7 @@ pub fn UWidget.convert_linear_color_to_slate_color(this: UWidget, mut arg0: TAtt
     heard.call(">TBaseDelegate_RetVal_NoParams<FLinearColor%3e::~TBaseDelegate_RetVal_NoParams<FLinearColor%3e(${heard.thing(ark_place(16, 16))})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${heard.thing(ark_place(16, 16))})")
     if was_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_getter_delegate_instance)})")
     }
@@ -4083,7 +4214,7 @@ pub fn UWidget.convert_visibility(this: UWidget, mut arg0: TAttribute_enum_ESlat
     let was_getter_delegate_instance = arg0.getter_delegate_instance
     let v1 = was_getter_delegate_instance == 0u64
     if was_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_getter_delegate_instance)})")
     }
@@ -4120,7 +4251,7 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 108)
+    ark_place(5, 109)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget
@@ -4151,7 +4282,7 @@ pub fn UWidgetSwitcher.set_active_widget(mut this: UWidgetSwitcher, arg0: u64, m
     if this.my_widget_switcher_object != 0u64 {
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(this.my_widget_switcher_object.wrapping_add(504u64))},${"@stack65568;"})")
         if was_widget_index_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_widget_index_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_widget_index_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_widget_index_getter_delegate_instance)})")
         }

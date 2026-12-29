@@ -110,6 +110,9 @@ class Writer:
         if op == "elem":
             k, text = n.a[2].kind, self.fn.element(self, n)
             return f"std.{k}.to_bits({text})" if k in ("f32", "f64") else turned(text, blood_kind(n.a[2]), t)
+        if op == "table":
+            off, stride, length, idx = n.a
+            return f"{self.fn.rdata_table(off, stride, length, n.w)}({self.u(idx)})"
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.u(n.a[1])} }} else {{ {self.u(n.a[2])} }})"
         if op == "cat":
@@ -378,6 +381,12 @@ class Function:
 
     def spot(self, base, leaf):
         return self.base_name(base) if simple(leaf) else f"{self.base_name(base)}.{self.made.field(self.m.kinds[base], leaf)}"
+
+    def rdata_table(self, off, stride, length, w):
+        key = (off, stride, length, w)
+        if key not in self.made.rdata_tables:
+            self.made.rdata_tables[key] = f"ark_table_{off - BASE:x}_{stride}_{length}_{w}"
+        return self.made.rdata_tables[key]
 
     def symbol(self, n):
         """The address of something of the program's own, by its name."""
@@ -818,9 +827,10 @@ class Function:
         return [*out, "loop {", *("    " + x for x in body), "}"]
 
     def heard(self, w, name, args):
+        escaped = name.replace("$", "$$")
         if not args and name.endswith(")"):
-            return f'heard.call("{name}")'
-        return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
+            return f'heard.call("{escaped}")'
+        return f'heard.call("{escaped}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
 
     def event(self, n):
         events = self.made.reader.events
@@ -958,7 +968,7 @@ class Made:
         self.reader, self.places = reader, reader.places
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
         self.built_in = {v: k.removeprefix("NAME_") for k, v in reversed(reader.a.layouts.enum("EName").items())}
-        self.functions, self.why, self.symbols, self.classes, self.names = [], {}, {}, {}, {}
+        self.functions, self.why, self.symbols, self.classes, self.names, self.rdata_tables = [], {}, {}, {}, {}, {}
 
     def use(self, kind):
         self.types.setdefault(camel(kind), kind)
@@ -985,6 +995,7 @@ class Made:
     def add(self, name, receiver=None):
         before = {k: dict(v) for k, v in self.fields.items()}
         types = dict(self.types)
+        rdata_tables = dict(self.rdata_tables)
         try:
             fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
             fn.binding = self.bind(fn)
@@ -1002,6 +1013,7 @@ class Made:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             self.fields = defaultdict(dict, before)
             self.types = types
+            self.rdata_tables = rdata_tables
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -1251,6 +1263,11 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
     rows = {k: v for group in families.values() for fn in group for k, v in fn.row_types.items()}
     for kind, none in sorted(rows.items()):
         blocks.append(f"priv fn ark_row_{kind}(items: Vec<{kind}>, i: u64) -> {kind} {{ items.get_cloned(i) ?? {none} }}")
+    for (off, stride, length, w), fn_name in sorted(made.rdata_tables.items()):
+        t = f"u{w}"
+        nbytes = w // 8
+        arms = [f"        {i}u64 => {int.from_bytes(made.reader.a.read(off + i * stride, nbytes), 'little'):#x}{t}" for i in range(length)]
+        blocks.append(f"priv fn {fn_name}(i: u64) -> {t} {{\n    match i {{\n" + "\n".join(arms) + f"\n        _ => 0{t}\n    }}\n}}")
     out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
     out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {literal(x)},\n" for x in made.symbols) + "    ]\n}\n"
     out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
@@ -1345,15 +1362,65 @@ def start_level(program):
     Ask(program)
 
 
+def emitted_names(rev=None):
+    """All `@derived ShooterGame.exe` function names in `blood-ark-client/functions/*.blood` (current tree or git `rev`)."""
+    import subprocess
+    skip = {"things.blood", "classes.blood", "tied.blood", "frame.blood", "numbers.blood", "frame_tests.blood"}
+    out = set()
+    for p in sorted(OUT.glob("*.blood")):
+        if not p.is_file() or p.name.endswith("_tied.blood") or p.name in skip:
+            continue
+        if rev:
+            rel = p.relative_to(ROOT).as_posix()
+            res = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT, capture_output=True, text=True)
+            txt = res.stdout if res.returncode == 0 else ""
+        else:
+            txt = p.read_text()
+        out.update(re.findall(r"/// @derived ShooterGame\.exe ([^\n]+)", txt))
+    return out
+
+
+def audit_against(rev="origin/main", answers_out=None):
+    """Compare emitted client functions against `rev`, optionally reporting answer diffs from `answers_out`."""
+    old, new = emitted_names(rev), emitted_names()
+    added, removed = sorted(new - old), sorted(old - new)
+    print(f"audit vs {rev}: old={len(old)} new={len(new)} added={len(added)} removed={len(removed)}")
+    if removed:
+        print("REMOVED:", ", ".join(removed))
+    diffs = []
+    if answers_out and Path(answers_out).exists():
+        res = dict(l.split(": ", 1) for l in Path(answers_out).read_text().splitlines() if ": " in l and not l.startswith(" "))
+        diffs = [(f, res.get(f, "MISSING")) for f in added if "0 answers differ" not in res.get(f, "")]
+        print(f"newly added exact: {len(added) - len(diffs)} / {len(added)}")
+        for f, r in diffs:
+            print(f"  DIFF: {f} -> {r}")
+    return added, removed, diffs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("families", nargs="+")
+    parser.add_argument("families", nargs="*")
     parser.add_argument("--only", default="")
     parser.add_argument("--why", action="store_true")
+    parser.add_argument("--audit", nargs="?", const="origin/main", default=None, help="Compare emitted functions against git rev (default origin/main)")
+    parser.add_argument("--answers-out", default=None, help="Optional stock-answers output file for --audit diff checking")
+    parser.add_argument("--probe", nargs="+", default=None, help="Probe specific function names and print OK or stop reason")
     args = parser.parse_args()
+    if args.audit is not None:
+        _, removed, _ = audit_against(args.audit, args.answers_out)
+        if removed:
+            raise SystemExit(1)
+        return
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
+    if args.probe:
+        for fn in args.probe:
+            r = made.add(fn)
+            print(f"{fn}: {'OK' if r else made.why.get(fn, 'unknown')}")
+        return
+    if not args.families:
+        parser.error("families are required unless --audit or --probe is given")
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:

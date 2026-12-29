@@ -581,7 +581,7 @@ pub fn ACharacter.bp_modify_root_motion_delta_rotation(this: ACharacter, arg0: F
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000002u64)},${"${ark_place(16, 0).to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 1))},${heard.name(0x80000002u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65592;,nBPModifyRootMotionDeltaRotation;)")
     heard.call(">folded-low32(nBPModifyRootMotionDeltaRotation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -16748,7 +16748,6 @@ pub fn AShooterGameMode.allow_taming(this: AShooterGameMode, arg0: i32, this_pla
 }
 
 /// @derived ShooterGame.exe AShooterGameMode::AreTribesAllied
-/// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn AShooterGameMode.are_tribes_allied(this: AShooterGameMode, arg0: i32, arg1: i32, every_f_set_element_id: Map<u64, FSetElementId>, this_game_state: AShooterGameState, mut heard: Heard) -> bool {
@@ -19822,6 +19821,67 @@ pub fn FBitReader.at_end(this: FBitReader) -> bool {
     (this.ar_is_error || !(this.pos < this.num))
 }
 
+/// @derived ShooterGame.exe FBitReader::SerializeInt
+pub fn FBitReader.serialize_int(mut this: FBitReader, mut arg0: u32, arg1: u32) {
+    let was_arg0 = arg0
+    let was_ar_is_error = this.ar_is_error
+    let was_pos = this.pos
+    let x1: u64 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let way1: u8 = 0
+    let v1 = 1u32 < arg1
+    if !was_ar_is_error {
+        if v1 {
+            x1 = was_pos.to_u64()
+            x2 = 0u32
+            x3 = 1u32
+            loop {
+                let v2 = x1.wrapping_add(1u64)
+                let v3 = if (((this.buffer.get_cloned((x1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((x1 & 0x7u64))) == 0u8) { x2 } else { (x2 | x3) }
+                let v4 = x3 == 0u32
+                let v5 = x1.to_i64() < this.num
+                let v6 = x3.wrapping_add(x3)
+                way1 = if v4 { 1u8 } else if (x3 != 0u32) && !v5 { 2u8 } else if (x3 != 0u32) && (v5 && !(v6.wrapping_add(v3) < arg1)) { 3u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                let next_x1 = v2
+                let next_x2 = v3
+                let next_x3 = v6
+                x1 = next_x1
+                x2 = next_x2
+                x3 = next_x3
+            }
+        }
+    }
+    let v7 = way1 == 1u8
+    let v8 = way1 == 2u8
+    let v9 = x1.wrapping_add(1u64)
+    let v10 = if (((this.buffer.get_cloned((x1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((x1 & 0x7u64))) == 0u8) { x2 } else { (x2 | x3) }
+    if !was_ar_is_error {
+        if v1 {
+            if v7 {
+                arg0 = x2
+                this.pos = x1.to_i64()
+            } else {
+                this.ar_is_error = (v8 || was_ar_is_error)
+                if v8 {
+                    arg0 = x2
+                    this.pos = x1.to_i64()
+                } else {
+                    this.pos = v9.to_i64()
+                    if ((this.buffer.get_cloned((x1 >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((x1 & 0x7u64))) == 0u8 {
+                        arg0 = x2
+                    } else {
+                        arg0 = (x2 | x3)
+                    }
+                }
+            }
+        } else {
+            arg0 = 0u32
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FBodyInstance::GetCollisionEnabled
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FBodyInstance.get_collision_enabled(this: FBodyInstance, every_a_actor: Map<u64, AActor>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, mut every_u_primitive_component: Map<u64, UPrimitiveComponent>, program: ArkProgram, mut heard: Heard) -> u32 {
@@ -20606,7 +20666,7 @@ pub fn FDelegateBase_FWeakObjectPtr.is_bound(this: FDelegateBase_FWeakObjectPtr)
 pub fn FDelegateBase_FWeakObjectPtr.set_delegate_instance(mut this: FDelegateBase_FWeakObjectPtr, arg0: u64, mut heard: Heard) {
     let was_delegate_instance = this.delegate_instance
     if was_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_delegate_instance)})")
     }
@@ -23910,6 +23970,180 @@ pub fn FLockFreeVoidPointerListBase.is_closed(this: FLockFreeVoidPointerListBase
     (this.head == program.the_allocator_special_closed_link)
 }
 
+/// @derived ShooterGame.exe FLockedViewState::GetViewPoint
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FLockedViewState.get_view_point(mut this: FLockedViewState, arg0: u64, mut arg1: FVector, mut arg2: FRotator, mut arg3: f32, mut heard: Heard) -> bool {
+    let was_x = arg1.x
+    let was_y = arg1.y
+    let was_z = arg1.z
+    let was_pitch = arg2.pitch
+    let was_yaw = arg2.yaw
+    let was_roll = arg2.roll
+    let was_arg3 = arg3
+    let was_player_states_annotation_cache_key = this.player_states_annotation_cache_key
+    let was_player_states_annotation_cache_value_view_point_location_x = this.player_states_annotation_cache_value_view_point_location_x
+    let was_player_states_annotation_cache_value_view_point_location_y = this.player_states_annotation_cache_value_view_point_location_y
+    let was_player_states_annotation_cache_value_view_point_location_z = this.player_states_annotation_cache_value_view_point_location_z
+    let was_player_states_annotation_cache_value_view_point_fov = this.player_states_annotation_cache_value_view_point_fov
+    let was_player_states_annotation_cache_value_view_point_rotation_pitch = this.player_states_annotation_cache_value_view_point_rotation_pitch
+    let was_player_states_annotation_cache_value_view_point_rotation_yaw = this.player_states_annotation_cache_value_view_point_rotation_yaw
+    let was_player_states_annotation_cache_value_view_point_rotation_roll = this.player_states_annotation_cache_value_view_point_rotation_roll
+    let was_player_states_annotation_cache_value_b_locked = this.player_states_annotation_cache_value_b_locked
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == was_player_states_annotation_cache_key
+    let v2 = this.player_states_annotation_map_pairs_hash_size == 0i32
+    let v3 = 0x9e3779b9u32.wrapping_sub((arg0 >> 4u64).to_u32())
+    let v4 = ((arg0 >> 4u64).to_u32() & 0xffffffu32) ^ (v3 >> 8u32)
+    let v5 = 0u32.wrapping_sub(((v3 & 0xffu32) | (v4 << 8u32)).wrapping_add((arg0 >> 4u64).to_u32()))
+    let v6 = (v4 >> 5u32) ^ (v5 & 0x7ffffu32)
+    let v7 = (arg0 >> 4u64).to_u32().wrapping_sub(((v3 & 0xffu32) | (v4 << 8u32))).wrapping_sub((v6 | (v5 & 0xfff80000u32)))
+    let v8 = (v6 >> 12u32).to_u8() ^ (v7.to_u8() & 0x7fu8)
+    let v9 = (v5 >> 19u32).to_u16() ^ ((v7 >> 7u32).to_u16() & 0x1fffu16)
+    let v10 = ((v3 & 0xffu32) | (v4 << 8u32)).wrapping_sub((v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32))).wrapping_sub((v6 | (v5 & 0xfff80000u32)))
+    let v11 = v8 ^ ((v10 >> 16u32).to_u8() & 0x7fu8)
+    let v12 = (v9 & 0x1ffu16) ^ (v10 >> 23u32).to_u16()
+    let v13 = (v6 | (v5 & 0xfff80000u32)).wrapping_sub(((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32))).wrapping_sub((v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32)))
+    let v14 = ((v10 >> 5u32).to_u16() & 0x7ffu16) ^ (v13.to_u16() & 0x7ffu16)
+    let v15 = v11 ^ ((v13 >> 11u32).to_u8() & 0x7fu8)
+    let v16 = v12 ^ ((v13 >> 18u32).to_u16() & 0x1ffu16)
+    let v17 = (v8.to_u32() | (v9.to_u32() << 7u32) | (v7 & 0xfff00000u32)).wrapping_sub(((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32))).wrapping_sub((v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)))
+    let v18 = (v14 >> 3u16).to_u8() ^ v17.to_u8()
+    let v19 = v15 ^ ((v17 >> 8u32).to_u8() & 0x7fu8)
+    let v20 = v16 ^ ((v17 >> 15u32).to_u16() & 0x1ffu16)
+    let v21 = ((v10 & 0xffffu32) | (v11.to_u32() << 16u32) | (v12.to_u32() << 23u32)).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32))).wrapping_sub((v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)))
+    let v22 = v18 ^ (v21 >> 10u32).to_u8()
+    let v23 = v19 ^ ((v21 >> 18u32).to_u8() & 0x7fu8)
+    let v24 = (v20.to_u8() & 0x7fu8) ^ (v21 >> 25u32).to_u8()
+    let v25 = (v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)).wrapping_sub(((v21 & 0x3ffu32) | (v22.to_u32() << 10u32) | (v23.to_u32() << 18u32) | (v24.to_u32() << 25u32))).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32)))
+    let v26 = this.player_states_annotation_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v27 = if (this.player_states_annotation_map_pairs_hash_secondary_data_data == 0u64) { this.player_states_annotation_map_pairs_hash_inline_data_0.to_u32() } else { (this.player_states_annotation_map_pairs_hash_secondary_data_data_.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v28 = v27 == 0xffffffffu32
+    if arg0 != was_player_states_annotation_cache_key {
+        heard.call(">folded%5bTSet<TPair<UClass *%2cFEnvQueryContextData%3e%2cTDefaultMapKeyFuncs<UClass *%2cFEnvQueryContextData%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+5%5d(${heard.thing(ark_place(1, 88))},${"@stack65528;"},${heard.thing(arg0)})")
+        if this.player_states_annotation_map_pairs_hash_size != 0i32 {
+            if v27 != 0xffffffffu32 {
+                x1 = v27
+                loop {
+                    let v29 = (this.player_states_annotation_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_key == arg0
+                    let v30 = (this.player_states_annotation_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).hash_next_id_index
+                    way1 = if v29 { 1u8 } else if ((this.player_states_annotation_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_key != arg0) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v30.to_u32()
+                }
+            }
+        }
+    }
+    let v31 = way1 == 1u8
+    let v32 = v28 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+    let v33 = v2 || v32
+    let v34 = if v2 { 0xffffffffu32 } else { (if v28 { 0xffffffffu32 } else { (if v31 { x1 } else { 0xffffffffu32 }) }) }
+    let v35 = (v34.to_i32().to_i64().to_u64().wrapping_add((v34.to_i32().to_i64().to_u64() << 1u64)) << 4u64).wrapping_add(this.player_states_annotation_map_pairs_elements_data_data)
+    let v36 = v35 == 0u64
+    let v37 = v35 == 0xfffffffffffffff8u64
+    let v38 = if v1 { was_player_states_annotation_cache_value_view_point_location_x } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_x }) }) }) }
+    let v39 = if v1 { was_player_states_annotation_cache_value_view_point_location_y } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_y }) }) }) }
+    let v40 = if v1 { was_player_states_annotation_cache_value_view_point_location_z } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_z }) }) }) }
+    let v41 = if v1 { was_player_states_annotation_cache_value_view_point_fov } else { (if v33 { 90.0f32 } else { (if v36 { 90.0f32 } else { (if v37 { 90.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_fov }) }) }) }
+    let v42 = if v1 { was_player_states_annotation_cache_value_view_point_rotation_pitch } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_pitch }) }) }) }
+    let v43 = if v1 { was_player_states_annotation_cache_value_view_point_rotation_yaw } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_yaw }) }) }) }
+    let v44 = if v1 { was_player_states_annotation_cache_value_view_point_rotation_roll } else { (if v33 { 0.0f32 } else { (if v36 { 0.0f32 } else { (if v37 { 0.0f32 } else { (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_roll }) }) }) }
+    let v45 = (v35 != 0xfffffffffffffff8u64) && (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_b_locked
+    let v46 = (v35 != 0u64) && v45
+    let v47 = if v1 { was_player_states_annotation_cache_value_b_locked } else { (!v33 && v46) }
+    if v47 {
+        if v1 {
+            arg1.x = was_player_states_annotation_cache_value_view_point_location_x
+            arg1.y = was_player_states_annotation_cache_value_view_point_location_y
+            arg1.z = was_player_states_annotation_cache_value_view_point_location_z
+            arg2.pitch = was_player_states_annotation_cache_value_view_point_rotation_pitch
+            arg2.yaw = was_player_states_annotation_cache_value_view_point_rotation_yaw
+            arg2.roll = was_player_states_annotation_cache_value_view_point_rotation_roll
+            arg3 = was_player_states_annotation_cache_value_view_point_fov
+        } else {
+            if v33 {
+                arg1.x = 0.0f32
+                arg1.y = 0.0f32
+                arg1.z = 0.0f32
+                arg2.pitch = 0.0f32
+                arg2.yaw = 0.0f32
+                arg2.roll = 0.0f32
+                arg3 = 90.0f32
+            } else {
+                if v36 {
+                    arg1.x = 0.0f32
+                    arg1.y = 0.0f32
+                    arg1.z = 0.0f32
+                    arg2.pitch = 0.0f32
+                    arg2.yaw = 0.0f32
+                    arg2.roll = 0.0f32
+                    arg3 = 90.0f32
+                } else {
+                    if v37 {
+                        arg1.x = 0.0f32
+                        arg1.y = 0.0f32
+                        arg1.z = 0.0f32
+                        arg2.pitch = 0.0f32
+                        arg2.yaw = 0.0f32
+                        arg2.roll = 0.0f32
+                        arg3 = 90.0f32
+                    } else {
+                        arg1.x = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_x
+                        arg1.y = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_y
+                        arg1.z = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_z
+                        arg2.pitch = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_pitch
+                        arg2.yaw = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_yaw
+                        arg2.roll = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_roll
+                        arg3 = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_fov
+                    }
+                }
+            }
+        }
+    }
+    if arg0 != was_player_states_annotation_cache_key {
+        this.player_states_annotation_cache_key = arg0
+        this.player_states_annotation_cache_value_b_locked = (!v33 && v46)
+        if v33 {
+            this.player_states_annotation_cache_value_view_point_location_x = 0.0f32
+            this.player_states_annotation_cache_value_view_point_location_y = 0.0f32
+            this.player_states_annotation_cache_value_view_point_location_z = 0.0f32
+            this.player_states_annotation_cache_value_view_point_fov = 90.0f32
+            this.player_states_annotation_cache_value_view_point_rotation_pitch = 0.0f32
+            this.player_states_annotation_cache_value_view_point_rotation_yaw = 0.0f32
+            this.player_states_annotation_cache_value_view_point_rotation_roll = 0.0f32
+        } else {
+            if v36 {
+                this.player_states_annotation_cache_value_view_point_location_x = 0.0f32
+                this.player_states_annotation_cache_value_view_point_location_y = 0.0f32
+                this.player_states_annotation_cache_value_view_point_location_z = 0.0f32
+                this.player_states_annotation_cache_value_view_point_fov = 90.0f32
+                this.player_states_annotation_cache_value_view_point_rotation_pitch = 0.0f32
+                this.player_states_annotation_cache_value_view_point_rotation_yaw = 0.0f32
+                this.player_states_annotation_cache_value_view_point_rotation_roll = 0.0f32
+            } else {
+                if v37 {
+                    this.player_states_annotation_cache_value_view_point_location_x = 0.0f32
+                    this.player_states_annotation_cache_value_view_point_location_y = 0.0f32
+                    this.player_states_annotation_cache_value_view_point_location_z = 0.0f32
+                    this.player_states_annotation_cache_value_view_point_fov = 90.0f32
+                    this.player_states_annotation_cache_value_view_point_rotation_pitch = 0.0f32
+                    this.player_states_annotation_cache_value_view_point_rotation_yaw = 0.0f32
+                    this.player_states_annotation_cache_value_view_point_rotation_roll = 0.0f32
+                } else {
+                    this.player_states_annotation_cache_value_view_point_location_x = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_x
+                    this.player_states_annotation_cache_value_view_point_location_y = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_y
+                    this.player_states_annotation_cache_value_view_point_location_z = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_location_z
+                    this.player_states_annotation_cache_value_view_point_fov = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_fov
+                    this.player_states_annotation_cache_value_view_point_rotation_pitch = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_pitch
+                    this.player_states_annotation_cache_value_view_point_rotation_yaw = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_yaw
+                    this.player_states_annotation_cache_value_view_point_rotation_roll = (this.player_states_annotation_map_pairs_elements_data.get_cloned(v34.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {}).value_value_view_point_rotation_roll
+                }
+            }
+        }
+    }
+    v47
+}
+
 /// @derived ShooterGame.exe FMaterialTileVertex::Initialize
 pub fn FMaterialTileVertex.initialize(mut this: FMaterialTileVertex, arg0: f32, arg1: f32, arg2: f32, arg3: f32) {
     let v1 = ark_whole_32_32(255.0f32)
@@ -26424,6 +26658,36 @@ pub fn SDPIScaler.get_children(this: SDPIScaler) -> u64 {
     ark_place(1, 496)
 }
 
+/// @derived ShooterGame.exe SHorizontalBox::FSlot::AutoWidth
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SHorizontalBox_FSlot.auto_width(mut this: SHorizontalBox_FSlot, mut heard: Heard) -> u64 {
+    let was_size_param_value_getter_delegate_instance = this.size_param_value_getter_delegate_instance
+    heard.call(">folded%5b??$$?0M%40?$$TAttribute%40M%40%40QEAA%40AEBM%40Z/TAttribute<float%3e::TAttribute<float%3e<float%3e%5d(${"@stack65608;"},${"@stack65528;"})")
+    heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65600;"},${heard.thing(0u64)})")
+    heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::TBaseDelegate_OneParam<void%2cint%3e/+8%5d(${"@stack65568;"},${"@stack65600;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e(${"@stack65568;"},${heard.thing(0u64)})")
+    heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${"@stack65568;"},${"@stack65600;"})")
+    heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65600;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${"@stack65568;"},${heard.thing(0u64)})")
+    heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65600;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65600;"})")
+    heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::operator%3d(${heard.thing(ark_place(1, 40))},${"@stack65568;"})")
+    heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(1, 40))},${heard.thing(0u64)})")
+    if was_size_param_value_getter_delegate_instance != 0u64 {
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_size_param_value_getter_delegate_instance)},${"${1u32}"})")
+        heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_size_param_value_getter_delegate_instance)})")
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_size_param_value_getter_delegate_instance)})")
+    }
+    heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65568;"})")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65568;"})")
+    this.size_param_size_rule = 0u32
+    this.size_param_value_value = 0.0f32
+    this.size_param_value_getter_delegate_instance = 0u64
+    this.size_param_value_b_is_set = true
+    ark_place(1, 0)
+}
+
 /// @derived ShooterGame.exe SHorizontalBox::FSlot::HAlign
 pub fn SHorizontalBox_FSlot.h_align(mut this: SHorizontalBox_FSlot, arg0: u32) -> u64 {
     this.h_alignment = arg0
@@ -26434,13 +26698,13 @@ pub fn SHorizontalBox_FSlot.h_align(mut this: SHorizontalBox_FSlot, arg0: u32) -
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SHorizontalBox_FSlot.padding_2(mut this: SHorizontalBox_FSlot, arg0: f32, mut heard: Heard) -> u64 {
     let was_slot_padding_getter_delegate_instance = this.slot_padding_getter_delegate_instance
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
     heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
     heard.call(">TBaseDelegate_RetVal_NoParams<FMargin%3e::operator%3d(${heard.thing(ark_place(1, 80))},${"@stack65560;"})")
     heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(1, 80))},${heard.thing(0u64)})")
     if was_slot_padding_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_slot_padding_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
     }
@@ -26459,13 +26723,13 @@ pub fn SHorizontalBox_FSlot.padding_2(mut this: SHorizontalBox_FSlot, arg0: f32,
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SHorizontalBox_FSlot.padding_3(mut this: SHorizontalBox_FSlot, arg0: f32, arg1: f32, arg2: f32, arg3: f32, mut heard: Heard) -> u64 {
     let was_slot_padding_getter_delegate_instance = this.slot_padding_getter_delegate_instance
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
     heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
     heard.call(">TBaseDelegate_RetVal_NoParams<FMargin%3e::operator%3d(${heard.thing(ark_place(1, 80))},${"@stack65560;"})")
     heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(1, 80))},${heard.thing(0u64)})")
     if was_slot_padding_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_slot_padding_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
     }
@@ -26484,13 +26748,13 @@ pub fn SHorizontalBox_FSlot.padding_3(mut this: SHorizontalBox_FSlot, arg0: f32,
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SHorizontalBox_FSlot.padding_4(mut this: SHorizontalBox_FSlot, arg0: f32, arg1: f32, mut heard: Heard) -> u64 {
     let was_slot_padding_getter_delegate_instance = this.slot_padding_getter_delegate_instance
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65576;"},${"@stack65592;"})")
     heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65560;"},${heard.thing(0u64)})")
     heard.call(">TBaseDelegate_RetVal_NoParams<FMargin%3e::operator%3d(${heard.thing(ark_place(1, 80))},${"@stack65560;"})")
     heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65560;"})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(ark_place(1, 80))},${heard.thing(0u64)})")
     if was_slot_padding_getter_delegate_instance != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_slot_padding_getter_delegate_instance)},${"${1u32}"})")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_slot_padding_getter_delegate_instance)})")
     }
@@ -27114,13 +27378,13 @@ pub fn UBorder.set_brush_from_material(mut this: UBorder, arg0: u64, mut this_my
     let v1 = this.my_border_object == 0u64
     let v2 = this.my_border_object.wrapping_add(664u64)
     if this.my_border_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0PEAUFSlateBrush%40%40%40?$$TAttribute%40PEBUFSlateBrush%40%40%40%40QEAA%40AEBQEAUFSlateBrush%40%40%40Z/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_border_image_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_border_image_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_border_image_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_border_image_getter_delegate_instance)})")
         }
@@ -27151,7 +27415,7 @@ pub fn UCanvasPanelSlot.set_z_order(mut this: UCanvasPanelSlot, arg0: i32, mut t
     if this.slot != 0u64 {
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(this.slot.wrapping_add(144u64))},${"@stack65568;"})")
         if was_z_order_attr_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_z_order_attr_getter_delegate_instance)})")
         }
@@ -27509,13 +27773,13 @@ pub fn UImage.set_brush_from_material(mut this: UImage, arg0: u64, mut this_my_i
     let v1 = this.my_image_object == 0u64
     let v2 = this.my_image_object.wrapping_add(480u64)
     if this.my_image_object != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5b??$$?0PEAUFSlateBrush%40%40%40?$$TAttribute%40PEBUFSlateBrush%40%40%40%40QEAA%40AEBQEAUFSlateBrush%40%40%40Z/+3%5d(${"@stack65576;"},${"@stack65528;"})")
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v2)},${heard.thing(0u64)})")
         if was_image_getter_delegate_instance != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_image_getter_delegate_instance)},${"${1u32}"})")
             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_image_getter_delegate_instance)})")
             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_image_getter_delegate_instance)})")
         }

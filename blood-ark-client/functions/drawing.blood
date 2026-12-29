@@ -22383,6 +22383,67 @@ pub fn UMaterialExpression.compile_preview(this: UMaterialExpression, arg0: u64,
     (-1i32)
 }
 
+/// @derived ShooterGame.exe UMaterialExpressionBreakMaterialAttributes::GetInput
+pub fn UMaterialExpressionBreakMaterialAttributes.get_input(this: UMaterialExpressionBreakMaterialAttributes, arg0: i32) -> u64 {
+    (if (arg0 == 0i32) { ark_place(1, 176) } else { 0u64 })
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionFeatureLevelSwitch::GetInput
+pub fn UMaterialExpressionFeatureLevelSwitch.get_input(this: UMaterialExpressionFeatureLevelSwitch, arg0: i32) -> u64 {
+    (if (arg0 == 0i32) { ark_place(1, 120) } else { arg0.wrapping_add((-1i32)).to_i64().to_u64().wrapping_mul(56u64).wrapping_add(176u64).wrapping_add(ark_place(1, 0)) })
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionFontSample::GetReferencedTexture
+pub fn UMaterialExpressionFontSample.get_referenced_texture(this: UMaterialExpressionFontSample, this_font: UFont) -> u64 {
+    (if (this.font == 0u64) { 0u64 } else { (if (this.font_texture_page < 0i32) { 0u64 } else { (if (this.font_texture_page < this_font.textures_count) { (this_font.textures__.get_cloned(this.font_texture_page.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) }) })
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionFontSampleParameter::GetParameterExpressionId
+pub fn UMaterialExpressionFontSampleParameter.get_parameter_expression_id(this: UMaterialExpressionFontSampleParameter) -> u64 {
+    ark_place(1, 144)
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionLandscapeLayerBlend::GetInput
+pub fn UMaterialExpressionLandscapeLayerBlend.get_input(this: UMaterialExpressionLandscapeLayerBlend, arg0: i32) -> u64 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.layers_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = arg0 == x1.to_i32()
+            let v3 = (this.layers.get_cloned(round1) ?? FLayerBlendInput {}).blend_type == 2u8
+            let v4 = x1.wrapping_add(1u32)
+            let v5 = arg0 == v4.to_i32()
+            way1 = if v2 { 1u8 } else if (arg0 != x1.to_i32()) && (if v3 { ((arg0 != v4.to_i32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.layers_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.layers_count) }) { 2u8 } else if (arg0 != x1.to_i32()) && (v3 && v5) { 3u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = if v3 { x1.wrapping_add(2u32) } else { v4 }
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    let v6 = round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(152u64)
+    (if v1 { (if (way1 == 1u8) { this.layers_data.wrapping_add(16u64).wrapping_add(v6) } else { (if (way1 == 2u8) { 0u64 } else { this.layers_data.wrapping_add(72u64).wrapping_add(v6) }) }) } else { 0u64 })
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
+pub fn UMaterialExpressionLandscapeLayerBlend.get_referenced_texture(this: UMaterialExpressionLandscapeLayerBlend, program_g_engine: UEngine) -> u64 {
+    program_g_engine.weight_map_placeholder_texture
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId
+pub fn UMaterialExpressionLandscapeLayerSwitch.get_parameter_expression_id(this: UMaterialExpressionLandscapeLayerSwitch) -> u64 {
+    ark_place(1, 244)
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionMaterialFunctionCall::GetInput
+pub fn UMaterialExpressionMaterialFunctionCall.get_input(this: UMaterialExpressionMaterialFunctionCall, arg0: i32) -> u64 {
+    (if (arg0 < this.function_inputs_count) { this.function_inputs_data.wrapping_add(24u64).wrapping_add((arg0.to_i64().to_u64().wrapping_add((arg0.to_i64().to_u64() << 2u64)) << 4u64)) } else { 0u64 })
+}
+
 /// @derived ShooterGame.exe UMaterialExpressionTextureBase::GetSamplerTypeForTexture
 pub fn UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0: u64, arg0_at: UTexture) -> u32 {
     let v1 = arg0_at.compression_settings == 1u8
@@ -22391,6 +22452,16 @@ pub fn UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0: u64, ar
     let v4 = arg0_at.compression_settings == 8u8
     let v5 = arg0_at.compression_settings == 9u8
     ((if ((arg0 != 0u64) && (v1 || ((arg0_at.compression_settings != 2u8) && (v3 || ((arg0_at.compression_settings != 8u8) && v5))))) { 1u8 } else { 0u8 }).to_u32() | ((if ((arg0 != 0u64) && (v1 || ((arg0_at.compression_settings != 2u8) && (if v3 { !arg0_at.srgb } else { (v4 || ((arg0_at.compression_settings != 9u8) && !arg0_at.srgb)) })))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if ((arg0 != 0u64) && ((arg0_at.compression_settings != 1u8) && (v2 || (if v3 { !arg0_at.srgb } else { ((arg0_at.compression_settings != 8u8) && (v5 || !arg0_at.srgb)) })))) { 1u8 } else { 0u8 }).to_u32() << 2u32))
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionTextureSample::GetInput
+pub fn UMaterialExpressionTextureSample.get_input(this: UMaterialExpressionTextureSample, arg0: i32, this_outer: UObject, mut heard: Heard) -> u64 {
+    let v1 = this.mip_value_mode == 3u8
+    let v2 = arg0 == 1i32
+    let v3 = arg0 == 2i32
+    let v4 = this.mip_value_mode == 0u8
+    let v5 = if v1 { (if v2 { ark_place(1, 304) } else { (if v3 { ark_place(1, 360) } else { 0u64 }) }) } else { (if v4 { 0u64 } else { (if v2 { ark_place(1, 248) } else { 0u64 }) }) }
+    (if (arg0 == 0i32) { ark_place(1, 136) } else { (if (this_outer.class == 0u64) { v5 } else { (if heard.is_a(this_outer.class, "UMaterialFunction") { (if v2 { ark_place(1, 192) } else { (if v1 { (if v3 { ark_place(1, 304) } else { (if (arg0 == 3i32) { ark_place(1, 360) } else { 0u64 }) }) } else { (if v4 { 0u64 } else { (if v3 { ark_place(1, 248) } else { 0u64 }) }) }) }) } else { v5 }) }) })
 }
 
 /// @derived ShooterGame.exe UMaterialFunction::AppendReferencedTextures

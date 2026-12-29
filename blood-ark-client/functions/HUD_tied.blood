@@ -1268,7 +1268,7 @@ priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
     match function {
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
-            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let this_game_state = AShooterGameState { class: f.thing(["this.GameState.Class"]) }
             let given = UWorld.get_game_state_a_shooter_game_state(this, this_game_state, mut f.heard)
             f.give(f.heard.thing(given))
         }

@@ -9819,11 +9819,72 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpression.compile_preview(this, arg0, arg1, arg2, mut f.heard)
             f.give("${given}")
         }
+        "UMaterialExpressionBreakMaterialAttributes::GetInput" => {
+            let this = UMaterialExpressionBreakMaterialAttributes {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UMaterialExpressionBreakMaterialAttributes.get_input(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionFeatureLevelSwitch::GetInput" => {
+            let this = UMaterialExpressionFeatureLevelSwitch {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UMaterialExpressionFeatureLevelSwitch.get_input(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionFontSample::GetReferencedTexture" => {
+            let this = UMaterialExpressionFontSample { font: f.thing(["this.Font"]), font_texture_page: f.number(["this.FontTexturePage"]).to_i32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Font.Textures") {
+                row1.push(f.thing(["this.Font.Textures.$i"]))
+            }
+            let this_font = UFont { textures__: row1, textures_count: f.number(["this.Font.Textures#num"]).to_i32() }
+            let given = UMaterialExpressionFontSample.get_referenced_texture(this, this_font)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionFontSampleParameter::GetParameterExpressionId" => {
+            let this = UMaterialExpressionFontSampleParameter {  }
+            let given = UMaterialExpressionFontSampleParameter.get_parameter_expression_id(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionLandscapeLayerBlend::GetInput" => {
+            let row1: Vec<FLayerBlendInput> = []
+            for i in 0..f.count("this.Layers") {
+                row1.push(FLayerBlendInput { blend_type: f.number(["this.Layers.$i.BlendType"]).to_u8() })
+            }
+            let this = UMaterialExpressionLandscapeLayerBlend { layers: row1, layers_data: f.thing(["this.Layers#data"]), layers_count: f.number(["this.Layers#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UMaterialExpressionLandscapeLayerBlend.get_input(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture" => {
+            let this = UMaterialExpressionLandscapeLayerBlend {  }
+            let program_g_engine = UEngine { weight_map_placeholder_texture: f.thing(["program.GEngine.WeightMapPlaceholderTexture"]) }
+            let given = UMaterialExpressionLandscapeLayerBlend.get_referenced_texture(this, program_g_engine)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId" => {
+            let this = UMaterialExpressionLandscapeLayerSwitch {  }
+            let given = UMaterialExpressionLandscapeLayerSwitch.get_parameter_expression_id(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionMaterialFunctionCall::GetInput" => {
+            let this = UMaterialExpressionMaterialFunctionCall { function_inputs_data: f.thing(["this.FunctionInputs#data"]), function_inputs_count: f.number(["this.FunctionInputs#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UMaterialExpressionMaterialFunctionCall.get_input(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "UMaterialExpressionTextureBase::GetSamplerTypeForTexture" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = UTexture { srgb: f.bool(["arg0*.SRGB"]), compression_settings: f.number(["arg0*.CompressionSettings"]).to_u8() }
             let given = UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0, arg0_at)
             f.give("${given}")
+        }
+        "UMaterialExpressionTextureSample::GetInput" => {
+            let this = UMaterialExpressionTextureSample { mip_value_mode: f.number(["this.MipValueMode"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
+            let given = UMaterialExpressionTextureSample.get_input(this, arg0, this_outer, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UMaterialFunction::AppendReferencedTextures" => {
             let row1: Vec<u64> = []
@@ -9847,6 +9908,13 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterialInstance.compile_property_ex(this, arg0, arg1, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::GetBlendModeOverride" => {
             let this = UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_blend_mode: f.bool(["this.BasePropertyOverrides.bOverride_BlendMode"]), base_property_overrides_blend_mode: f.number(["this.BasePropertyOverrides.BlendMode"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -9918,13 +9986,6 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterialInstance.get_material_resource_2(this, arg0, arg1, arg2, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialInstance::GetOpacityMaskClipValueOverride" => {
             let this = UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_opacity_mask_clip_value: f.bool(["this.BasePropertyOverrides.bOverride_OpacityMaskClipValue"]), base_property_overrides_opacity_mask_clip_value: f.f32(["this.BasePropertyOverrides.OpacityMaskClipValue"]) }
             let arg0 = f.f32(["arg0"])
@@ -10354,6 +10415,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_collision_response_to_channels(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "USceneComponent::GetComponentVelocity" => {
             let this = USceneComponent { component_velocity_x: f.f32(["this.ComponentVelocity.X"]), component_velocity_y: f.f32(["this.ComponentVelocity.Y"]), component_velocity_z: f.f32(["this.ComponentVelocity.Z"]) }
             let given = USceneComponent.get_component_velocity(this)
@@ -10418,13 +10486,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_socket_quaternion(this, arg0, mut f.heard)
             f.give("(Quat X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "USceneComponent::GetSocketTransform" => {
             let this = USceneComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.ComponentToWorld.Translation.W"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.ComponentToWorld.Scale3D.W"]) }
             let arg0 = f.name(["arg0"])
@@ -10900,10 +10961,12 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
             let program = ArkProgram {}
+            if f.values.contains("this.global.SkinnedMeshUpdateRateGroupCount") { program.skinned_mesh_update_rate_group_count = f.number(["this.global.SkinnedMeshUpdateRateGroupCount"]).to_u32() }
             let this_cached_owner = AActor { instigator: f.thing(["this.CachedOwner.Instigator"]), anim_update_rate_shift_tag: f.number(["this.CachedOwner.AnimUpdateRateShiftTag"]).to_u32() }
             let this_cached_owner_instigator = APawn { controller: f.thing(["this.CachedOwner.Instigator.Controller"]) }
             let this_cached_owner_instigator_controller = AController { class: f.thing(["this.CachedOwner.Instigator.Controller.Class"]) }
             USkinnedMeshComponent.anim_update_rate_set_params(mut this, arg0, arg1, arg2, every_u_object, mut program, mut this_cached_owner, this_cached_owner_instigator, this_cached_owner_instigator_controller, mut f.heard)
+            if f.values.contains("this.global.SkinnedMeshUpdateRateGroupCount") { f.put(["this.global.SkinnedMeshUpdateRateGroupCount"], "${program.skinned_mesh_update_rate_group_count}") }
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.put(["this.AnimUpdateRateParams.UpdateRate"], "${this.anim_update_rate_params_update_rate}")
             f.put(["this.AnimUpdateRateParams.EvaluationRate"], "${this.anim_update_rate_params_evaluation_rate}")
@@ -11198,6 +11261,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USkinnedMeshComponent.get_physics_asset(this, this_skeletal_mesh)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::GetSkeletalMeshResource" => {
             let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), mesh_object: f.thing(["this.MeshObject"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -11407,13 +11477,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["arg4.Roll"], f.heard.f32(arg4.roll))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USplineMeshComponent::GetBodySetup" => {
             let this = USplineMeshComponent { body_setup: f.thing(["this.BodySetup"]) }
             let this_body_setup = UBodySetup { agg_geom_sphere_elems_count: f.number(["this.BodySetup.AggGeom.SphereElems#num"]).to_i32(), agg_geom_box_elems_count: f.number(["this.BodySetup.AggGeom.BoxElems#num"]).to_i32(), agg_geom_sphyl_elems_count: f.number(["this.BodySetup.AggGeom.SphylElems#num"]).to_i32(), agg_geom_convex_elems_count: f.number(["this.BodySetup.AggGeom.ConvexElems#num"]).to_i32(), tri_mesh: f.thing(["this.BodySetup.TriMesh"]) }
