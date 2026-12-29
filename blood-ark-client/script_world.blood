@@ -278,16 +278,22 @@ fn ClientScripts.open_level(mut s: ClientScripts, files: DropContent, level_pack
     s.close_level()
     let class = s.load_class(files, level_package) ?? return
     if !s.host.class_is_child_of(class, "LevelScriptActor") { return }
+    s.level_volume_bindings = read_level_volume_bindings(files, level_package)
+    s.prepare_timelines(files, level_package, class)
     let id = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
     s.level_actor = .Some(id)
+    s.attach_timelines(id, class)
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { s.level_actor = .None; return }
     if !s.host.post_net_init(id) { s.level_actor = .None }
 }
 
 fn ClientScripts.close_level(mut s: ClientScripts) {
-    if std.mem.replace(mut s.level_actor, .None) is .Some(id) && s.host.is_valid_object(id) {
-        s.host.leave_world(id)
+    s.level_volume_bindings = []
+    s.active_pp_volumes = Set.new()
+    if std.mem.replace(mut s.level_actor, .None) is .Some(id) {
+        s.drop_timelines(id)
+        if s.host.is_valid_object(id) { s.host.leave_world(id) }
     }
 }
 
@@ -329,7 +335,9 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
 /// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPResetBuffStart AActor::AllowGrappling AActor::AllowIgnoreCharacterEncroachment AActor::BPGetExtraSpecialBlueprintInt
 fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(pawn) { return }
-    let _ = s.temperature_at(s.host.get_actor_location(pawn), .Some(pawn), 22.0f32, .None)
+    let pawn_loc = s.host.get_actor_location(pawn)
+    s.sync_postprocess_volumes(pawn_loc)
+    let _ = s.temperature_at(pawn_loc, .Some(pawn), 22.0f32, .None)
     let _ = s.buff_postprocess(pawn)
     let _ = s.gravity_z_scale(pawn, 1.0f32)
     s.buff_floating_hud(pawn, .None, 0.0f32, 0.0f32, 1.0f32)

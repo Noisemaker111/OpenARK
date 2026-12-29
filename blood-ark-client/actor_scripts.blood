@@ -29,7 +29,11 @@ struct ClientScripts {
     animations: Set<str> = Set.new()
     overlap_bindings: Map<str, Vec<OverlapBinding>> = Map.new()
     overlaps: Set<str> = Set.new()
+    timeline_specs: Map<str, Vec<TimelineSpec>> = Map.new()
+    timelines: Vec<ActiveTimeline> = []
     level_actor: Option<blood_ark_bpvm.ObjectId> = .None
+    level_volume_bindings: Vec<LevelVolumeBinding> = []
+    active_pp_volumes: Set<u64> = Set.new()
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
 }
@@ -295,6 +299,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     movement.velocity = actor.velocity
     s.host.movement.insert(id.id, move movement)
     s.attach_meshes(id, class)
+    s.attach_timelines(id, class)
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { return }
     s.apply(id, said, news)
@@ -319,6 +324,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
 fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
     if s.actors.remove(guid) is .Some(id) {
         s.clear_overlaps(id)
+        s.drop_timelines(id)
         if s.host.is_valid_object(id) { s.host.leave_world(id) }
         if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes {
             if s.host.held(mesh, "AnimScriptInstance").as_object() is .Some(anim) { let _ = s.playing.remove(anim.id) }
@@ -420,6 +426,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
         s.read_animations(files)
     }
     s.frame(dt)
+    s.tick_timelines(dt)
     s.tick_world_extras(dt)
     if s.live_pawn(sess.controlled_guid()) is .Some(pawn) { s.sync_pawn_frame(pawn) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
