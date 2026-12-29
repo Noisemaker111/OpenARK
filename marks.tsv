@@ -52,6 +52,7 @@ exact	HUD	AShooterHUD::MoveChatBoxToBottomOfScreen
 exact	HUD	AShooterHUD::NotifyOutOfAmmo
 exact	HUD	AShooterHUD::ReturnChatBoxToIntialLocation
 exact	HUD	AShooterHUD::SetRadialSelectorDirection
+exact	HUD	AShooterHUD::ShowMissionAlert
 exact	HUD	AShooterHUD::ShowSpawnUI
 exact	HUD	AShooterHUD::TryCreateChatWidget
 exact	HUD	AShooterSpectatorPawn::GetOcclusionAlpha
@@ -3558,6 +3559,8 @@ exact	player	UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation
 exact	player	UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
 exact	player	UPrimalInventoryComponent::ShowBeforeUsingConfirmationDialog
 exact	player	UPrimalInventoryComponent::StaticDropNewItem
+exact	player	UPrimalInventoryComponent::StaticDropNewItemWithInfo
+exact	player	UPrimalInventoryComponent::TransferAllItemsOfClassToInventory
 exact	player	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation
 exact	player	UPrimalItem::AddNewItem
 exact	player	UPrimalItem::AddedToInventory
@@ -5145,6 +5148,7 @@ exact	shared	APrimalBuff::StaticAddBuff
 exact	shared	APrimalBuff_Companion::FocusOnRemoteTarget
 exact	shared	APrimalBuff_Companion::IsCompanionAbleToMonologue
 exact	shared	APrimalBuff_Companion::IsPlayingCompanionReaction
+exact	shared	APrimalBuff_Companion::StopCompanionMontage
 exact	shared	APrimalBuff_Grappled::AllowGrappleLogic
 exact	shared	APrimalBuff_Grappled::CanChangeGrappleState
 exact	shared	APrimalBuff_Grappled::GetActorAttachParentChar
@@ -7763,6 +7767,7 @@ exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/L
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/LL_BossManager::Rep_ShowWalls
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/LL_BossManager::Show Walls
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/LL_BossManager::Trigger Overlap
+exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/LL_BossManager::Trigger Volume
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/LifeLabyrinth/LL_Manager/LL_BossManager::UserConstructionScript
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/Manticore_GriffinSpawnPoint_BP::UserConstructionScript
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Bosses/Manticore_MinionSpawner_Golem_Ragnarok::UserConstructionScript
@@ -8633,6 +8638,7 @@ exact	script	/Game/Maps/Abyss/Aquatica::Timeline_2__UpdateFunc
 exact	script	/Game/Maps/Abyss/Aquatica::TrueskyVis
 exact	script	/Game/Maps/Abyss/Aquatica::UnloadRiftWeather
 exact	script	/Game/Maps/Abyss/BossArena_Angler::BndEvt__PreAscensionValueInterpolationContainer_K2Node_ActorBoundEvent_91_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/Extinction/Extinction::AscensionToggle
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__BloodWater_PPVol_01_K2Node_ActorBoundEvent_1063_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__BloodWater_PPVol_01_K2Node_ActorBoundEvent_906_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__BloodWater_PPVol_02_K2Node_ActorBoundEvent_1218_PostprocessVolumeEnteredSignature__DelegateSignature
@@ -8800,6 +8806,7 @@ exact	script	/Game/Maps/Extinction/Extinction::BndEvt__PostProcessVolume_80_K2No
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__PostProcessVolume_80_K2Node_ActorBoundEvent_795_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__Snow_PPvol_2_K2Node_ActorBoundEvent_1940_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__Snow_PPvol_2_K2Node_ActorBoundEvent_2249_PostprocessVolumeLeftSignature__DelegateSignature
+there	script	/Game/Maps/Extinction/Extinction::BndEvt__TriggerSphere_1_K2Node_ActorBoundEvent_4622_ActorBeginOverlapSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::CancelWeatherMatinee
 exact	script	/Game/Maps/Extinction/Extinction::Cold Front
 exact	script	/Game/Maps/Extinction/Extinction::DomeToggles
@@ -8829,7 +8836,12 @@ there	script	/Game/Maps/Genesis/Persistent_Arctic::ReceiveTick
 exact	script	/Game/Maps/Genesis/Persistent_Bog::BndEvt__Matinee_BogDayCycle_K2Node_ActorBoundEvent_166_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/Genesis/Persistent_Bog::ReceiveBeginPlay
 there	script	/Game/Maps/Genesis/Persistent_Bog::ReceiveTick
+exact	script	/Game/Maps/Genesis/Persistent_Lunar::BndEvt__LunarLowerWarningPainVolume_K2Node_ActorBoundEvent_124_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Maps/Genesis/Persistent_Lunar::BndEvt__LunarLowerWarningTeleportVolume_K2Node_ActorBoundEvent_234_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Maps/Genesis/Persistent_Lunar::BndEvt__LunarLowerWarningTeleportVolume_K2Node_ActorBoundEvent_275_ActorEndOverlapSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis/Persistent_Lunar::BndEvt__Matinee_LunarDayCycle_K2Node_ActorBoundEvent_294_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/Genesis/Persistent_Lunar::FindOffsetGroundLocation
+exact	script	/Game/Maps/Genesis/Persistent_Lunar::Multi_SpawnTeleportAtLocations
 exact	script	/Game/Maps/Genesis/Persistent_Lunar::ReceiveBeginPlay
 there	script	/Game/Maps/Genesis/Persistent_Lunar::ReceiveTick
 exact	script	/Game/Maps/Genesis/Persistent_Ocean::BndEvt__Matinee_OceanDayCycle_2_K2Node_ActorBoundEvent_259_ActorMatineeUpdated__DelegateSignature
@@ -10379,16 +10391,47 @@ exact	script	/Game/Mods/Ragnarok/Ragnarok::Stop Rain
 exact	script	/Game/Mods/Ragnarok/Ragnarok::Stop Sandstorm
 exact	script	/Game/Mods/Ragnarok/Ragnarok::Stop Superheat
 exact	script	/Game/Mods/Ragnarok/Ragnarok::Stop_Weather
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::BndEvt__TriggerBox_1_K2Node_ActorBoundEvent_1592_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::BndEvt__TriggerIfbossactive_2_K2Node_ActorBoundEvent_4383_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::BndEvt__TriggerIfbossactive_K2Node_ActorBoundEvent_1633_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Check arena for Players
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Hide Wall
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Kill any existing bosses
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Lava Golem Proximity
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::No players in range
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Notify Arena in Progress
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Notify Players of Arena
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::ReceiveBeginPlay
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Rep_ShowWall
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Reset Lava Arena
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Show Wall
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Spawn Boss Based off Player Count
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Start Encounter
 exact	script	/Game/Mods/Ragnarok/Ragnarok_DinoSpawns::ReceiveBeginPlay
+there	script	/Game/Mods/Ragnarok/Ragnarok_E5_LifeLabyrinth_Dungeon_2::BndEvt__Ent1Trigger_K2Node_ActorBoundEvent_2363_ActorBeginOverlapSignature__DelegateSignature
+there	script	/Game/Mods/Ragnarok/Ragnarok_E5_LifeLabyrinth_Dungeon_2::BndEvt__Ent2Trigger_K2Node_ActorBoundEvent_2343_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::BndEvt__BeforeFalls_2_K2Node_ActorBoundEvent_2152_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::BndEvt__TriggerBox_2_K2Node_ActorBoundEvent_6813_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::BndEvt__TriggerBox_5_K2Node_ActorBoundEvent_4922_ActorBeginOverlapSignature__DelegateSignature
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Boss is Fighting
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Check Arena for Players
 exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Force End encounter if Boss is not already dead
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Hide Artifact Force Field
 exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Hide Entry Force Fields
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Ice Queen is Killed
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::NEW ArenaCooldown
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::No Players in Range
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Notify Arena in Progress
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Notify Players of Arena
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Queen Arena Proximity
 exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::ReceiveBeginPlay
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Rep_ShowForceFields
 exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Reset Queen Arena
 exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Show Artifact Force Field
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Show Entry Force Fields
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Spawn Boss Based On Player Count
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Spawn Loot Crates
+exact	script	/Game/Mods/Ragnarok/Ragnarok_GlacierDungeon::Start Encounter
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__Atlantis_PostProcess_2_K2Node_ActorBoundEvent_3521_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__Atlantis_PostProcess_2_K2Node_ActorBoundEvent_3578_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__Atlantis_PostProcess_K2Node_ActorBoundEvent_2472_PostprocessVolumeEnteredSignature__DelegateSignature
