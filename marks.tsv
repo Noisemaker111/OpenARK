@@ -8080,6 +8080,8 @@ exact	script	/Game/Extinction/Matinee/Ascension/Effects/PostProcess/BP_EXT_ASC_F
 exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::GetCurrentDaySpeeds
 exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::HandleGrappleHookImpacted
 exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::ReceiveBeginPlay
+there	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::StartEarthQuake
+exact	script	/Game/Aberration/CoreBlueprints/AberrationDayCycle::StopEarthQuake
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::AllowStructureActivation
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::AllowWeaponFiring
 exact	script	/Game/Extinction/CoreBlueprints/ExtinctionDayCycle::AttemptWeaponFiring
@@ -8101,6 +8103,7 @@ exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::Che
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ClearSpaceCrates
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ClientInitializeHazards
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::DebugPrintWarpState
+exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::EndWarp
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::EnsureSublevelsAreLoaded
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::GetShipRootFromBackdropLevel
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::InitializeSpaceHazards
@@ -8114,10 +8117,13 @@ exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::Ran
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ReceiveBeginPlay
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::RecieveMatineeUpdated
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::SaveSkyboxInfo
+exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ServerWarpCooldownComplete
+exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ServerWarpWarmUpComplete
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::SetupBackdropWarpMesh
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::SetupSkyboxTables
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::SetupSpaceHazards
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::ShouldLoadSublevels
+exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::TriggerWarp
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::UnloadAsteroids
 exact	script	/Game/Genesis2/CoreBlueprints/Environment/DayCycleManager_Gen2::UpdateSublevels
 exact	script	/Game/Mods/FjordurOfficial/Assets/Fjordur_DayCycle::AllowStructureActivation
@@ -8144,6 +8150,8 @@ exact	script	/Game/Mods/Ragnarok/Custom_Assets/Weather/Systems/Rag_DayCycle::Rec
 exact	script	/Game/Mods/Ragnarok/Custom_Assets/Weather/Systems/Rag_DayCycle::UserConstructionScript
 exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Valguero_DayCycleManager::Get Golem MeshClass
 exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Valguero_DayCycleManager::ReceiveBeginPlay
+exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Valguero_DayCycleManager::Start Earth Quake
+exact	script	/Game/Mods/Valguero/Assets/CoreBlueprints/Valguero_DayCycleManager::Stop Earth Quake
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get Golem MeshClass
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get Teleport Transfer World PP
 exact	script	/Game/PrimalEarth/CoreBlueprints/DayCycleManagerBase::Get VR World PP
@@ -8484,6 +8492,9 @@ exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/HordeCrateManager_Extin
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/HordeCrateManager_Extinction::StartCrateCheckTimer
 exact	script	/Game/Extinction/CoreBlueprints/HordeCrates/HordeCrateManager_Extinction::UserConstructionScript
 exact	script	/Game/Maps/Aberration/AB_Ascension::BndEvt__Ascension_Matinee_K2Node_ActorBoundEvent_31_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/Aberration/AB_Ascension::K2Node_MatineeController_13_Finished
+there	script	/Game/Maps/Aberration/AB_Ascension::K2Node_MatineeController_13_OpenCredits
+there	script	/Game/Maps/Aberration/AB_Ascension::K2Node_MatineeController_13_Start
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__AberrationAscensionPPVolume_K2Node_ActorBoundEvent_732_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__AberrationAscensionPPVolume_K2Node_ActorBoundEvent_857_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__BioLum_Cave_Water_PP_K2Node_ActorBoundEvent_3387_PostprocessVolumeEnteredSignature__DelegateSignature
@@ -8608,6 +8619,9 @@ exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__PostProcessVolume_5_K2N
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__PostProcessVolume_5_K2Node_ActorBoundEvent_3597_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__PostProcessVolume_9_K2Node_ActorBoundEvent_4196_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Aberration/Aberration_P::BndEvt__PostProcessVolume_9_K2Node_ActorBoundEvent_4319_PostprocessVolumeLeftSignature__DelegateSignature
+exact	script	/Game/Maps/Aberration/Aberration_P::K2Node_MatineeController_31_Finished
+exact	script	/Game/Maps/Aberration/Aberration_P::K2Node_MatineeController_31_Start_Quake
+exact	script	/Game/Maps/Aberration/Aberration_P::K2Node_MatineeController_31_Stop_Quake
 exact	script	/Game/Maps/Aberration/Aberration_P::ReceiveBeginPlay
 exact	script	/Game/Maps/Aberration/Aberration_P::ReceiveTick
 exact	script	/Game/Maps/Aberration/BossArena::BndEvt__MatineeValueInterpolationContainer_AB_Ascension_7_K2Node_ActorBoundEvent_754_ActorMatineeUpdated__DelegateSignature
@@ -8624,6 +8638,7 @@ exact	script	/Game/Maps/Abyss/Aquatica::BndEvt__PostProcessVolume_AirDome_K2Node
 exact	script	/Game/Maps/Abyss/Aquatica::BndEvt__PostProcessVolume_BossArena_Angler_K2Node_ActorBoundEvent_15_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Abyss/Aquatica::BndEvt__PostProcessVolume_BossArena_Angler_K2Node_ActorBoundEvent_18_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Abyss/Aquatica::Check ifLocal Player Is Swimming
+exact	script	/Game/Maps/Abyss/Aquatica::K2Node_MatineeController_33_Finished
 exact	script	/Game/Maps/Abyss/Aquatica::LightColor__FinishedFunc
 exact	script	/Game/Maps/Abyss/Aquatica::LightColor__UpdateFunc
 exact	script	/Game/Maps/Abyss/Aquatica::LoadRiftWeather
@@ -8638,6 +8653,11 @@ exact	script	/Game/Maps/Abyss/Aquatica::Timeline_2__UpdateFunc
 exact	script	/Game/Maps/Abyss/Aquatica::TrueskyVis
 exact	script	/Game/Maps/Abyss/Aquatica::UnloadRiftWeather
 exact	script	/Game/Maps/Abyss/BossArena_Angler::BndEvt__PreAscensionValueInterpolationContainer_K2Node_ActorBoundEvent_91_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/Abyss/BossArena_Angler::K2Node_MatineeController_57_Finished
+exact	script	/Game/Maps/Abyss/BossArena_Angler::K2Node_MatineeController_57_OpenCredits
+exact	script	/Game/Maps/Abyss/BossArena_Angler::K2Node_MatineeController_57_Start
+exact	script	/Game/Maps/Extinction/Ext_Ascension_Shot06::K2Node_MatineeController_32_Finished
+exact	script	/Game/Maps/Extinction/Ext_Ascension_Shot06::LightVis
 exact	script	/Game/Maps/Extinction/Extinction::AscensionToggle
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__BloodWater_PPVol_01_K2Node_ActorBoundEvent_1063_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Extinction/Extinction::BndEvt__BloodWater_PPVol_01_K2Node_ActorBoundEvent_906_PostprocessVolumeEnteredSignature__DelegateSignature
@@ -8811,6 +8831,22 @@ exact	script	/Game/Maps/Extinction/Extinction::CancelWeatherMatinee
 exact	script	/Game/Maps/Extinction/Extinction::Cold Front
 exact	script	/Game/Maps/Extinction/Extinction::DomeToggles
 exact	script	/Game/Maps/Extinction/Extinction::Heat Wave
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_132_END
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_132_Finished
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_185_Finished
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Finished
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_HideSubtitle
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_NextSubtitle
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_OpenCredits
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_ResetSubtitles
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Shot01
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Shot02
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Shot03
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Shot04
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_31_Shot05
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_40_DLIGHT
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_40_Finished
+exact	script	/Game/Maps/Extinction/Extinction::K2Node_MatineeController_46_Finished
 exact	script	/Game/Maps/Extinction/Extinction::OnRep_IsMeteorStorm
 exact	script	/Game/Maps/Extinction/Extinction::Rain Stopped
 there	script	/Game/Maps/Extinction/Extinction::ReceiveBeginPlay
@@ -8820,6 +8856,8 @@ exact	script	/Game/Maps/Extinction/Extinction::Start Meteors
 exact	script	/Game/Maps/Extinction/Extinction::Start Rain
 exact	script	/Game/Maps/Extinction/Extinction::Stop Rain
 exact	script	/Game/Maps/Extinction/Extinction::Stop_Weather
+there	script	/Game/Maps/Genesis/EndCinematic_Matinee::K2Node_MatineeController_13_CREDITS
+exact	script	/Game/Maps/Genesis/EndCinematic_Matinee::K2Node_MatineeController_13_Finished
 exact	script	/Game/Maps/Genesis/EndCinematic_Matinee::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis/Genesis::BndEvt__MatineeValueInterpolationContainer_Gen1_4_K2Node_ActorBoundEvent_475_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/Genesis/Genesis::ReceiveBeginPlay
@@ -8828,6 +8866,8 @@ there	script	/Game/Maps/Genesis/Lighting_VR::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis/MasterIBL_Lunar::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis/MasterIBL_Ocean::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis/MasterIBL_Volcanic::ReceiveBeginPlay
+exact	script	/Game/Maps/Genesis/PersistentGameplaySublevel_VRMissions::K2Node_MatineeController_2_Finished
+exact	script	/Game/Maps/Genesis/PersistentGameplaySublevel_VRMissions::K2Node_MatineeController_2_ShowLastWordSubtitles
 exact	script	/Game/Maps/Genesis/Persistent_Arctic::BndEvt__Matinee_SnowDayCycle_K2Node_ActorBoundEvent_195_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/Genesis/Persistent_Arctic::BndEvt__PostProcessVolume_12_K2Node_ActorBoundEvent_4355_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis/Persistent_Arctic::BndEvt__PostProcessVolume_12_K2Node_ActorBoundEvent_4375_PostprocessVolumeLeftSignature__DelegateSignature
@@ -8858,6 +8898,15 @@ exact	script	/Game/Maps/Genesis2/Backdrop_Ship::BndEvt__PostProcessVolume_3_K2No
 exact	script	/Game/Maps/Genesis2/Backdrop_Ship::BndEvt__PostProcessVolume_3_K2Node_ActorBoundEvent_96_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis2/Backdrop_Ship::BndEvt__ShowSpaceRingAtmosphere_K2Node_ActorBoundEvent_150_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis2/Backdrop_Ship::BndEvt__ShowSpaceRingAtmosphere_K2Node_ActorBoundEvent_172_PostprocessVolumeLeftSignature__DelegateSignature
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_31_DisengageSFX
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_31_Finished
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_31_HideWarpIBL
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_34_Finished
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_34_SailSFX
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_34_ShowWarpIBL
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_34_WarpDriveSFX
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_83_Finished
+exact	script	/Game/Maps/Genesis2/Backdrop_Ship::K2Node_MatineeController_83_WarpLoopSFX
 exact	script	/Game/Maps/Genesis2/Backdrop_Ship::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis2/Eden_Proxies::BndEvt__BackdropVisVolume_K2Node_ActorBoundEvent_530_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis2/Eden_Proxies::BndEvt__BackdropVisVolume_K2Node_ActorBoundEvent_550_PostprocessVolumeLeftSignature__DelegateSignature
@@ -8883,6 +8932,13 @@ exact	script	/Game/Maps/Genesis2/Gen2::BndEvt__PostProcessVolume_8_K2Node_ActorB
 exact	script	/Game/Maps/Genesis2/Gen2::BndEvt__PostProcessVolume_8_K2Node_ActorBoundEvent_200_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/Genesis2/Gen2::BoopMatinees
 exact	script	/Game/Maps/Genesis2/Gen2::HideLevelFlare
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_15_Finished
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_1_Finished
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_22_Finished
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_25_EndWarp
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_25_Finished
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_25_TriggerWarp
+exact	script	/Game/Maps/Genesis2/Gen2::K2Node_MatineeController_38_Finished
 exact	script	/Game/Maps/Genesis2/Gen2::OnRep_bIsRaining
 exact	script	/Game/Maps/Genesis2/Gen2::RainStopped
 exact	script	/Game/Maps/Genesis2/Gen2::ReceiveBeginPlay
@@ -8891,6 +8947,15 @@ exact	script	/Game/Maps/Genesis2/Gen2::ShowLevelFlare
 exact	script	/Game/Maps/Genesis2/Gen2::SpaceBackdropLightVectorTransform
 exact	script	/Game/Maps/Genesis2/Gen2::UpdateSkylght
 there	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::AsyncAssetLoadedDelegate__ExplorerNoteAudio_Copy
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_CREDITS
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_DoorBloodOn
+there	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_Finished
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_HideSubtitle
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_NearlyFinished
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_NextAudio
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_NextSubtitle
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_ResetSubtitles
+exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::K2Node_MatineeController_13_UnloadAudio
 there	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::ReceiveBeginPlay
 there	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::Timeout Skip Audio Load
 exact	script	/Game/Maps/Genesis2/IntroCinematic_Matinee::timeout play matinee
@@ -8903,20 +8968,52 @@ exact	script	/Game/Maps/Genesis2/Mission_3_Geo::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis2/Mission_3_Geo::ReceiveTick
 exact	script	/Game/Maps/Genesis2/Mission_4_Geo::Timeline_0__FinishedFunc
 exact	script	/Game/Maps/Genesis2/Mission_4_Geo::Timeline_0__UpdateFunc
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_Finished
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_HidEndGeo
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_HidePLevelFlare
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_HideSubtitle
+there	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_LoadStinger
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_NextAudio
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_NextSubtitle
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_ResetSubtitles
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_ShowDirectionalLights
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_ThrustersOn
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::K2Node_MatineeController_145_UnloadAudio
 exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_EndCine::ReceiveBeginPlay
 exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Gameplay::ReceiveBeginPlay
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_CREDITS
+there	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_Finished
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_HideSubtitle
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_NextAudio
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_NextSubtitle
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_ResetSubtitle
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_ResetSubtitles
+exact	script	/Game/Maps/Genesis2/Mission_FinalBattle_Stinger::K2Node_MatineeController_38_UnloadAudio
+exact	script	/Game/Maps/MainMenu::K2Node_MatineeController_1_Finished
+there	script	/Game/Maps/MainMenu::K2Node_MatineeController_1_MatineeEvent
 there	script	/Game/Maps/MainMenu::ReceiveBeginPlay
 exact	script	/Game/Maps/PGARK/PGARK::BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_12_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/PGARK/PGARK::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_256_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/PGARK/PGARK::BndEvt__WaterVolumePP_0_K2Node_ActorBoundEvent_12_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/PGARK/PGARK::BndEvt__WaterVolumePP_0_K2Node_ActorBoundEvent_33_PostprocessVolumeLeftSignature__DelegateSignature
+exact	script	/Game/Maps/PGARK/PGARK::K2Node_MatineeController_15_Finished
+exact	script	/Game/Maps/PGARK/PGARK::K2Node_MatineeController_1_Finished
+exact	script	/Game/Maps/PGARK/PGARK::K2Node_MatineeController_22_Finished
+exact	script	/Game/Maps/PGARK/PGARK::K2Node_MatineeController_38_Finished
 exact	script	/Game/Maps/PGARK/PGARK::OnRep_bIsRaining
 exact	script	/Game/Maps/PGARK/PGARK::RainStopped
 there	script	/Game/Maps/PGARK/PGARK::ReceiveBeginPlay
 there	script	/Game/Maps/PGARK/PGARK::ReceiveTick
 exact	script	/Game/Maps/PGARK/PGARK::fogitup
+exact	script	/Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro::K2Node_MatineeController_49_DisableVFX
+exact	script	/Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro::K2Node_MatineeController_49_EnableVFX
+exact	script	/Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro::K2Node_MatineeController_49_Finished
+exact	script	/Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro::K2Node_MatineeController_49_PLAY_VFX_WHY
 exact	script	/Game/Maps/ScorchedEarth/BossArena_Manticore_DeathOutro::ReceiveBeginPlay
 exact	script	/Game/Maps/ScorchedEarth/SE_Ascension::BndEvt__MatineeActor_0_K2Node_ActorBoundEvent_2592_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/ScorchedEarth/SE_Ascension::K2Node_MatineeController_36_Finished
+there	script	/Game/Maps/ScorchedEarth/SE_Ascension::K2Node_MatineeController_36_OpenCredits
+there	script	/Game/Maps/ScorchedEarth/SE_Ascension::K2Node_MatineeController_36_Start
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::BndEvt__Ascension_PostProcessVolume_K2Node_ActorBoundEvent_4068_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::BndEvt__Ascension_PostProcessVolume_K2Node_ActorBoundEvent_4111_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_12_ActorMatineeUpdated__DelegateSignature
@@ -8944,6 +9041,12 @@ exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::BndEvt__WaterPostProcess_
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::BndEvt__WaterPostProcess_5_K2Node_ActorBoundEvent_191_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::CancelWeatherMatinee
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::CheckDesertGoggles
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_458_Finished
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_458_SpawnParticles
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_458_StopParticles
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_522_Finished
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_570_Finished
+exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::K2Node_MatineeController_89_Finished
 exact	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::RainStopped
 there	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::ReceiveBeginPlay
 there	script	/Game/Maps/ScorchedEarth/ScorchedEarth_P::ReceiveTick
@@ -8962,6 +9065,11 @@ exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::ActivateBoss
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::BndEvt__PreAscensionValueInterpolationContainer_K2Node_ActorBoundEvent_1156_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::EndBossDoorClose
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::GetEndBossColor
+exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::K2Node_MatineeController_205_DisableEndBossArena
+exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::K2Node_MatineeController_205_EnableEndBossArena
+exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::K2Node_MatineeController_205_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::K2Node_MatineeController_37_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::K2Node_MatineeController_37_SpawnBoss
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::ReceiveBeginPlay
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::ReceiveEndPlay
 exact	script	/Game/Maps/TheIslandSubMaps/BossArena_FinalBoss::ReceiveTick
@@ -8983,6 +9091,9 @@ exact	script	/Game/Maps/TheIslandSubMaps/Cave_Underwater_West::BndEvt__UnderWate
 exact	script	/Game/Maps/TheIslandSubMaps/Cave_Underwater_West::BndEvt__UnderwaterCave_WaterlinePostprocess_K2Node_ActorBoundEvent_1418_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/Cave_Underwater_West::BndEvt__UnderwaterCave_WaterlinePostprocess_K2Node_ActorBoundEvent_822_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/EndGame_Ascension::BndEvt__MatineeActor_0_K2Node_ActorBoundEvent_2592_ActorMatineeUpdated__DelegateSignature
+exact	script	/Game/Maps/TheIslandSubMaps/EndGame_Ascension::K2Node_MatineeController_36_Finished
+there	script	/Game/Maps/TheIslandSubMaps/EndGame_Ascension::K2Node_MatineeController_36_OpenCredits
+there	script	/Game/Maps/TheIslandSubMaps/EndGame_Ascension::K2Node_MatineeController_36_Start
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_67_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_92_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::BndEvt__Cave03_General_PostProcess_Volume_K2Node_ActorBoundEvent_233_PostprocessVolumeEnteredSignature__DelegateSignature
@@ -9125,6 +9236,13 @@ exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::BndEvt__WaterPostProcess_2_K
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::BndEvt__WaterPostProcess_2_K2Node_ActorBoundEvent_427_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::DisableEndBossArena
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::IsReallyUnderwater
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_15_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_176_DisableCollision
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_176_EnableCollision
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_176_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_1_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_22_Finished
+exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::K2Node_MatineeController_38_Finished
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::NetClearTekCaveDifficulty
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::NetSetTekCaveDifficulty
 exact	script	/Game/Maps/TheIslandSubMaps/TheIsland::OnRep_CurrentTekCaveDifficulty
@@ -9402,6 +9520,10 @@ exact	script	/Game/Mods/CrystalIsles/CrystalIsles::BndEvt__WyvernHivePonds_PPV_K
 exact	script	/Game/Mods/CrystalIsles/CrystalIsles::IceMountainEntered
 exact	script	/Game/Mods/CrystalIsles/CrystalIsles::IceMountainEntered_Exit
 exact	script	/Game/Mods/CrystalIsles/CrystalIsles::IsReallyUnderwater
+exact	script	/Game/Mods/CrystalIsles/CrystalIsles::K2Node_MatineeController_119_Finished
+exact	script	/Game/Mods/CrystalIsles/CrystalIsles::K2Node_MatineeController_122_Finished
+exact	script	/Game/Mods/CrystalIsles/CrystalIsles::K2Node_MatineeController_204_Finished
+exact	script	/Game/Mods/CrystalIsles/CrystalIsles::K2Node_MatineeController_67_Finished
 exact	script	/Game/Mods/CrystalIsles/CrystalIsles::OnRep_bIsRaining
 exact	script	/Game/Mods/CrystalIsles/CrystalIsles::RainStopped
 there	script	/Game/Mods/CrystalIsles/CrystalIsles::ReceiveBeginPlay
@@ -10021,6 +10143,17 @@ exact	script	/Game/Mods/FjordurOfficial/Fjordur::BndEvt__SpiderBossPostProcessin
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::BndEvt__WaterPostProcess_2_K2Node_ActorBoundEvent_394_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::BndEvt__WaterPostProcess_Deepsea_K2Node_ActorBoundEvent_14700_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::Check Desert Goggles
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_126_Finished
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_126_OnNorthernLightStarted
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_126_OnNorthernLightStoped
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_163_Finished
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_28_Finished
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_28_TryBori
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_7_Finished
+there	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_7_Spawn_Particles
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::K2Node_MatineeController_7_Stop_Particles
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::Lightning Strike
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::OnRep_bIsRaining
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::RainStopped
 there	script	/Game/Mods/FjordurOfficial/Fjordur::ReceiveBeginPlay
 there	script	/Game/Mods/FjordurOfficial/Fjordur::ReceiveTick
@@ -10028,6 +10161,7 @@ exact	script	/Game/Mods/FjordurOfficial/Fjordur::Set Waterline
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::SetTrueskyHeight
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::SetWaterplaneVis
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::Start Supercold
+exact	script	/Game/Mods/FjordurOfficial/Fjordur::TestNorthernLights
 exact	script	/Game/Mods/FjordurOfficial/Fjordur::makeitrain
 exact	script	/Game/Mods/FjordurOfficial/WorldEnd::ReceiveTick
 exact	script	/Game/Mods/LostIsland/Boss_arena_Lost::ReceiveBeginPlay
@@ -10052,6 +10186,10 @@ exact	script	/Game/Mods/LostIsland/LostIsland::BndEvt__PostProcessVolume_6_K2Nod
 exact	script	/Game/Mods/LostIsland/LostIsland::BndEvt__Ruin_F5_K2Node_ActorBoundEvent_1345_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Mods/LostIsland/LostIsland::BndEvt__Ruin_F5_K2Node_ActorBoundEvent_1366_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Mods/LostIsland/LostIsland::IsReallyUnderwater
+exact	script	/Game/Mods/LostIsland/LostIsland::K2Node_MatineeController_15_Finished
+there	script	/Game/Mods/LostIsland/LostIsland::K2Node_MatineeController_1_Finished
+there	script	/Game/Mods/LostIsland/LostIsland::K2Node_MatineeController_22_Finished
+exact	script	/Game/Mods/LostIsland/LostIsland::K2Node_MatineeController_38_Finished
 exact	script	/Game/Mods/LostIsland/LostIsland::OnRep_bIsRaining
 exact	script	/Game/Mods/LostIsland/LostIsland::RainStopped
 there	script	/Game/Mods/LostIsland/LostIsland::ReceiveBeginPlay
@@ -10379,6 +10517,16 @@ exact	script	/Game/Mods/Ragnarok/Ragnarok::BndEvt__WyvernCoveCave_K2Node_ActorBo
 exact	script	/Game/Mods/Ragnarok/Ragnarok::BndEvt__WyvernCoveCave_K2Node_ActorBoundEvent_8478_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Mods/Ragnarok/Ragnarok::CancelWeatherMatinee
 exact	script	/Game/Mods/Ragnarok/Ragnarok::Check Desert Goggles
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_33_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_33_Spawn_Particles
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_33_Stop_Particles
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_416_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_416_SpawnParticles
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_416_StopParticles
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_462_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_494_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok::K2Node_MatineeController_63_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok::Lightning Strike
 exact	script	/Game/Mods/Ragnarok/Ragnarok::OnRep_Volcano is Active
 exact	script	/Game/Mods/Ragnarok/Ragnarok::Rain Stopped
 there	script	/Game/Mods/Ragnarok/Ragnarok::ReceiveBeginPlay
@@ -10407,6 +10555,8 @@ exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Reset Lava Arena
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Show Wall
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Spawn Boss Based off Player Count
 exact	script	/Game/Mods/Ragnarok/Ragnarok_A1_Cave::Start Encounter
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A3_Volcano_Events::K2Node_MatineeController_71_Finished
+exact	script	/Game/Mods/Ragnarok/Ragnarok_A3_Volcano_Events::K2Node_MatineeController_74_Finished
 exact	script	/Game/Mods/Ragnarok/Ragnarok_DinoSpawns::ReceiveBeginPlay
 there	script	/Game/Mods/Ragnarok/Ragnarok_E5_LifeLabyrinth_Dungeon_2::BndEvt__Ent1Trigger_K2Node_ActorBoundEvent_2363_ActorBeginOverlapSignature__DelegateSignature
 there	script	/Game/Mods/Ragnarok/Ragnarok_E5_LifeLabyrinth_Dungeon_2::BndEvt__Ent2Trigger_K2Node_ActorBoundEvent_2343_ActorBeginOverlapSignature__DelegateSignature
@@ -10565,6 +10715,10 @@ exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__TransitionFixer_K2Node_Acto
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__TransitionFixer_K2Node_ActorBoundEvent_4653_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__UnderworldEntranceFixer_K2Node_ActorBoundEvent_6454_PostprocessVolumeEnteredSignature__DelegateSignature
 exact	script	/Game/Mods/TheCenter/TheCenter::BndEvt__UnderworldEntranceFixer_K2Node_ActorBoundEvent_6577_PostprocessVolumeLeftSignature__DelegateSignature
+exact	script	/Game/Mods/TheCenter/TheCenter::K2Node_MatineeController_102_Finished
+exact	script	/Game/Mods/TheCenter/TheCenter::K2Node_MatineeController_116_Finished
+exact	script	/Game/Mods/TheCenter/TheCenter::K2Node_MatineeController_196_Finished
+exact	script	/Game/Mods/TheCenter/TheCenter::K2Node_MatineeController_99_Finished
 exact	script	/Game/Mods/TheCenter/TheCenter::OnRep_bIsRaining
 exact	script	/Game/Mods/TheCenter/TheCenter::RainStopped
 there	script	/Game/Mods/TheCenter/TheCenter::ReceiveBeginPlay
@@ -11143,6 +11297,28 @@ exact	script	/Game/Mods/Valguero/Valguero_P::BndEvt__RedwoodSpiderCavePPV_K2Node
 exact	script	/Game/Mods/Valguero/Valguero_P::BndEvt__RedwoodSpiderCavePPV_K2Node_ActorBoundEvent_30222_PostprocessVolumeLeftSignature__DelegateSignature
 exact	script	/Game/Mods/Valguero/Valguero_P::BndEvt__Valguero_DayCycleManager_4_K2Node_ActorBoundEvent_1875_ActorMatineeUpdated__DelegateSignature
 exact	script	/Game/Mods/Valguero/Valguero_P::CancelWeatherMatinee
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_155_Finished
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_155_OnNorthernLightStarted
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_155_OnNorthernLightStoped
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_12AM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_12PM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_3AM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_3PM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_6AM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_6PM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_7AM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_8PM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_9AM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_9PM
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_Finished
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_211_NorthernLight
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_292_Finished
+there	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_292_Spawn_Particles
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_292_Stop_Particles
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_460_Finished
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_460_Start_Quake
+exact	script	/Game/Mods/Valguero/Valguero_P::K2Node_MatineeController_460_Stop_Quake
+exact	script	/Game/Mods/Valguero/Valguero_P::Lightning Strike
 there	script	/Game/Mods/Valguero/Valguero_P::OnRep_Rainbow
 exact	script	/Game/Mods/Valguero/Valguero_P::OnRep_bIsRaining
 exact	script	/Game/Mods/Valguero/Valguero_P::RainStopped
@@ -11154,6 +11330,7 @@ exact	script	/Game/Mods/Valguero/Valguero_P::Start_Rain
 exact	script	/Game/Mods/Valguero/Valguero_P::Stop_NorthernLights
 exact	script	/Game/Mods/Valguero/Valguero_P::Stop_Rain
 exact	script	/Game/Mods/Valguero/Valguero_P::Stop_Weather
+exact	script	/Game/Mods/Valguero/Valguero_P::TestNorthernLights
 exact	script	/Game/Mods/Valguero/Valguero_P::coldfront
 exact	script	/Game/Mods/Valguero/Valguero_P::heatwave
 exact	script	/Game/Genesis/Missions/Gauntlet/MissionDispatcher_Gauntlet::UserConstructionScript
@@ -13042,6 +13219,7 @@ exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::PlayBos
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::PlayBossLine
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::PlayCompanionLine
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::PlayPhaseEventSequence
+exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::ShowBossLastWordsSubtitles
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::StartBossCompanionReactionSequence
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::Stop Companion Reaction
 exact	script	/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player::UserConstructionScript
@@ -14805,6 +14983,7 @@ exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::IsCurrentEve
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::IsPlayerADS
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::IsPlayerControllingValidPrimalChar
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::IsPlayerLookingAtCompanion
+there	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::LevelNotifyGen2IntroFinished
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::Multi_OnMassTeleportEvent
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::Multi_UpdateSpawnedBeamParticle
 exact	script	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA::Multi_UpdateTeleportingChars
@@ -29639,7 +29818,11 @@ exact	script	/Game/PrimalEarth/UI/OptionsMenu::BndEvt__TexturesComboBox_K2Node_C
 exact	script	/Game/PrimalEarth/UI/OptionsMenu::BndEvt__TrueSkyQualitySlider_K2Node_ComponentBoundEvent_67_OnFloatValueChangedEvent__DelegateSignature
 exact	script	/Game/PrimalEarth/UI/OptionsMenu::BndEvt__UseDFAOCheckbox_K2Node_ComponentBoundEvent_206_OnCheckBoxComponentStateChanged__DelegateSignature
 exact	script	/Game/PrimalEarth/UI/OptionsMenu::BndEvt__ViewDistanceComboBox_K2Node_ComponentBoundEvent_7_OnSelectionChangedEvent__DelegateSignature
+exact	script	/Game/PrimalEarth/UI/SubtitlesUI::GetSubtitleColors
+exact	script	/Game/PrimalEarth/UI/SubtitlesUI::GetSubtitles
 exact	script	/Game/PrimalEarth/UI/SubtitlesUI::ResetToStart
+exact	script	/Game/PrimalEarth/UI/SubtitlesUI::ShowNextSubtitle
+exact	script	/Game/PrimalEarth/UI/SubtitlesUI::ShowSubtitleAtIndex
 there	script	/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingBeatWidget::Tick
 exact	script	/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingBeatWidget::UpdateGlyphTextures
 exact	script	/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHackingMinigameUI::Beat to Goal Time
