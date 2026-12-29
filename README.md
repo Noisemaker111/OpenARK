@@ -2,7 +2,7 @@
 
 # OpenARK client: 4667 of 12341 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`544d89127`](https://github.com/Noisemaker111/OpenARK/commit/544d89127bf7a2a799819328d747ae2fadeca739), 2026-12-29 03:09 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`544d89127`](https://github.com/Noisemaker111/OpenARK/commit/544d89127bf7a2a799819328d747ae2fadeca739), 2026-12-29 03:15 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -27,8 +27,8 @@ Trunk is missing, and still expected to have:
 - answers ServerActorViewRemoteInventory (tame), answers ServerGiveDefaultWeapon (tame), answers ServerStopFire (tame), shows Dodo_Character_BP_C, walks (tame), since a merge that is being looked for
 - answers ServerStopAltFire (crafting), every request reaches its target (rejoin-after), every request reaches its target (save-after), sends nothing unreadable (save), shows Lystro_Character_BP_C, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (rejoin), shows no other thing stock never shows (save) and 6 more, since a merge that is being looked for
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), shows no other thing stock never shows (storage), state Oviraptor_Character_BP_C, since a merge that is being looked for
-- tests: the Blood tests that read the game's files, since #542
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
 - truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
 - truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
 - truth-pack/score.ts: functions.APlayerController::GetSplitscreenPlayerCount, truth-pack/score.ts: functions.USkinnedMeshComponent::FindMorphTarget, truth-pack/score.ts: functions.AShooterPlayerController::ClientUpdateItemDurability_Implementation, truth-pack/score.ts: functions.APrimalStructureTurret::ShouldDealDamage, truth-pack/score.ts: functions.UStaticMeshComponent::UsesOnlyUnlitMaterials, truth-pack/score.ts: functions.UMaterialInterface::GetOpacityMaskClipValue, truth-pack/score.ts: functions.AShooterGameMode::AreTribesAllied, truth-pack/score.ts: functions.ACharacter::OnWalkingOffLedge, truth-pack/score.ts: functions.UDataListPanel::GetCustomFolderBlueprint, truth-pack/score.ts: functions.UMaterialInterface::IsTwoSided, since #1137
+- tests: the Blood tests that read the game's files, since #542
