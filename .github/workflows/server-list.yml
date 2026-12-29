@@ -64,13 +64,9 @@ jobs:
           path: ${{ runner.temp }}/answer-cache
           key: list-verdicts-${{ matrix.side }}-${{ github.sha }}
           restore-keys: list-verdicts-${{ matrix.side }}-
+      - uses: ./.github/actions/setup-blood
       - id: mark
         run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood pkg fetch
           full_sweep="${{ (github.event_name == 'schedule' || inputs.all) && 'all' || '' }}"
           t0=$SECONDS
           if [ -f tools/answer-cache.py ]; then
