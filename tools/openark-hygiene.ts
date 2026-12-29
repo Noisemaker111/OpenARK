@@ -49,8 +49,17 @@ const PANEL_SECRET_FIX = "Generate fresh random credentials via std.sys.Random o
 const BANNED_PANEL_SECRETS = ["ClusterSecretPW", "AdminSecretPW", "0123456789abcdef"] as const;
 
 export const ANTI_GAMING_DERIVED_LIMIT = 50;
+export const ANTI_GAMING_UNCALLED_DERIVED_MIN = 10;
 const ANTI_GAMING_SECURITY_COOKIE_EXEMPT = new Set(["blood-ark-client/compare/effects.blood"]);
 const ANTI_GAMING_TRACE_EXEMPT = new Set(["blood-ark-client/stock_answers_shaders.blood"]);
+// Existing uncalled modules with >=10 @derived lines pending full wiring; ceilings may only shrink.
+const ANTI_GAMING_UNCALLED_EXEMPT = new Set([
+  "blood-ark-client/anim_runtime.blood",
+  "blood-ark-client/camera_runtime.blood",
+  "blood-ark-client/material_shaders.blood",
+  "blood-ark-client/sky_runtime.blood",
+  "blood-ark-client/truesky_weather_gpu.blood",
+]);
 // Existing legitimate files whose @derived comment count exceeds both 50 and their fn count;
 // ceilings may only shrink. New files may never have >50 @derived lines exceeding their fn count.
 const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
@@ -70,13 +79,15 @@ const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
   "openark-blood-studio/umg_ui.blood": 87,
 };
 
+const DUMMY_READ_RE = /\blet\s+_\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.(?:text|whole|number|property)\s*\(/;
+
 export interface AntiGamingHit {
-  rule: "security-cookie" | "call-trace" | "derived-stuffing";
+  rule: "security-cookie" | "call-trace" | "derived-stuffing" | "uncalled-module" | "dummy-read";
   line: number;
   detail: string;
 }
 
-/** Detect hardcoded answer-table / @derived comment-stuffing patterns in .blood files outside functions/. */
+/** Detect hardcoded answer-table, @derived comment-stuffing, and dummy discarded read patterns in .blood files outside functions/. */
 export function findAntiGamingViolations(relPath: string, text: string): AntiGamingHit[] {
   const r = relPath.replace(/\\/g, "/");
   if (!r.endsWith(".blood")) return [];
@@ -85,6 +96,7 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
   const lines = text.split(/\r?\n/);
   const checkCookie = !ANTI_GAMING_SECURITY_COOKIE_EXEMPT.has(r);
   const checkTrace = !r.endsWith("_tests.blood") && !ANTI_GAMING_TRACE_EXEMPT.has(r);
+  const checkDummyRead = r.startsWith("blood-ark-server/") && !r.endsWith("_tests.blood");
   let derivedCount = 0;
   let fnCount = 0;
   for (let i = 0; i < lines.length; i++) {
@@ -103,6 +115,13 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
         detail: "contains forbidden verbatim call-trace string (`|>@` or `|>` with `@this;`/`@symbol `) outside functions/",
       });
     }
+    if (checkDummyRead && !line.trimStart().startsWith("//") && DUMMY_READ_RE.test(line)) {
+      hits.push({
+        rule: "dummy-read",
+        line: i + 1,
+        detail: "contains forbidden dummy discarded property read (`let _ = <obj>.text|whole|number|property(...)`) in blood-ark-server/",
+      });
+    }
     if (/^\s*\/\/\/?\s*@derived\b/.test(line)) derivedCount++;
     if (/^\s*(?:pub\s+|priv\s+)?fn\b/.test(line)) fnCount++;
   }
@@ -113,6 +132,93 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
       line: 1,
       detail: `${derivedCount} @derived comment lines exceed ceiling ${ceiling} (functions: ${fnCount})`,
     });
+  }
+  return hits;
+}
+
+function stripBloodLineComments(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("//"))
+    .map((line) => line.replace(/\/\/.*$/, ""))
+    .join("\n");
+}
+
+/** Pattern C: detect non-test .blood files with >=10 @derived lines whose public functions have 0 references in any other non-test .blood file. */
+export function findUncalledDerivedModules(files: Map<string, string>): AntiGamingHit & { file: string } extends infer T ? T[] : never {
+  const hits: { file: string; rule: "uncalled-module"; line: number; detail: string }[] = [];
+  const nonTestCode = new Map<string, string>();
+  const nonTestByPkg = new Map<string, { file: string; code: string }[]>();
+  for (const [rawPath, text] of files) {
+    const r = rawPath.replace(/\\/g, "/");
+    if (!r.endsWith(".blood")) continue;
+    if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) continue;
+    if (r.endsWith("_tests.blood") || r.includes("/tests/")) continue;
+    const code = stripBloodLineComments(text);
+    nonTestCode.set(r, code);
+    const pkg = r.split("/")[0] ?? r;
+    let list = nonTestByPkg.get(pkg);
+    if (!list) {
+      list = [];
+      nonTestByPkg.set(pkg, list);
+    }
+    list.push({ file: r, code });
+  }
+
+  for (const [rawPath, text] of files) {
+    const r = rawPath.replace(/\\/g, "/");
+    if (!r.endsWith(".blood")) continue;
+    if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) continue;
+    if (r.endsWith("_tests.blood") || r.includes("/tests/")) continue;
+    if (ANTI_GAMING_UNCALLED_EXEMPT.has(r)) continue;
+    const derivedCount = (text.match(/^\s*\/\/\/?\s*@derived\b/gm) ?? []).length;
+    if (derivedCount < ANTI_GAMING_UNCALLED_DERIVED_MIN) continue;
+
+    const freePubFns = new Set<string>();
+    const methodTypes = new Set<string>();
+    for (const m of text.matchAll(/^\s*pub\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]/gm)) freePubFns.add(m[1]!);
+    for (const m of text.matchAll(/^\s*pub\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*[<(]/gm)) methodTypes.add(m[1]!);
+    if (freePubFns.size === 0 && methodTypes.size === 0) continue;
+
+    let referenced = false;
+    if (freePubFns.size > 0) {
+      const fns = [...freePubFns].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
+      for (const [other, code] of nonTestCode) {
+        if (other === r) continue;
+        for (const fn of fns) {
+          if (code.includes(fn.name) && fn.re.test(code)) {
+            referenced = true;
+            break;
+          }
+        }
+        if (referenced) break;
+      }
+    }
+    if (!referenced && methodTypes.size > 0) {
+      const pkg = r.split("/")[0] ?? r;
+      const peers = nonTestByPkg.get(pkg) ?? [];
+      const types = [...methodTypes].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
+      for (const peer of peers) {
+        if (peer.file === r) continue;
+        for (const t of types) {
+          if (peer.code.includes(t.name) && t.re.test(peer.code)) {
+            referenced = true;
+            break;
+          }
+        }
+        if (referenced) break;
+      }
+    }
+
+    if (!referenced) {
+      const total = freePubFns.size + methodTypes.size;
+      hits.push({
+        file: r,
+        rule: "uncalled-module",
+        line: 1,
+        detail: `${derivedCount} @derived annotations and ${total} public function/type symbol(s) with 0 references in any other non-test .blood file`,
+      });
+    }
   }
   return hits;
 }
@@ -666,8 +772,9 @@ export function checkHygiene(root: string, opts: {
 
   add("panel-secret:scan", true, `${panelBloodFiles} production blood/panel/*.blood files free of hardcoded default secrets`);
 
-  // 10. Anti-gaming guard: reject hardcoded TSV call-trace tables, __security_check_cookie, and @derived comment-stuffing outside functions/.
+  // 10. Anti-gaming guard: reject hardcoded TSV call-trace tables, __security_check_cookie, @derived comment-stuffing, uncalled @derived modules, and dummy discarded server reads outside functions/.
   let antiGamingFiles = 0;
+  const nonTestBloodFiles = new Map<string, string>();
   for (const f of walk(root)) {
     const r = rel(f);
     if (!r.endsWith(".blood")) continue;
@@ -675,6 +782,7 @@ export function checkHygiene(root: string, opts: {
     let text = "";
     try { text = readFile(f); } catch { continue; }
     antiGamingFiles++;
+    if (!r.endsWith("_tests.blood") && !r.includes("/tests/")) nonTestBloodFiles.set(r, text);
     const seen = new Set<string>();
     for (const hit of findAntiGamingViolations(r, text)) {
       const key = `${hit.rule}:${r}`;
@@ -683,7 +791,10 @@ export function checkHygiene(root: string, opts: {
       add(`anti-gaming:${hit.rule}:${r}:${hit.line}`, false, `${r}:${hit.line}: ${hit.detail}`);
     }
   }
-  add("anti-gaming:scan", true, `${antiGamingFiles} .blood files outside functions/ checked for lookup-table/call-trace/@derived gaming`);
+  for (const hit of findUncalledDerivedModules(nonTestBloodFiles)) {
+    add(`anti-gaming:uncalled-module:${hit.file}:${hit.line}`, false, `${hit.file}:${hit.line}: ${hit.detail}`);
+  }
+  add("anti-gaming:scan", true, `${antiGamingFiles} .blood files outside functions/ checked for lookup-table/call-trace/@derived/uncalled-module/dummy-read gaming`);
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
