@@ -282,7 +282,25 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         }
         // --- Bought with hexagons ---
         // @derived ShooterGameServer.pdb AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint (0x00f0c620): the server knows what was bought before
-        "gethexcosttopurchasenextengrampoint" => .Some(.Int(host.held(id, "HexCostToPurchaseNextEngramPoint").as_i32()))
+        // @derived ShooterGameServer.pdb AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint (0xf0c620) EngramPointPurchaseRanges
+        "gethexcosttopurchasenextengrampoint" => {
+            if host.held(host.singleton_game_data, "EngramPointPurchaseRanges") is .Array(ranges) && !ranges.is_empty() {
+                let purchased = host.held(id, "MyPlayerDataStruct")
+                    .get_struct_field("MyPersistentCharacterStats")
+                    .get_struct_field("PlayerState_PurchasedEngramPoints")
+                    .as_i32()
+                let last = ranges[ranges.len() - 1u64]
+                if purchased >= last.get_struct_field("Range").as_i32() {
+                    return .Some(.Some(.Int(-1i32)))
+                }
+                for i in 0..ranges.len() {
+                    if i == ranges.len() - 1u64 || purchased < ranges[i].get_struct_field("Range").as_i32() {
+                        return .Some(.Some(.Int(ranges[i].get_struct_field("Value").as_i32())))
+                    }
+                }
+            }
+            .Some(.Int(host.held(id, "HexCostToPurchaseNextEngramPoint").as_i32()))
+        }
         // @derived ShooterGameServer.pdb AShooterPlayerController::PurchaseEngramPoint (0x00ed8700)
         "purchaseengrampoint" => { host.asked.push(AskedOfServer { what: "PurchaseEngramPoint", who: id, amount: first.as_i32() }); .None }
         // @derived ShooterGameServer.pdb UPrimalItem::Use

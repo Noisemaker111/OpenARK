@@ -70,18 +70,16 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         PropertyEntry { name: "bRequireAccelerationForUseControllerDesiredRotation", val: .Bool(true) },
     ]
     host.register_class(move cmc)
-    host.register_class(ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent")))
-    // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter: multiplier fields default to 1.0f
-    let pc = ClassDef.new("PrimalCharacter", .Some("Character"))
-    let pc_ones: [str; 10] = [
-        "ExtraMeleeDamageMultiplier", "ExtraReceiveDamageMultiplier", "ExtraMaxSpeedModifier",
-        "ExtraRotationRateModifier", "ExtraMaxAccelerationModifier", "ExtraFrictionModifier",
-        "CharacterDamageImpulseMultiplier", "CustomTimeDilation", "BuffedDamageMult", "BuffedResistanceMult",
+    // @derived ShooterGameServer.pdb UShooterCharacterMovement::UShooterCharacterMovement
+    let scm = ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent"))
+    scm.defaults = [
+        PropertyEntry { name: "Buoyancy", val: .Float(0.94f32) },
+        PropertyEntry { name: "MaxSpeedMultiplier", val: .Float(1.0f32) },
+        PropertyEntry { name: "DinoClientPositionErrorToleranceMovingFlying", val: .Float(122500.0f32) },
+        PropertyEntry { name: "DinoClientPositionErrorToleranceStopped", val: .Float(3600.0f32) },
     ]
-    for i in 0..pc_ones.len() { pc.defaults.push(PropertyEntry { name: pc_ones[i].clone(), val: .Float(1.0f32) }) }
-    pc.defaults.push(PropertyEntry { name: "BPTimerServerMin", val: .Float(2.5f32) })
-    pc.defaults.push(PropertyEntry { name: "BPTimerServerMax", val: .Float(5.0f32) })
-    host.register_class(move pc)
+    host.register_class(move scm)
+    host.register_class(ClassDef.new("PrimalCharacter", .Some("Character")))
     host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
     // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager: ViewPitchMin=-87, ViewPitchMax=87
@@ -101,6 +99,13 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
         PropertyEntry { name: "ViewPitchMax", val: .Float(87.0f32) },
     ]
     host.register_class(move spcm)
+    // @derived ShooterGameServer.pdb Z_Construct_UEnum_ShooterGame_EHUDElement*, Z_Construct_UEnum_Slate_ETextJustify, EProgressBarFillType
+    host.choices.insert("ehudelementtype", Choices { names: ["EHUDElementType::Text", "EHUDElementType::ProgressBar", "EHUDElementType::Image"], shown: [] })
+    host.choices.insert("ehudelementhorizontalalignment", Choices { names: ["EHUDElementHorizontalAlignment::Center", "EHUDElementHorizontalAlignment::Left", "EHUDElementHorizontalAlignment::Right"], shown: [] })
+    host.choices.insert("ehudelementverticalalignment", Choices { names: ["EHUDElementVerticalAlignment::Center", "EHUDElementVerticalAlignment::Top", "EHUDElementVerticalAlignment::Bottom"], shown: [] })
+    host.choices.insert("ehudelementanchormode", Choices { names: ["EHUDElementAnchorMode::Specified", "EHUDElementAnchorMode::QuickbarLeft", "EHUDElementAnchorMode::QuickbarRight", "EHUDElementAnchorMode::QuickbarTop"], shown: [] })
+    host.choices.insert("etextjustify", Choices { names: ["ETextJustify::Left", "ETextJustify::Center", "ETextJustify::Right"], shown: [] })
+    host.choices.insert("eprogressbarfilltype", Choices { names: ["EProgressBarFillType::LeftToRight", "EProgressBarFillType::RightToLeft", "EProgressBarFillType::FillFromCenter", "EProgressBarFillType::TopToBottom", "EProgressBarFillType::BottomToTop"], shown: [] })
 }
 
 /// One change a buff or an item works into a character's value over time.

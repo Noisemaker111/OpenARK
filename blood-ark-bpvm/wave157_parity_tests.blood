@@ -1,0 +1,11 @@
+/// Wave 157 parity tests:
+/// - Native C++ HUD/Slate enum choices (`EHUDElementType`, `ETextJustify`, `EHUDElementHorizontalAlignment`, `EHUDElementVerticalAlignment`, `EHUDElementAnchorMode`, `EProgressBarFillType`) resolve to numeric `Byte` indices.
+namespace blood_ark_bpvm
+
+test "wave157_native_hud_enum_choices" {
+    let host = ArkNativeHost.new()
+    assert(host.memory.resolve_choice(.Name("EHUDElementType::ProgressBar")) == .Byte(1u8))
+    assert(host.memory.resolve_choice(.Name("ETextJustify::Center")) == .Byte(1u8))
+    assert(host.memory.resolve_choice(.Name("EHUDElementAnchorMode::QuickbarLeft")) == .Byte(1u8))
+    assert(host.memory.resolve_choice(.Name("EProgressBarFillType::BottomToTop")) == .Byte(4u8))
+}
