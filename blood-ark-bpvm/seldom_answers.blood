@@ -615,7 +615,15 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if !host.held_flag(id, "bCanBeOrdered") && !own || host.held(id, "TargetingTeam").as_i32() < 50000i32 || host.held(by, "Controller").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
         }
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetDescriptiveName BoxName, bSupportsLocking; APrimalStructure::GetDescriptiveName MyBiomeZoneVolume
+        // @derived ShooterGameServer.pdb APrimalStructure::GetDescriptiveName, APrimalCharacter::GetDescriptiveName
         "getdescriptivename" => {
+            if host.is_a(id, "PrimalCharacter") {
+                if host.is_a(id, "ShooterCharacter") || !host.is_a(id, "PrimalDinoCharacter") {
+                    let pname = host.held(id, "PlayerName").as_str_value()
+                    return .Some(.Some(.Str(if pname.is_empty() { "Player" } else { pname })))
+                }
+                return .Some(.Some(.Str(host.held(id, "DescriptiveName").as_str_value())))
+            }
             if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureItemContainer") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
             if host.held(id, "MyBiomeZoneVolume").as_object().is_some() { return .None }
             .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))

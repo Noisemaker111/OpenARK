@@ -318,7 +318,7 @@ pub fn call_gameplay_statics_thunk(
                 .None => arg_at(args, 2).as_object()
             }
             let dealt = match victim {
-                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: Vec3.zero(), blast: false, point: false })
+                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: Vec3.zero(), blast: false, point: false, instigator: arg_at(args, 2).as_object() })
                 .None => 0.0f32
             }
             .Some(.Float(dealt))
@@ -331,7 +331,7 @@ pub fn call_gameplay_statics_thunk(
                 .None => arg_at(args, 4).as_object()
             }
             let dealt = match victim {
-                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 6)), causer, from: Vec3.zero(), blast: false })
+                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 6)), causer, from: Vec3.zero(), blast: false, instigator: arg_at(args, 4).as_object() })
                 .None => 0.0f32
             }
             .Some(.Float(dealt))

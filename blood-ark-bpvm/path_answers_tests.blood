@@ -375,4 +375,12 @@ test "shared client and server VM operations match ARK" {
     let gs_tp = host.spawn_actor_at("ShooterGameState", Vec3.zero(), .None)
     let smt_args: Vec<Value> = [.None, .None, .Object(.Some(dino)), .Array([.Object(.Some(dino))])]
     assert (host.call_native(.Some(gs_tp), .None, "StartMassTeleport", mut smt_args) catch { _ => .None }) == .Some(.Bool(true))
+    // Wave 21: GetKeyNameFromActionName returns "Unknown" when unbound; GetDescriptiveName returns "Player" on ShooterCharacter; MoveToActor returns 1 at goal
+    let gk_args: Vec<Value> = [.Name("Jump"), .Object(.None)]
+    assert (host.call_native(.None, .None, "GetKeyNameFromActionName", mut gk_args) catch { _ => .None }) == .Some(.Str("Unknown"))
+    let sh_ch = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    assert (host.call_native(.Some(sh_ch), .None, "GetDescriptiveName", mut empty) catch { _ => .None }) == .Some(.Str("Player"))
+    let ai_c = host.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
+    let mta_args: Vec<Value> = [.Object(.Some(sh_ch)), .Float(100.0f32)]
+    assert (host.call_native(.Some(ai_c), .None, "MoveToActor", mut mta_args) catch { _ => .None }) == .Some(.Byte(1u8))
 }

@@ -1710,15 +1710,28 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(in_range))
         }
+        // @derived ShooterGameServer.pdb AAIController::MoveToActor (EPathFollowingRequestResult: 0=Failed, 1=AlreadyAtGoal, 2=RequestSuccessful)
         "movetoactor" => {
             let tgt = arg_at(args, 0).as_object()
+            let radius = arg_at(args, 1).as_f32()
+            let res = 0u8
             if target is .Some(ai_id) {
                 let st = match host.ai_controllers.remove(ai_id.id) { .Some(ex) => ex, .None => AiControllerState.new() }
                 st.target = tgt
                 host.ai_controllers.insert(ai_id.id, move st)
-                host_set_prop_quiet(mut host, ai_id, "MoveAcceptanceRadius", .Float(arg_at(args, 1).as_f32()))
+                host_set_prop_quiet(mut host, ai_id, "MoveAcceptanceRadius", .Float(radius))
+                if tgt is .Some(goal) {
+                    let pawn = host.held(ai_id, "Pawn").as_object() ?? ai_id
+                    let a = host.get_actor_location(pawn)
+                    let b = host.get_actor_location(goal)
+                    let dx = a.x - b.x
+                    let dy = a.y - b.y
+                    let dz = a.z - b.z
+                    let r = if radius < 0.0f32 { 50.0f32 } else { radius }
+                    res = if (dx * dx + dy * dy + dz * dz) <= r * r { 1u8 } else { 2u8 }
+                }
             }
-            .Some(.Byte(0u8))
+            .Some(.Byte(res))
         }
         _ => return .None
     }
