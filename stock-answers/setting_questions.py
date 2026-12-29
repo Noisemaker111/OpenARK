@@ -53,6 +53,21 @@ def targets(fn, kind, setting, props, layouts, a=None, identity=None):
         if ("this", leaf) not in fn.m.reads:
             continue
         for path in leaf.paths:
+            if identity == "asset" and leaf.kind == "obj" and path.startswith("." + field + "."):
+                member = path[len(field) + 2:]
+                row = props[field, 0]["value"]
+                if not isinstance(row, dict) or member not in row:
+                    continue
+                offset, _, _, _, decl = layouts.field(kind, field)
+                base = decl.split()[0]
+                at, size, _, _, member_type = layouts.field(base, member)
+                if (not member_type.startswith("U") or "*" not in member_type or size != 8
+                        or leaf.width != 64 or leaf.at != (offset + at) * 8):
+                    raise image.Unanswered("asset member does not match symbols")
+                ref = row[member]
+                if isinstance(ref, str) and cooked.class_package(ref):
+                    paths[path] = (offset, base, member, leaf, cooked.asset(a, ref))
+                continue
             if identity in ("asset", "name", "class") and path == "." + field + (".Class" if identity == "class" else ""):
                 at, size, _, _, decl = layouts.field(kind, field)
                 value = props[field, 0]["value"]
@@ -163,11 +178,20 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
             # address. An indirect read of its contents still needs its own data.
             from script_questions import quoted
             for (field, index), prop in props.items():
-                if index or field not in inputs or not isinstance(prop["value"], str):
+                if index or field not in inputs:
                     continue
-                ref = prop["value"]
-                if (addr := a.assets.get(ref)) and cooked.class_package(ref) and a.get(ask.obj, kind, field) == addr:
-                    ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
+                value = prop["value"]
+                refs = [(ask.obj, kind, field, value)]
+                if isinstance(value, dict) and identity == "asset":
+                    at, _, _, _, decl = a.layouts.field(kind, field)
+                    base = decl.split()[0]
+                    refs = [(ask.obj + at, base, child, ref) for child, ref in value.items()
+                            if a.layouts.known(base) and child in a.layouts.of(base)[1]]
+                for position, owner, name, ref in refs:
+                    if not isinstance(ref, str) or not cooked.class_package(ref):
+                        continue
+                    if (addr := a.assets.get(ref)) and a.get(position, owner, name) == addr:
+                        ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
             if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):

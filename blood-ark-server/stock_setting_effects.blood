@@ -7,12 +7,14 @@ priv fn effect_text(token: str) -> str { token.replace("%20", " ").replace("%25"
 priv fn effect_token(text: str) -> str { text.replace("%", "%25").replace(" ", "%20") }
 
 priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if args.len() != 8u64 && args.len() != 9u64 { return .None }
+    if args.len() < 8u64 { return .None }
     let asset = args[3] == "asset" && args[4].starts_with("/Game/")
     if !asset && args[4] != "0" && args[4] != "1" { return .None }
     let part = effect_text(args[0])
     let native = args[1]
     let field = args[2]
+    let path = field.split(".")
+    if path.len() > 2u64 { return .None }
     let kind = args[3]
     let suffix = ".$field"
     if field.is_empty() || !method.ends_with(suffix) { return .None }
@@ -21,13 +23,14 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let (owner, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? blood_ark_server_functions.setting_inputs(name) ?? return .None
     if !inputs.contains((field.clone(), kind.clone())) { return .None }
     if part == "-" {
-        if read_cooked_class_value(roots, package, field) is .None { return .None }
-    } else if read_cooked_subobject_property(roots, package, part, field) is .None { return .None }
+        if read_cooked_class_value(roots, package, path[0]) is .None { return .None }
+    } else if read_cooked_subobject_property(roots, package, part, path[0]) is .None { return .None }
     let initial = native_settings(native)
     let loaded = if part == "-" { read_class_settings(roots, package) }
         else { read_part_of_kind(roots, package, part, native) }
     if loaded.native != native { return .None }
-    let before = loaded.values.lookup(field) ?? return .None
+    let before = if path.len() == 1u64 { loaded.values.lookup(field) ?? return .None }
+        else { loaded.member_property(field) ?? return .None }
     let one = args[4] == "1"
     let replacement: Setting = match (kind, before) {
         ("count", .List { items }) => {
@@ -36,9 +39,9 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
         }
         ("name", .Text { v }) | ("asset", .Text { v }) | ("class", .Text { v }) => {
             if asset {
-                let path = effect_text(args[4])
-                if !v.is_empty() || path.contains("..") || !path.contains(".") { return .None }
-                .Text { v: move path }
+                let reference = effect_text(args[4])
+                if !v.is_empty() || reference.contains("..") || !reference.contains(".") { return .None }
+                .Text { v: move reference }
             } else {
                 if one || v.is_empty() || v == "None" { return .None }
                 .Text { v: if kind == "name" { "None" } else { "" } }
@@ -60,11 +63,12 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let cooked = if args[6] == "=" { frame.clone() } else { effect_text(args[6]) }
     let changed = if args[7] == "=" { frame.clone() } else { effect_text(args[7]) }
     let first = initial.method_effect(name, frame) ?? return .None
-    // An additional branch trial holds a second input fixed on both sides.
-    // It cannot supply the member under test or change the native default.
-    if args.len() == 9u64 {
-        let control = args[8].split("=")
-        if control.len() != 2u64 || control[0] == field { return .None }
+    // Branch controls stay fixed for the cooked and changed calls. They
+    // cannot supply the struct under test or change the native default.
+    let guards: Set<str> = Set.new()
+    for j in 8u64..args.len() {
+        let control = args[j].split("=")
+        if control.len() != 2u64 || control[0] == path[0] || control[0].contains(".") || !guards.insert(control[0].clone()) { return .None }
         let ty = for i in 0..inputs.len() { if inputs[i].0 == control[0] { break inputs[i].1.clone() } } else { return .None }
         let value: Setting = match (ty, query_argument(control[1]) ?? return .None) {
             ("bool", .Bool { v }) => .Flag { v }
@@ -75,7 +79,10 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
         loaded.values.insert(control[0].clone(), move value)
     }
     let second = loaded.method_effect(name, cooked) ?? return .None
-    loaded.values.insert(field.clone(), move replacement)
+    // Require the member on the cooked receiver. An inherited constructor
+    // value by itself cannot establish which member the package assigned.
+    let previous = loaded.query_write(path, replacement) ?? return .None
+    if previous != before { return .None }
     let third = loaded.method_effect(name, changed) ?? return .None
     .Some([effect_token(first), effect_token(second), effect_token(third)])
 }
