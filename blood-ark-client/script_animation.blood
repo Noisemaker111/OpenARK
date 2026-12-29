@@ -139,9 +139,9 @@ fn ClientScripts.actor_block(mut s: ClientScripts, files: DropContent, id: blood
     }
 }
 
-/// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
+/// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation, AShooterWeapon::BPAnimNotifyCustomEvent, BPAnimNotifyCustomState_Begin, BPAnimNotifyCustomState_End
 /// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
-/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage UAnimInstance::BlueprintPlayAnimationEvent
+/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage UAnimInstance::BlueprintPlayAnimationEvent AShooterWeapon::BPAnimNotifyCustomEvent AShooterWeapon::BPAnimNotifyCustomState_Begin AShooterWeapon::BPAnimNotifyCustomState_End
 /// @runs APrimalBuff::bUseBPDeactivated AShooterPlayerController::ClientDoMultiUse
 fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool,
                                     cache: ClientNetGuidCache, h: WireHeard) needs { std.sys.Fs } {
@@ -166,6 +166,18 @@ fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id
     if h.call.name == "ServerToClientsPlayAttackAnimation" { s.attack_animation(id, h); return }
     let stop = h.call.name == "ClientStopAnimation"
     if s.host.held(id, "Role").as_i32() == 3i32 || local && h.word(if stop { "bStopOnOwner" } else { "bPlayOnOwner" }).n == 0u64 { return }
+    if s.host.is_a(id, "ShooterCharacter") {
+        if s.host.held(id, "CurrentWeapon").as_object() is .Some(weapon) && s.host.is_valid_object(weapon) && s.host.is_a(weapon, "ShooterWeapon") {
+            if stop {
+                let _ = s.host.raise(weapon, "BPAnimNotifyCustomState_End", [.Name("None"), .Object(.None), .Object(.None)])
+            } else {
+                let _ = s.host.raise(weapon, "BPAnimNotifyCustomEvent", [.Name("None"), .Object(.None), .Object(.None), .Object(.None)])
+                if s.host.is_valid_object(weapon) {
+                    let _ = s.host.raise(weapon, "BPAnimNotifyCustomState_Begin", [.Name("None"), .Object(.None), .Object(.None), .Float(0.0f32)])
+                }
+            }
+        }
+    }
     let path = cache.full_path(h.word("AnimMontage").n.to_u32())
     if !mounted_blueprint(drop_object_path(path)) { return }
     let montage = s.host.memory.asset(path, "AnimMontage")
