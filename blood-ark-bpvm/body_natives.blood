@@ -379,7 +379,9 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetMaxStatusValue (0x00584050)
         "setmaxstatusvalue" => {
             let stat = stat_index_of(first)
-            if stat < STAT_COUNT { let st = host.take_or_init_status(id); st.max_values[stat] = arg_at(args, 1).as_f32(); host.statuses.insert(id.id, move st) }
+            let val = arg_at(args, 1).as_f32()
+            if stat < STAT_COUNT { let st = host.take_or_init_status(id); st.max_values[stat] = val; host.statuses.insert(id.id, move st) }
+            let _ = host.put_row(id, "MaxStatusValues", first.as_i32(), .Float(val))
             .None
         }
         // The wait after the attack its creature is making; none while it makes none.

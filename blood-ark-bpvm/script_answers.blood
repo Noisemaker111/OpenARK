@@ -217,7 +217,7 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
             _ => .No
         }
         .Delegate { on, function } => match v {
-            .Delegate(d) => yes_if(eq_ignore_ascii_case(d.function, function) && (match d.object { .Some(id) => c.names.lookup(id.id) == .Some(on.clone()), .None => on.is_empty() }) || (!d.is_bound() && on.is_empty()))
+            .Delegate(d) => yes_if(eq_ignore_ascii_case(d.function, function) && c.same_thing(host, on, .Object(d.object)) == Same.Yes || (!d.is_bound() && on.is_empty()))
             .None => yes_if(on.is_empty())
             _ => .No
         }
@@ -420,9 +420,6 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
         if chain[i].len() < 6u64 || !k.files.insert(chain[i].clone()) { continue }
         let file = k.shelf.file_of(chain[i]) ?? ""
         let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } }
-        let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
-        if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
-        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
         let enums = enum_imports_of(raw.view_of()) catch { LoaderError { .. } => [] }
         for j in 0..enums.len() {
             if enums[j].len() < 6u64 || !k.files.insert(enums[j].clone()) { continue }
@@ -430,6 +427,9 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
             let eraw = std.sys.Fs.read(efile) catch { std.sys.IoError { .. } => continue }
             let _ = load_classes_of(eraw.view_of(), enums[j], mut k.host.memory) catch { LoaderError { .. } => continue }
         }
+        let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
+        if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
+        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
 }
 
@@ -471,6 +471,7 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
     std.mem.swap(mut k.host.memory.parts, mut old.memory.parts)
     std.mem.swap(mut k.host.memory.templates, mut old.memory.templates)
+    std.mem.swap(mut k.host.memory.asset_paths, mut old.memory.asset_paths)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true
     k.host.is_dedicated_server = true
@@ -478,6 +479,15 @@ fn AskedClass.fresh(mut k: AskedClass) {
     // The made-up world: nobody is in its lists, nothing solid is in it, and its day has not begun.
     k.host.lists_nobody = true
     k.host.singleton_day_cycle = ObjectId { id: 0u64 }
+    let asset_ids = k.host.memory.asset_paths.keys_view()
+    for i in 0..asset_ids.len() {
+        if old.memory.objects.get_view(asset_ids[i]) is .Some(o) {
+            let owned = o.to_owned()
+            if k.host.memory.next_id <= owned.id.id { k.host.memory.next_id = owned.id.id + 1u64 }
+            k.host.memory.named_objects.insert(ascii_lower(owned.name), owned.id)
+            k.host.memory.objects.insert(owned.id.id, move owned)
+        }
+    }
     for i in 0..k.start.len() {
         let o = k.start[i].clone()
         if k.host.memory.next_id <= o.id.id { k.host.memory.next_id = o.id.id + 1u64 }

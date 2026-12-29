@@ -1,0 +1,38 @@
+namespace blood_ark_bpvm
+
+// Wave 80 parity tests: native C++ actor subobjects in give_parts, SetMaxStatusValue syncing
+// MaxStatusValues property array, and UserDefinedEnum FName -> Byte resolution in loader.
+
+test "wave80 native_subobjects_and_set_max_status_value" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // PrimalStructure gets MyStaticMesh, Character gets CapsuleComponent/Mesh/CharacterMovement,
+    // Emitter gets ParticleSystemComponent, DestructibleActor gets DestructibleComponent
+    let st = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    assert(host.held(st, "MyStaticMesh").as_object().is_some())
+    let ch = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    assert(host.held(ch, "CapsuleComponent").as_object().is_some())
+    assert(host.held(ch, "Mesh").as_object().is_some())
+    assert(host.held(ch, "CharacterMovement").as_object().is_some())
+    let em = host.spawn_actor_at("Emitter", Vec3.zero(), .None)
+    assert(host.held(em, "ParticleSystemComponent").as_object().is_some())
+    let da = host.spawn_actor_at("DestructibleActor", Vec3.zero(), .None)
+    assert(host.held(da, "DestructibleComponent").as_object().is_some())
+
+    // SetMaxStatusValue updates MaxStatusValues so BPGetMaxStatusValue sees the new max
+    let status = host.memory.spawn_object("DinoStatus", "PrimalCharacterStatusComponent")
+    let vals: Vec<Value> = []
+    for _ in 0..12 { vals.push(.Float(40.0f32)) }
+    host.keep(status, "MaxStatusValues", .Array(move vals))
+    let _ = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "SetMaxStatusValue", [.Byte(0u8), .Float(30.0f32)])?
+    let (mx, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "BPGetMaxStatusValue", [.Byte(0u8)])?
+    assert(mx == .Some(.Float(30.0f32)))
+
+    // resolve_enum_value maps UserDefinedEnum FName to its numeric Byte index
+    let choices: Map<str, Choices> = Map.new()
+    choices.insert("e_testenum", Choices { names: ["E_TestEnum::NewEnumerator0", "E_TestEnum::NewEnumerator2", "E_TestEnum::NewEnumerator1"], shown: [] })
+    assert(resolve_enum_value(choices, .Name("E_TestEnum::NewEnumerator1")) == .Byte(2u8))
+    let wrapped = resolve_enum_value(choices, .Array([.Name("E_TestEnum::NewEnumerator2")]))
+    assert(wrapped is .Array(arr) && arr.len() == 1u64 && arr[0] == .Byte(1u8))
+}
