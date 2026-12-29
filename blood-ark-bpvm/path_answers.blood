@@ -50,7 +50,7 @@ priv fn ArkNativeHost.path_steps(host: ArkNativeHost, id: ObjectId) -> i32 { hos
 
 priv fn ArkNativeHost.path_marks(host: ArkNativeHost, id: ObjectId, points: Vec<PathPoint>) -> Vec<PathMark> {
     let out = Vec.new<PathMark>()
-    if host.held(id, "SplineReparamTable").get_struct_field("Points") is .Array(l) {
+    if host.held(id, "SplineReparamTable").get_struct_field("Points") is .Array(l) && !l.is_empty() {
         for i in 0..l.len() { out.push(PathMark { far: l[i].get_struct_field("InVal").as_f32(), key: l[i].get_struct_field("OutVal").as_f32() }) }
         return move out
     }

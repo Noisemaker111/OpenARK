@@ -245,19 +245,22 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let (a, b, share, curve) = (as_linear_color(first), as_linear_color(arg_at(args, 1)), arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8())
             .Some(make_linear_color(simple_curve_interp_clamped(a.0, b.0, share, curve), simple_curve_interp_clamped(a.1, b.1, share, curve), simple_curve_interp_clamped(a.2, b.2, share, curve), simple_curve_interp_clamped(a.3, b.3, share, curve)))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::EvalProjectileArc
+        // @derived ShooterGameServer.pdb UVictoryCore::EvalProjectileArc (0x1274f20)
         "evalprojectilearc" => {
             let (arc, t) = (arg_at(args, 1), arg_at(args, 2).as_f32())
             let (way, pull) = arc_of(arc)
-            .Some(.Vector(plus(plus(arc.get_struct_field("StartLocation").as_vector(), way, arc.get_struct_field("LaunchSpeed").as_f32() * t), pull, 0.5f32 * t * t)))
+            let speed = match arc.get_struct_field("LaunchSpeed") { .Float(s) => s, _ => 1500.0f32 }
+            .Some(.Vector(plus(plus(arc.get_struct_field("StartLocation").as_vector(), way, speed * t), pull, 0.5f32 * t * t)))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetProjectileArcPeakTime
         "getprojectilearcpeaktime" => {
             let arc = arg_at(args, 1)
-            let way = straight(arc.get_struct_field("StartDirection").as_vector())
+            let raw_dir = match arc.get_struct_field("StartDirection") { .Vector(v) => v, _ => Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+            let way = straight(raw_dir)
             let lean = clamp_f32_safe(way.dot(straight(Vec3.new(way.x, way.y, 0.0f32))), -1.0f32, 1.0f32)
             let own = arc.get_struct_field("OverrideGravityZ").as_f32()
-            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * single_sin(single_acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
+            let speed = match arc.get_struct_field("LaunchSpeed") { .Float(s) => s, _ => 1500.0f32 }
+            .Some(.Float(std.f32.abs(speed * single_sin(single_acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::CapsuleSweepProjectileArc (0x12762a0): in an empty world nothing blocks the arc
         "capsulesweepprojectilearc" => {

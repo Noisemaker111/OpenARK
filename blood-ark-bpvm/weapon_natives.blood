@@ -76,10 +76,12 @@ fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_n
         // @derived ShooterGameServer.pdb AShooterWeapon::StartUnequip (0x013c64d0)
         "startunequip" => { host.weapon_put_away(id); .None }
         // The length of the animation is not known here, as for every other animation a script plays (`docs/blood-ark-server-gaps.md`).
-        // @derived ShooterGameServer.pdb AShooterWeapon::PlayWeaponAnimationEx (0x00f4eee0) bUseBPOnWeaponAnimPlayedNotify
+        // @derived ShooterGameServer.pdb AShooterWeapon::PlayWeaponAnimationEx (0x00f4eee0) MyPawn, bUseBPOnWeaponAnimPlayedNotify
         // @runs AShooterWeapon::BPOnWeaponAnimPlayedNotify
         "playweaponanimationex" => {
-            if arg_at(args, 0).get_struct_field("Pawn3P").as_object() is .Some(_) { let _ = host.raise_if(id, "bUseBPOnWeaponAnimPlayedNotify", "BPOnWeaponAnimPlayedNotify", args.clone()) }
+            if host.held(id, "MyPawn").as_object().is_some() && arg_at(args, 0).get_struct_field("Pawn3P").as_object() is .Some(_) {
+                let _ = host.raise_if(id, "bUseBPOnWeaponAnimPlayedNotify", "BPOnWeaponAnimPlayedNotify", args.clone())
+            }
             .Some(.Float(0.0f32))
         }
         _ => .None

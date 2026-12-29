@@ -1,0 +1,49 @@
+// Tests for Wave 64 script-verdicts differs parity:
+// - APlayerController::DeprojectScreenPositionToWorld & UGameplayStatics::DeprojectScreenToWorld (zero direction on false)
+// - AActor::GetActorBounds (zero extent in lists_nobody)
+// - UVictoryCore::EvalProjectileArc (LaunchSpeed defaults to 1500.0)
+// - APrimalBuff_Grappled::CanPullChar_Implementation (IsConscious + DragWeight fallback, never unhandled None)
+namespace blood_ark_bpvm
+
+test "wave64_deproject_zero_dir_and_actor_bounds" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let a1: Vec<Value> = [.Float(100.0f32), .Float(100.0f32), .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Vector(Vec3.new(9.0f32, 9.0f32, 9.0f32))]
+    assert(call_actor_thunk(mut host, .Some(pc), "deprojectscreenpositiontoworld", mut a1) is .Some(.Some(.Bool(false))))
+    assert(a1[3u64] is .Vector(d1) && d1.x == 0.0f32 && d1.y == 0.0f32 && d1.z == 0.0f32)
+
+    let a2: Vec<Value> = [.Object(.Some(pc)), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Vector(Vec3.new(5.0f32, 0.0f32, 0.0f32))]
+    assert(call_gameplay_statics_thunk(mut host, .None, "deprojectscreentoworld", mut a2) is .Some(.Some(.Bool(false))))
+    assert(a2[3u64] is .Vector(d2) && d2.x == 0.0f32 && d2.y == 0.0f32 && d2.z == 0.0f32)
+
+    let ba: Vec<Value> = [.Bool(false), .Vector(Vec3.new(1.0f32, 1.0f32, 1.0f32)), .Vector(Vec3.new(50.0f32, 50.0f32, 50.0f32))]
+    let _ = call_actor_thunk(mut host, .Some(pc), "getactorbounds", mut ba)
+    assert(ba[2u64] is .Vector(ext) && ext.x == 0.0f32 && ext.y == 0.0f32 && ext.z == 0.0f32)
+}
+
+test "wave64_eval_projectile_arc_default_speed_and_can_pull_char" {
+    let host = ArkNativeHost.new()
+    let arc = Value.Struct { type_name: "ProjectileArc", fields: [] }
+    let a1: Vec<Value> = [.Object(.Some(host.singleton_world)), arc, .Float(2.0f32)]
+    let pos = host.try_native(host.singleton_world, "EvalProjectileArc", a1)
+    assert(pos is .Some(.Vector(v)) && v.x > 2999.0f32 && v.x < 3001.0f32)
+
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(buff, "PullableWeightLimit", .Float(550.0f32))
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "DragWeight", .Float(100.0f32))
+    assert(host.try_native(buff, "CanPullChar", [.Object(.Some(dino)), .Bool(true)]) is .Some(.Bool(true)))
+}
+
+test "wave65_spline_empty_reparam_and_class_ue_eq" {
+    let host = ArkNativeHost.new()
+    let sp = host.spawn_actor_at("SplineComponent", Vec3.zero(), .None)
+    host.keep(sp, "SplineReparamTable", .Struct { type_name: "InterpCurveFloat", fields: [StructFieldEntry { name: "Points", val: .Array([]) }] })
+    let len = host.try_native(sp, "GetSplineLength", [])
+    assert(len is .Some(.Float(f)) && f > 99.0f32 && f < 101.0f32)
+
+    let c1: Value = .Class(.Some("/Game/Genesis/CoreBlueprints/Buffs/Buff_Heatstroke.Buff_Heatstroke_C"))
+    let c2: Value = .Class(.Some("Buff_Heatstroke"))
+    assert(c1.ue_eq(c2))
+}
