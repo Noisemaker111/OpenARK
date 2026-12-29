@@ -14,7 +14,7 @@ test "a call cut short or with too much in it is refused" {
     for wrong in [1u64, 40u64] {
         let params = ClientBitWriter.new()
         for _ in 0u64..wrong { params.write_bit(true) }
-        let w = wire_said_by_server(call, params, 16u32)
+        let w = wire_said_by_server(call, params, 17u32)
         let r = ClientBitReader.new(w.num_bits)
         let known = WireItems.none()
         let read = try wire_hear("UCharacterMovementComponent", mut r, w.buf.view_of(), mut known)
@@ -47,7 +47,7 @@ test "an object without a number is named inside its package" {
     assert !r.read_bit(buf)? && r.read_bit(buf)?
     let _ = r.read_int_packed(buf)?
     let class = wire_class("AShooterPlayerState")
-    let .Some(call) = class.numbered(r.read_int_wrapped(buf, class.fields)?) else { assert false; return }
+    let .Some(call) = class.numbered(r.read_int_wrapped(buf, field_limit(class.fields))?) else { assert false; return }
     let _ = r.read_int_packed(buf)?
     let words = call.read(mut r, buf, WireItems.none())?
     assert call.name == "ServerRequestApplyEngramPoints" && r.at_end()

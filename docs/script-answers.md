@@ -105,6 +105,17 @@ initialization, applies decoded actor fields, then begins play. An actor coming 
 object. A closed channel that ends the actor sends destruction and end play. The frame drives enabled ticks,
 timers and latent continuations with the client flags.
 
+Incoming actor calls use each cooked class's network fields. In each class the properties and
+new calls share a case-insensitive ordering after the parent class. A method override retains
+its slot. The client decodes the full block before delivering any calls. It skips server requests
+and leaves unsupported slots in place. Calls referencing objects the connection cannot resolve
+appear in the local world's gaps. The local player controller also delivers simple and parameterized
+Blueprint commands to their named actors, with the controller as the sender.
+
+`blood run blood-ark-client -- script-calls <packages> <Content>...` emits the implementing package,
+field number, field count and script name for each decodable actor method. It reports missing types
+separately. The command reads the same layouts as the actor channel. It never plays the scripts.
+
 The world clock advances once before the actors tick. Characters with an enabled non-dedicated timer
 set the next deadline before calling their script. A buff passes the elapsed time to its client script
 and then schedules its next tick, using the remote interval when another player controls the wearer.

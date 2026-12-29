@@ -19,15 +19,16 @@ fn cooked_wire_type(memory: blood_ark_bpvm.MemoryHost, kind: str, held: str, dep
         "ByteProperty" => {
             let t = wire_plain(.Choice)
             if !held.is_empty() {
-                let names = memory.choices.get_view(held.lower()) ?? return .None
-                t.names = names.names.len().to_u32()
+                if memory.choices.get_view(held.lower()) is .Some(names) { t.names = names.names.len().to_u32() }
+                else { t.names = script_enum_size(held) ?? return .None }
                 if t.names < 2u32 || t.names > 257u32 { return .None }
             }
             .Some(move t)
         }
-        "ClassProperty" | "ObjectProperty" | "WeakObjectProperty" => .Some(wire_plain(.Object))
+        "ClassProperty" => .Some(wire_type("c"))
+        "ObjectProperty" | "WeakObjectProperty" => .Some(wire_plain(.Object))
         "StructProperty" => {
-            if !wire_struct_words(held).is_empty() { return .Some(wire_group_type(held)) }
+            if !wire_struct_words(held).is_empty() || !script_struct_words(held).is_empty() { return .Some(wire_group_type(held)) }
             let defs = memory.structs.get_view(held.lower()) ?? return .None
             let t = wire_plain(.Group)
             t.group = held.clone()

@@ -876,10 +876,10 @@ pub fn ClientNetConn.frame_actor_rpc_packet(mut conn: ClientNetConn, ch_index: u
     conn.frame_reliable(w)
 }
 
-/// How many calls and values the game's own controller and body have, more than the classes of ARK's they are made from.
+/// The exclusive wire bounds for the cooked controller and body, including the extra index.
 pub const PC_CLASS_NET_CACHE_MAX_INDEX: u32 = 363u32
 
-pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 222u32 // PlayerPawnTest_C, not its parent ShooterCharacter
+pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 223u32 // PlayerPawnTest_C, not its parent ShooterCharacter
 
 pub const MULTI_USE_ACCESS_INVENTORY: i32 = 0i32
 pub const MULTI_USE_RIDE: i32 = 100i32

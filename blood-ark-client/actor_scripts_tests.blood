@@ -249,12 +249,29 @@ test "client scripts attach the Rock Drake's actual cooked animation class" {
     }
 }
 
+fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
+                               bits: u64, payload: [u8]) needs { std.sys.Fs } {
+    let known = WireItems.none()
+    s.actor_block(files, id, local, cache, bits, payload, mut known)
+}
+
+fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
+    let known = WireItems.none()
+    let heard = read_actor_messages(c, bits, payload, mut known)?
+    if heard.len() != 1u64 { return .None }
+    .Some(heard[0].clone())
+}
+
 fn actor_request(c: WireClass, name: str, values: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    actor_request_with_items(c, name, values, WireItems.none())?
+}
+
+fn actor_request_with_items(c: WireClass, name: str, values: Vec<WireValue>, items: WireItems) -> ClientBitWriter fails { ClientNetError } {
     let .Some(call) = c.call(name) else { fail ClientNetError { detail: name.clone() } }
     let words = ClientBitWriter.new()
-    call.write(mut words, values, WireItems.none())?
+    call.write(mut words, values, items)?
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(call.field, c.fields)
+    w.write_int_wrapped(call.field, field_limit(c.fields))
     w.write_int_packed(words.num_bits.to_u32())
     w.write_bits(words.buf.view_of(), words.num_bits)
     w

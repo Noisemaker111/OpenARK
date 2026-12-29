@@ -1,0 +1,264 @@
+namespace blood_ark_client
+
+/// A test script that keeps each argument in a field so the receiver can be checked after dispatch.
+fn keep_arguments(mut s: ClientScripts, event: str, flags: u32, args: Vec<(str, str)>) {
+    let table = blood_ark_bpvm.CompileSymbols.empty()
+    let params = Vec.new<blood_ark_bpvm.ParamDesc>()
+    let code = blood_ark_bpvm.RawScript.empty()
+    for i in 0..args.len() {
+        let field = 1i32 + i.to_i32()
+        let (name, kind) = args[i]
+        table.syms.insert(field, blood_ark_bpvm.SymbolRef.named(name))
+        params.push(blood_ark_bpvm.ParamDesc.new(name, kind, blood_ark_bpvm.CPF_PARM))
+        let put = blood_ark_bpvm.RawExpr { token: 0x01u8, args: [.Obj(field)] }
+        let take = blood_ark_bpvm.RawExpr { token: 0x00u8, args: [.Obj(field)] }
+        let assign = blood_ark_bpvm.RawExpr { token: 0x0fu8, args: [.Expr(Box.new(move put)), .Expr(Box.new(move take))] }
+        code.memory_size += blood_ark_bpvm.calc_raw_expr_mem_size(assign).to_i32()
+        code.exprs.push(move assign)
+    }
+    let f = blood_ark_bpvm.compile_raw_script(event, "Parent", flags, move params, [], code, table)
+    let _ = s.host.memory.add_blueprint_function("Parent", move f)
+}
+
+test "the actor channel takes typed inherited client and multicast slots and skips unsupported and server slots" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor"))
+        let number = blood_ark_bpvm.ReplicatedField { name: "Count", kind: "IntProperty", inner: "", holds: "", notify: "", many: 1u32 }
+        parent.replicated.push(number.clone())
+        parent.net_functions.push(blood_ark_bpvm.ReplicatedMethod { name: "Server", flags: 0x00200040u32, params: .Some([]) })
+        parent.net_functions.push(blood_ark_bpvm.ReplicatedMethod { name: "multicast", flags: 0x4040u32, params: .Some([number.clone()]) })
+        parent.net_functions.push(blood_ark_bpvm.ReplicatedMethod { name: "Broken", flags: 0x01000040u32, params: .None })
+        parent.net_functions.push(blood_ark_bpvm.ReplicatedMethod { name: "Tell", flags: 0x01000040u32, params: .Some([number.clone()]) })
+        s.host.memory.register_class(move parent)
+        let child = blood_ark_bpvm.ClassDef.new("Child", .Some("Parent"))
+        child.replicated.push(blood_ark_bpvm.ReplicatedField { name: "Amount", kind: "IntProperty", inner: "", holds: "", notify: "", many: 1u32 })
+        s.host.memory.register_class(move child)
+        keep_arguments(mut s, "multicast", 0x4040u32, [("Count", "IntProperty")])
+        keep_arguments(mut s, "Tell", 0x01000040u32, [("Count", "IntProperty")])
+        let layout = actor_call_layout(s.host.memory, "AActor", "Child")
+        let base = wire_class("AActor").fields
+        assert(layout.fields == base + 6u32)
+        assert(layout.numbered(base).is_none() && layout.numbered(base + 3u32).is_none())
+        s.actor_calls.insert("Child", layout.clone())
+        let actor = s.host.memory.spawn_object("Actor", "Child")
+        for (event, slot, value) in [("multicast", 2u32, -19i32), ("Tell", 4u32, 55i32)] {
+            let .Some(call) = layout.numbered(base + slot) else { assert false; return }
+            assert(call.script && call.name == event)
+            let w = actor_request(layout, event, [wire_whole(value)])?
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "Count").as_i32() == value)
+        }
+        let block = actor_request(layout, "Tell", [wire_whole(18i32)])?
+        block.write_int_wrapped(base + 3u32, layout.fields + 1u32)
+        block.write_int_packed(1u32)
+        block.write_bit(true)
+        let last = actor_request(layout, "multicast", [wire_whole(39i32)])?
+        block.write_bits(last.buf.view_of(), last.num_bits)
+        s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), block.num_bits - 1u64, block.buf.view_of())
+        assert(!s.faults.is_empty() && s.host.held(actor, "Count").as_i32() == 55i32)
+        s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), block.num_bits, block.buf.view_of())
+        assert(s.host.held(actor, "Count").as_i32() == 39i32)
+        assert(s.host.remote_calls.is_empty() && s.host.script_faults.is_empty())
+    }
+}
+
+test "controller commands preserve the named target, local controller and typed parameters on both delivery modes" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor")))
+        keep_arguments(mut s, "BPClientHandleNetExecCommand", 0u32, [("Command", "NameProperty"), ("Data", "StructProperty"), ("PC", "ObjectProperty")])
+        let layout = wire_class("AShooterPlayerController")
+        s.actor_calls.insert("ShooterPlayerController", layout.clone())
+        let pc = s.host.memory.spawn_object("Me", "ShooterPlayerController")
+        let actor = s.host.memory.spawn_object("Actor", "Parent")
+        s.actors.insert(12u32, actor)
+        s.actors.insert(20u32, pc)
+        let cache = ClientNetGuidCache.new()
+        let files = drop_content("")
+        for name in ["ClientProcessNetExecCommandBP", "ClientProcessSimpleNetExecCommandUnreliableBP",
+                     "ClientProcessNetExecCommandUnreliableBP", "ClientProcessSimpleNetExecCommandBP"] {
+            let simple = name.contains("Simple")
+            let words = [wire_object(12u32), wire_name(name)].to_vec()
+            if !simple {
+                let ty = wire_group_type("BPNetExecParams")
+                let data = ty.nothing()
+                data.parts[ty.at("IntParam2")] = wire_whole(-37i32)
+                data.parts[ty.at("ObjParam1")] = wire_object(20u32)
+                data.parts[ty.at("StringParam1")] = wire_text("message")
+                words.push(move data)
+            }
+            let w = actor_request(layout, name, words)?
+            s.actor_message(files, pc, false, cache, w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "Command") != blood_ark_bpvm.Value.Name(name.clone()))
+            s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "Command") == blood_ark_bpvm.Value.Name(name.clone()))
+            assert(s.host.held(actor, "PC").as_object() == .Some(pc))
+            let data = s.host.held(actor, "Data")
+            assert(data.get_struct_field("IntParam2").as_i32() == if simple { 0i32 } else { -37i32 })
+            assert(data.get_struct_field("ObjParam1").as_object() == if simple { .None } else { .Some(pc) })
+            assert(data.get_struct_field("StringParam1") == blood_ark_bpvm.Value.Str(if simple { "" } else { "message" }))
+        }
+        assert(s.host.script_faults.is_empty())
+    }
+}
+
+@tag("game-files")
+test "cooked player and Structures Plus calls use the slots seen by the server" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let player = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"
+        let .Some(pawn) = s.load_class(files, player) else { assert false; return }
+        s.prepare_actor_calls(files, player, pawn)
+        let .Some(layout) = s.actor_calls.get_view(pawn) else { assert false; return }
+        let .Some(ascend) = layout.numbered(211u32) else { assert false; return }
+        assert(ascend.script && ascend.name == "NetClientAscend")
+        assert(field_limit(layout.fields) == CHAR_CLASS_NET_CACHE_MAX_INDEX)
+        let package = "/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff"
+        if drop_read(files, package) is .Err(_) { return }
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_actor_calls(files, package, class)
+        let .Some(buff) = s.actor_calls.get_view(class) else { assert false; return }
+        assert(buff.fields == 55u32 && buff.numbered(48u32).is_none())
+        let .Some(send) = buff.numbered(47u32) else { assert false; return }
+        assert(send.script && send.name == "SendResourcesToClient" && send.words.len() == 3u64)
+        assert(send.words[0].name == "DisablePulling" && send.words[1].name == "PullCooldown")
+        assert(send.words[2].ty.kind == WireKind.List && send.words[2].ty.parts[0].ty.parts.len() == 3u64)
+    }
+}
+
+@tag("game-files")
+test "the lamp hears a multicast through its channel and a controller delivers a command to an open structure" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let package = "/Game/PrimalEarth/Structures/Electric/LampPost"
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let a = sample_spawn("$package.Default__$class")
+        s.open_actor(a, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+        let event = "Multi_SetLampLightIntensity"
+        let w = actor_request(layout, event, [wire_whole(2i32)])?
+        assert(!s.host.has_run(class, event))
+        s.actor_message(files, id, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+        assert(s.host.has_run(class, event))
+        let target = "/Game/PrimalEarth/Structures/StorageBox_TekReplicator"
+        let .Some(machine) = s.load_class(files, target) else { assert false; return }
+        let b = sample_spawn("$target.Default__$machine")
+        b.guid = 14u32
+        s.open_actor(b, machine, WireSaid.new(), [])
+        let controller = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+        let .Some(owner) = s.load_class(files, controller) else { assert false; return }
+        s.prepare_actor_calls(files, controller, owner)
+        let .Some(calls) = s.actor_calls.get_view(owner) else { assert false; return }
+        assert(field_limit(calls.fields) == PC_CLASS_NET_CACHE_MAX_INDEX)
+        let pc = s.host.spawn_actor_at(owner, blood_ark_bpvm.Vec3.zero(), .None)
+        let command = actor_request(calls, "ClientProcessSimpleNetExecCommandBP", [wire_object(b.guid), wire_name("None")])?
+        assert(!s.host.has_run(machine, "BPClientHandleNetExecCommand"))
+        s.actor_message(files, pc, true, ClientNetGuidCache.new(), command.num_bits, command.buf.view_of())
+        assert(s.host.has_run(machine, "BPClientHandleNetExecCommand"))
+    }
+}
+
+test "an extra high bit belongs to the field number at the wrapped boundary" {
+    // An eight-field class uses four bits for field zero and three for field one.
+    let layout = wire_class("")
+    layout.fields = 8u32
+    layout.calls.push(WireCall { name: "Receive", field: 0u32, to_server: false, script: true, carries: "", words: [] })
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(0u32, 9u32)
+    w.write_int_packed(0u32)
+    assert(w.num_bits == 12u64)
+    let .Some(call) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { assert false; return }
+    assert(call.call.name == "Receive")
+    let broken = try read_actor_message(layout, w.num_bits - 1u64, w.buf.view_of())
+    assert(broken.is_err())
+}
+
+/// Exercise every registered argument, including empty defaults and one element in each array.
+fn network_test_word(ty: WireType) -> WireValue {
+    match ty.kind {
+        .Group => {
+            let out = ty.nothing()
+            for i in 0..ty.parts.len() { out.parts[i] = network_test_word(ty.parts[i].ty) }
+            out
+        }
+        .List => wire_group([network_test_word(ty.parts[0].ty)])
+        .F32 => wire_float(1.0f32)
+        .F64 => wire_number(std.f64.to_bits(1.0f64))
+        .Name => wire_name("TestName")
+        .Said | .Text => wire_text("Test")
+        .Object => wire_object(12u32)
+        .Choice => wire_number(if ty.names == 2u32 { 0u64 } else { 1u64 })
+        _ => wire_number(1u64)
+    }
+}
+
+@tag("game-files")
+test "every incoming cooked slot can be written and read back under its owning class" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let index = std.sys.Env.var("OPENARK_SCRIPT_PACKAGES") ?? return
+        let packages = std.sys.Fs.read_text(index) catch { std.sys.IoError { .. } => { assert false; return }, std.Malformed { .. } => { assert false; return } }
+        let s = ClientScripts.new("")
+        let files = drop_content(root)
+        let total = 0u64
+        let errors = 0u64
+        for package in packages.lines() {
+            let class = s.load_class(files, package) ?? continue
+            if !s.host.class_is_child_of(class, "Actor") { continue }
+            let native = native_class_of(files, package, "", 24u32)
+            if native.is_empty() { continue }
+            let layout = actor_call_layout(s.host.memory, native, class)
+            for call in layout.calls {
+                if !call.script { continue }
+                for filled in [false, true] {
+                    let values = Vec.new<WireValue>()
+                    for part in call.words { values.push(if filled { network_test_word(part.ty) } else { part.ty.nothing() }) }
+                    let result = try {
+                        let items = WireItems { known: [WireItem { object: 12u32, rounds: 0u32, hardness: 0.0f32, scores: true }] }
+                        let w = actor_request_with_items(layout, call.name, values, items)?
+                        let .Some(decoded) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { fail ClientNetError { detail: "no decoded call" } }
+                        assert(decoded.call.name == call.name && decoded.call.field == call.field)
+                        let again = actor_request_with_items(layout, call.name, decoded.words, items)?
+                        assert(again.num_bits == w.num_bits && again.buf == w.buf)
+                        true
+                    } catch { ClientNetError { detail } => {
+                        std.sys.Stdio.eprintln("bad slot $package::${call.name} filled $filled  $detail")
+                        false
+                    } }
+                    if !result { errors += 1u64 }
+                }
+                total += 1u64
+            }
+        }
+        std.sys.Stdio.eprintln("Checked $total cooked network calls including inherited slots")
+        assert(total > 0u64 && errors == 0u64)
+    }
+}
+
+@tag("game-files")
+test "a cooked class parameter resolves the named export and rejects a different class in the same package" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let s = ClientScripts.new("")
+        let files = drop_content(root)
+        let cache = ClientNetGuidCache.new()
+        let package = "/Game/PrimalEarth/Structures/Electric/LampPost"
+        let .Some(t) = cooked_wire_type(s.host.memory, "ClassProperty", "", 0u64) else { assert false; return }
+        let item = wire_group_type("ItemNetInfo")
+        assert(item.parts[item.at("ItemArchetype")].ty.class_ref)
+        let v = wire_object(19u32)
+        cache.paths.insert(19u32, "$package.LampPost_C")
+        s.resolve_classes(files, cache, t, mut v)
+        assert(s.value(t, v) == .Some(blood_ark_bpvm.Value.Class(.Some("LampPost_C"))))
+        cache.paths.insert(19u32, "$package.Other_C")
+        s.resolve_classes(files, cache, t, mut v)
+        assert(s.value(t, v).is_none())
+    }
+}
