@@ -27,8 +27,10 @@ pub fn is_offered(picks: Vec<Value>, index: i32) -> bool {
 /// `player` picked `index` on `who`: its buffs do their part, then its own script. Whether the player's game does its part too.
 /// Buffs that allow it hear first of what their wearer picks on itself.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) GetCharacterController, bAllowMultiUseEntriesFromSelf
-/// @derived ShooterGameServer.pdb APrimalCharacter::TryMultiUse (0x00526420) bBuffHandleInstigatorMultiUseEntries, AActor::TryMultiUse (0x02474cd0)
+/// @derived ShooterGameServer.pdb APrimalCharacter::TryMultiUse (0x00526420) bBuffHandleInstigatorMultiUseEntries, AActor::TryMultiUse (0x02474cd0), AActor::AllowManualMultiUseActivation (0x029fba50)
+/// @runs AActor::AllowManualMultiUseActivation
 pub fn ArkNativeHost.take_pick(mut host: ArkNativeHost, who: ObjectId, player: ObjectId, index: i32) -> bool {
+    if host.raise(who, "AllowManualMultiUseActivation", [.Object(.Some(player))]) is .Some(ok) && !ok.as_bool() { return false }
     let on = host.active_buff_actors(who)
     if host.is_player(who) && host.pawns.lookup(player.id) == .Some(who) {
         for i in 0..on.len() {
@@ -46,7 +48,7 @@ pub fn ArkNativeHost.take_pick(mut host: ArkNativeHost, who: ObjectId, player: O
 
 /// How hard the world pulls `who` down, against its usual.
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetGravityZScale bUseBPGetGravity, APrimalBuff bUseGetGravityZScale
-/// @runs APrimalCharacter::BPGetGravityZScale
+/// @runs APrimalCharacter::BPGetGravityZScale APrimalBuff::BPGetGravityZScale
 pub fn ArkNativeHost.gravity_scale(mut host: ArkNativeHost, who: ObjectId) -> f32 {
     let out = match host.raise_if(who, "bUseBPGetGravity", "BPGetGravityZScale", []) { .Some(v) => v.as_f32(), .None => 1.0f32 }
     let on = host.active_buff_actors(who)

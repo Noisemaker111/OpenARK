@@ -76,9 +76,12 @@ pub fn ArkNativeHost.weapon_may_be_held(mut host: ArkNativeHost, class: str, by:
 }
 
 /// Whether the weapon lets another take its place.
-/// @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon AllowUnequip
-/// @runs AShooterWeapon::AllowUnequip
-pub fn ArkNativeHost.weapon_lets_go(mut host: ArkNativeHost, weapon: ObjectId) -> bool { match host.raise(weapon, "AllowUnequip", []) { .Some(v) => v.as_bool(), .None => true } }
+/// @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon AllowUnequip, AShooterWeapon::BPPreventSwitchingWeapon (0x013c5730)
+/// @runs AShooterWeapon::AllowUnequip AShooterWeapon::BPPreventSwitchingWeapon
+pub fn ArkNativeHost.weapon_lets_go(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    if host.raise_if(weapon, "bUseBPPreventSwitchingWeapon", "BPPreventSwitchingWeapon", []) is .Some(no) && no.as_bool() { return false }
+    match host.raise(weapon, "AllowUnequip", []) { .Some(v) => v.as_bool(), .None => true }
+}
 
 /// Lets the weapon's script act on `dt` seconds. False when it is to leave the hand.
 /// @derived ShooterGameServer.pdb AShooterWeapon::Tick (0x00f68e50) bUseBPRemainEquipped
@@ -187,9 +190,12 @@ pub fn ArkNativeHost.weapon_accessory_switched(mut host: ArkNativeHost, weapon: 
     let _ = host.raise(weapon, "BPToggleAccessory", [])
 }
 
-/// @derived ShooterGameServer.pdb AShooterWeapon::OnStartTargeting (0x00f46f50), OnStopTargeting bBPUseTargetingEvents
-/// @runs AShooterWeapon::BPOnStartTargeting AShooterWeapon::BPOnStopTargeting
-pub fn ArkNativeHost.weapon_aimed(mut host: ArkNativeHost, weapon: ObjectId, aims: bool) { let _ = host.raise_if(weapon, "bBPUseTargetingEvents", if aims { "BPOnStartTargeting" } else { "BPOnStopTargeting" }, [.Bool(false)]) }
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnStartTargeting (0x00f46f50), AllowTargeting (0x013c4940), OnStopTargeting bBPUseTargetingEvents
+/// @runs AShooterWeapon::AllowTargeting AShooterWeapon::BPOnStartTargeting AShooterWeapon::BPOnStopTargeting
+pub fn ArkNativeHost.weapon_aimed(mut host: ArkNativeHost, weapon: ObjectId, aims: bool) {
+    if aims && host.raise(weapon, "AllowTargeting", []) is .Some(v) && !v.as_bool() { return }
+    let _ = host.raise_if(weapon, "bBPUseTargetingEvents", if aims { "BPOnStartTargeting" } else { "BPOnStopTargeting" }, [.Bool(false)])
+}
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::StartReload (0x00f4a600)
 /// @runs AShooterWeapon::BP_OnReloadNotify

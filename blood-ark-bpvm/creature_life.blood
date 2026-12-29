@@ -130,10 +130,14 @@ fn ArkNativeHost.tell_character_mode(mut host: ArkNativeHost, who: ObjectId, was
     let _ = host.raise_if(who, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", [.Byte(was), .Byte(old_custom)])
 }
 
-/// @derived ShooterGame.pdb UCharacterMovementComponent::ApplyNetworkMovementMode, SetMovementMode, APrimalCharacter::AllowMovementMode
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ApplyNetworkMovementMode, SetMovementMode, APrimalCharacter::AllowMovementMode, ACharacter::BPAcknowledgeServerCorrection (0x02bc3e70)
 /// @derived ShooterGame.pdb ACharacter::OnMovementModeChanged, APrimalCharacter::OnMovementModeChanged
+/// @runs ACharacter::BPAcknowledgeServerCorrection
 pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, packed: u8) {
     if host.is_server || !host.is_a(who, "Character") { return }
+    if host.mover_of(who) is .Some(mv) && host.held_flag(mv, "bUseBPAcknowledgeServerCorrection") {
+        let _ = host.raise(who, "BPAcknowledgeServerCorrection", [.Float(host.world_time.to_f32()), .Vector(host.get_actor_location(who)), .Vector(Vec3.zero()), .Object(.None), .Name("None"), .Bool(false), .Bool(false), .Byte(packed)])
+    }
     let first_custom = MOVE_CUSTOM + 1u8
     let now = if packed < first_custom { packed } else { MOVE_CUSTOM }
     let custom = if packed < first_custom { 0u8 } else { packed - first_custom }
@@ -165,9 +169,13 @@ pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rest
 pub fn ArkNativeHost.creature_dies(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "BP_OnSetDeath", []) }
 
 /// Whether `rider` may get on: no buff of the rider's forbids it, and no buff of the creature's nor its class turns this one away.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide (0x005fbd40) bPreventDinoRiding, BPCanMountOnCharacter (0x013a3c40)
-/// @runs APrimalDinoCharacter::BPPreventRiding APrimalDinoCharacter::BPCanMountOnCharacter APrimalBuff::BPPreventRidingInstigator
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide (0x005fbd40) bPreventDinoRiding, BPCanMountOnCharacter (0x013a3c40), APrimalStructureSeating::BPAllowSeating (0x013a9030)
+/// @runs APrimalDinoCharacter::BPPreventRiding APrimalDinoCharacter::BPCanMountOnCharacter APrimalBuff::BPPreventRidingInstigator APrimalStructureSeating::BPAllowSeating
 pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId) -> bool {
+    if host.is_a(who, "PrimalStructureSeating") {
+        let pc: Option<ObjectId> = host.get_controller_of(rider)
+        return match host.raise(who, "BPAllowSeating", [.Object(pc)]) { .Some(v) => v.as_bool(), .None => true }
+    }
     if host.raise_if(who, "bUseBPCanMountOnCharacter", "BPCanMountOnCharacter", [.Object(.Some(rider))]) is .Some(v) && !v.as_bool() { return false }
     if host.any_buff_has(rider, "bPreventDinoRiding") { return false }
     let on = host.active_buff_actors(who)

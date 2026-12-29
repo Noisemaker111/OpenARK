@@ -9,7 +9,7 @@ fn has_player_answer(lower: str) -> bool {
         | "getcraftingspeedmodifier" | "getcharacterlevel" | "setextracharacterlevel" | "setleveluppoints" | "clearallleveluppoints" | "getbaselevelfromleveluppoints"
         | "convertinttocharacterstatusenum" | "getweaponclipammo" | "bpgetitemid" | "bpbreakitemid" | "bpmatchesitemid" | "getitemstatvalues" | "setitemstatvalues"
         | "doesitemusecolorregion" | "getitemcustomcolor" | "isdyed" | "getattachedcomponentsnum" | "getcraftingresourcerequirement" | "getactualequipmenttype"
-        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "usesammo"
+        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "getitemicon" | "usesammo"
         | "hasinfiniteammo" | "isinmeleeattack" | "getcurrentspread" | "getbeamtarget" | "getconsumedurabilitypershot" | "getmaxinventoryitems" | "iscraftingallowed"
         | "getlastplacementproperties" => true
         _ => false
@@ -207,6 +207,21 @@ priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: 
             let left = l.filter { d => !eq_ignore_ascii_case(d.get_struct_field("CustomDataName").as_str_value(), name) }
             if left.len() != l.len() { host.keep(id, "CustomItemDatas", .Array(move left)) }
             .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemIcon (0x7ba140), BPGetItemIcon (0x1366220)
+        // @runs UPrimalItem::BPGetItemIcon
+        "getitemicon" => {
+            let alt = host.held(id, "AlternateItemIconBelowDurability")
+            if alt.as_object().is_some() && host.held(id, "ItemDurability").as_f32() <= host.held(id, "AlternateItemIconBelowDurabilityValue").as_f32() {
+                return .Some(.Some(alt))
+            }
+            if host.held_flag(id, "bUseBPGetItemIcon") {
+                return .Some(.Some(host.raise(id, "BPGetItemIcon", [first.clone()]) ?? .Object(.None)))
+            }
+            let broken = host.held(id, "ItemDurability").as_f32() <= 0.0f32 && host.held_flag(id, "bUseItemDurability")
+            let broken_icon = host.held(id, "BrokenIcon")
+            if broken && broken_icon.as_object().is_some() { return .Some(.Some(broken_icon)) }
+            .Some(host.held(id, "ItemIcon"))
         }
         "canusewithitemdestination" => match first.as_object() {
             .Some(other) => {

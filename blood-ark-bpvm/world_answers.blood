@@ -1445,8 +1445,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UseItemOntoItem, AddBuffToGiveOwnerCharacter
-        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
             if target is .Some(id) {
                 host.keep(id, "ItemSkinTemplate", first.clone())
@@ -1463,7 +1463,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         "craftitem" => {
-            if target is .Some(id) { let _ = host.raise(id, "BPCrafted", [first.clone()]) }
+            if target is .Some(id) {
+                let _ = host.raise(id, "BPCrafted", [first.clone()])
+                if host.held(id, "OwnerInventory").as_object() is .Some(bag) {
+                    let _ = host.raise(bag, "BPCraftingFinishedNotification", [.Object(.Some(id))])
+                }
+            }
             .None
         }
         "useitemontoitem" => {
@@ -2058,11 +2063,16 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase::BPRefreshFloodState (0xa67330)
+        // @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase::BPRefreshFloodState (0xa67330), ChangedCompartmentFloodState (0x13b6e40)
+        // @runs APrimalStructureUnderwaterBase::ChangedCompartmentFloodState
         "bprefreshfloodstate" => {
             if target is .Some(id) {
+                let was = host.held_flag(id, "bIsFlooded")
                 let powered = host.held_flag(id, "bIsPowered")
                 if !powered { host.keep(id, "bIsFlooded", .Bool(true)) }
+                if host.held_flag(id, "bIsFlooded") != was {
+                    let _ = host.raise(id, "ChangedCompartmentFloodState", [])
+                }
             }
             .None
         }

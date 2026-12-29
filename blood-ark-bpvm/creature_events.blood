@@ -156,12 +156,15 @@ pub fn ArkNativeHost.creature_runs(mut host: ArkNativeHost, who: ObjectId, runs:
 pub fn ArkNativeHost.creature_sets_flight(mut host: ArkNativeHost, who: ObjectId, flies: bool) { let _ = host.raise(who, "BPOnSetFlight", [.Bool(flies)]) }
 
 /// It came down from a fall onto the ground under it.
-/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0)
-/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0), APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange (0x0135a260)
+/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange
 pub fn ArkNativeHost.creature_lands(mut host: ArkNativeHost, who: ObjectId) {
     let at = host.get_actor_location(who)
     let up = Vec3.new(0.0f32, 0.0f32, 1.0f32)
     let hit = make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: up, impact_normal: up, user_id: 0u32, face_index: -1i32 }, .None)
+    if host.get_controller_of(who) is .Some(mind) && host.is_a(mind, "PrimalDinoAIController") {
+        let _ = host.raise_if(mind, "bUseBP_TamedOverrideHorizontalLandingRange", "BP_TamedOverrideHorizontalLandingRange", [])
+    }
     let _ = host.raise_if(who, "bUseBPOnLanded", "OnLanded", [hit.clone()])
     let _ = host.raise_if(who, "bUseBPPreventFallDamage", "BPPreventFallDamage", [hit, .Float(0.0f32)])
 }
@@ -182,11 +185,33 @@ pub fn ArkNativeHost.actor_ticks(mut host: ArkNativeHost, who: ObjectId, dt: f32
 pub fn ArkNativeHost.creature_ticks_ridden(mut host: ArkNativeHost, who: ObjectId, dt: f32) { let _ = host.raise(who, "RidingTick", [.Float(dt)]) }
 
 /// Where a creature about to stroll goes instead, when its class says: the script is given the place and may change it.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80), APrimalDinoCharacter::OverrideRandomWanderLocation (0x013a8070) originalDestination, inVec
-/// @runs APrimalDinoCharacter::OverrideRandomWanderLocation
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80), APrimalDinoCharacter::OverrideRandomWanderLocation (0x013a8070), OverrideFinalWanderLocation (0x013a7fd0)
+/// @runs APrimalDinoCharacter::OverrideRandomWanderLocation APrimalDinoCharacter::OverrideFinalWanderLocation
 pub fn ArkNativeHost.creature_strolls_to(mut host: ArkNativeHost, who: ObjectId, goal: Vec3) -> Vec3 {
-    let .Some(said) = host.raise_whole(who, "OverrideRandomWanderLocation", [.Vector(goal), .Vector(goal)]) else { return goal }
-    match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => goal }
+    let dest = match host.raise_whole(who, "OverrideRandomWanderLocation", [.Vector(goal), .Vector(goal)]) {
+        .Some(said) => match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => goal }
+        .None => goal
+    }
+    match host.raise_whole(who, "OverrideFinalWanderLocation", [.Vector(dest)]) {
+        .Some(said) => match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => dest }
+        .None => dest
+    }
+}
+
+/// Real UE4/ARK harvesting hooks when a dino/character harvests a `UPrimalHarvestingComponent`.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590), APrimalDinoCharacter::BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560)
+/// @runs APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource
+pub fn ArkNativeHost.creature_harvests(mut host: ArkNativeHost, who: ObjectId, harvest_comp: ObjectId, damage: f32, inv: Option<ObjectId>, num_to_give: i32, dmg_type: str) -> (f32, i32) {
+    let dmg = match host.raise_if(who, "bUseBPModifyHarvestDamage", "BPModifyHarvestDamage", [.Object(.Some(harvest_comp)), .Float(damage)]) {
+        .Some(v) => v.as_f32()
+        .None => damage
+    }
+    let _ = host.raise_if(who, "bUseBPModifyHarvestingWeightsArray", "BPModifyHarvestingWeightsArray", [.Array([]), .Array([]), .Array([])])
+    let gave = match host.raise(harvest_comp, "BPCustomHarvestResource", [.Object(inv), .Int(num_to_give), .Class(if dmg_type.is_empty() { .None } else { .Some(dmg_type.clone()) }), .Object(.Some(who))]) {
+        .Some(v) => v.as_i32()
+        .None => num_to_give
+    }
+    (dmg, gave)
 }
 
 /// Someone gives a tame an order: `order` is an `EDinoTamedOrder`, `enemy` whom to attack. Whether its class lets the order be.
