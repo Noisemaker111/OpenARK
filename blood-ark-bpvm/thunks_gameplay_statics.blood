@@ -39,6 +39,8 @@ pub fn make_hit_result_value(hit: PhysicsHitResult, hit_actor: Option<ObjectId>)
             StructFieldEntry { name: "ImpactPoint", val: .Vector(hit.impact_point) },
             StructFieldEntry { name: "Normal", val: .Vector(hit.normal) },
             StructFieldEntry { name: "ImpactNormal", val: .Vector(hit.impact_normal) },
+            StructFieldEntry { name: "TraceStart", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "TraceEnd", val: .Vector(Vec3.zero()) },
             StructFieldEntry { name: "PhysMaterial", val: .Object(.None) },
             StructFieldEntry { name: "Actor", val: .Object(hit_actor) },
             StructFieldEntry { name: "Component", val: .Object(.None) },

@@ -1,0 +1,106 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "live ship writes reach only that ship and a repeated state sends no changes" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Fuel")
+        srv.dino_registry.note("ShipBase_BP_C", "/Game/Abyss/Vehicles/Ships/Ship_Base/ShipBase_BP")
+        let .Some(kind) = srv.ensure_dino_species("ShipBase_BP_C") else { assert false; return }
+        let ai = srv.spawn_wild_dino(kind, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        let other = srv.spawn_wild_dino(kind, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        for row in [ai, other] {
+            srv.gameplay.dino_id1[row] = 0u32
+            srv.gameplay.dino_id2[row] = 0u32
+            srv.start_creature_script(row)
+        }
+        assert srv.gameplay.species_id[ai] != SPECIES_PLAYER
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let at = srv.script_body(mut rt, ai)
+        let object = srv.creature_scripts.bodies[at].object
+        let _ = srv.take_script_changes(rt, at)
+        rt.host.keep(object, "CurFuelInfo", .Struct { type_name: "FuelInfo", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "Quantity", val: .Int(43i32) }
+        ] })
+        rt.host.keep(object, "CurrentGear", .Byte(3u8))
+        rt.host.keep(object, "ReplicatedLocation", .Vector(blood_ark_bpvm.Vec3.new(1.0f32, 2.0f32, 3.0f32)))
+        let changed = srv.take_script_changes(rt, at)
+        assert changed.len() == 3u64 && changed[0].0 == "CurrentGear" && changed[1].0 == "CurFuelInfo.Quantity"
+        assert srv.take_script_changes(rt, at).is_empty()
+        let .Some((layout, vals, shadow)) = srv.with_script_values(ai, srv.layout_dino.default_values()) else { assert false; return }
+        assert layout.get_by_name(vals, "CurFuelInfo.Quantity") == .Some(.Int32 { v: 43i32 })
+        assert layout.get_by_name(vals, "CurrentGear") == .Some(.Byte { v: 3u8 })
+        assert layout.get_by_name(shadow.values, "CurrentGear") == .Some(.Byte { v: 1u8 })
+        let .Some((_, theirs, _)) = srv.with_script_values(other, srv.layout_dino.default_values()) else { assert false; return }
+        assert layout.get_by_name(theirs, "CurFuelInfo.Quantity") == .Some(.Int32 { v: 0i32 })
+        assert srv.script_wire_value(rt, .WeakObject(.Some(object)), .Object, []).is_none()
+        assert srv.script_wire_value(rt, .WeakObject(.None), .Object, []) == .Some(.Object { v: NetworkGuid.invalid() })
+        assert srv.script_wire_value(rt, .Array([.Object(.Some(object))]), .DynamicArray { elem: .Object }, []).is_none()
+    }
+}
+
+@tag("game-files")
+test "native species fields precede Blueprint handles and retain registration gaps and initial conditions" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let opening = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+        let later = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+        for (path, name, next) in [
+            ("/Game/Abyss/Vehicles/Ships/Ship_Base/ShipBase_BP", "PrimalShip", 187u16),
+            ("/Game/Abyss/Vehicles/Ships/Stinger_Base/Blueprints/StingerShip_BP", "PrimalStingerShip", 174u16),
+            ("/Game/Genesis/Dinos/Bots/Bot_Character_BP", "PrimalBotCharacter", 168u16),
+            ("/Game/PrimalEarth/Items/Raft/Raft_BP", "PrimalRaft", 167u16),
+        ] {
+            let .Some(facts) = read_script_props(roots, path) else { assert false; return }
+            let .Some(native) = find_stock_rep_layout("/Script/ShooterGame.$name") else { assert false; return }
+            assert facts.layout.class_name == name
+            assert facts.layout.properties.len() == build_dino_character_layout().properties.len() + facts.defaults.len()
+            for i in 0..native.properties.len() {
+                assert facts.layout.properties[i] == native.properties[i]
+                assert facts.layout.defaults[i] == native.defaults[i]
+            }
+            for i in native.properties.len()..facts.layout.properties.len() { assert facts.layout.properties[i].handle >= next }
+            if name == "PrimalStingerShip" {
+                assert native.index_by_handle(166u16).is_none() && native.index_by_handle(169u16).is_none()
+            } else {
+                let field = if name == "PrimalBotCharacter" { "bIsUsingAlternateMesh" } else { "NetworkCreationTime" }
+                let .Some(i) = native.property_index(field) else { assert false; return }
+                assert native.properties[i].condition.matches(opening) && !native.properties[i].condition.matches(later)
+                if field == "NetworkCreationTime" { assert facts.native_tags.lookup(field) == .Some(.Some("DoubleProperty")) }
+            }
+            if name == "PrimalShip" {
+                assert native.index_by_handle(179u16).is_none()
+                assert facts.native_tags.lookup("CurSpeed") == .Some(.None)
+                assert native.get_by_name(native.defaults, "CurrentGear") == .Some(.Byte { v: 1u8 })
+            }
+        }
+    }
+}
+
+@tag("game-files")
+test "a ship restores its raft clock but cannot restore transient movement from the save" {
+    provide { std.sys.Host } {
+        let save = build_synthetic_save(2u64)
+        let idx = SavePatchIndex.from_save(save)
+        ws_set_f64(mut save, mut idx, 0u64, "NetworkCreationTime", 123456.125)
+        ws_set_f32(mut save, mut idx, 0u64, "CurSpeed", 0i32, 80.0f32)
+        ws_set_f32(mut save, mut idx, 1u64, "NetworkCreationTime", 0i32, 100.0f32)
+        let bytes = write_ark_save(save)
+        let parsed = parse_ark_save(bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+        let srv = ArkServer.new("Clock", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+        let roots = find_ark_content_roots("")
+        let facts = read_script_props(roots, "/Game/Abyss/Vehicles/Ships/Ship_Base/ShipBase_BP")
+        srv.script_values.species.push(move facts)
+        for i in 0..2u64 {
+            srv.gameplay.species_id[i] = 0u16
+            srv.gameplay.save_object_index[i] = i.to_i64()
+        }
+        srv.load_script_values(parsed)
+        for i in 0..2u64 {
+            let .Some((layout, vals, shadow)) = srv.with_script_values(i, srv.layout_dino.default_values()) else { assert false; return }
+            let expected = if i == 0u64 { 123456.125 } else { 0.0 }
+            assert layout.get_by_name(vals, "NetworkCreationTime") == .Some(.Double { v: expected })
+            assert layout.get_by_name(shadow.values, "NetworkCreationTime") == .Some(.Double { v: 0.0 })
+            assert layout.get_by_name(vals, "CurSpeed") == .Some(.Float { v: 0.0f32 })
+        }
+    }
+}

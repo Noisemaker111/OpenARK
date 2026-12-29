@@ -39,7 +39,7 @@ pub fn has_math_ext_thunk(lower_name: str) -> bool {
         | "findlookatrotation" | "makerotfromx" | "makerotfromy" | "makerotfromz"
         | "makerotfromxy" | "makerotfromxz" | "makerotfromyx" | "makerotfromyz"
         | "makerotfromzx" | "makerotfromzy" | "composerotators" | "negaterotator"
-        | "normalizeddeltarotator" | "rlerp" | "rotateangleaxis"
+        | "normalizeddeltarotator" | "rlerp" | "fangleinterpto" | "rotateangleaxis"
         | "greatergreater_vectorrotator" | "lessless_vectorrotator"
         | "projectvectorontoplane" | "projectvectorontovector"
         | "mirrorvectorbynormal" | "getreflectionvector"
@@ -665,6 +665,21 @@ pub fn call_math_ext_thunk(
             )))
         }
         "rlerp" => .Some(.Rotator(rotator_between(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), args.len() < 4u64 || args[3].as_bool())))
+        // @derived ShooterGameServer.pdb FMath::FAngleInterpTo (0x1efade0)
+        "fangleinterpto" => {
+            let cur = arg_at(args, 0).as_f32()
+            let tgt = arg_at(args, 1).as_f32()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            if spd == 0.0f32 { return .Some(.Some(.Float(tgt))) }
+            let dist = tgt - cur
+            if dist * dist < 1.0e-8f32 { return .Some(.Some(.Float(tgt))) }
+            let alpha = clamp_f32_safe(dt * spd, 0.0f32, 1.0f32)
+            let d2 = dist * 2.0f32 + 0.5f32
+            let rounded = (if d2 >= 0.0f32 { (d2 + 0.5f32).to_i32() } else { (d2 - 0.5f32).to_i32() }) >> 1i32
+            let shortest = ((rounded % 360i32) + 540i32) % 360i32 - 180i32
+            .Some(.Float(cur + shortest.to_f32() * alpha))
+        }
         "rotateangleaxis" => .Some(.Vector(turned_about(arg_at(args, 0).as_vector(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_vector())))
         "greatergreater_vectorrotator" => .Some(.Vector(rotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
         "lessless_vectorrotator" => .Some(.Vector(unrotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))

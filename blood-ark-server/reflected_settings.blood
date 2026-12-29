@@ -13,6 +13,8 @@ fn declared_value(text: str) -> Setting {
 fn ClassSettings.native_slot(s: ClassSettings, name: str) -> Option<(str, u64)> {
     let key = ascii_lower_str(name)
     for i in 0..s.line.len() {
+        // Native registrations name a C++ class. Blueprint package paths never declare one.
+        if s.line[i].starts_with("/") { continue }
         if declared_slot(s.line[i], key) is .Some(row) { return .Some(row) }
     }
     .None

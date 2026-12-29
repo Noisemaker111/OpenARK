@@ -19,7 +19,7 @@ fn has_script_tool(lower_name: str) -> bool {
         | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
         | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
         | "setcapsuleradius" | "setcapsulehalfheight" | "getscaledboxextent" | "unregistercomponentbp" | "reregisterallcomponents"
-        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "getobjectfname" | "multicastdrawdebugarrow" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
+        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "getobjectfname" | "multicastdrawdebugarrow" | "multicastdrawdebugstring" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
         _ => false
     }
 }
@@ -546,7 +546,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         }
         // --- What a server with no screen says ---
         // @derived ShooterGameServer.pdb UVictoryCore::IsSplitscreen, IsConsoleBuild, IsXboxOneBuild, HasPlayerSeenGen2Intro: no local player
-        "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "hasplayerseengen2intro" => .Some(.Bool(false))
+        "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "hasplayerseengen2intro" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb UVictoryCore::GetObjectFName (0x129f290)
         "getobjectfname" => {
             let name = match first.as_object() {
@@ -560,8 +560,8 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let pcs = host.find_actors_by_class("PlayerController")
             .Some(.Object(if host.lists_nobody || pcs.is_empty() { .None } else { .Some(pcs[0u64]) }))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::MarkGen2IntroAsSeen, ForceScreenColorFade, MulticastDrawDebugArrow: only a local player's game; InlineLoadLevels: never on a dedicated server
-        "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "multicastdrawdebugarrow" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::MarkGen2IntroAsSeen, ForceScreenColorFade, MulticastDrawDebugArrow, MulticastDrawDebugString: only a local player's game; InlineLoadLevels: never on a dedicated server
+        "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "multicastdrawdebugarrow" | "multicastdrawdebugstring" => .None
         _ => return .None
     })
 }

@@ -31,6 +31,8 @@ struct ScreenTree {
     value_changes: Map<u64, str> = Map.new()
     selections: Map<u64, str> = Map.new()
     check_changes: Map<u64, str> = Map.new()
+    text_changes: Map<u64, str> = Map.new()
+    text_commits: Map<u64, str> = Map.new()
 }
 
 /// The same top-level classes that UmgHudUi.load and UmgInventoryUi.load mount in the viewport.
@@ -81,6 +83,8 @@ struct ScreenDelegates {
     value_changes: Map<str, str> = Map.new()
     selections: Map<str, str> = Map.new()
     check_changes: Map<str, str> = Map.new()
+    text_changes: Map<str, str> = Map.new()
+    text_commits: Map<str, str> = Map.new()
 }
 
 /// Only the named component and delegate on this class can call the bound function.
@@ -101,6 +105,8 @@ fn screen_delegates(files: DropContent, package: str) -> ScreenDelegates needs {
                 else if delegate == "OnValueChanged" && !out.value_changes.contains(widget) { out.value_changes.insert(widget, method) }
                 else if delegate == "OnSelectionChanged" && !out.selections.contains(widget) { out.selections.insert(widget, method) }
                 else if delegate == "OnCheckStateChanged" && !out.check_changes.contains(widget) { out.check_changes.insert(widget, method) }
+                else if delegate == "OnTextChanged" && !out.text_changes.contains(widget) { out.text_changes.insert(widget, method) }
+                else if delegate == "OnTextCommitted" && !out.text_commits.contains(widget) { out.text_commits.insert(widget, method) }
             }
         }
     }
@@ -137,6 +143,8 @@ fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: Drop
             if delegates.value_changes.lookup(node.name) is .Some(method) { tree.value_changes.insert(node.id, method.clone()) }
             if delegates.selections.lookup(node.name) is .Some(method) { tree.selections.insert(node.id, method.clone()) }
             if delegates.check_changes.lookup(node.name) is .Some(method) { tree.check_changes.insert(node.id, method.clone()) }
+            if delegates.text_changes.lookup(node.name) is .Some(method) { tree.text_changes.insert(node.id, method.clone()) }
+            if delegates.text_commits.lookup(node.name) is .Some(method) { tree.text_commits.insert(node.id, method.clone()) }
             if scripts.host.is_a(id, "PrimalItem") { let _ = item_widget_overlay(mut scripts.host, id) }
             tree.slots.push(ScreenSlot { id, node: node.id, owner: member.id })
         }
@@ -185,6 +193,7 @@ fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHo
     if !hit.scope_path.starts_with("hub_c/") { return }
     let has_control = tree.clicks.contains(hit.node_id) || tree.value_changes.contains(hit.node_id)
         || tree.selections.contains(hit.node_id) || tree.check_changes.contains(hit.node_id)
+        || tree.text_changes.contains(hit.node_id) || tree.text_commits.contains(hit.node_id)
     if !has_control { return }
     if down { tree.pressed = .Some(hit.node_id); return }
     if was != .Some(hit.node_id) { return }
@@ -207,11 +216,17 @@ fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHo
         for slot in tree.slots { if slot.node == hit.node_id { checked = host.held(slot.id, "CheckedState").as_i32() == 0i32; break } }
         tree.check_changed(mut host, hit.node_id, checked)
     }
+    if tree.text_changes.contains(hit.node_id) || tree.text_commits.contains(hit.node_id) {
+        let cur = ""
+        for slot in tree.slots { if slot.node == hit.node_id { cur = host.held(slot.id, "Text").as_str_value(); break } }
+        if tree.text_changes.contains(hit.node_id) { tree.text_changed(mut host, hit.node_id, cur.clone()) }
+        if tree.text_commits.contains(hit.node_id) { tree.text_committed(mut host, hit.node_id, cur, 0u8) }
+    }
 }
 
-/// Dispatch bound slider, combo box, and checkbox control events on the active screen widget.
-/// @derived ShooterGame.pdb USlider::HandleOnValueChanged, UComboBoxString::HandleSelectionChanged, UCheckBox::SlateOnCheckStateChangedCallback
-/// @runs UUserWidget::BndEvt__*_OnFloatValueChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnSelectionChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnCheckBoxComponentStateChanged__DelegateSignature
+/// Dispatch bound slider, combo box, checkbox, and editable text box control events on the active screen widget.
+/// @derived ShooterGame.pdb USlider::HandleOnValueChanged, UComboBoxString::HandleSelectionChanged, UCheckBox::SlateOnCheckStateChangedCallback, UEditableTextBox::HandleOnTextChanged, UEditableTextBox::HandleOnTextCommitted
+/// @runs UUserWidget::BndEvt__*_OnFloatValueChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnSelectionChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnCheckBoxComponentStateChanged__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxChangedEvent__DelegateSignature UUserWidget::BndEvt__*_OnEditableTextBoxCommittedEvent__DelegateSignature
 fn ScreenTree.slider_changed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, node_id: u64, value: f32) {
     let method = tree.value_changes.lookup(node_id) ?? return
     for slot in tree.slots {
@@ -244,17 +259,60 @@ fn ScreenTree.check_changed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNative
     }
 }
 
-/// Query a UPrimalItem's custom inventory tile text and text colour for DataListEntryButton_PrimalItem overlays.
-/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString
-/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor
+fn ScreenTree.text_changed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, node_id: u64, text: str) {
+    let method = tree.text_changes.lookup(node_id) ?? return
+    for slot in tree.slots {
+        if slot.node == node_id && host.held(slot.id, "bIsEnabled").as_bool() {
+            let ftext = blood_ark_bpvm.FText.from_string(text.clone())
+            host.keep(slot.id, "Text", .Text(ftext.clone()))
+            let _ = host.raise(slot.owner, method, [.Text(move ftext)])
+            break
+        }
+    }
+}
+
+fn ScreenTree.text_committed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, node_id: u64, text: str, commit_method: u8) {
+    let method = tree.text_commits.lookup(node_id) ?? return
+    for slot in tree.slots {
+        if slot.node == node_id && host.held(slot.id, "bIsEnabled").as_bool() {
+            let ftext = blood_ark_bpvm.FText.from_string(text.clone())
+            host.keep(slot.id, "Text", .Text(ftext.clone()))
+            let _ = host.raise(slot.owner, method, [.Text(move ftext), .Byte(commit_method)])
+            break
+        }
+    }
+}
+
+/// Query a UPrimalItem's custom inventory tile text, text colour, and icon material for DataListEntryButton_PrimalItem overlays.
+/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem
+/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem
 fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ark_bpvm.ObjectId) -> (str, Option<blood_ark_bpvm.Value>) {
     if !host.is_valid_object(item_id) || !host.is_a(item_id, "PrimalItem") { return ("", .None) }
+    let _ = host.raise(item_id, "BPPreInitializeItem", [.Object(.None)])
+    let _ = host.raise(item_id, "BPPostInitializeItem", [.Object(.None)])
+    let _ = host.raise(item_id, "BPInitIconMaterial", [])
     let text = match host.raise(item_id, "BPGetCustomInventoryWidgetText", []) {
         .Some(.Str(s)) => s,
         _ => "",
     }
+    if text.is_empty() {
+        if host.raise(item_id, "BPGetSkinnedCustomInventoryWidgetText", []) is .Some(.Str(s)) { text = s }
+    }
     let color = host.raise(item_id, "BPGetCustomInventoryWidgetTextColor", [])
     (text, color)
+}
+
+/// Forward keyboard presses to mounted UMG screens via UUserWidget::OnKeyDown.
+/// @derived ShooterGame.pdb SObjectWidget::OnKeyDown, UUserWidget::OnKeyDown, APrimalCharacter::BPNotifyToggleHUD
+/// @runs UUserWidget::OnKeyDown APrimalCharacter::BPNotifyToggleHUD
+fn ScreenTree.key_down(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, key_name: str) {
+    if !tree.opened { return }
+    let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+    let key = blood_ark_bpvm.Value.Struct { type_name: "Key", fields: [blood_ark_bpvm.StructFieldEntry { name: "KeyName", val: .Name(key_name.clone()) }] }
+    let ev = blood_ark_bpvm.Value.Struct { type_name: "KeyEvent", fields: [blood_ark_bpvm.StructFieldEntry { name: "Key", val: move key }] }
+    for member in tree.members {
+        if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnKeyDown", [geo.clone(), ev.clone()]) }
+    }
 }
 
 /// The screen owns its script objects for as long as it stays in the viewport.
@@ -265,12 +323,25 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
     if show_hud && hud.base_doc is .Some(doc) {
-        if !sess.hud_scripts.opened { sess.hud_scripts.open(mut s, files, pc, doc, true) }
+        if !sess.hud_scripts.opened {
+            sess.hud_scripts.open(mut s, files, pc, doc, true)
+            if s.live_pawn(sess.controlled_guid()) is .Some(pawn) && s.host.is_a(pawn, "PrimalCharacter") {
+                let _ = s.host.raise(pawn, "BPNotifyToggleHUD", [.Bool(true)])
+            }
+        }
         sess.hud_scripts.tick(mut s.host, dt)
-    } else { sess.hud_scripts.close(mut s.host) }
+    } else {
+        if sess.hud_scripts.opened {
+            if s.live_pawn(sess.controlled_guid()) is .Some(pawn) && s.host.is_a(pawn, "PrimalCharacter") {
+                let _ = s.host.raise(pawn, "BPNotifyToggleHUD", [.Bool(false)])
+            }
+        }
+        sess.hud_scripts.close(mut s.host)
+    }
     if inventory && ui.base_doc is .Some(doc) {
         if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
         sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
+        if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
         sess.menu_scripts.tick(mut s.host, dt)
     } else { sess.menu_scripts.close(mut s.host) }
     sess.scripts = .Some(move s)

@@ -9,7 +9,14 @@ fn has_world_answer(lower: str) -> bool {
         | "raceplayerdata_initialize" | "raceplayerdata_numcheckpoints" | "raceplayerdata_setcheckpointdata" | "raceplayerdata_getplayerranking" | "raceplayerdata_getallplayerrankings"
         | "raceplayerdata_fixupcontrollers" | "raceplayerdata_getcheckpointdata" | "raceplayerdata_settargetcheckpoint"
         | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
-        | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
+        | "sethudelementvisibility" | "sethudelementlabel" | "sethudelementtitle" | "sethudelementscale" | "sethudelementlocation" | "sethudelementsize"
+        | "sethudelementanchor" | "sethudelementlabelnumeric" | "sethudelementtextcolor" | "sethudelementtextscale" | "sethudelementtextpadding"
+        | "sethudelementtextalignment_title" | "sethudelementtextalignment_label" | "sethudelementprogresscolor" | "sethudelementbackgroundimagecolor"
+        | "sethudelementprogress" | "sethudelementprogressbarpadding" | "sethudelementprogressbarscale" | "sethudelementiconcolor" | "sethudelementiconscale"
+        | "sethudelementiconpadding" | "sethudelementiconrotation" | "sethudelementimage"
+        | "sortpointsbydistance" | "canattachtoexosuit" | "canbestoredbyexosuit" | "notifyoutofammo" | "bpdie" | "setendscale"
+        | "getdinosetupdinotype" | "getrandomweighteddinosetup"
+        | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
         | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
         | "vtraceshapebp" | "getdinosetupgroup_byname" | "netaddfloatingtext" | "multifireprojectiles"
@@ -293,9 +300,126 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
         "makerotfromxz" => .Some(.Rotator(rotator_from_xz(first.as_vector(), arg_at(args, 1).as_vector())))
-        // @derived ShooterGameServer.pdb UHUDCustomStatusWidget::SetHUDElementVisibility, SetHUDElementLabel FHUDElement
+        // @derived ShooterGameServer.pdb UHUDCustomStatusWidget::SetHUDElement* (0x2f98d0..0x2f9ec0) FHUDElement
         "sethudelementvisibility" => { if !args.is_empty() { args[0] = first.with_struct_field("bIsVisible", .Bool(arg_at(args, 1).as_bool())) }; .None }
         "sethudelementlabel" => { if !args.is_empty() { args[0] = first.with_struct_field("Label", .Str(arg_at(args, 1).as_str_value())) }; .None }
+        "sethudelementtitle" => { if !args.is_empty() { args[0] = first.with_struct_field("Title", .Str(arg_at(args, 1).as_str_value())) }; .None }
+        "sethudelementscale" => { if args.len() > 1u64 { args[0] = first.with_struct_field("Scale", args[1].clone()) }; .None }
+        "sethudelementlocation" => { if args.len() > 1u64 { args[0] = first.with_struct_field("Location", args[1].clone()) }; .None }
+        "sethudelementsize" => { if args.len() > 1u64 { args[0] = first.with_struct_field("Size", args[1].clone()) }; .None }
+        "sethudelementanchor" => { if args.len() > 1u64 { args[0] = first.with_struct_field("Anchor", args[1].clone()) }; .None }
+        "sethudelementlabelnumeric" => {
+            if !args.is_empty() {
+                let txt = number_for_people(arg_at(args, 1).as_f32().to_f64(), number_rules(args, 2u64), false)
+                if args.len() > 8u64 && arg_at(args, 8).as_bool() { txt = "$txt%" }
+                args[0] = first.with_struct_field("Label", .Str(move txt))
+            }
+            .None
+        }
+        "sethudelementtextcolor" => { if args.len() > 1u64 { args[0] = first.with_struct_field("TextColor", args[1].clone()) }; .None }
+        "sethudelementtextscale" => { if !args.is_empty() { args[0] = first.with_struct_field("TextScale", .Float(arg_at(args, 1).as_f32())) }; .None }
+        "sethudelementtextpadding" => { if args.len() > 1u64 { args[0] = first.with_struct_field("TextPadding", args[1].clone()) }; .None }
+        "sethudelementtextalignment_title" => { if !args.is_empty() { args[0] = first.with_struct_field("TextAlignment_Title", .Byte(arg_at(args, 1).as_u8())) }; .None }
+        "sethudelementtextalignment_label" => { if !args.is_empty() { args[0] = first.with_struct_field("TextAlignment_Label", .Byte(arg_at(args, 1).as_u8())) }; .None }
+        "sethudelementprogresscolor" => { if args.len() > 1u64 { args[0] = first.with_struct_field("ProgressColor", args[1].clone()) }; .None }
+        "sethudelementbackgroundimagecolor" => { if args.len() > 1u64 { args[0] = first.with_struct_field("BackgroundImageColor", args[1].clone()) }; .None }
+        "sethudelementprogress" => { if !args.is_empty() { args[0] = first.with_struct_field("Progress", .Float(arg_at(args, 1).as_f32())) }; .None }
+        "sethudelementprogressbarpadding" => { if args.len() > 1u64 { args[0] = first.with_struct_field("ProgressBarPadding", args[1].clone()) }; .None }
+        "sethudelementprogressbarscale" => { if args.len() > 1u64 { args[0] = first.with_struct_field("ProgressBarScale", args[1].clone()) }; .None }
+        "sethudelementiconcolor" => { if args.len() > 1u64 { args[0] = first.with_struct_field("IconColor", args[1].clone()) }; .None }
+        "sethudelementiconscale" => { if args.len() > 1u64 { args[0] = first.with_struct_field("IconScale", args[1].clone()) }; .None }
+        "sethudelementiconpadding" => { if args.len() > 1u64 { args[0] = first.with_struct_field("IconPadding", args[1].clone()) }; .None }
+        "sethudelementiconrotation" => { if !args.is_empty() { args[0] = first.with_struct_field("IconRotation", .Float(arg_at(args, 1).as_f32())) }; .None }
+        "sethudelementimage" => {
+            if !args.is_empty() {
+                let el = first.clone()
+                let tex = Value.Object(arg_at(args, 1).as_object())
+                if arg_at(args, 2).as_bool() { el = el.with_struct_field("Icon", tex.clone()) }
+                if arg_at(args, 3).as_bool() { el = el.with_struct_field("ProgressBarFillImage", tex.clone()) }
+                if arg_at(args, 4).as_bool() { el = el.with_struct_field("BackgroundImage", tex) }
+                args[0] = move el
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SortPointsByDistance (0x129ec90)
+        "sortpointsbydistance" => {
+            let from = first.as_vector()
+            let pts = match arg_at(args, 1) { .Array(l) => l.clone(), _ => [] }
+            pts.sort_by { a, b =>
+                let va = a.as_vector()
+                let vb = b.as_vector()
+                let da = (va.x - from.x) * (va.x - from.x) + (va.y - from.y) * (va.y - from.y) + (va.z - from.z) * (va.z - from.z)
+                let db = (vb.x - from.x) * (vb.x - from.x) + (vb.y - from.y) * (vb.y - from.y) + (vb.z - from.z) * (vb.z - from.z)
+                if da < db { .Less } else if da > db { .Greater } else { .Equal }
+            }
+            .Some(.Array(move pts))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::CanAttachToExosuit_Implementation (0x97a4d0)
+        "canattachtoexosuit" => {
+            let ok = match target {
+                .Some(id) => {
+                    let snaps = match host.held(id, "SnapPoints") { .Array(l) => l.len(), _ => 0u64 }
+                    host.held_flag(id, "bCanBePickedUp") && snaps == 0u64
+                }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::CanBeStoredByExosuit_Implementation (0x97a5c0)
+        "canbestoredbyexosuit" => {
+            .Some(.Bool(match target { .Some(id) => host.held_flag(id, "bCanBePickedUp"), .None => false }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupDinoType (0x12ad000)
+        "getdinosetupdinotype" => {
+            let dt = first.get_struct_field("DinoType")
+            .Some(if dt is .Class(_) { dt } else { .Class(.None) })
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0)
+        "getrandomweighteddinosetup" => {
+            let entries = match first { .Array(l) => l.clone(), _ => [] }
+            if entries.is_empty() { return .Some(.Some(.Bool(false))) }
+            let total = 0.0f32
+            for i in 0..entries.len() {
+                let w = entries[i].get_struct_field("Weight").as_f32()
+                if w > 0.0f32 { total = total + w }
+            }
+            if total <= 0.0f32 { return .Some(.Some(.Bool(false))) }
+            let pick = host.chance() * total
+            let acc = 0.0f32
+            let chosen = entries.len() - 1u64
+            for i in 0..entries.len() {
+                let w = entries[i].get_struct_field("Weight").as_f32()
+                if w > 0.0f32 {
+                    acc = acc + w
+                    if pick <= acc { chosen = i; break }
+                }
+            }
+            if args.len() > 1u64 { args[1] = entries[chosen].clone() }
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::NotifyOutOfAmmo (0xdc1920)
+        "notifyoutofammo" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "NoAmmoNotifyTime", .Double(host.world_time_seconds()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::DoDie (0x949920) / APrimalStructureBearTrap::BPDie
+        "bpdie" => {
+            if target is .Some(id) {
+                let _ = host.deal_blow(id, 1_000_000.0f32, Blow.plain(.None))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineMeshComponent::execSetEndScale (0x29a2280)
+        "setendscale" => {
+            if target is .Some(id) && !args.is_empty() {
+                let params = host.held(id, "SplineParams")
+                if params is .None { params = .Struct { type_name: "SplineMeshParams", fields: [] } }
+                host_set_prop_quiet(mut host, id, "SplineParams", params.with_struct_field("EndScale", args[0].clone()))
+            }
+            .None
+        }
         // A level that comes in by itself: ours are whole.
         // @derived ShooterGameServer.pdb UGameplayStatics::GetStreamingLevel UWorld StreamingLevels
         "getstreaminglevel" => .Some(.Object(.None))

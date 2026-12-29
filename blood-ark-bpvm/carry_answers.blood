@@ -117,6 +117,7 @@ fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str,
             host.keep(id, "bIsCarryingCharacter", .Bool(true))
             let _ = host.raise(id, "BPDidSetCarriedCharacter", [.Object(before.as_object())])
             host.keep(id, "PreviousCarriedCharacter", .Object(.Some(one)))
+            let _ = host.raise(one, "BP_OnStartCarried", [.Object(.Some(id))])
             .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::AddPassenger bSupportsPassengerSeats

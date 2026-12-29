@@ -15,6 +15,14 @@ import native_blood as nb
 
 
 class TestNativeDiagnostics(unittest.TestCase):
+    def test_dispatch_keeps_the_first_family_and_distinguishes_overloads(self):
+        body = nb.tied_dispatch([("first", ["Z::f", "A::f#2"]), ("second", ["A::f#1", "Z::f"])])
+        self.assertIn('"A::f#1",\n    "A::f#2",\n    "Z::f",', body)
+        self.assertIn("1u64, 0u64, 0u64,", body)
+        self.assertIn("0u64 => first(function, mut f)", body)
+        self.assertIn("1u64 => second(function, mut f)", body)
+        self.assertNotIn("TIED_NAMES", nb.tied_dispatch([]))
+
     def test_emitted_names_skips_support_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

@@ -87,3 +87,11 @@ test "a write into a named object follows pointer hops in the frame" {
     f.values.insert("this.world", "@world;")
     assert f.resolve("this.world.Missing") is .None
 }
+
+test "every generated function resolves to its binding group" {
+    for i in 0..TIED_NAMES.len() {
+        assert tied_group(TIED_NAMES[i]) == .Some(TIED_GROUPS[i])
+    }
+    assert tied_group("") == .None
+    assert tied_group("~not a native function") == .None
+}

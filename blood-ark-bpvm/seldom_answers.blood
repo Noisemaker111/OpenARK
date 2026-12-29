@@ -173,11 +173,19 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb UShooterGameInstance::AsyncLoadAssetFromPath (0xc746a0)
         "asyncloadassetfrompath" => .None
         // @derived ShooterGameServer.pdb APrimalCharacter::OnJumped_Implementation (0x4eef20), UPrimalCharacterStatusComponent::OnJumped (0x57a6b0)
+        // @runs APrimalCharacter::BPGetAddForwardVelocityOnJump
         "onjumped" => {
             if host.is_a(id, "PrimalCharacter") {
                 if host.held(id, "MyCharacterStatusComponent").as_object() is .Some(st) {
                     let cost = host.held_num(st, "JumpStaminaConsumption")
                     let _ = host.try_native(st, "ModifyCurrentStatusValue", [.Byte(1u8), .Float(cost), .Bool(false), .Bool(false), .Bool(true), .Bool(false)])
+                }
+                let fwd_add = (host.raise(id, "BPGetAddForwardVelocityOnJump", []) ?? .Float(0.0f32)).as_f32()
+                if fwd_add != 0.0f32 {
+                    let fwd = rotator_axes(host.get_actor_rotation(id)).0
+                    let mv = host.take_or_init_movement(id)
+                    mv.velocity = Vec3.new(mv.velocity.x + fwd.x * fwd_add, mv.velocity.y + fwd.y * fwd_add, mv.velocity.z + fwd.z * fwd_add)
+                    host.movement.insert(id.id, mv)
                 }
             }
             .None

@@ -934,12 +934,18 @@ pub fn ArkNativeHost.is_a(host: ArkNativeHost, obj: ObjectId, class_name: str) -
 
 pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
     if eq_ignore_ascii_case(prop, "MyInventoryComponent") && host.inventories.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     if (eq_ignore_ascii_case(prop, "MyCharacterStatusComponent") || ascii_lower(prop).contains("characterstatus")) && host.statuses.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     if eq_ignore_ascii_case(prop, "CharacterMovement") && host.movement.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     // A creature stands for its own movement component.
@@ -1423,8 +1429,34 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     if next_hp <= 0.0f32 && dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
         if role == 3i32 {
+            let ev = match blow.event {
+                .Some(passed) => Value.Struct { type_name: "DamageEvent", fields: [
+                    StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { passed.get_struct_field("DamageTypeClass") } else { .Class(.Some(blow.kind.clone())) } },
+                    StructFieldEntry { name: "Impulse", val: match passed.get_struct_field("Impulse") { .None => .Float(0.0f32), v => v } },
+                    StructFieldEntry { name: "OriginalDamage", val: match passed.get_struct_field("OriginalDamage") { .None => .Float(base_damage), v => v } },
+                    StructFieldEntry { name: "InstanceBodyIndex", val: match passed.get_struct_field("InstanceBodyIndex") { .None => .Int(-1i32), v => v } },
+                ] }
+                .None => Value.Struct { type_name: "DamageEvent", fields: [
+                    StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
+                    StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
+                    StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+                ] }
+            }
+            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying
+            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying
+            if host.held_flag(victim, "bUseBPOnLethalDamage") {
+                let prevent = match host.raise_whole(victim, "BPOnLethalDamage", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer), .Bool(false)]) {
+                    .Some(r) => (r.out_params.lookup("bPreventDeath") ?? .Bool(false)).as_bool()
+                    .None => false
+                }
+                if prevent { return dmg }
+            }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
             host.creature_dies(victim)
+            let _ = host.raise(victim, "BPPlayDying", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer)])
+            let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])
+            if host.is_a(victim, "PrimalDinoCharacter") { let _ = host.try_native(victim, "ClearCarriedCharacter", []) }
         }
     }
     dmg

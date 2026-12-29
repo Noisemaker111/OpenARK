@@ -105,7 +105,7 @@ test "component overlap tracking fires begin on entry and end on separation or c
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Walker", .Some("Actor")))
         make_bp_event(mut s, "TriggerZone", "OnZoneBegin")
         make_bp_event(mut s, "TriggerZone", "OnZoneEnd")
-        s.overlap_bindings.insert("TriggerZone", [OverlapBinding { component: "Box", begin_fn: "OnZoneBegin", end_fn: "OnZoneEnd" }])
+        s.overlap_bindings.insert("TriggerZone", [OverlapBinding { component: "Box", begin_fn: "OnZoneBegin", end_fn: "OnZoneEnd", hit_fn: "", matinee_fn: "" }])
 
         let zone = s.host.spawn_actor_at("TriggerZone", blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 0.0f32), .None)
         let walker = s.host.spawn_actor_at("Walker", blood_ark_bpvm.Vec3.new(500.0f32, 0.0f32, 0.0f32), .None)
@@ -192,8 +192,8 @@ test "placement snap checks, movement axis interception, buff postprocess, float
 
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount", .Some("PrimalDinoCharacter")))
         s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestBuff", .Some("PrimalBuff")))
-        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale", "BP_GetCustomModifier_MaxSpeed", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPDrawToRiderHUD", "BPGetHealthBarColor"] { make_bp_event(mut s, "TestMount", ev) }
-        for ev in ["BPCheckPreventInput", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "GetBuffDescription", "BPGetGravityZScale"] {
+        for ev in ["BP_InterceptMoveForward", "BP_InterceptMoveRight", "BPGetGravityZScale", "BP_GetCustomModifier_MaxSpeed", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPDrawToRiderHUD", "BPGetHealthBarColor", "BPGetCrosshairAlpha", "BPGetHUDOverrideBuffProgressBarPercent", "AllowGrappling"] { make_bp_event(mut s, "TestMount", ev) }
+        for ev in ["BPCheckPreventInput", "BPOnInputEvent", "AllowPostProcessEffect", "GetBuffPostprocessIntensity", "DrawBuffFloatingHUD", "GetBuffDescription", "BPGetGravityZScale", "BPPreventflight", "BPGetDebugInfoString", "BP_OverrideCharacterSwimmingVelocity"] {
             make_bp_event(mut s, "TestBuff", ev)
         }
         let mount = s.host.memory.spawn_object("Mount0", "TestMount")
@@ -215,15 +215,137 @@ test "placement snap checks, movement axis interception, buff postprocess, float
         assert(s.host.has_run("TestBuff", "GetBuffPostprocessIntensity"))
 
         s.host.keep(mount, "bHasRider", .Bool(true))
+        s.host.keep(mount, "bIsSwimming", .Bool(true))
         s.sync_pawn_frame(mount)
         assert(s.host.has_run("TestBuff", "GetBuffDescription"))
         assert(s.host.has_run("TestBuff", "DrawBuffFloatingHUD"))
         assert(s.host.has_run("TestBuff", "BPGetGravityZScale"))
+        assert(s.host.has_run("TestBuff", "BPPreventflight"))
+        assert(s.host.has_run("TestBuff", "BPGetDebugInfoString"))
+        assert(s.host.has_run("TestBuff", "BP_OverrideCharacterSwimmingVelocity"))
+        assert(s.host.has_run("TestBuff", "BPOnInputEvent"))
         assert(s.host.has_run("TestMount", "BPGetGravityZScale"))
         assert(s.host.has_run("TestMount", "BP_GetCustomModifier_MaxSpeed"))
         assert(s.host.has_run("TestMount", "BP_GetCustomModifier_RotationRate"))
         assert(s.host.has_run("TestMount", "BlueprintOverrideWantsToRun"))
         assert(s.host.has_run("TestMount", "BPDrawToRiderHUD"))
         assert(s.host.has_run("TestMount", "BPGetHealthBarColor"))
+        assert(s.host.has_run("TestMount", "BPGetCrosshairAlpha"))
+        assert(s.host.has_run("TestMount", "BPGetHUDOverrideBuffProgressBarPercent"))
+        assert(s.host.has_run("TestMount", "AllowGrappling"))
+    }
+}
+
+test "weapon fire, secondary action, unequip, item net exec and seating release dispatch" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestChar", .Some("ShooterCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestWeapon", .Some("ShooterWeapon")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestItem", .Some("PrimalItem")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestChair", .Some("PrimalStructureSeating")))
+        make_bp_event(mut s, "TestChar", "BPAddedAttachmentsForItem")
+        for ev in ["BPWeaponCanFire", "BPTryFireWeapon", "StartSecondaryActionEvent", "StartUnequipEvent"] {
+            make_bp_event(mut s, "TestWeapon", ev)
+        }
+        for ev in ["BPClientHandleItemNetExecCommand", "BPSupportUseOntoItem"] { make_bp_event(mut s, "TestItem", ev) }
+        make_bp_event(mut s, "TestChair", "BPReleasedPlayer")
+
+        let ch = s.host.memory.spawn_object("Char0", "TestChar")
+        let w1 = s.host.memory.spawn_object("Weap1", "TestWeapon")
+        let w2 = s.host.memory.spawn_object("Weap2", "TestWeapon")
+        let it1 = s.host.memory.spawn_object("Item1", "TestItem")
+        let it2 = s.host.memory.spawn_object("Item2", "TestItem")
+        let chair = s.host.memory.spawn_object("Chair0", "TestChair")
+        s.host.keep(w2, "AssociatedPrimalItem", .Object(.Some(it1)))
+        s.host.keep(ch, "CurrentWeapon", .Object(.Some(w1)))
+
+        let fire = AttackButton { keys: WIN_KEY_LMB }
+        fire.edge(mut s.host, ch, true, 0u32, WIN_KEY_LMB, 0u32)
+        assert(s.host.has_run("TestWeapon", "BPWeaponCanFire"))
+        assert(s.host.has_run("TestWeapon", "BPTryFireWeapon"))
+
+        let aim = AttackButton { keys: WIN_KEY_RMB }
+        aim.edge(mut s.host, ch, false, 0u32, WIN_KEY_RMB, 0u32)
+        assert(s.host.has_run("TestWeapon", "StartSecondaryActionEvent"))
+
+        s.host.keep(ch, "CurrentWeapon", .Object(.Some(w2)))
+        s.actor_link(ch, "CurrentWeapon", .Some(w1))
+        assert(s.host.has_run("TestWeapon", "StartUnequipEvent"))
+        assert(s.host.has_run("TestChar", "BPAddedAttachmentsForItem"))
+
+        s.item_net_exec(it1, "Refresh", .Struct { type_name: "BPNetExecParams", fields: [] }, .None)
+        assert(s.host.has_run("TestItem", "BPClientHandleItemNetExecCommand"))
+        let _ = s.item_can_use_onto(it1, it2)
+        assert(s.host.has_run("TestItem", "BPSupportUseOntoItem"))
+
+        s.host.keep(chair, "PrevPassengerPerSeat", .Array([.Object(.Some(ch))]))
+        s.host.keep(chair, "PassengerPerSeat", .Array([.Object(.None)]))
+        s.sync_passengers(chair)
+        assert(s.host.has_run("TestChair", "BPReleasedPlayer"))
+
+        // Wave 5: hit, matinee, companion tick, launch, prevent riding, item skins, and editable text delegates
+        make_bp_event(mut s, "TestChar", "ReceiveHit")
+        make_bp_event(mut s, "TestChar", "OnComponentHit_Custom")
+        make_bp_event(mut s, "TestChar", "OnMatinee_Custom")
+        make_bp_event(mut s, "TestChar", "RecieveMatineeUpdated")
+        make_bp_event(mut s, "TestChar", "OnLaunched")
+        s.overlap_bindings.insert("TestChar", [OverlapBinding { component: "Root", begin_fn: "", end_fn: "", hit_fn: "OnComponentHit_Custom", matinee_fn: "OnMatinee_Custom" }])
+        s.actors.insert(90u32, ch)
+        s.actor_hit(ch, chair, blood_ark_bpvm.Vec3.zero(), blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 1.0f32))
+        assert(s.host.has_run("TestChar", "ReceiveHit"))
+        assert(s.host.has_run("TestChar", "OnComponentHit_Custom"))
+        s.tick_world_extras(0.016f32)
+        assert(s.host.has_run("TestChar", "OnMatinee_Custom"))
+        assert(s.host.has_run("TestChar", "RecieveMatineeUpdated"))
+        s.notify_launched(ch, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 600.0f32))
+        assert(s.host.has_run("TestChar", "OnLaunched"))
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestComp", .Some("PrimalBuff_Companion")))
+        make_bp_event(mut s, "TestComp", "Tick_UpdateCompanionTransform")
+        let comp = s.host.memory.spawn_object("Comp0", "TestComp")
+        s.actors.insert(91u32, comp)
+        s.tick_world_extras(0.016f32)
+        assert(s.host.has_run("TestComp", "Tick_UpdateCompanionTransform"))
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestMount2", .Some("PrimalDinoCharacter")))
+        make_bp_event(mut s, "TestMount2", "BPPreventRiding")
+        let mount2 = s.host.memory.spawn_object("Mount2", "TestMount2")
+        assert(!s.dino_prevents_riding(mount2, ch))
+        assert(s.host.has_run("TestMount2", "BPPreventRiding"))
+
+        make_bp_event(mut s, "TestItem", "ApplyingSkinOntoItem")
+        make_bp_event(mut s, "TestItem", "RemovedSkinFromItem")
+        s.item_skin_changed(it1, it2, true)
+        s.item_skin_changed(it1, it2, false)
+        assert(s.host.has_run("TestItem", "ApplyingSkinOntoItem"))
+        assert(s.host.has_run("TestItem", "RemovedSkinFromItem"))
+
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestTextUI", .Some("UserWidget")))
+        make_bp_event(mut s, "TestTextUI", "OnEditChanged")
+        make_bp_event(mut s, "TestTextUI", "OnEditCommitted")
+        let ui = s.host.memory.spawn_object("tui_0", "TestTextUI")
+        let box_id = s.host.memory.spawn_object("tui_0/edit", "EditableTextBox")
+        s.host.keep(box_id, "bIsEnabled", .Bool(true))
+        let tree = ScreenTree {}
+        tree.slots.push(ScreenSlot { id: box_id, node: 9u64, owner: ui })
+        tree.text_changes.insert(9u64, "OnEditChanged")
+        tree.text_commits.insert(9u64, "OnEditCommitted")
+        tree.text_changed(mut s.host, 9u64, "hello")
+        tree.text_committed(mut s.host, 9u64, "hello", 1u8)
+        assert(s.host.has_run("TestTextUI", "OnEditChanged"))
+        assert(s.host.has_run("TestTextUI", "OnEditCommitted"))
+
+        make_bp_event(mut s, "TestTextUI", "OnKeyDown")
+        tree.opened = true
+        tree.members.push(ScreenMember { id: ui, scope: "tui_0", package: "/Game/Test/TUI" })
+        tree.key_down(mut s.host, "Escape")
+        assert(s.host.has_run("TestTextUI", "OnKeyDown"))
+
+        make_bp_event(mut s, "TestMount2", "BP_OnCryo")
+        let dino_layout = wire_class("APrimalDinoCharacter")
+        s.actor_calls.insert("TestMount2", dino_layout.clone())
+        let cryo_w = actor_request(dino_layout, "Multi_OnCryo", [wire_object(0u32)])?
+        s.actor_message(drop_content(""), mount2, false, ClientNetGuidCache.new(), cryo_w.num_bits, cryo_w.buf.view_of())
+        assert(s.host.has_run("TestMount2", "BP_OnCryo"))
     }
 }

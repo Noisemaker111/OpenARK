@@ -921,19 +921,21 @@ pub fn call_world_ops_thunk(
             let middle = if front.is_empty() { "$minutes" } else { at_least_two(minutes) }
             .Some(.Str(if seconds_too { "$front$middle:${at_least_two(seconds)}" } else { "$front$middle" }))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::FormatAsTimeLong (0x12853f0)
         "bpformatastimelong" => {
             let raw = arg_at(args, 0).as_i32()
-            let total: u64 = if raw < 0i32 { 0 } else { raw.to_u64() }
-            let d = total / 86_400
-            let h = (total % 86_400) / 3600
-            let m = (total % 3600) / 60
-            let s = total % 60
-            let out = if lower_name == "bpformatastimelong" && d > 0 {
-                "${d}d:${fmt_two_digits(h)}h:${fmt_two_digits(m)}m:${fmt_two_digits(s)}s"
-            } else if h > 0 || d > 0 {
-                "${fmt_two_digits(d * 24 + h)}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            let d = (raw / 3600i32) / 24i32
+            let h = (raw / 3600i32) % 24i32
+            let m = (raw % 3600i32) / 60i32
+            let s = (raw % 3600i32) % 60i32
+            let out = if d >= 1i32 {
+                if h >= 1i32 { "${d}d ${h}h" } else { "${d}d" }
+            } else if h >= 1i32 {
+                if m >= 1i32 { "${h}h ${m}m" } else { "${h}h" }
+            } else if m >= 1i32 {
+                if s >= 1i32 { "${m}m ${s}s" } else { "${m}m" }
             } else {
-                "${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+                "${s}s"
             }
             .Some(.Str(move out))
         }

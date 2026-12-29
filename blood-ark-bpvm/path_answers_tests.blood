@@ -85,12 +85,12 @@ test "shared client and server VM operations match ARK" {
     assert (host.call_native(.None, .None, "BPFormatAsTime", mut t1) catch { _ => .None }) == .Some(.Str("01:01:05"))
     let t2: Vec<Value> = [.Int(65i32), .Bool(true), .Bool(true), .Bool(true)]
     assert (host.call_native(.None, .None, "BPFormatAsTime", mut t2) catch { _ => .None }) == .Some(.Str("00:01:05"))
-    // BPGetScreenResolution returns IntPoint(1280, 720) by default or stored ResolutionSizeX/Y
+    // BPGetScreenResolution returns IntPoint(0, 0) by default or stored ResolutionSizeX/Y
     let settings = host.spawn_actor_at("ShooterGameUserSettings", Vec3.zero(), .None)
     let empty: Vec<Value> = []
     assert (host.call_native(.Some(settings), .None, "BPGetScreenResolution", mut empty) catch { _ => .None }) == .Some(.Struct {
         type_name: "IntPoint",
-        fields: [StructFieldEntry { name: "X", val: .Int(1280i32) }, StructFieldEntry { name: "Y", val: .Int(720i32) }],
+        fields: [StructFieldEntry { name: "X", val: .Int(0i32) }, StructFieldEntry { name: "Y", val: .Int(0i32) }],
     })
     // GetKey defaults to SpaceBar when FKeyboardEvent.Key is absent
     let empty_ev: Vec<Value> = [.Struct { type_name: "KeyboardEvent", fields: [] }]
@@ -144,4 +144,86 @@ test "shared client and server VM operations match ARK" {
     let proj_args: Vec<Value> = [.Object(.None), .Vector(Vec3.zero()), .None, .Float(0.9f32), .Bool(false), .Bool(true), .Bool(false)]
     assert (host.call_native(.None, .None, "ProjectWorldLocationToScreenOrScreenEdgePosition", mut proj_args) catch { _ => .None }) == .Some(.Bool(false))
     assert proj_args[5] == .Bool(false)
+    // BPGetScreenResolution defaults to (0, 0) when ResolutionSizeX/Y are unset
+    let res = host.call_native(.Some(host.singleton_user_settings), .None, "BPGetScreenResolution", mut empty) catch { _ => .None }
+    assert res is .Some(v) && v.get_struct_field("X") == .Int(0i32) && v.get_struct_field("Y") == .Int(0i32)
+    // GetCameraAimViewPoint reads CameraCache.POV (zero on fresh camera manager, not actor location)
+    let cam = host.spawn_actor_at("ShooterPlayerCameraManager", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    let cam_args: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Rotator(Rotator.zero())]
+    let _ = host.call_native(.Some(cam), .None, "GetCameraAimViewPoint", mut cam_args) catch { _ => .None }
+    assert cam_args[0] == .Vector(Vec3.zero())
+    // SetIntensity updates Intensity on light component
+    let light = host.spawn_actor_at("PointLightComponent", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, light, "Intensity", .Float(5000.0f32))
+    let int_args: Vec<Value> = [.Float(0.0f32)]
+    let _ = host.call_native(.Some(light), .None, "SetIntensity", mut int_args) catch { _ => .None }
+    assert host.held(light, "Intensity") == .Float(0.0f32)
+    // GetShortName uses PlayerName (default "Player") on ShooterCharacter even when DescriptiveName is set
+    let player = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, player, "DescriptiveName", .Str("PrimalCharacter"))
+    assert (host.call_native(.Some(player), .None, "GetShortName", mut empty) catch { _ => .None }) == .Some(.Str("Player"))
+    // IsPS4Build returns false on PC server
+    assert (host.call_native(.None, .None, "IsPS4Build", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    // SpawnDino adds default CapsuleHalfHeight (88.0) to SpawnLoc.Z unless bSpawnWithoutCapsuleOffset is true
+    let sd_args: Vec<Value> = [.Object(.Some(host.singleton_world)), .Class(.Some("PrimalDinoCharacter")), .Vector(Vec3.new(10.0f32, 20.0f32, 100.0f32)), .Rotator(Rotator.zero())]
+    let sd = host.call_native(.None, .None, "SpawnDino", mut sd_args) catch { _ => .None }
+    assert sd is .Some(.Object(.Some(sd_id))) && host.get_actor_location(sd_id).z == 188.0f32
+    // SetHUDElement* mutates FHUDElement fields in place
+    let hud_el = Value.Struct { type_name: "HUDElement", fields: [] }
+    let ht_args: Vec<Value> = [hud_el, .Str("Fuel")]
+    let _ = host.call_native(.None, .None, "SetHUDElementTitle", mut ht_args) catch { _ => .None }
+    assert ht_args[0].get_struct_field("Title") == .Str("Fuel")
+    let hp_args: Vec<Value> = [ht_args[0].clone(), .Float(0.75f32)]
+    let _ = host.call_native(.None, .None, "SetHUDElementProgress", mut hp_args) catch { _ => .None }
+    assert hp_args[0].get_struct_field("Progress") == .Float(0.75f32)
+    // SortPointsByDistance orders points nearest-first
+    let sp_args: Vec<Value> = [.Vector(Vec3.zero()), .Array([.Vector(Vec3.new(100.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(5.0f32, 0.0f32, 0.0f32))])]
+    let sp_res = host.call_native(.None, .None, "SortPointsByDistance", mut sp_args) catch { _ => .None }
+    assert sp_res is .Some(.Array(pts)) && pts.len() == 2u64 && pts[0] == .Vector(Vec3.new(5.0f32, 0.0f32, 0.0f32))
+    // BPFormatAsTimeLong matches UVictoryCore::FormatAsTimeLong
+    let t0: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.None, .None, "BPFormatAsTimeLong", mut t0) catch { _ => .None }) == .Some(.Str("0s"))
+    let t90: Vec<Value> = [.Int(90i32)]
+    assert (host.call_native(.None, .None, "BPFormatAsTimeLong", mut t90) catch { _ => .None }) == .Some(.Str("1m 30s"))
+    let t90000: Vec<Value> = [.Int(90000i32)]
+    assert (host.call_native(.None, .None, "BPFormatAsTimeLong", mut t90000) catch { _ => .None }) == .Some(.Str("1d 1h"))
+    // get_property preserves real CharacterMovement subobject after BPNetSetCharacterMovementVelocity
+    let mover = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let cm = host.spawn_actor_at("CharacterMovementComponent", Vec3.zero(), .Some(mover))
+    host_set_prop_quiet(mut host, cm, "GravityScale", .Float(1.0f32))
+    host_set_prop_quiet(mut host, mover, "CharacterMovement", .Object(.Some(cm)))
+    let vel_args: Vec<Value> = [.Bool(true), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Bool(true), .Byte(2u8)]
+    let _ = host.call_native(.Some(mover), .None, "BPNetSetCharacterMovementVelocity", mut vel_args) catch { _ => .None }
+    assert (host.get_property(mover, "CharacterMovement") catch { _ => .None }) == .Object(.Some(cm))
+    assert host.held(cm, "GravityScale") == .Float(1.0f32)
+    // resolve_choice resolves enum names inside Struct fields
+    let st_enum = host.memory.resolve_choice(.Struct { type_name: "TestStruct", fields: [StructFieldEntry { name: "Stat", val: .Name("EPrimalCharacterStatusValue::Stamina") }] })
+    assert st_enum.get_struct_field("Stat") == .Byte(1u8)
+    // GetDinoSetupDinoType returns DinoType class from FDinoSetup
+    let ds = Value.Struct { type_name: "DinoSetup", fields: [StructFieldEntry { name: "DinoType", val: .Class(.Some("Dodo_Character_BP_C")) }, StructFieldEntry { name: "Weight", val: .Float(1.0f32) }] }
+    let gdt_args: Vec<Value> = [ds.clone()]
+    assert (host.call_native(.None, .None, "GetDinoSetupDinoType", mut gdt_args) catch { _ => .None }) == .Some(.Class(.Some("Dodo_Character_BP_C")))
+    // GetRandomWeightedDinoSetup selects a weighted entry and writes OutDinoSetup
+    let rw_args: Vec<Value> = [.Array([ds]), .None]
+    assert (host.call_native(.None, .None, "GetRandomWeightedDinoSetup", mut rw_args) catch { _ => .None }) == .Some(.Bool(true))
+    assert rw_args[1].get_struct_field("DinoType") == .Class(.Some("Dodo_Character_BP_C"))
+    // CanBeStoredByExosuit / CanAttachToExosuit reflect bCanBePickedUp and SnapPoints
+    let st_obj = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, st_obj, "bCanBePickedUp", .Bool(true))
+    assert (host.call_native(.Some(st_obj), .None, "CanBeStoredByExosuit", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+    assert (host.call_native(.Some(st_obj), .None, "CanAttachToExosuit", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+    // FAngleInterpTo matches FMath::FAngleInterpTo shortest-angle interpolation
+    let ang_args: Vec<Value> = [.Float(10.0f32), .Float(350.0f32), .Float(0.5f32), .Float(1.0f32)]
+    assert (host.call_native(.None, .None, "FAngleInterpTo", mut ang_args) catch { _ => .None }) == .Some(.Float(0.0f32))
+    // AddItemObject returns None on null item and returns the item object on non-null item
+    let inv_c = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let null_item: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(inv_c), .None, "AddItemObject", mut null_item) catch { _ => .None }) == .Some(.Object(.None))
+    let it_obj = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    let good_item: Vec<Value> = [.Object(.Some(it_obj))]
+    assert (host.call_native(.Some(inv_c), .None, "AddItemObject", mut good_item) catch { _ => .None }) == .Some(.Object(.Some(it_obj)))
+    // make_hit_result_value populates TraceStart and TraceEnd vectors
+    let hr = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+    assert hr.get_struct_field("TraceStart") == .Vector(Vec3.zero())
+    assert hr.get_struct_field("TraceEnd") == .Vector(Vec3.zero())
 }

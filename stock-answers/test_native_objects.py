@@ -342,6 +342,24 @@ class Objects(TestCase):
         fields["Locals"] = 0
         self.assertTrue(valid(events.no_result))
 
+    def test_wide_strings_stop_at_aligned_zero_and_respect_stack_probes(self):
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        at = STACK + STACK_SIZE - 0x11000
+        a.uc.mem_map(at, 4096)
+        # Adjacent nonzero code units can contain an unaligned pair of zero bytes.
+        text = "aĀ" * 130 + "🦕"
+        data = text.encode("utf-16-le") + bytes(2)
+        a.uc.mem_write(at + 4096 - len(data), data)
+        self.assertEqual(a.wide(at + 4096 - len(data)), text)
+        a.stack_probe = StackProbe(0)
+        a.uc.mem_write(at, b"A\0\0\0")
+        self.assertTrue(a.stack_probe.omit(at + 4, 2))
+        self.assertEqual(a.wide(at), "A")
+        self.assertTrue(a.stack_probe.omit(at + 2, 2))
+        with self.assertRaisesRegex(Unanswered, "unassigned"):
+            a.wide(at)
+
     def test_stack_omission_cannot_hide_one_byte_read_by_cpu_or_service(self):
         a = Ark.__new__(Ark)
         a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)

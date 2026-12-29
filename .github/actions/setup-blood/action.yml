@@ -1,8 +1,8 @@
 name: setup-blood
-description: Restore cached Blood 0.0.19 toolchain and verified workspace packages (install/fetch only on cache miss).
+description: Restore the Blood 0.0.19 toolchain and verify workspace packages on every requested fetch.
 inputs:
   fetch:
-    description: Restore/fetch workspace packages (.blood/pkgs)
+    description: Restore or fetch workspace packages and their verification receipts
     default: "true"
 runs:
   using: composite
@@ -24,9 +24,15 @@ runs:
       id: pkgs
       uses: actions/cache@v4
       with:
-        path: .blood/pkgs
-        key: blood-pkgs-0.0.19-v2-${{ hashFiles('package.lock', 'workspace.blood') }}
-    - if: inputs.fetch == 'true' && steps.pkgs.outputs.cache-hit != 'true'
+        # Blood verifies official package paths and provenance before it builds.
+        # Keep the receipts with the packages even on a cold compiler cache.
+        path: |
+          .blood/pkgs
+          ~/.cache/blood/pkgs/.ws-*
+          ~/.cache/blood/pkgs/.git-*
+          ~/.cache/blood/pkgs/.tag-*
+        key: blood-pkgs-0.0.19-v3-${{ hashFiles('package.lock', 'workspace.blood') }}
+    - if: inputs.fetch == 'true'
       shell: bash
       run: |
         "$HOME/.blood/bin/blood" pkg fetch
