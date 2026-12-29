@@ -2825,11 +2825,66 @@ class Reader:
         self.pointers[base] = p
         return base
 
+    @staticmethod
+    def const_cases(n, limit=16):
+        """When `n` can only take at most `limit` constant values via `ite`, returns `[(cond, value)]`, else `None`."""
+        def go(x):
+            if x.op == "const":
+                return [(ONE, x.a[0])]
+            if x.op == "ite":
+                a, b = go(x.a[1]), go(x.a[2])
+                if a is None or b is None or len(a) + len(b) > limit:
+                    return None
+                return [(both(x.a[0], c), v) for c, v in a] + [(both(no(x.a[0]), c), v) for c, v in b]
+            if x.op == "cat":
+                res, at = [(ONE, 0)], 0
+                for part in x.a:
+                    a = go(part)
+                    if a is None or len(res) * len(a) > limit:
+                        return None
+                    res = [(both(c1, c2), v1 | (v2 << at)) for c1, v1 in res for c2, v2 in a]
+                    at += part.w
+                return res
+            if x.op == "ext":
+                a = go(x.a[0])
+                return None if a is None else [(c, (v >> x.a[1]) & ((1 << x.w) - 1)) for c, v in a]
+            if x.op == "sext":
+                a = go(x.a[0])
+                if a is None:
+                    return None
+                sw = x.a[0].w
+                mask = (1 << x.w) - 1
+                return [(c, (v - (1 << sw) if v >> (sw - 1) else v) & mask) for c, v in a]
+            if x.op in ("add", "sub", "mul"):
+                a, b = go(x.a[0]), go(x.a[1])
+                if a is None or b is None or len(a) * len(b) > limit:
+                    return None
+                mask = (1 << x.w) - 1
+                fn = (lambda u, v: (u + v) & mask) if x.op == "add" else (lambda u, v: (u - v) & mask) if x.op == "sub" else (lambda u, v: (u * v) & mask)
+                return [(both(ca, cb), fn(va, vb)) for ca, va in a for cb, vb in b]
+            return None
+        res = go(n)
+        if not res:
+            return None
+        # Deduplicate identical offsets by combining their conditions.
+        by_val = {}
+        for c, v in res:
+            by_val[v] = either(by_val[v], c) if v in by_val else c
+        return [(c, v) for v, c in by_val.items()]
+
     def picks(self, p, n, s=None):
         """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
         some, off = linear(p)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
-        if len(holders) != 1 or len(some) < 2 or holders[0] is node("ptr", 64, "stack", 0):
+        if len(holders) != 1 or len(some) < 2:
+            return None
+        if holders[0] is node("ptr", 64, "stack", 0):
+            delta = const(off, 64)
+            for x, k in sorted(some.items(), key=lambda t: t[0].n):
+                if x is not holders[0]:
+                    delta = add(delta, x if k == 1 else mul(x, const(k, 64)))
+            if cases := self.const_cases(delta, limit=16):
+                return [(c, node("ptr", 64, "stack", (v + (1 << 63)) % (1 << 64) - (1 << 63))) for c, v in cases]
             return None
         holder, = holders
         kind = None if holder.op == "ptr" else holder.a[-1].to
