@@ -1,0 +1,56 @@
+/// A use action can run locally or ask the server, which can send back ClientDoMultiUse.
+/// The actor and the player's controller must belong to this connection.
+namespace blood_ark_client
+
+enum UseRoute { Server, Local, Disabled }
+
+/// @derived ShooterGame.pdb FMultiUseEntry, AShooterPlayerController::ActivateMultiUseSelection
+fn actor_use_route(entries: Vec<blood_ark_bpvm.Value>, index: i32) -> UseRoute {
+    for entry in entries {
+        if entry.get_struct_field("ForComponent").as_object().is_some() { continue }
+        let .Int(number) = entry.get_struct_field("UseIndex") else { continue }
+        if number != index { continue }
+        if entry.get_struct_field("bDisableUse").as_bool() { return .Disabled }
+        if entry.get_struct_field("bClientSideOnly").as_bool() { return .Local }
+        return .Server
+    }
+    // The script returns its entries. The native selections of the window
+    // still go to the server when no script supplies that index.
+    .Server
+}
+
+/// @derived ShooterGame.pdb AShooterPlayerController::ClientDoMultiUse_Implementation, AActor::ClientMultiUse
+/// @runs AActor::ClientMultiUse
+fn ClientScripts.client_use(mut s: ClientScripts, controller: blood_ark_bpvm.ObjectId, guid: u32, index: i32) {
+    let target = s.actors.lookup(guid) ?? return
+    if !s.host.is_valid_object(controller) || !s.host.is_valid_object(target) || !s.host.is_a(controller, "ShooterPlayerController") { return }
+    if !s.host.is_a(target, "Actor") { return }
+    let _ = s.host.raise_if(target, "bBlueprintMultiUseEntries", "BPClientDoMultiUse", [.Object(.Some(controller)), .Int(index)])
+}
+
+/// @derived ShooterGame.pdb AShooterPlayerController::OnUsePress, APrimalCharacter::GetMultiUseEntries, AActor::GetMultiUseEntries
+/// @runs APrimalCharacter::bBlueprintMultiUseEntries APrimalBuff::bBlueprintMultiUseEntries APrimalStructure::bBlueprintMultiUseEntries
+fn ClientScripts.actor_use(mut s: ClientScripts, pc: u32, guid: u32, index: i32) -> UseRoute {
+    let controller = s.actors.lookup(pc) ?? return .Server
+    let target = s.actors.lookup(guid) ?? return .Server
+    if !s.host.is_valid_object(controller) || !s.host.is_valid_object(target) { return .Disabled }
+    if !s.host.is_a(controller, "ShooterPlayerController") || !s.host.is_a(target, "Actor") { return .Server }
+    let entries = s.host.script_picks(target, controller)
+    if !s.host.is_valid_object(target) || !s.host.is_valid_object(controller) { return .Disabled }
+    let route = actor_use_route(entries, index)
+    if route is .Local { s.client_use(controller, guid, index) }
+    route
+}
+
+/// True means we sent a packet. Local choices never predict a server mount or send a second request.
+fn LiveUdpSession.send_actor_use(mut sess: LiveUdpSession, guid: u32, index: i32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || guid == 0u32 { return false }
+    if std.mem.replace(mut sess.scripts, .None) is .Some(s) {
+        let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
+        let route = s.actor_use(pc, guid, index)
+        sess.scripts = .Some(move s)
+        if !(route is .Server) { return false }
+    }
+    let body = build_server_multi_use_rpc_bunch(guid, index)
+    sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, body)
+}

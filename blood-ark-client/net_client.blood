@@ -1729,36 +1729,18 @@ pub fn LiveUdpSession.send_learn_engram_rpc(mut sess: LiveUdpSession, class_path
 /// extinguish a replicated fuel container (Campfire, Forge, Cooking Pot, Standing Torch).
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320)
 pub fn LiveUdpSession.send_toggle_container_rpc(mut sess: LiveUdpSession, structure_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || structure_guid == 0u32 { return false }
-    let body = build_server_multi_use_rpc_bunch(structure_guid, MULTI_USE_TOGGLE_CONTAINER)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_actor_use(structure_guid, MULTI_USE_TOGGLE_CONTAINER)
 }
 
 /// Sends a live reliable `ServerMultiUse` / `ServerRequestMount` (RPC 283, `MULTI_USE_RIDE = 100`)
 /// targeting replicated dino `dino_guid`.
 pub fn LiveUdpSession.send_mount_dino_rpc(mut sess: LiveUdpSession, dino_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || dino_guid == 0u32 { return false }
-    let body = build_server_multi_use_rpc_bunch(dino_guid, MULTI_USE_RIDE)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_actor_use(dino_guid, MULTI_USE_RIDE)
 }
 
 /// Sends a live reliable `ServerMultiUse` dismount (RPC 283, `MULTI_USE_DISMOUNT = 101`) targeting `dino_guid`.
 pub fn LiveUdpSession.send_dismount_dino_rpc(mut sess: LiveUdpSession, dino_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 { return false }
-    let body = build_server_multi_use_rpc_bunch(dino_guid, MULTI_USE_DISMOUNT)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_actor_use(dino_guid, MULTI_USE_DISMOUNT)
 }
 
 /// Sends a live reliable `PrimalDinoCharacter::ServerClearRider` (RPC 214) directly on the dino's

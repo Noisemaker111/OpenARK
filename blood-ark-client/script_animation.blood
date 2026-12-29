@@ -27,8 +27,8 @@ fn mesh_classes(files: DropContent, package: str) -> Result<Vec<ClientMesh>, str
 
 fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
     if s.meshes.contains(class) { return }
-    let buff = s.host.class_is_child_of(class, "PrimalBuff")
-    if buff { s.prepare_actor_calls(files, package, class) }
+    let hears = s.host.class_is_child_of(class, "PrimalBuff") || s.host.class_is_child_of(class, "ShooterPlayerController")
+    if hears { s.prepare_actor_calls(files, package, class) }
     let ready = Vec.new<ClientMesh>()
     match mesh_classes(files, package) {
         .Err(e) => { let _ = s.faults.insert("$package  $e") }
@@ -48,7 +48,7 @@ fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, packag
             ready.push(move m)
         }
     }
-    if !ready.is_empty() && !buff { s.prepare_actor_calls(files, package, class) }
+    if !ready.is_empty() && !hears { s.prepare_actor_calls(files, package, class) }
     s.meshes.insert(class.clone(), move ready)
     s.read_animations(files)
 }
@@ -122,7 +122,7 @@ fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHear
     let r = ClientBitReader.new(bits)
     let field = r.read_int_wrapped(payload, c.fields)?
     let call = c.numbered(field) ?? return .None
-    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate") { return .None }
+    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate" && call.name != "ClientDoMultiUse") { return .None }
     let count = r.read_int_packed(payload)?.to_u64()
     if count != r.bits_left() { fail ClientNetError { detail: "wrong length of ${call.name}" } }
     let words = call.read(mut r, payload, WireItems.none())?
@@ -132,7 +132,7 @@ fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHear
 
 /// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
 /// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
-/// @runs APrimalBuff::bUseBPDeactivated
+/// @runs APrimalBuff::bUseBPDeactivated AShooterPlayerController::ClientDoMultiUse
 fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
                                bits: u64, payload: [u8]) needs { std.sys.Fs } {
     let class = s.host.memory.get_class_name(id) ?? return
@@ -141,6 +141,10 @@ fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blo
         ClientNetError { detail } => { let _ = s.faults.insert("$class  $detail"); return }
     }
     let .Some(h) = heard else { return }
+    if h.call.name == "ClientDoMultiUse" {
+        if local { s.client_use(id, h.word("ForObject").n.to_u32(), h.word("UseIndex").i32()) }
+        return
+    }
     if h.call.name == "NetDeactivate" {
         if s.host.is_a(id, "PrimalBuff") && s.host.held(id, "Role").as_i32() != 3i32 { s.host.end_buff(id) }
         return
