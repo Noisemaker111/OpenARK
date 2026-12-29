@@ -1500,18 +1500,23 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(prev))
         }
-        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage
-        // @runs UShooterDamageType::BPAdjustHarvestingDamage
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590)
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource
         "adjustharvestingdamage" => {
             let amt = first.as_f32()
             let out = match target {
                 .Some(id) => (host.raise(id, "BPAdjustHarvestingDamage", [.Float(amt), arg_at(args, 1), arg_at(args, 2)]) ?? .Float(amt)).as_f32()
                 .None => amt
             }
+            if arg_at(args, 1).as_object() is .Some(hc) && arg_at(args, 2).as_object() is .Some(who) && host.is_a(who, "PrimalDinoCharacter") {
+                let _ = host.raise(who, "BPDoHarvestAttack", [.Int(0i32)])
+                let (adj, _) = host.creature_harvests(who, hc, out, .None, out.to_i32(), "")
+                out = adj
+            }
             .Some(.Float(out))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, GetSocketForMeleeTraceForHitBlockers
-        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, BPGetDragSocketName (0x013a4950), GetSocketForMeleeTraceForHitBlockers
+        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::BPGetDragSocketName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
         "canbebaseforcharacter" => {
             let ok = match target {
                 .Some(id) => (host.raise(id, "BPCanBeBaseForCharacter", [first.clone()]) ?? .Bool(true)).as_bool()
@@ -1528,7 +1533,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         "getdragsocketdinoname" => {
             let sock = match target {
-                .Some(id) => (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                .Some(id) => {
+                    let s = (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                    if s.is_empty() || eq_ignore_ascii_case(s, "None") {
+                        (host.raise(id, "BPGetDragSocketName", [first.clone()]) ?? .Name("None")).as_str_value()
+                    } else { s }
+                }
                 .None => "None"
             }
             .Some(.Name(move sock))

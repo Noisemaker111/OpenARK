@@ -40,13 +40,22 @@ pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool 
 }
 
 /// Tells an actor's own script, and whoever listens to it, of a blow it takes, before its health falls.
-/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage
-/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage
+/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0)
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker
 pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
     if !host.held_flag(victim, "bCanBeDamaged") { return }
     let kind: Value = .Object(.Some(host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })))
     let (hit, way) = blow.hit_on(host, victim)
     let (dealer, causer) = (blow.controller(host), Value.Object(blow.causer))
+    if host.is_a(victim, "PrimalCharacter") {
+        let ev = blow.event_value(damage)
+        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(way), .Float(damage), ev.clone(), dealer.clone(), causer.clone(), .Bool(false), hit.clone()])
+        let _ = host.raise(victim, "BPOverrideDamageCauserHitMarker", [dealer.clone(), .Bool(false), .Float(damage), .Float(damage), ev.clone(), .Bool(false), hit.clone()])
+        let buffs = host.active_buff_actors(victim)
+        for i in 0..buffs.len() {
+            let _ = host.raise_if(buffs[i], "bUseBPAdjustImpulseFromDamage", "BPAdjustImpulseFromDamage", [.Vector(way), .Float(damage), ev.clone(), dealer.clone(), causer.clone(), .Bool(false), hit.clone()])
+        }
+    }
     if blow.blast {
         let _ = host.raise(victim, "ReceiveRadialDamage", [.Float(damage), kind.clone(), .Vector(blow.from), hit, dealer.clone(), causer.clone()])
     } else if blow.is_point() {
@@ -130,11 +139,18 @@ pub fn ArkNativeHost.creature_spent(mut host: ArkNativeHost, who: ObjectId) { le
 pub fn ArkNativeHost.controller_flees(mut host: ArkNativeHost, mind: ObjectId) { let _ = host.raise(mind, "BPOnFleeEvent", []) }
 
 /// A creature and its controller find each other.
-/// @derived ShooterGameServer.pdb APawn::PossessedBy ReceivePossessed, AAIController::Possess OnPossess
-/// @runs APrimalDinoCharacter::ReceivePossessed APrimalDinoAIController::OnPossess
+/// @derived ShooterGameServer.pdb APawn::PossessedBy ReceivePossessed, AAIController::Possess OnPossess, UPrimalItem::BlueprintOwnerPosssessed (0x01365040)
+/// @runs APrimalDinoCharacter::ReceivePossessed APrimalDinoAIController::OnPossess UPrimalItem::BlueprintOwnerPosssessed
 pub fn ArkNativeHost.creature_possessed(mut host: ArkNativeHost, who: ObjectId, mind: ObjectId) {
     let _ = host.raise(who, "ReceivePossessed", [.Object(.Some(mind))])
     let _ = host.raise(mind, "OnPossess", [.Object(.Some(who))])
+    if host.held(who, "MyInventoryComponent").as_object() is .Some(bag) {
+        if host.held(bag, "EquippedItems") is .Array(worn) {
+            for i in 0..worn.len() {
+                if worn[i].as_object() is .Some(it) { let _ = host.raise(it, "BlueprintOwnerPosssessed", [.Object(.Some(mind))]) }
+            }
+        }
+    }
 }
 
 /// It is a baby from now on, or one no longer.

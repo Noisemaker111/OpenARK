@@ -18,7 +18,7 @@ fn has_body_answer(lower: str) -> bool {
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
         | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
         | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier"
-        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" | "ondinocheat" | "allowignorecharacterencroachment" => true
+        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" | "ondinocheat" | "allowignorecharacterencroachment" | "bpgetextraspecialblueprintint" => true
         _ => false
     }
 }
@@ -415,8 +415,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev), instigator })))
         }
         // What it was at ends, and the other begins.
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870)
-        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870), UPrimalAIStateDinoMeleeState::BPGetSocketLocation (0x01399540), UPrimalAIStateBotRangedState::BPGetSocketLocation (0x01399940)
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateBotRangedState::BPGetSocketLocation
         "setstate" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
             if host.held(id, "ActiveState").as_object() is .Some(was) {
@@ -427,6 +427,11 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if first.as_object() is .Some(now) {
                 let _ = host.raise(now, "OnBeginEvent", [])
                 let _ = host.raise(now, "BPOnAttackStart", [])
+                if host.is_a(now, "PrimalAIStateDinoMeleeState") {
+                    let _ = host.raise(now, "BPGetSocketLocation", [.Name("None"), .Vector(Vec3.zero())])
+                } else if host.is_a(now, "PrimalAIStateBotRangedState") {
+                    let _ = host.raise(now, "BPGetSocketLocation", [])
+                }
                 if host.is_a(now, "PrimalAIStateDinoRangedState") {
                     let loc = host.get_actor_location(id)
                     let _ = host.raise(now, "BPRangedAttackOnBegin", [.Vector(loc), .Vector(loc)])
@@ -640,6 +645,15 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 .None => false
             }
             .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AActor::BPGetExtraSpecialBlueprintInt (0x029fbf80)
+        // @runs AActor::BPGetExtraSpecialBlueprintInt
+        "bpgetextraspecialblueprintint" => {
+            let v = match host.raise(id, "BPGetExtraSpecialBlueprintInt", [first.clone()]) {
+                .Some(r) => r.as_i32()
+                .None => 0i32
+            }
+            .Some(.Int(v))
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::PreventActorTargeting
         "preventactortargeting" => .None

@@ -118,9 +118,12 @@ pub fn ArkNativeHost.creature_tamed(mut host: ArkNativeHost, who: ObjectId, just
 /// @runs APrimalCharacter::BPCharacterSleeped APrimalCharacter::BPCharacterUnsleeped
 pub fn ArkNativeHost.creature_sleeps(mut host: ArkNativeHost, who: ObjectId, asleep: bool) { let _ = host.raise(who, if asleep { "BPCharacterSleeped" } else { "BPCharacterUnsleeped" }, []) }
 
-/// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify
-/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify
+/// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify, ACharacter::BPAcknowledgeServerCorrection (0x02bc3e70)
+/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify ACharacter::BPAcknowledgeServerCorrection
 pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
+    if host.mover_of(who) is .Some(mv) && host.held_flag(mv, "bUseBPAcknowledgeServerCorrection") {
+        let _ = host.raise(who, "BPAcknowledgeServerCorrection", [.Float(host.world_time.to_f32()), .Vector(host.get_actor_location(who)), .Vector(Vec3.zero()), .Object(.None), .Name("None"), .Bool(false), .Bool(false), .Byte(now)])
+    }
     host.tell_character_mode(who, was, 0u8, now, 0u8)
 }
 
