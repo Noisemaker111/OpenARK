@@ -539,7 +539,7 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         let s = ClientScripts.new("")
         let dino_cls = blood_ark_bpvm.ClassDef.new("W17Dino", .Some("PrimalDinoCharacter"))
         s.host.memory.register_class(move dino_cls)
-        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement"] {
+        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnAddedNotify", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement", "BPNotifyCarriedDinoBabyAgeIncrement", "BP_OnZoomIn", "BP_OnZoomOut", "BP_OnUncryo", "BP_OnStartCarried", "ModifyHudMultiUseLoc"] {
             make_bp_event(mut s, "W17Dino", ev)
         }
         let buff_cls = blood_ark_bpvm.ClassDef.new("W17Buff", .Some("PrimalBuff"))
@@ -564,6 +564,10 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         s.host.keep(dino, "bDinoARKDownloadedEndPending", .Bool(true))
         s.host.keep(dino, "bLocalUnpossessedPending", .Bool(true))
         s.host.keep(dino, "bBasedPawnRemovedPending", .Bool(true))
+        s.host.keep(dino, "bBasedPawnAddedPending", .Bool(true))
+        s.host.keep(dino, "bZoomChangedPending", .Bool(true))
+        s.host.keep(dino, "bUncryoPending", .Bool(true))
+        s.host.keep(dino, "bStartCarriedPending", .Bool(true))
         s.host.keep(dino, "bRiderChangedWeaponsPending", .Bool(true))
         s.host.keep(dino, "bBabyAgeIncrementPending", .Bool(true))
         s.host.keep(dino, "ExtraCharacterLevel", .Int(2i32))
@@ -580,7 +584,7 @@ test "wave 17 client dino, buff, level game state ready, and mission trigger key
         s.tick_world_extras(0.05f32)
         let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 0.0f32, 1.0f32)
 
-        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement"] {
+        for ev in ["BPGetAddForwardVelocityOnJump", "BPDinoARKDownloadedEnd", "BP_InterceptTurnInput", "HasSelfBuried", "PreventsTargeting", "BPLocalUnpossessed", "BP_OnBasedPawnAddedNotify", "BP_OnBasedPawnRemovedNotify", "BPDinoTooltipCustomTorpidityProgressBar", "GetDinoLevelUpAnimation", "BPShouldLimitRightDirection", "BPModifyRightDirectionInput", "BP_OnRiderChangeWeapons", "BPNotifyBabyAgeIncrement", "BPNotifyCarriedDinoBabyAgeIncrement", "BP_OnZoomIn", "BP_OnZoomOut", "BP_OnUncryo", "BP_OnStartCarried", "ModifyHudMultiUseLoc"] {
             assert(s.host.has_run("W17Dino", ev))
         }
         for ev in ["GetHUDProgressBarPercent", "BPBPGetCameraShakeScalar", "BP_OverrideMoveForwardInput", "BP_OverrideMoveRightInput", "CanBeViewed", "GetPointCustomData", "BP_OverrideCharacterFlyingVelocity", "BP_OverrideCharacterWalkingVelocity", "GetOverrideWaterJumpVelocity", "GetBuffType", "InterceptInstigatorPlayerEmoteAnim", "BPOnPreventedFiringDisabledWeapon", "NotifyBumpedPawn", "NotifyBumpedByPawn"] {
