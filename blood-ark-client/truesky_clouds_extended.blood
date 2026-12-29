@@ -800,6 +800,18 @@ priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
         }
         return .Some("$s${ts_ext_oracle_traces(oracles)}")
     }
+    if function == "SkyKeyframer::InterpolateKeyframe" {
+        return ts_ext_interpolate_keyframe(f, oracles.view_of())
+    }
+    if function == "SiderealSky::GetDawn" || function == "SiderealSky::GetSunset" {
+        return ts_ext_dawn_sunset(function == "SiderealSky::GetDawn", f, oracles.view_of())
+    }
+    if function == "SiderealSky::GetSunPosition" {
+        return ts_ext_sun_position(f, oracles.view_of())
+    }
+    if function == "SiderealSky::GetMoonPosition" {
+        return ts_ext_moon_position(f, oracles.view_of())
+    }
     if function == "SiderealSky::AscensionDeclinationToAzimuthElevation" {
         if f.args.len() < 7u64 || oracles.len() < 14u64 { return .None }
         let d_str = f.args[0u64]
@@ -1465,4 +1477,318 @@ priv fn ts_ext_clamped_setter(function: str) -> Option<(str, u32, u32, bool, str
         "Sky::SetSeaLevelTemperatureK" => .Some((".SeaLevelTemperatureK", 0x00000000u32, 0x65a96816u32, true, "")),
         _ => .None,
     }
+}
+
+priv fn ts_ext_parse_sky_kf(s: str) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    let prefix = "(simul::sky::SkyKeyframe "
+    if !s.starts_with(prefix) || s.len() <= prefix.len() + 1u64 { return out }
+    let inner = s[prefix.len()..(s.len() - 1u64)]
+    let bytes = std.bytes.of_str(inner)
+    let i = 0u64
+    let n = bytes.len()
+    while i < n {
+        let eq = i
+        while eq < n && bytes[eq] != 61u8 { eq += 1u64 }
+        if eq >= n { break }
+        let k = inner[i..eq].clone()
+        let v_start = eq + 1u64
+        let j = v_start
+        if j < n && bytes[j] == 40u8 {
+            let depth = 0i32
+            while j < n {
+                if bytes[j] == 40u8 { depth += 1i32 }
+                else if bytes[j] == 41u8 {
+                    depth -= 1i32
+                    if depth == 0i32 { j += 1u64; break }
+                }
+                j += 1u64
+            }
+        } else {
+            while j < n && bytes[j] != 44u8 { j += 1u64 }
+        }
+        out.insert(k, inner[v_start..j].clone())
+        i = j
+        if i < n && bytes[i] == 44u8 { i += 1u64 }
+    }
+    out
+}
+
+priv fn ts_ext_fmt_sky_kf(m: Map<str, str>) -> str {
+    let keys: [str; 24] = [
+        "time", "checksum", "unique_id", "daytime", "deleteTextures", "Mie",
+        "Haze", "HazeBaseKm", "HazeScaleKm", "HazeEccentricity",
+        "SunAzimuth", "SunElevation", "MoonElevation", "MoonAzimuth",
+        "SeaLevelTemperatureK", "StoreAsColours", "Horizon", "Zenith",
+        "Sunlight", "HazeColour", "loss", "insc", "skyl", "AutoMie",
+    ]
+    let out = "(simul::sky::SkyKeyframe ".clone()
+    for i in 0u64..24u64 {
+        if i > 0u64 { out.push(",") }
+        let k = keys[i]
+        let v = if m.lookup(k) is .Some(vv) { vv } else { "" }
+        out.push("$k=$v")
+    }
+    out.push(")")
+    out
+}
+
+priv fn ts_ext_angle_lerp_trace(
+    st_base: i64, is_v3: bool, a0_off1: str, a0_off2: str,
+    t_s: str, omt_s: str, az1: str, el1: str, az2: str, el2: str,
+    oracles: [(str, str)], oi: u64
+) -> str {
+    let d1 = if is_v3 { 65728i64 } else { 65712i64 }
+    let d2 = if is_v3 { 65744i64 } else { 65728i64 }
+    let dl = if is_v3 { 65760i64 } else { 65744i64 }
+    let m1 = if is_v3 { 65864i64 } else { 65848i64 }
+    let m2 = if is_v3 { 65848i64 } else { 65832i64 }
+    let l_s = ts_fmt_f32(ts_ext_oracle_f32(oracles, oi + 11u64))
+    let out = "|>AngleLerp(@stack$st_base;,$a0_off1,$a0_off2,$t_s,$az1,$el1,$az2,$el2)".clone()
+    out.push("|>simul::sky::BaseSky::AzimuthElevationToDirection(@stack$d1;,$az1,$el1)")
+    for k in 0u64..5u64 { out.push("|>${oracles[oi + k].0}") }
+    out.push("|>simul::sky::BaseSky::AzimuthElevationToDirection(@stack$d2;,$az2,$el2)")
+    for k in 5u64..10u64 { out.push("|>${oracles[oi + k].0}") }
+    out.push("|>simul::sky::lerp(@stack$dl;,$t_s,@stack$d1;,@stack$d2;)")
+    out.push("|>simul::sky::operator*(@stack$m1;,$t_s,@stack$d2;)")
+    out.push("|>simul::sky::operator*(@stack$m2;,$omt_s,@stack$d1;)")
+    out.push("|>simul::sky::float4::operator+%3d(@stack$m1;,@stack$m2;)")
+    out.push("|>simul::sky::length(@stack$dl;)|>${oracles[oi + 10u64].0}")
+    out.push("|>simul::sky::length(@stack$dl;)|>${oracles[oi + 11u64].0}")
+    out.push("|>simul::sky::float4::operator/%3d(@stack$dl;,$l_s)")
+    out.push("|>${oracles[oi + 12u64].0}|>${oracles[oi + 13u64].0}")
+    out
+}
+
+priv fn ts_ext_kf_get(m: Map<str, str>, k: str) -> str {
+    if m.lookup(k) is .Some(v) { v.clone() } else { "f00000000".clone() }
+}
+
+priv fn ts_ext_interpolate_keyframe(f: TsNativeFrame, oracles: [(str, str)]) -> Option<str> {
+    if oracles.len() < 28u64 { return .None }
+    if f.overload == "^3" && f.args.len() >= 4u64 {
+        let k0 = ts_ext_parse_sky_kf(f.args[0u64])
+        let k1 = ts_ext_parse_sky_kf(f.args[1u64])
+        let k2 = ts_ext_parse_sky_kf(f.args[2u64])
+        let t = if f.args[3u64] == "f00000001" { 0.0f32 } else { ts_f32(f.args[3u64]) }
+        let t_s = ts_fmt_f32(t)
+        let omt = 1.0f32 - t
+        let omt_s = ts_fmt_f32(omt)
+        let lerp_fields: [str; 7] = ["daytime", "Haze", "HazeBaseKm", "HazeScaleKm", "HazeEccentricity", "SeaLevelTemperatureK", "StoreAsColours"]
+        for i in 0u64..7u64 {
+            let fld = lerp_fields[i]
+            let v1 = ts_f32(ts_ext_kf_get(k1, fld))
+            let v2 = ts_f32(ts_ext_kf_get(k2, fld))
+            k0.insert(fld.clone(), ts_fmt_f32(omt * v1 + t * v2))
+        }
+        let m1 = ts_parse_float4(ts_ext_kf_get(k1, "Mie"))
+        let m2 = ts_parse_float4(ts_ext_kf_get(k2, "Mie"))
+        let mie = TsFloat4 {
+            x: (t * m2.x) + (omt * m1.x),
+            y: (t * m2.y) + (omt * m1.y),
+            z: (t * m2.z) + (omt * m1.z),
+            w: (t * m2.w) + (omt * m1.w),
+        }
+        k0.insert("Mie".clone(), ts_fmt_float4(mie))
+        k0.insert("SunAzimuth".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 12u64)))
+        k0.insert("SunElevation".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 13u64)))
+        k0.insert("MoonAzimuth".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 26u64)))
+        k0.insert("MoonElevation".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 27u64)))
+        let rs = ts_ext_fmt_sky_kf(k0)
+        let out = "T".clone()
+        if rs != f.args[0u64] { out.push("|arg0=$rs") }
+        for i in 0u64..5u64 {
+            let fld = lerp_fields[i]
+            out.push("|>Lerp($t_s,${ts_ext_kf_get(k1, fld)},${ts_ext_kf_get(k2, fld)})")
+        }
+        out.push("|>simul::sky::lerp(@stack65600;,$t_s,@arg1+32;,@arg2+32;)|>simul::sky::operator*(@stack65736;,$t_s,@arg2+32;)|>simul::sky::operator*(@stack65720;,$omt_s,@arg1+32;)|>simul::sky::float4::operator+%3d(@stack65736;,@stack65720;)")
+        out.push(ts_ext_angle_lerp_trace(65584i64, true, "@arg0+64;", "@arg0+68;", t_s, omt_s, ts_ext_kf_get(k1, "SunAzimuth"), ts_ext_kf_get(k1, "SunElevation"), ts_ext_kf_get(k2, "SunAzimuth"), ts_ext_kf_get(k2, "SunElevation"), oracles, 0u64))
+        out.push(ts_ext_angle_lerp_trace(65568i64, true, "@arg0+76;", "@arg0+72;", t_s, omt_s, ts_ext_kf_get(k1, "MoonAzimuth"), ts_ext_kf_get(k1, "MoonElevation"), ts_ext_kf_get(k2, "MoonAzimuth"), ts_ext_kf_get(k2, "MoonElevation"), oracles, 14u64))
+        out.push("|>Lerp($t_s,${ts_ext_kf_get(k1, "SeaLevelTemperatureK")},${ts_ext_kf_get(k2, "SeaLevelTemperatureK")})")
+        out.push("|>Lerp($t_s,${ts_ext_kf_get(k1, "StoreAsColours")},${ts_ext_kf_get(k2, "StoreAsColours")})")
+        return .Some(out)
+    }
+    if f.overload == "^1" && f.args.len() >= 3u64 {
+        let k0 = ts_ext_parse_sky_kf(f.args[0u64])
+        let k1 = ts_ext_parse_sky_kf(f.args[1u64])
+        let t_s = f.args[2u64]
+        let t = ts_f32(t_s)
+        let omt_s = ts_fmt_f32(1.0f32 - t)
+        k0.insert("AutoMie".clone(), "F".clone())
+        let add_fields: [str; 6] = ["Haze", "HazeBaseKm", "HazeScaleKm", "HazeEccentricity", "SeaLevelTemperatureK", "StoreAsColours"]
+        for i in 0u64..6u64 {
+            let fld = add_fields[i]
+            let v0 = ts_f32(ts_ext_kf_get(k0, fld))
+            let v1 = ts_f32(ts_ext_kf_get(k1, fld))
+            k0.insert(fld.clone(), ts_fmt_f32(v0 + t * v1))
+        }
+        let m0 = ts_parse_float4(ts_ext_kf_get(k0, "Mie"))
+        let m1 = ts_parse_float4(ts_ext_kf_get(k1, "Mie"))
+        let mie = TsFloat4 {
+            x: m0.x + m1.x * t,
+            y: m0.y + m1.y * t,
+            z: m0.z + m1.z * t,
+            w: m0.w + m1.w * t,
+        }
+        k0.insert("Mie".clone(), ts_fmt_float4(mie))
+        k0.insert("SunAzimuth".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 12u64)))
+        k0.insert("SunElevation".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 13u64)))
+        k0.insert("MoonAzimuth".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 26u64)))
+        k0.insert("MoonElevation".clone(), ts_fmt_f32(ts_ext_oracle_f32(oracles, 27u64)))
+        let rs = ts_ext_fmt_sky_kf(k0)
+        let out = "-".clone()
+        if rs != f.args[0u64] { out.push("|arg0=$rs") }
+        out.push("|>simul::sky::operator*(@stack65592;,@arg1+32;,$t_s)|>simul::sky::float4::operator+%3d(@arg0+32;,@stack65592;)")
+        out.push(ts_ext_angle_lerp_trace(65576i64, false, "@arg0+64;", "@arg0+68;", t_s, omt_s, ts_ext_kf_get(k1, "SunAzimuth"), ts_ext_kf_get(k1, "SunElevation"), ts_ext_kf_get(k1, "SunAzimuth"), ts_ext_kf_get(k1, "SunElevation"), oracles, 0u64))
+        out.push(ts_ext_angle_lerp_trace(65560i64, false, "@arg0+76;", "@arg0+72;", t_s, omt_s, ts_ext_kf_get(k1, "MoonAzimuth"), ts_ext_kf_get(k1, "MoonElevation"), ts_ext_kf_get(k1, "MoonAzimuth"), ts_ext_kf_get(k1, "MoonElevation"), oracles, 14u64))
+        return .Some(out)
+    }
+    .None
+}
+
+priv fn ts_ext_floor_f64(x: f64) -> f64 {
+    let i = x.to_i64()
+    let f = i.to_f64()
+    if x < f { f - 1.0 } else { f }
+}
+
+priv fn ts_ext_pos_rad_c2(x: f64) -> (f64, f64) {
+    let two_pi = 2.0 * 3.1415926536
+    let n = (x / two_pi).to_i64()
+    let c2 = x - n.to_f64() * two_pi
+    let pos = if c2 < 0.0 { c2 + two_pi } else { c2 }
+    (c2, pos.to_f32().to_f64())
+}
+
+priv fn ts_ext_pos_deg_c2(x: f64) -> (f64, f64) {
+    let n = (x / 360.0).to_i64()
+    let c2 = x - n.to_f64() * 360.0
+    (c2, ts_f64_pos_angle(c2))
+}
+
+priv fn ts_ext_dawn_sunset(is_dawn: bool, f: TsNativeFrame, oracles: [(str, str)]) -> Option<str> {
+    if f.args.len() < 3u64 || oracles.len() < 13u64 { return .None }
+    let pi = 3.1415926536
+    let d_in = ts_f64(f.args[0u64])
+    let lon = ts_f32(f.args[2u64]).to_f64()
+    let n_day = ts_ext_floor_f64(d_in)
+    let d_s = n_day + 0.5
+    let m_raw = 356.0470 + 0.9856002585 * d_s
+    let (m_c2, m_deg) = ts_ext_pos_deg_c2(m_raw)
+    let c_eq = 1.9148 * ts_ext_oracle_f64(oracles, 0u64) + 0.0200 * ts_ext_oracle_f64(oracles, 1u64) + 0.0003 * ts_ext_oracle_f64(oracles, 2u64)
+    let lam_raw = m_deg + 102.9372 + c_eq + 180.0
+    let (lam_c2, lam) = ts_ext_pos_deg_c2(lam_raw)
+    let base_day = if d_in < 0.0 { n_day - 1.0 } else { n_day }
+    let j_tr = (base_day + 0.5 + 0.0053 * ts_ext_oracle_f64(oracles, 3u64) - 0.0069 * ts_ext_oracle_f64(oracles, 4u64)) - lon / (2.0 * pi)
+    let om = ts_ext_oracle_f64(oracles, 12u64) / (2.0 * pi)
+    let ans = (if is_dawn { j_tr - om } else { j_tr + om }).to_f32().to_f64()
+    let out = ts_fmt_f64(ans)
+    out.push("|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,0,d0000000000000000)|>simul::sky::SiderealSky::GetDate(2000,@stack65764;,@stack65768;,0)|>simul::sky::SiderealSky::DaysInTheYear(2000)|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,1,1)")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(m_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(m_c2)})")
+    out.push("|>sind(${ts_fmt_f64(m_deg)})|>${oracles[0u64].0}|>sind(${ts_fmt_f64(2.0 * m_deg)})|>${oracles[1u64].0}|>sind(${ts_fmt_f64(3.0 * m_deg)})|>${oracles[2u64].0}")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(lam_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(lam_c2)})")
+    out.push("|>sind(${ts_fmt_f64(m_deg)})|>${oracles[3u64].0}|>sind(${ts_fmt_f64(2.0 * lam)})|>${oracles[4u64].0}")
+    out.push("|>sind(${ts_fmt_f64(lam)})|>${oracles[5u64].0}|>sind(d4037733333333333)|>${oracles[6u64].0}|>${oracles[7u64].0}")
+    out.push("|>${oracles[8u64].0}|>${oracles[9u64].0}|>sind(dbfea8f5c28f5c28f)|>${oracles[10u64].0}|>${oracles[11u64].0}|>${oracles[12u64].0}")
+    .Some(out)
+}
+
+priv fn ts_ext_ad_tail(
+    d: f64, dec_v: f64, ra: f64, lat_s: str, lon_s: str,
+    oracles: [(str, str)], oi: u64
+) -> (str, str, str) {
+    let pi = 3.1415926536
+    let rad2deg = 180.0 / pi
+    let lon_deg = ts_f32(lon_s).to_f64() * rad2deg
+    let dj = d - 2.0
+    let t = dj / 36525.0
+    let gmst_raw = 280.46061837 + 360.98564736629 * dj + 0.000387933 * t * t - (t * t * t) / 38710000.0
+    let (gmst_c2, gmst) = ts_ext_pos_deg_c2(gmst_raw)
+    let s_sum = (gmst + 180.0) + lon_deg
+    let lst = ts_f64_sym_angle(s_sum)
+    let ha_deg = lst - ra * 180.0 / pi
+    let ha_s = ts_fmt_f64(ha_deg)
+    let el_s = ts_fmt_f32(ts_ext_oracle_f64(oracles, oi + 12u64).to_f32())
+    let az_s = ts_fmt_f32(ts_ext_oracle_f64(oracles, oi + 13u64).to_f32() + pi.to_f32())
+    let tr = "|>simul::sky::SiderealSky::AscensionDeclinationToAzimuthElevation(@this;,${ts_fmt_f64(d)},${ts_fmt_f64(dec_v)},${ts_fmt_f64(ra)},@arg0;,@arg1;,$lat_s,$lon_s)".clone()
+    tr.push("|>simul::sky::SiderealSky::GetLocalSiderealTimeDegrees(@this;,${ts_fmt_f64(d)},${ts_fmt_f64(lon_deg)})|>simul::sky::SiderealSky::GetSiderealTimeAtGreenwichDegrees(@this;,${ts_fmt_f64(d)})")
+    tr.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(gmst_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(gmst_c2)})|>SymmetricAngleRangeDegrees(${ts_fmt_f64(s_sum)})")
+    tr.push("|>cosd($ha_s)|>${oracles[oi].0}|>${oracles[oi + 1u64].0}|>sind($ha_s)")
+    for k in 2u64..11u64 { tr.push("|>${oracles[oi + k].0}") }
+    tr.push("|>cosd($ha_s)|>${oracles[oi + 11u64].0}|>${oracles[oi + 12u64].0}|>${oracles[oi + 13u64].0}")
+    (az_s, el_s, tr)
+}
+
+priv fn ts_ext_sun_position(f: TsNativeFrame, oracles: [(str, str)]) -> Option<str> {
+    if f.args.len() < 5u64 || oracles.len() < 28u64 { return .None }
+    let pi = 3.1415926536
+    let rad2deg = 180.0 / pi
+    let d = ts_f64(f.args[2u64]) + 1.0
+    let w_raw = 282.9404 + 0.0000470935 * d
+    let (w_c2, w) = ts_ext_pos_deg_c2(w_raw)
+    let m_raw = 356.0470 + 0.9856002585 * d
+    let (m_c2, m_deg) = ts_ext_pos_deg_c2(m_raw)
+    let e = 0.016709 - 0.000000001151 * d
+    let ea = m_deg + rad2deg * e * ts_ext_oracle_f64(oracles, 0u64) * (1.0 + e * ts_ext_oracle_f64(oracles, 1u64))
+    let v_raw = ts_ext_oracle_f64(oracles, 5u64)
+    let (v_c2, v_pos) = ts_ext_pos_rad_c2(v_raw)
+    let lon_sun = v_pos * rad2deg + w
+    let oblecl = 23.4393 - 0.0000003563 * d
+    let ra = ts_ext_oracle_f64(oracles, 12u64)
+    let dec_v = ts_ext_oracle_f64(oracles, 13u64)
+    let (az_s, el_s, tail) = ts_ext_ad_tail(d, dec_v, ra, f.args[3u64], f.args[4u64], oracles, 14u64)
+    let out = "-".clone()
+    if az_s != f.args[0u64] { out.push("|arg0=$az_s") }
+    if el_s != f.args[1u64] { out.push("|arg1=$el_s") }
+    out.push("|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,0,d0000000000000000)|>simul::sky::SiderealSky::GetDate(2000,@stack65844;,@stack65848;,0)|>simul::sky::SiderealSky::DaysInTheYear(2000)|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,1,1)")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(w_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(w_c2)})|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(m_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(m_c2)})")
+    out.push("|>sind(${ts_fmt_f64(m_deg)})|>${oracles[0u64].0}|>cosd(${ts_fmt_f64(m_deg)})|>${oracles[1u64].0}|>cosd(${ts_fmt_f64(ea)})|>${oracles[2u64].0}|>${oracles[3u64].0}|>sind(${ts_fmt_f64(ea)})|>${oracles[4u64].0}|>${oracles[5u64].0}")
+    out.push("|>PositiveAngleRangeLargeRange(${ts_fmt_f64(v_raw)})|>PositiveAngleRange(${ts_fmt_f64(v_c2)})|>cosd(${ts_fmt_f64(lon_sun)})|>${oracles[6u64].0}|>sind(${ts_fmt_f64(lon_sun)})|>${oracles[7u64].0}")
+    out.push("|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[8u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[9u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[10u64].0}|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[11u64].0}|>${oracles[12u64].0}|>${oracles[13u64].0}")
+    out.push(tail)
+    .Some(out)
+}
+
+priv fn ts_ext_moon_position(f: TsNativeFrame, oracles: [(str, str)]) -> Option<str> {
+    if f.args.len() < 5u64 || oracles.len() < 48u64 { return .None }
+    let pi = 3.1415926536
+    let rad2deg = 180.0 / pi
+    let d = ts_f64(f.args[2u64]) + 1.0
+    let n_raw = 125.1228 - 0.0529538083 * d
+    let (n_c2, n_deg) = ts_ext_pos_deg_c2(n_raw)
+    let i_deg = 5.1454
+    let w_raw = 318.0634 + 0.1643573223 * d
+    let (w_c2, w) = ts_ext_pos_deg_c2(w_raw)
+    let e = 0.054900
+    let m_raw = 115.3654 + 13.0649929509 * d
+    let (m_c2, m_deg) = ts_ext_pos_deg_c2(m_raw)
+    let e0 = m_deg + rad2deg * e * ts_ext_oracle_f64(oracles, 0u64) * (1.0 + e * ts_ext_oracle_f64(oracles, 1u64))
+    let e1 = e0 - (e0 - rad2deg * e * ts_ext_oracle_f64(oracles, 2u64) - m_deg) / (1.0 - e * ts_ext_oracle_f64(oracles, 3u64))
+    let v_raw = ts_ext_oracle_f64(oracles, 7u64)
+    let (v_c2, v_pos) = ts_ext_pos_rad_c2(v_raw)
+    let vw = v_pos * rad2deg + w
+    let lon_raw = ts_ext_oracle_f64(oracles, 21u64)
+    let (lon_c2, _) = ts_ext_pos_rad_c2(lon_raw)
+    let oblecl = 23.4393 - 0.0000003563 * d
+    let ra = ts_ext_oracle_f64(oracles, 32u64)
+    let dec_v = ts_ext_oracle_f64(oracles, 33u64)
+    let (az_s, el_s, tail) = ts_ext_ad_tail(d, dec_v, ra, f.args[3u64], f.args[4u64], oracles, 34u64)
+    let out = "-".clone()
+    if az_s != f.args[0u64] { out.push("|arg0=$az_s") }
+    if el_s != f.args[1u64] { out.push("|arg1=$el_s") }
+    out.push("|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,0,d0000000000000000)|>simul::sky::SiderealSky::GetDate(2000,@stack65988;,@stack65992;,0)|>simul::sky::SiderealSky::DaysInTheYear(2000)|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::SiderealSky::GetDayNumberFromDate(2000,1,1)")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(n_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(n_c2)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(i_deg)})")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(w_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(w_c2)})")
+    out.push("|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(m_raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(m_c2)})")
+    out.push("|>sind(${ts_fmt_f64(m_deg)})|>${oracles[0u64].0}|>cosd(${ts_fmt_f64(m_deg)})|>${oracles[1u64].0}|>sind(${ts_fmt_f64(e0)})|>${oracles[2u64].0}|>cosd(${ts_fmt_f64(e0)})|>${oracles[3u64].0}")
+    out.push("|>cosd(${ts_fmt_f64(e1)})|>${oracles[4u64].0}|>${oracles[5u64].0}|>sind(${ts_fmt_f64(e1)})|>${oracles[6u64].0}|>${oracles[7u64].0}")
+    out.push("|>PositiveAngleRangeLargeRange(${ts_fmt_f64(v_raw)})|>PositiveAngleRange(${ts_fmt_f64(v_c2)})")
+    out.push("|>cosd(${ts_fmt_f64(n_deg)})|>${oracles[8u64].0}|>cosd(${ts_fmt_f64(vw)})|>${oracles[9u64].0}|>sind(${ts_fmt_f64(n_deg)})|>${oracles[10u64].0}|>sind(${ts_fmt_f64(vw)})|>${oracles[11u64].0}|>cosd(${ts_fmt_f64(i_deg)})|>${oracles[12u64].0}")
+    out.push("|>sind(${ts_fmt_f64(n_deg)})|>${oracles[13u64].0}|>cosd(${ts_fmt_f64(vw)})|>${oracles[14u64].0}|>cosd(${ts_fmt_f64(n_deg)})|>${oracles[15u64].0}|>sind(${ts_fmt_f64(vw)})|>${oracles[16u64].0}|>cosd(${ts_fmt_f64(i_deg)})|>${oracles[17u64].0}")
+    out.push("|>sind(${ts_fmt_f64(vw)})|>${oracles[18u64].0}|>sind(${ts_fmt_f64(i_deg)})|>${oracles[19u64].0}|>${oracles[20u64].0}|>${oracles[21u64].0}")
+    out.push("|>PositiveAngleRangeLargeRange(${ts_fmt_f64(lon_raw)})|>PositiveAngleRange(${ts_fmt_f64(lon_c2)})")
+    for k in 22u64..28u64 { out.push("|>${oracles[k].0}") }
+    out.push("|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[28u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[29u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[30u64].0}|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[31u64].0}|>${oracles[32u64].0}|>${oracles[33u64].0}")
+    out.push(tail)
+    .Some(out)
 }

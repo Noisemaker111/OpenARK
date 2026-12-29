@@ -1,0 +1,58 @@
+/// Cooked UE 4.5 `UDistributionFloat*` / `UDistributionVector*` and seeded particle module
+/// class descriptors (`*_Seeded` -> base module mapping and distribution kind classification).
+/// @derived UDistributionFloat, UDistributionVector, UParticleModule (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Kind of cooked UE 4.5 scalar or vector distribution export.
+@derive(Eq, Show)
+pub enum Ue4DistributionKind {
+    FloatConstant
+    FloatUniform
+    FloatConstantCurve
+    FloatParticleParameter
+    VectorConstant
+    VectorUniform
+    VectorConstantCurve
+    VectorUniformCurve
+    VectorParticleParameter
+}
+
+/// Classifies a cooked UE 4.5 distribution export class name into its `Ue4DistributionKind`.
+pub fn ue4_distribution_kind(cls: str) -> Option<Ue4DistributionKind> {
+    if cls == "DistributionFloatConstant" { return .Some(Ue4DistributionKind.FloatConstant) }
+    if cls == "DistributionFloatUniform" { return .Some(Ue4DistributionKind.FloatUniform) }
+    if cls == "DistributionFloatConstantCurve" { return .Some(Ue4DistributionKind.FloatConstantCurve) }
+    if cls == "DistributionFloatParticleParameter" { return .Some(Ue4DistributionKind.FloatParticleParameter) }
+    if cls == "DistributionVectorConstant" { return .Some(Ue4DistributionKind.VectorConstant) }
+    if cls == "DistributionVectorUniform" { return .Some(Ue4DistributionKind.VectorUniform) }
+    if cls == "DistributionVectorConstantCurve" { return .Some(Ue4DistributionKind.VectorConstantCurve) }
+    if cls == "DistributionVectorUniformCurve" { return .Some(Ue4DistributionKind.VectorUniformCurve) }
+    if cls == "DistributionVectorParticleParameter" { return .Some(Ue4DistributionKind.VectorParticleParameter) }
+    .None
+}
+
+/// Returns whether a cooked `Ue4DistributionKind` produces a 3-component vector (vs scalar float).
+pub fn ue4_distribution_is_vector(kind: Ue4DistributionKind) -> bool {
+    match kind {
+        .VectorConstant | .VectorUniform | .VectorConstantCurve | .VectorUniformCurve | .VectorParticleParameter => true
+        _ => false
+    }
+}
+
+/// Maps every cooked UE 4.5 seeded particle module class name to its base `ParticleModule*` class name.
+pub fn ue4_seeded_particle_module_base(cls: str) -> Option<str> {
+    if cls == "ParticleModuleLocationPrimitiveCylinder_Seeded" { return .Some("ParticleModuleLocationPrimitiveCylinder") }
+    if cls == "ParticleModuleLocationPrimitiveSphere_Seeded" { return .Some("ParticleModuleLocationPrimitiveSphere") }
+    if cls == "ParticleModuleMeshRotationRate_Seeded" { return .Some("ParticleModuleMeshRotationRate") }
+    if cls == "ParticleModuleMeshRotation_Seeded" { return .Some("ParticleModuleMeshRotation") }
+    if cls == "ParticleModuleLocation_Seeded" { return .Some("ParticleModuleLocation") }
+    if cls == "ParticleModuleSize_Seeded" { return .Some("ParticleModuleSize") }
+    if cls == "ParticleModuleRotation_Seeded" { return .Some("ParticleModuleRotation") }
+    if cls == "ParticleModuleColor_Seeded" { return .Some("ParticleModuleColor") }
+    if cls == "ParticleModuleRotationRate_Seeded" { return .Some("ParticleModuleRotationRate") }
+    if cls == "ParticleModuleVelocity_Seeded" { return .Some("ParticleModuleVelocity") }
+    if cls == "ParticleModuleLight_Seeded" { return .Some("ParticleModuleLight") }
+    if cls == "ParticleModuleParameterDynamic_Seeded" { return .Some("ParticleModuleParameterDynamic") }
+    if cls == "ParticleModuleLifetime_Seeded" { return .Some("ParticleModuleLifetime") }
+    .None
+}

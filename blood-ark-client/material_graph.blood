@@ -372,12 +372,204 @@ priv fn mg_compile(mut w: GraphWriter, kind: str, props: UmgProps, idx: u64) -> 
         let ref_plane = mg_number(props.float_opt("ReferencePlane") ?? 0.5f32)
         return mg_let(mut w, 2u32, "$coord + vec2<f32>(($h - $ref_plane) * $ratio, 0.0)")
     }
-    if kind == "MaterialExpressionTextureSample" {
+    if kind == "MaterialExpressionTextureSample" || kind == "MaterialExpressionTextureSampleParameter2D"
+        || kind == "MaterialExpressionParticleSubUV" || kind == "MaterialExpressionTextureSampleParameterSubUV" {
         let coord = if mg_wire(mut w, props, "Coordinates")? is .Some(c) { mg_cast(c, 2u32)? } else { "uv" }
         return mg_let(mut w, 4u32, "textureSample(post_input, post_sampler, $coord)")
     }
     if kind == "MaterialExpressionCollectionParameter" {
         return mg_let(mut w, 4u32, "vec4<f32>(0.0, 0.0, 0.0, 0.0)")
+    }
+    if kind == "MaterialExpressionConstant2Vector" {
+        let r = props.float_opt("R") ?? 0.0f32
+        let g = props.float_opt("G") ?? 0.0f32
+        return mg_let(mut w, 2u32, "vec2<f32>(${mg_number(r)}, ${mg_number(g)})")
+    }
+    if kind == "MaterialExpressionStaticBool" {
+        let v = if props.bool_opt("Value") ?? false { "1.0" } else { "0.0" }
+        return mg_let(mut w, 1u32, "f32($v)")
+    }
+    if kind == "MaterialExpressionNormalize" {
+        let v = mg_need(mut w, props, "VectorInput")?
+        if v.width == 1u32 { return mg_let(mut w, 1u32, "sign(${v.name})") }
+        return mg_let(mut w, v.width, "normalize(${v.name})")
+    }
+    if kind == "MaterialExpressionFrac" {
+        let v = mg_need(mut w, props, "Input")?
+        return mg_let(mut w, v.width, "fract(${v.name})")
+    }
+    if kind == "MaterialExpressionSquareRoot" {
+        let v = mg_need(mut w, props, "Input")?
+        return mg_let(mut w, v.width, "sqrt(max(${v.name}, ${mg_type(v.width)}(0.0)))")
+    }
+    if kind == "MaterialExpressionCosine" {
+        let v = mg_need(mut w, props, "Input")?
+        let period = props.float_opt("Period") ?? 1.0f32
+        let scale = if period > 0.0f32 { 6.2831853f32 / period } else { 6.2831853f32 }
+        return mg_let(mut w, v.width, "cos(${v.name} * ${mg_number(scale)})")
+    }
+    if kind == "MaterialExpressionMin" {
+        let a = if mg_wire(mut w, props, "A")? is .Some(v) { v } else { mg_let(mut w, 1u32, mg_number(props.float_opt("ConstA") ?? 0.0f32)) }
+        let b = if mg_wire(mut w, props, "B")? is .Some(v) { v } else { mg_let(mut w, 1u32, mg_number(props.float_opt("ConstB") ?? 1.0f32)) }
+        let n = mg_join(a, b)?
+        return mg_let(mut w, n, "min(${mg_cast(a, n)?}, ${mg_cast(b, n)?})")
+    }
+    if kind == "MaterialExpressionFmod" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        let n = mg_join(a, b)?
+        let ca = mg_cast(a, n)?; let cb = mg_cast(b, n)?
+        return mg_let(mut w, n, "$ca - $cb * trunc($ca / $cb)")
+    }
+    if kind == "MaterialExpressionConstantBiasScale" {
+        let v = mg_need(mut w, props, "Input")?
+        let bias = mg_number(props.float_opt("Bias") ?? 0.0f32)
+        let scale = mg_number(props.float_opt("Scale") ?? 1.0f32)
+        return mg_let(mut w, v.width, "(${v.name} + ${mg_type(v.width)}($bias)) * ${mg_type(v.width)}($scale)")
+    }
+    if kind == "MaterialExpressionCrossProduct" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        return mg_let(mut w, 3u32, "cross(${mg_cast(a, 3u32)?}, ${mg_cast(b, 3u32)?})")
+    }
+    if kind == "MaterialExpressionDeriveNormalZ" {
+        let v = mg_need(mut w, props, "InXY")?
+        let xy = mg_let(mut w, 2u32, mg_cast(v, 2u32)?)
+        return mg_let(mut w, 3u32, "vec3<f32>(${xy.name}.x, ${xy.name}.y, sqrt(max(1.0 - dot(${xy.name}, ${xy.name}), 0.0)))")
+    }
+    if kind == "MaterialExpressionDDX" {
+        let v = mg_need(mut w, props, "Value")?
+        return mg_let(mut w, v.width, "dpdx(${v.name})")
+    }
+    if kind == "MaterialExpressionDDY" {
+        let v = mg_need(mut w, props, "Value")?
+        return mg_let(mut w, v.width, "dpdy(${v.name})")
+    }
+    if kind == "MaterialExpressionSphereMask" {
+        let a = mg_need(mut w, props, "A")?
+        let b = mg_need(mut w, props, "B")?
+        let n = mg_join(a, b)?
+        let rad = if mg_wire(mut w, props, "Radius")? is .Some(r) { mg_cast(r, 1u32)? }
+            else { mg_number(props.float_opt("AttenuationRadius") ?? 256.0f32) }
+        let hard = if mg_wire(mut w, props, "Hardness")? is .Some(h) { mg_cast(h, 1u32)? }
+            else { mg_number((props.float_opt("HardnessPercent") ?? 100.0f32) * 0.01f32) }
+        let d = mg_let(mut w, 1u32, "distance(${mg_cast(a, n)?}, ${mg_cast(b, n)?})")
+        return mg_let(mut w, 1u32, "clamp(1.0 - (${d.name} - $rad * $hard) / max($rad * (1.0 - $hard), 0.00001), 0.0, 1.0)")
+    }
+    if kind == "MaterialExpressionIf" {
+        let a = mg_need(mut w, props, "A")?
+        let b = if mg_wire(mut w, props, "B")? is .Some(v) { v } else { mg_let(mut w, 1u32, mg_number(props.float_opt("ConstB") ?? 0.0f32)) }
+        let gt = mg_need(mut w, props, "AGreaterThanB")?
+        let lt = mg_need(mut w, props, "ALessThanB")?
+        let eq = if mg_wire(mut w, props, "AEqualsB")? is .Some(v) { v } else { lt.clone() }
+        let n = mg_join(gt, lt)?
+        let thresh = mg_number(props.float_opt("EqualsThreshold") ?? 0.00001f32)
+        let ca = mg_cast(a, 1u32)?; let cb = mg_cast(b, 1u32)?
+        let mid = mg_let(mut w, n, "select(${mg_cast(gt, n)?}, ${mg_cast(eq, n)?}, abs($ca - $cb) <= $thresh)")
+        return mg_let(mut w, n, "select(${mid.name}, ${mg_cast(lt, n)?}, $ca < $cb)")
+    }
+    if kind == "MaterialExpressionRotateAboutAxis" {
+        let axis = mg_need(mut w, props, "NormalizedRotationAxis")?
+        let ang = mg_need(mut w, props, "RotationAngle")?
+        let piv = mg_need(mut w, props, "PivotPoint")?
+        let pos = mg_need(mut w, props, "Position")?
+        let k = mg_let(mut w, 3u32, mg_cast(axis, 3u32)?)
+        let v = mg_let(mut w, 3u32, "${mg_cast(pos, 3u32)?} - ${mg_cast(piv, 3u32)?}")
+        let th = mg_let(mut w, 1u32, "${mg_cast(ang, 1u32)?} * 6.2831853")
+        return mg_let(mut w, 3u32, "${v.name} * cos(${th.name}) + cross(${k.name}, ${v.name}) * sin(${th.name}) + ${k.name} * dot(${k.name}, ${v.name}) * (1.0 - cos(${th.name})) - ${v.name}")
+    }
+    if kind == "MaterialExpressionBlackBody" {
+        let temp = if mg_wire(mut w, props, "Temp")? is .Some(t) { mg_cast(t, 1u32)? } else { "f32(6500.0)" }
+        let k = mg_let(mut w, 1u32, "clamp($temp, 1000.0, 40000.0) * 0.01")
+        return mg_let(mut w, 3u32, "vec3<f32>(1.0, clamp(0.39 * log(${k.name}) - 0.63, 0.0, 1.0), clamp(0.54 * log(max(${k.name} - 10.0, 1.0)) - 1.19, 0.0, 1.0))")
+    }
+    if kind == "MaterialExpressionNoise" {
+        let pos = if mg_wire(mut w, props, "Position")? is .Some(p) { mg_cast(p, 3u32)? } else { "vec3<f32>(uv, 0.0)" }
+        let scale = mg_number(props.float_opt("Scale") ?? 1.0f32)
+        return mg_let(mut w, 1u32, "fract(sin(dot($pos * $scale, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453)")
+    }
+    if kind == "MaterialExpressionSphericalParticleOpacity" {
+        let d = if mg_wire(mut w, props, "Density")? is .Some(v) { mg_cast(v, 1u32)? }
+            else { mg_number(props.float_opt("ConstantDensity") ?? 1.0f32) }
+        return mg_let(mut w, 1u32, "clamp($d, 0.0, 1.0)")
+    }
+    if kind == "MaterialExpressionDepthOfFieldFunction" {
+        let d = if mg_wire(mut w, props, "Depth")? is .Some(v) { mg_cast(v, 1u32)? } else { "f32(0.0)" }
+        return mg_let(mut w, 1u32, "clamp($d * 0.001, 0.0, 1.0)")
+    }
+    if kind == "MaterialExpressionBreakMaterialAttributes" {
+        if mg_wire(mut w, props, "MaterialAttributes")? is .Some(v) { return v }
+        return mg_let(mut w, 3u32, "vec3<f32>(0.0, 0.0, 0.0)")
+    }
+    if kind == "MaterialExpressionPlatformSwitch" {
+        if mg_wire(mut w, props, "Default")? is .Some(v) { return v }
+        return mg_let(mut w, 1u32, "f32(0.0)")
+    }
+    if kind == "MaterialExpressionQualitySwitch" {
+        if mg_wire(mut w, props, "Default")? is .Some(v) { return v }
+        return mg_let(mut w, 1u32, "f32(0.0)")
+    }
+    if kind == "MaterialExpressionLightmassReplace" {
+        if mg_wire(mut w, props, "Realtime")? is .Some(v) { return v }
+        return mg_need(mut w, props, "Lightmass")?
+    }
+    if kind == "MaterialExpressionLandscapeLayerBlend" {
+        return mg_let(mut w, 3u32, "vec3<f32>(0.0, 0.0, 0.0)")
+    }
+    if kind == "MaterialExpressionLandscapeLayerWeight" {
+        if mg_wire(mut w, props, "Base")? is .Some(v) { return v }
+        if mg_wire(mut w, props, "Layer")? is .Some(v) { return v }
+        let (r, g, b, _a) = mg_color(props, "ConstBase")
+        return mg_let(mut w, 3u32, "vec3<f32>(${mg_number(r)}, ${mg_number(g)}, ${mg_number(b)})")
+    }
+    if kind == "MaterialExpressionTransform" || kind == "MaterialExpressionTransformPosition" {
+        if mg_wire(mut w, props, "Input")? is .Some(v) { return mg_let(mut w, 3u32, mg_cast(v, 3u32)?) }
+        return mg_let(mut w, 3u32, "vec3<f32>(0.0, 0.0, 0.0)")
+    }
+    if kind == "MaterialExpressionSceneColor" {
+        let coord = if mg_wire(mut w, props, "Input")? is .Some(c) { mg_cast(c, 2u32)? } else { "uv" }
+        return mg_let(mut w, 4u32, "textureSample(post_input, post_sampler, $coord)")
+    }
+    if kind == "MaterialExpressionPixelDepth" || kind == "MaterialExpressionSceneDepth"
+        || kind == "MaterialExpressionParticleSpeed" || kind == "MaterialExpressionPerInstanceRandom" {
+        return mg_let(mut w, 1u32, "f32(0.0)")
+    }
+    if kind == "MaterialExpressionEyeAdaptation" || kind == "MaterialExpressionTwoSidedSign"
+        || kind == "MaterialExpressionParticleRadius" || kind == "MaterialExpressionPerInstanceFadeAmount"
+        || kind == "MaterialExpressionParticleMotionBlurFade" || kind == "MaterialExpressionDistanceCullFade" {
+        return mg_let(mut w, 1u32, "f32(1.0)")
+    }
+    if kind == "MaterialExpressionDistanceToNearestSurface" {
+        return mg_let(mut w, 1u32, "f32(1000.0)")
+    }
+    if kind == "MaterialExpressionScreenPosition" || kind == "MaterialExpressionParticleMacroUV" {
+        return mg_let(mut w, 2u32, "uv")
+    }
+    if kind == "MaterialExpressionViewSize" {
+        return mg_let(mut w, 2u32, "vec2<f32>(1920.0, 1080.0)")
+    }
+    if kind == "MaterialExpressionSceneTexelSize" {
+        return mg_let(mut w, 2u32, "vec2<f32>(0.0005208333, 0.0009259259)")
+    }
+    if kind == "MaterialExpressionParticleSize" {
+        return mg_let(mut w, 2u32, "vec2<f32>(1.0, 1.0)")
+    }
+    if kind == "MaterialExpressionVertexNormalWS" || kind == "MaterialExpressionPixelNormalWS"
+        || kind == "MaterialExpressionCameraVectorWS" || kind == "MaterialExpressionReflectionVectorWS"
+        || kind == "MaterialExpressionPreSkinnedNormal" || kind == "MaterialExpressionObjectOrientation"
+        || kind == "MaterialExpressionParticleDirection" || kind == "MaterialExpressionDistanceFieldGradient"
+        || kind == "MaterialExpressionLightVector" {
+        return mg_let(mut w, 3u32, "vec3<f32>(0.0, 0.0, 1.0)")
+    }
+    if kind == "MaterialExpressionParticlePositionWS" || kind == "MaterialExpressionPreSkinnedPosition"
+        || kind == "MaterialExpressionSpeedTree" {
+        return mg_let(mut w, 3u32, "vec3<f32>(0.0, 0.0, 0.0)")
+    }
+    if kind == "MaterialExpressionObjectBounds" {
+        return mg_let(mut w, 3u32, "vec3<f32>(1.0, 1.0, 1.0)")
+    }
+    if kind == "MaterialExpressionParticleColor" {
+        return mg_let(mut w, 4u32, "vec4<f32>(1.0, 1.0, 1.0, 1.0)")
     }
     fail Ue4Error { detail: "no translation for $kind" }
 }

@@ -1,0 +1,609 @@
+/// Pure-Blood RFC 6716 Opus packet frame splitter and CELT 48 kHz range/energy/allocation decoder.
+/// All 868 streaming Opus SoundWaves in ARK (365,194 packets) use 48 kHz CELT-only config 31 (20 ms frames).
+/// @derived RFC 6716 Sections 3.2, 4.1, 4.3; ShooterGame.pdb celt_decode_with_ec (0x140039db0)
+namespace blood_ark_client
+
+/// One raw Opus frame slice (offset, length) inside an Opus packet.
+@derive(Copy, Eq, Show)
+pub struct OpusFrameSlice {
+    pub offset: u64
+    pub length: u64
+}
+
+/// Splits an RFC 6716 Section 3.2 Opus packet into its constituent frame byte slices.
+/// Handles codes 0 (1 frame), 1 (2 CBR frames), 2 (2 VBR frames), and 3 (M CBR/VBR frames + padding).
+pub fn split_opus_packet(pkt: [u8]) -> Vec<OpusFrameSlice> fails { Ue4Error } {
+    if pkt.is_empty() { fail uerr("empty Opus packet") }
+    let code = pkt[0u64] & 3u8
+    let out = Vec.new<OpusFrameSlice>()
+    if code == 0u8 {
+        out.push(OpusFrameSlice { offset: 1u64, length: pkt.len() - 1u64 })
+        return out
+    }
+    if code == 1u8 {
+        let payload = pkt.len() - 1u64
+        if (payload & 1u64) != 0u64 { fail uerr("odd payload length in code-1 Opus packet") }
+        let half = payload >> 1u64
+        out.push(OpusFrameSlice { offset: 1u64, length: half })
+        out.push(OpusFrameSlice { offset: 1u64 + half, length: half })
+        return out
+    }
+    if code == 2u8 {
+        if pkt.len() < 2u64 { fail uerr("truncated code-2 Opus packet") }
+        let (f0, hdr) = opus_parse_frame_len(pkt, 1u64)?
+        if hdr + f0 > pkt.len() { fail uerr("code-2 frame 0 out of bounds") }
+        out.push(OpusFrameSlice { offset: hdr, length: f0 })
+        out.push(OpusFrameSlice { offset: hdr + f0, length: pkt.len() - hdr - f0 })
+        return out
+    }
+    // Code 3: arbitrary number of frames (1..=48), CBR or VBR, with optional padding
+    if pkt.len() < 2u64 { fail uerr("truncated code-3 Opus packet") }
+    let b1 = pkt[1u64]
+    let vbr = (b1 & 0x80u8) != 0u8
+    let has_pad = (b1 & 0x40u8) != 0u8
+    let m = (b1 & 0x3Fu8).to_u64()
+    if m == 0u64 || m > 48u64 { fail uerr("invalid code-3 Opus frame count $m") }
+    let pos = 2u64
+    let pad_bytes = 0u64
+    if has_pad {
+        while true {
+            if pos >= pkt.len() { fail uerr("truncated code-3 Opus padding") }
+            let p = pkt[pos].to_u64()
+            pos += 1u64
+            if p == 255u64 {
+                pad_bytes += 254u64
+            } else {
+                pad_bytes += p
+                break
+            }
+        }
+    }
+    if pos + pad_bytes > pkt.len() { fail uerr("Opus padding exceeds packet length") }
+    let data_end = pkt.len() - pad_bytes
+    if !vbr {
+        let avail = data_end - pos
+        if avail % m != 0u64 { fail uerr("code-3 CBR payload $avail not divisible by $m") }
+        let flen = avail / m
+        for i in 0u64..m {
+            out.push(OpusFrameSlice { offset: pos + i * flen, length: flen })
+        }
+    } else {
+        let lens = Vec.with_capacity<u64>(m)
+        let sum = 0u64
+        for _ in 0u64..(m - 1u64) {
+            let (fl, next_pos) = opus_parse_frame_len(pkt, pos)?
+            lens.push(fl)
+            sum += fl
+            pos = next_pos
+        }
+        if pos + sum > data_end { fail uerr("code-3 VBR frame lengths exceed payload") }
+        lens.push(data_end - pos - sum)
+        let cur = pos
+        for i in 0u64..m {
+            out.push(OpusFrameSlice { offset: cur, length: lens[i] })
+            cur += lens[i]
+        }
+    }
+    out
+}
+
+priv fn opus_parse_frame_len(pkt: [u8], pos: u64) -> (u64, u64) fails { Ue4Error } {
+    if pos >= pkt.len() { fail uerr("truncated Opus frame length at $pos") }
+    let b0 = pkt[pos].to_u64()
+    if b0 < 252u64 {
+        return (b0, pos + 1u64)
+    }
+    if pos + 1u64 >= pkt.len() { fail uerr("truncated 2-byte Opus frame length at $pos") }
+    let b1 = pkt[pos + 1u64].to_u64()
+    (b0 + b1 * 4u64, pos + 2u64)
+}
+
+// ---------------------------------------------------------------------------
+// RFC 6716 Section 4.1: Range Decoder (`ec_dec`)
+// ---------------------------------------------------------------------------
+
+const EC_CODE_BOT: u32 = 0x0080_0000u32
+
+/// RFC 6716 Section 4.1 entropy range decoder state.
+pub struct EcDec {
+    pub buf: Vec<u8>
+    pub offs: u64
+    pub end_offs: u64
+    pub end_window: u32
+    pub nend_bits: i32
+    pub nbits_total: i32
+    pub rng: u32
+    pub val: u32
+    pub rem: u32
+    pub ext: u32
+    pub error: bool
+}
+
+pub fn EcDec.init(data: [u8]) -> EcDec {
+    let buf = Vec.with_capacity<u8>(data.len())
+    for i in 0u64..data.len() { buf.push(data[i]) }
+    let rem = if buf.len() > 0u64 { buf[0u64].to_u32() } else { 0u32 }
+    let offs = if buf.len() > 0u64 { 1u64 } else { 0u64 }
+    let d = EcDec {
+        buf: move buf,
+        offs,
+        end_offs: 0u64,
+        end_window: 0u32,
+        nend_bits: 0i32,
+        nbits_total: 9i32,
+        rng: 128u32,
+        val: 127u32 - (rem >> 1u32),
+        rem,
+        ext: 0u32,
+        error: false,
+    }
+    d.normalize()
+    d
+}
+
+priv fn EcDec.read_byte(mut d: EcDec) -> u32 {
+    if d.offs < d.buf.len() {
+        let b = d.buf[d.offs].to_u32()
+        d.offs += 1u64
+        b
+    } else {
+        0u32
+    }
+}
+
+priv fn EcDec.read_byte_from_end(mut d: EcDec) -> u32 {
+    if d.end_offs < d.buf.len() {
+        d.end_offs += 1u64
+        d.buf[d.buf.len() - d.end_offs].to_u32()
+    } else {
+        0u32
+    }
+}
+
+pub fn EcDec.normalize(mut d: EcDec) {
+    while d.rng <= EC_CODE_BOT {
+        d.nbits_total += 8i32
+        d.rng = d.rng << 8u32
+        let sym = (d.rem & 1u32) << 7u32
+        d.rem = d.read_byte()
+        let s2 = sym | (d.rem >> 1u32)
+        d.val = ((d.val << 8u32) + (255u32 - s2)) & 0x7FFF_FFFFu32
+    }
+}
+
+pub fn EcDec.decode(mut d: EcDec, ft: u32) -> u32 {
+    d.ext = d.rng / ft
+    let s = d.val / d.ext
+    let s_clamped = if s + 1u32 > ft { ft } else { s + 1u32 }
+    ft - s_clamped
+}
+
+pub fn EcDec.decode_bin(mut d: EcDec, bits: u32) -> u32 {
+    d.ext = d.rng >> bits
+    let s = d.val / d.ext
+    let ft = 1u32 << bits
+    let s_clamped = if s + 1u32 > ft { ft } else { s + 1u32 }
+    ft - s_clamped
+}
+
+pub fn EcDec.update(mut d: EcDec, fl: u32, fh: u32, ft: u32) {
+    let s = d.ext * (ft - fh)
+    d.val -= s
+    if fl > 0u32 {
+        d.rng = d.ext * (fh - fl)
+    } else {
+        d.rng -= s
+    }
+    d.normalize()
+}
+
+pub fn EcDec.dec_bit_logp(mut d: EcDec, logp: u32) -> u32 {
+    let r = d.rng
+    let v = d.val
+    let s = r >> logp
+    let ret = if v < s { 1u32 } else { 0u32 }
+    if v < s {
+        d.rng = s
+    } else {
+        d.val = v - s
+        d.rng = r - s
+    }
+    d.normalize()
+    ret
+}
+
+pub fn EcDec.dec_icdf(mut d: EcDec, icdf: [u8], ftb: u32) -> u32 {
+    let r = d.rng
+    let v = d.val
+    let s = r >> ftb
+    let ret = 0u64
+    let t = r
+    let u = r
+    while true {
+        u = t
+        t = s * icdf[ret].to_u32()
+        if v < t {
+            ret += 1u64
+        } else {
+            break
+        }
+    }
+    d.val = v - t
+    d.rng = u - t
+    d.normalize()
+    ret.to_u32()
+}
+
+pub fn EcDec.dec_bits(mut d: EcDec, bits: u32) -> u32 {
+    let window = d.end_window
+    let available = d.nend_bits
+    let b_i = bits.to_i32()
+    if available < b_i {
+        while available <= 24i32 {
+            window = window | (d.read_byte_from_end() << available.to_u32())
+            available += 8i32
+        }
+    }
+    let mask = if bits >= 32u32 { 0xFFFF_FFFFu32 } else { (1u32 << bits) - 1u32 }
+    let ret = window & mask
+    window = window >> bits
+    available -= b_i
+    d.end_window = window
+    d.nend_bits = available
+    d.nbits_total += b_i
+    ret
+}
+
+pub fn EcDec.dec_uint(mut d: EcDec, ft: u32) -> u32 {
+    let ft1 = ft - 1u32
+    let ftb = ec_ilog(ft1)
+    if ftb > 8u32 {
+        ftb -= 8u32
+        let s = d.decode((ft1 >> ftb) + 1u32)
+        d.update(s, s + 1u32, (ft1 >> ftb) + 1u32)
+        let t = (s << ftb) | d.dec_bits(ftb)
+        if t >= ft {
+            d.error = true
+            return ft1
+        }
+        return t
+    }
+    let s = d.decode(ft)
+    d.update(s, s + 1u32, ft)
+    s
+}
+
+pub fn EcDec.tell(d: EcDec) -> i32 {
+    d.nbits_total - ec_ilog(d.rng).to_i32()
+}
+
+pub fn EcDec.tell_frac(d: EcDec) -> i32 {
+    let nbits = d.nbits_total << 3i32
+    let l = ec_ilog(d.rng).to_i32()
+    let r = d.rng >> (l - 16i32).to_u32()
+    for _ in 0i32..3i32 {
+        r = (r * r) >> 15u32
+        let b = (r >> 16u32).to_i32()
+        l = (l << 1i32) | b
+        r = r >> b.to_u32()
+    }
+    nbits - l
+}
+
+/// RFC 6716 Section 4.3.2.1 Laplace-distributed signed integer decoder.
+pub fn EcDec.laplace_decode(mut d: EcDec, fs_in: u32, decay: i32) -> i32 {
+    let val = 0i32
+    let fm = d.decode_bin(15u32)
+    let fl = 0u32
+    let fs = fs_in
+    if fm >= fs {
+        val += 1i32
+        fl = fs
+        fs = (((32768u32 - fs) * (16384i32 - decay).to_u32()) >> 15u32) + 1u32
+        while fs > 1u32 && fm >= fl + 2u32 * fs {
+            fs *= 2u32
+            fl += fs
+            fs = ((fs - 2u32) * decay.to_u32()) >> 15u32
+            fs += 1u32
+            val += 1i32
+        }
+        if fs <= 1u32 {
+            let di = ((fm - fl) >> 1u32).to_i32()
+            val += di
+            fl += 2u32 * di.to_u32()
+        }
+        if fm < fl + fs {
+            val = -val
+        } else {
+            fl += fs
+        }
+    }
+    let fh = if fl + fs < 32768u32 { fl + fs } else { 32768u32 }
+    d.update(fl, fh, 32768u32)
+    val
+}
+
+/// Number of bits required to represent `v` (`0` -> `0`, `1` -> `1`, `2..3` -> `2`, etc.).
+pub fn ec_ilog(v: u32) -> u32 {
+    let x = v
+    let r = 0u32
+    while x > 0u32 {
+        x = x >> 1u32
+        r += 1u32
+    }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// RFC 6716 Section 4.3: CELT 48 kHz Mode Tables & Frame Header / Energy Decoder
+// ---------------------------------------------------------------------------
+
+/// RFC 6716 / ShooterGame.exe (`0x143fe2890`): 21 CELT band boundaries (in 2.5 ms bins; multiply by 8 for 20 ms LM=3).
+pub const CELT_EBANDS_48K: [i32; 22] = [
+    0i32, 1i32, 2i32, 3i32, 4i32, 5i32, 6i32, 7i32, 8i32, 10i32, 12i32,
+    14i32, 16i32, 20i32, 24i32, 28i32, 34i32, 40i32, 48i32, 60i32, 78i32, 100i32
+]
+
+/// RFC 6716 / ShooterGame.exe (`0x143fe2b90`): `logN[21]` (Q3 log2 of band width at 2.5 ms).
+pub const CELT_LOGN_48K: [i32; 21] = [
+    0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 8i32, 8i32, 8i32,
+    8i32, 16i32, 16i32, 16i32, 21i32, 21i32, 24i32, 29i32, 34i32, 36i32
+]
+
+/// ShooterGame.exe (`0x143fe2e30` + 6*21): LM=3 (20 ms) mono band bit-allocation caps.
+pub const CELT_CAPS_LM3_MONO: [u8; 21] = [
+    193u8, 193u8, 193u8, 193u8, 193u8, 193u8, 193u8, 193u8, 193u8, 193u8, 193u8,
+    193u8, 194u8, 194u8, 194u8, 184u8, 184u8, 173u8, 139u8, 65u8, 39u8
+]
+
+/// ShooterGame.exe (`0x143fe2e30` + 7*21): LM=3 (20 ms) stereo band bit-allocation caps.
+pub const CELT_CAPS_LM3_STEREO: [u8; 21] = [
+    204u8, 204u8, 204u8, 204u8, 204u8, 204u8, 204u8, 204u8, 201u8, 201u8, 201u8,
+    201u8, 198u8, 198u8, 198u8, 187u8, 187u8, 175u8, 140u8, 66u8, 40u8
+]
+
+/// ShooterGame.exe (`0x143fe28c0`): 11x21 static band allocation vectors (`allocVectors`).
+pub const CELT_ALLOC_VECTORS: [u8; 231] = [
+    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+    90u8, 80u8, 75u8, 69u8, 63u8, 56u8, 49u8, 40u8, 34u8, 29u8, 20u8, 18u8, 10u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+    110u8, 100u8, 90u8, 84u8, 78u8, 71u8, 65u8, 58u8, 51u8, 45u8, 39u8, 32u8, 26u8, 20u8, 12u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+    118u8, 110u8, 103u8, 93u8, 86u8, 80u8, 75u8, 70u8, 65u8, 59u8, 53u8, 47u8, 40u8, 31u8, 23u8, 15u8, 4u8, 0u8, 0u8, 0u8, 0u8,
+    126u8, 119u8, 112u8, 104u8, 95u8, 89u8, 83u8, 78u8, 72u8, 66u8, 60u8, 54u8, 47u8, 39u8, 32u8, 25u8, 17u8, 12u8, 1u8, 0u8, 0u8,
+    134u8, 127u8, 120u8, 114u8, 103u8, 97u8, 91u8, 85u8, 78u8, 72u8, 66u8, 60u8, 54u8, 47u8, 41u8, 35u8, 29u8, 23u8, 16u8, 10u8, 1u8,
+    144u8, 137u8, 130u8, 124u8, 113u8, 107u8, 101u8, 95u8, 88u8, 82u8, 76u8, 70u8, 64u8, 57u8, 51u8, 45u8, 39u8, 33u8, 26u8, 15u8, 1u8,
+    152u8, 145u8, 138u8, 132u8, 123u8, 117u8, 111u8, 105u8, 98u8, 92u8, 86u8, 80u8, 74u8, 67u8, 61u8, 55u8, 49u8, 43u8, 36u8, 20u8, 1u8,
+    162u8, 155u8, 148u8, 142u8, 133u8, 127u8, 121u8, 115u8, 108u8, 102u8, 96u8, 90u8, 84u8, 77u8, 71u8, 65u8, 59u8, 53u8, 46u8, 30u8, 1u8,
+    172u8, 165u8, 158u8, 152u8, 143u8, 137u8, 131u8, 125u8, 118u8, 112u8, 106u8, 100u8, 94u8, 87u8, 81u8, 75u8, 69u8, 63u8, 56u8, 45u8, 20u8,
+    200u8, 200u8, 200u8, 200u8, 200u8, 200u8, 200u8, 200u8, 198u8, 193u8, 188u8, 183u8, 178u8, 173u8, 168u8, 163u8, 158u8, 153u8, 148u8, 129u8, 104u8
+]
+
+/// RFC 6716 Table 14: inter-frame coarse energy probability model for LM=3 (20 ms): `(p0, decay)` pairs for 21 bands.
+pub const CELT_E_PROB_INTER_LM3: [u8; 42] = [
+    72u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8,
+    65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8,
+    65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8, 65u8, 127u8
+]
+
+/// RFC 6716 Table 14: intra-frame coarse energy probability model for LM=3 (20 ms): `(p0, decay)` pairs for 21 bands.
+pub const CELT_E_PROB_INTRA_LM3: [u8; 42] = [
+    24u8, 179u8, 48u8, 138u8, 54u8, 135u8, 54u8, 132u8, 53u8, 134u8, 56u8, 133u8, 55u8, 132u8,
+    55u8, 132u8, 61u8, 114u8, 70u8, 96u8, 74u8, 88u8, 75u8, 88u8, 87u8, 74u8, 89u8, 66u8,
+    91u8, 67u8, 100u8, 59u8, 108u8, 51u8, 111u8, 49u8, 132u8, 33u8, 142u8, 29u8, 150u8, 25u8
+]
+
+/// RFC 6716 Section 4.3.1: postfilter tapset ICDF.
+pub const CELT_TAPSET_ICDF: [u8; 3] = [2u8, 1u8, 0u8]
+
+/// RFC 6716 Section 4.3.3: spread ICDF.
+pub const CELT_SPREAD_ICDF: [u8; 4] = [25u8, 23u8, 2u8, 0u8]
+
+/// RFC 6716 Section 4.3.3: allocation trim ICDF.
+pub const CELT_TRIM_ICDF: [u8; 11] = [126u8, 124u8, 119u8, 109u8, 87u8, 41u8, 19u8, 9u8, 4u8, 2u8, 0u8]
+
+/// Decoded header & coarse energy summary of one 48 kHz 20 ms CELT frame.
+@derive(Eq, Show)
+pub struct CeltFrameHeader {
+    pub silence: bool
+    pub postfilter_period: i32
+    pub postfilter_gain: f32
+    pub postfilter_tapset: i32
+    pub transient: bool
+    pub intra: bool
+    pub spread: i32
+    pub alloc_trim: i32
+    pub intensity: i32
+    pub dual_stereo: bool
+    pub tell_after_header: i32
+    pub total_bits: i32
+    pub coarse_energy: Vec<f32>
+}
+
+/// Decodes the RFC 6716 Section 4.3.1-4.3.2 CELT frame header, postfilter parameters,
+/// transient/intra flags, 21-band coarse energy, and dynalloc offsets from an active `EcDec`.
+pub fn decode_celt_frame_header_ec(mut ec: EcDec, total_bits: i32, channels: u32, prev_energy: Vec<f32>) -> (CeltFrameHeader, Vec<i32>) {
+    let ch = if channels >= 2u32 { 2u64 } else { 1u64 }
+    let nb_bands = 21u64
+    let energy = Vec.with_capacity<f32>(nb_bands * ch)
+    for i in 0u64..(nb_bands * ch) {
+        energy.push(if i < prev_energy.len() { prev_energy[i] } else { 0.0f32 })
+    }
+    let offsets = Vec.with_capacity<i32>(nb_bands)
+    for _ in 0u64..nb_bands { offsets.push(0i32) }
+
+    let silence = if ec.tell() + 1i32 <= total_bits {
+        ec.dec_bit_logp(15u32) != 0u32
+    } else {
+        true
+    }
+    if silence {
+        for i in 0u64..(nb_bands * ch) { energy[i] = -28.0f32 }
+        return (CeltFrameHeader {
+            silence: true,
+            postfilter_period: 0i32,
+            postfilter_gain: 0.0f32,
+            postfilter_tapset: 0i32,
+            transient: false,
+            intra: false,
+            spread: 0i32,
+            alloc_trim: 5i32,
+            intensity: 0i32,
+            dual_stereo: false,
+            tell_after_header: ec.tell(),
+            total_bits,
+            coarse_energy: move energy,
+        }, move offsets)
+    }
+
+    // Postfilter (LM=3, start=0, total_bits - tell >= 16)
+    let pf_period = 0i32
+    let pf_gain = 0.0f32
+    let pf_tapset = 0i32
+    if total_bits - ec.tell() >= 16i32 {
+        if ec.dec_bit_logp(1u32) != 0u32 {
+            let octave = ec.dec_uint(6u32).to_i32()
+            pf_period = (16i32 << octave) + ec.dec_bits((4i32 + octave).to_u32()).to_i32() - 1i32
+            let qg = ec.dec_bits(3u32).to_i32()
+            pf_gain = 0.09375f32 * (qg + 1i32).to_f32()
+            if ec.tell() + 2i32 <= total_bits {
+                pf_tapset = ec.dec_icdf(CELT_TAPSET_ICDF, 2u32).to_i32()
+            }
+        }
+    }
+
+    // Transient flag (LM=3 -> always eligible when tell + 3 <= total_bits)
+    let transient = if ec.tell() + 3i32 <= total_bits {
+        ec.dec_bit_logp(3u32) != 0u32
+    } else {
+        false
+    }
+
+    // Intra-energy flag
+    let intra = if ec.tell() + 3i32 <= total_bits {
+        ec.dec_bit_logp(3u32) != 0u32
+    } else {
+        false
+    }
+
+    // Coarse energy decoding (RFC 6716 Section 4.3.2)
+    let alpha = if intra { 0.0f32 } else { 0.78125f32 } // 25600 / 32768 for LM=3
+    let beta_lm3 = if intra { 4915.0f32 / 32768.0f32 } else { 22489.0f32 / 32768.0f32 }
+    let prev = [0.0f32, 0.0f32]
+    for b in 0u64..nb_bands {
+        for c in 0u64..ch {
+            let idx = c * nb_bands + b
+            let budget = total_bits - ec.tell()
+            let qi = if budget >= 15i32 {
+                let p0 = if intra { CELT_E_PROB_INTRA_LM3[2u64 * b] } else { CELT_E_PROB_INTER_LM3[2u64 * b] }
+                let dec = if intra { CELT_E_PROB_INTRA_LM3[2u64 * b + 1u64] } else { CELT_E_PROB_INTER_LM3[2u64 * b + 1u64] }
+                ec.laplace_decode(p0.to_u32() << 7u32, dec.to_i32() << 6i32)
+            } else if budget >= 2i32 {
+                let q = ec.dec_icdf([126u8, 124u8, 120u8, 112u8, 96u8, 64u8, 0u8], 7u32).to_i32()
+                if q > 0i32 {
+                    if (q & 1i32) != 0i32 { (q + 1i32) >> 1i32 } else { -(q >> 1i32) }
+                } else {
+                    0i32
+                }
+            } else if budget >= 1i32 {
+                -(ec.dec_bit_logp(1u32).to_i32())
+            } else {
+                -1i32
+            }
+            let old = energy[idx]
+            let new_e = alpha * old + prev[c] + qi.to_f32()
+            let clamped = if new_e < -28.0f32 { -28.0f32 } else { new_e }
+            energy[idx] = clamped
+            prev[c] = prev[c] + qi.to_f32() - beta_lm3 * qi.to_f32()
+        }
+    }
+
+    // TF changes (RFC 6716 Section 4.3.1)
+    let tf_select_rsv = if ec.tell() + 1i32 <= total_bits { 1i32 } else { 0i32 }
+    let tf_changed = false
+    let curr_tf = 0i32
+    let lambda = if transient { 2u32 } else { 4u32 }
+    for b in 0u64..nb_bands {
+        if b > 0u64 { lambda = if transient { 4u32 } else { 5u32 } }
+        if ec.tell() + 1i32 + tf_select_rsv <= total_bits {
+            if ec.dec_bit_logp(lambda) != 0u32 {
+                curr_tf = 1i32 - curr_tf
+                tf_changed = true
+            }
+        }
+    }
+    if tf_select_rsv != 0i32 && tf_changed {
+        let _tf_sel = ec.dec_bit_logp(1u32)
+    }
+
+    // Spread
+    let spread = if ec.tell() + 4i32 <= total_bits {
+        ec.dec_icdf(CELT_SPREAD_ICDF, 5u32).to_i32()
+    } else {
+        2i32
+    }
+
+    // Dynalloc boost (RFC 6716 Section 4.3.3)
+    let tell = ec.tell_frac()
+    let dynalloc_logp = 6u32
+    for b in 0u64..nb_bands {
+        let width = ch.to_i32() * ((CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32)
+        let quanta = std.num.min(width << 3i32, std.num.max(6i32 << 3i32, width))
+        let dynalloc_loop_logp = dynalloc_logp
+        let boost = 0i32
+        while tell + (dynalloc_loop_logp.to_i32() << 3i32) < (total_bits << 3i32) && boost < (1i32 << 3i32) * 16i32 {
+            let flag = ec.dec_bit_logp(dynalloc_loop_logp)
+            tell = ec.tell_frac()
+            if flag == 0u32 { break }
+            boost += quanta
+            dynalloc_loop_logp = 1u32
+        }
+        if boost > 0i32 {
+            offsets[b] = boost
+            dynalloc_logp = if dynalloc_logp > 2u32 { dynalloc_logp - 1u32 } else { 2u32 }
+        }
+    }
+
+    // Alloc trim
+    let alloc_trim = if tell + (6i32 << 3i32) <= (total_bits << 3i32) {
+        ec.dec_icdf(CELT_TRIM_ICDF, 7u32).to_i32()
+    } else {
+        5i32
+    }
+
+    // Intensity stereo & dual stereo (for 2-channel frames)
+    let intensity = 21i32
+    let dual_stereo = false
+    if ch == 2u64 {
+        let bits_left = (total_bits << 3i32) - ec.tell_frac() - 1i32
+        if bits_left >= (8i32 << 3i32) {
+            intensity = ec.dec_uint(22u32).to_i32()
+            if ec.tell_frac() + (1i32 << 3i32) <= (total_bits << 3i32) {
+                dual_stereo = ec.dec_bit_logp(1u32) != 0u32
+            }
+        }
+    }
+
+    (CeltFrameHeader {
+        silence: false,
+        postfilter_period: pf_period,
+        postfilter_gain: pf_gain,
+        postfilter_tapset: pf_tapset,
+        transient,
+        intra,
+        spread,
+        alloc_trim,
+        intensity,
+        dual_stereo,
+        tell_after_header: ec.tell(),
+        total_bits,
+        coarse_energy: move energy,
+    }, move offsets)
+}
+
+/// Decodes the RFC 6716 Section 4.3.1-4.3.2 CELT frame header, postfilter parameters,
+/// transient/intra flags, and 21-band coarse energy from a 20 ms (LM=3) 48 kHz CELT frame.
+pub fn decode_celt_frame_header(frame: [u8], channels: u32, prev_energy: Vec<f32>) -> CeltFrameHeader {
+    let ec = EcDec.init(frame)
+    let total_bits = (frame.len() * 8u64).to_i32()
+    let (hdr, _offsets) = decode_celt_frame_header_ec(mut ec, total_bits, channels, prev_energy)
+    hdr
+}

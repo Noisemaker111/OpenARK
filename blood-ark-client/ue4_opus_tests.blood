@@ -117,3 +117,159 @@ test "verify all 868 player_opus_recordings.tsv streams against local ARK SoundW
         assert(verified == 868u32)
     }
 }
+
+test "split_opus_packet and EcDec RFC 6716 range decoder" {
+    // Code-3 CBR 3-frame packet: TOC=0xFB, b1=0x03, 3 frames of 4 bytes each
+    let cbr: [u8; 14] = [0xFBu8, 0x03u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8, 12u8]
+    let fs = split_opus_packet(cbr)?
+    assert(fs.len() == 3u64)
+    assert(fs[0u64].offset == 2u64 && fs[0u64].length == 4u64)
+    assert(fs[1u64].offset == 6u64 && fs[1u64].length == 4u64)
+    assert(fs[2u64].offset == 10u64 && fs[2u64].length == 4u64)
+
+    // Code-3 VBR 3-frame packet: TOC=0xFB, b1=0x83, len0=2, len1=3, payload=2+3+4=9 bytes
+    let vbr: [u8; 13] = [0xFBu8, 0x83u8, 2u8, 3u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8]
+    let fv = split_opus_packet(vbr)?
+    assert(fv.len() == 3u64)
+    assert(fv[0u64].offset == 4u64 && fv[0u64].length == 2u64)
+    assert(fv[1u64].offset == 6u64 && fv[1u64].length == 3u64)
+    assert(fv[2u64].offset == 9u64 && fv[2u64].length == 4u64)
+
+    // EcDec raw trailing bits & range sanity
+    let ec = EcDec.init([0x80u8, 0x00u8, 0x00u8, 0xA5u8])
+    let raw4 = ec.dec_bits(4u32)
+    assert(raw4 == 5u32)
+    let raw4b = ec.dec_bits(4u32)
+    assert(raw4b == 10u32)
+    assert(ec.tell() > 0i32)
+    assert(ec.tell_frac() > 0i32)
+}
+
+@tag("game-files")
+test "decode real cooked ARK CELT 48kHz frame headers and coarse energy" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let p = "$root/ShooterGame/Content/PrimalEarth/Sound/SFX/Characters/HLNA/Japanese/s_hlna_emote_yes_g06_03_jp.uasset"
+        let has = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if !has { return }
+        let raw = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return }
+        let dec = decode_streamed_opus_soundwave(raw.view_of())?
+        let stream = raw.view_of()[dec.bulk_base_offset..(dec.bulk_base_offset + dec.total_stream_bytes)]
+        let ppos = 17u64
+        let frames_decoded = 0u32
+        let silent_frames = 0u32
+        let pf_frames = 0u32
+        let prev_e = Vec.new<f32>()
+        for _ in 0u32..dec.header.num_frames {
+            let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
+            let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
+            let slices = split_opus_packet(pkt)?
+            for si in 0u64..slices.len() {
+                let sl = slices[si]
+                let frame = pkt[sl.offset..(sl.offset + sl.length)]
+                let hdr = decode_celt_frame_header(frame, dec.header.channels, prev_e.clone())
+                assert(hdr.tell_after_header <= hdr.total_bits)
+                assert(hdr.coarse_energy.len() == 21u64 * dec.header.channels.to_u64())
+                if hdr.silence { silent_frames += 1u32 }
+                if hdr.postfilter_gain > 0.0f32 { pf_frames += 1u32 }
+                prev_e = hdr.coarse_energy
+                frames_decoded += 1u32
+            }
+            ppos += 2u64 + plen
+        }
+        dbg("CELT REAL ARK: decoded $frames_decoded 20ms CELT frames (silence=$silent_frames, postfilter=$pf_frames, 0 overruns)")
+        assert(frames_decoded == 42u32)
+    }
+}
+
+test "celt_init_caps_lm3, celt_compute_allocation, PVQ cwrsi, and Vorbis window120" {
+    let caps_m = celt_init_caps_lm3(1i32)
+    assert(caps_m.len() == 21u64)
+    assert(caps_m[0u64] == ((193i32 + 64i32) * 8i32) >> 2i32)
+    let caps_s = celt_init_caps_lm3(2i32)
+    assert(caps_s[0u64] == ((204i32 + 64i32) * 8i32 * 2i32) >> 2i32)
+
+    let zeros: [i32; 21] = [0i32; 21]
+    let alloc = celt_compute_allocation(800i32 << 3i32, zeros, 5i32, 21i32, false, 1i32)
+    assert(alloc.coded_bands >= 15i32)
+    assert(alloc.pulses[0u64] > 0i32)
+
+    // RFC 6716 PVQ V(N, K): V(3, 1) = 6, V(3, 2) = 18, V(4, 2) = 32
+    assert(celt_pvq_v(3u64, 1u64) == 6u64)
+    assert(celt_pvq_v(3u64, 2u64) == 18u64)
+    assert(celt_pvq_v(4u64, 2u64) == 32u64)
+    // Decode every pulse vector in V(3, 2) and verify L1 norm == 2
+    for idx in 0u64..18u64 {
+        let v = celt_cwrsi(3u64, 2u64, idx)
+        let l1 = (if v[0u64] < 0i32 { -v[0u64] } else { v[0u64] })
+            + (if v[1u64] < 0i32 { -v[1u64] } else { v[1u64] })
+            + (if v[2u64] < 0i32 { -v[2u64] } else { v[2u64] })
+        assert(l1 == 2i32)
+    }
+
+    // Vorbis Princen-Bradley power-complementarity: w(i)^2 + w(119-i)^2 == 1.0
+    for i in 0u64..60u64 {
+        let w0 = celt_window120(i)
+        let w1 = celt_window120(119u64 - i)
+        let sum = w0 * w0 + w1 * w1
+        assert(sum > 0.9999f32 && sum < 1.0001f32)
+    }
+
+    // Exp-rotation preserves L2 energy (orthogonal Givens rotations)
+    let rot_v = Vec.with_capacity<f32>(8u64)
+    rot_v.push(1.0f32)
+    for _ in 1u64..8u64 { rot_v.push(0.0f32) }
+    celt_exp_rotation(mut rot_v, 0u64, 8u64, 1u64, 2i32, 2i32)
+    let e2 = 0.0f32
+    for i in 0u64..8u64 { e2 += rot_v[i] * rot_v[i] }
+    assert(e2 > 0.999f32 && e2 < 1.001f32)
+}
+
+@tag("game-files")
+test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let p = "$root/ShooterGame/Content/PrimalEarth/Sound/SFX/Characters/HLNA/Japanese/s_hlna_emote_yes_g06_03_jp.uasset"
+        let has = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if !has { return }
+        let raw = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return }
+        let (hdr, pcm) = decode_ue4_opus_to_pcm(raw.view_of())?
+        assert(hdr.sample_rate == 48000u32)
+        assert(hdr.channels == 1u32)
+        assert(pcm.len() == hdr.true_sample_count.to_u64())
+        let nonzero = 0u64
+        for i in 0u64..pcm.len() { if pcm[i] != 0i16 { nonzero += 1u64 } }
+        dbg("OPUS PCM SYNTH (mono): decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
+        assert(nonzero > 10000u64)
+
+        // Stereo 48 kHz streaming SoundWave test (tests dual-stereo + intensity stereo + comb filter)
+        let sp = "$root/ShooterGame/Content/Extinction/Sound/Music/GC_ARK_EXT_Endboss_Intro_STINGER_v1.uasset"
+        if std.sys.Fs.exists(sp) catch { std.sys.IoError { .. } => false } {
+            let sraw = std.sys.Fs.read(sp) catch { std.sys.IoError { .. } => return }
+            let smeta = decode_streamed_opus_soundwave(sraw.view_of())?
+            assert(smeta.header.sample_rate == 48000u32)
+            assert(smeta.header.channels == 2u32)
+            // Decode the first 10 RFC 6716 packets (30 x 20ms stereo frames = 0.6s)
+            let stream = sraw[smeta.bulk_base_offset..(smeta.bulk_base_offset + smeta.total_stream_bytes)]
+            let sdec = CeltDecoder48k.new(2u32)
+            let ppos = 17u64
+            let s_frames = 0u64
+            let s_nonzero = 0u64
+            for _ in 0u32..10u32 {
+                let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
+                let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
+                let slices = split_opus_packet(pkt)?
+                for si in 0u64..slices.len() {
+                    let sl = slices[si]
+                    let fpcm = sdec.decode_frame_20ms(pkt[sl.offset..(sl.offset + sl.length)])
+                    assert(fpcm.len() == 1920u64)
+                    for k in 0u64..fpcm.len() { if fpcm[k] != 0i16 { s_nonzero += 1u64 } }
+                    s_frames += 1u64
+                }
+                ppos += 2u64 + plen
+            }
+            dbg("OPUS PCM SYNTH (stereo): decoded $s_frames 20ms stereo frames (${s_frames * 1920u64} samples, nonzero=$s_nonzero)")
+            assert(s_frames == 30u64 && s_nonzero > 10000u64)
+        }
+    }
+}

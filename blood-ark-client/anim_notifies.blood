@@ -1,0 +1,101 @@
+/// Cooked UE 4.5 / ARK animation notify & AnimBlueprint export decoders.
+/// Reads `AnimNotify_PlaySound_C`, `AnimNotify_CustomEvent`, `AnimNotify_PlayParticleEffect_C`,
+/// `AnimNotifyState_Custom`, `AnimNotify_PlayCameraShake_C`, `AnimNotify_BlockTransition_C`,
+/// `AnimNotify_StopSound`, `AnimNotifyState_TimedParticleEffect`, `AnimNotify_BuffEvent_C`,
+/// and `AnimBlueprint` exports from cooked animation packages.
+/// @derived UAnimNotify, UAnimNotifyState, UAnimBlueprint (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Kind of cooked animation notify or notify-state export.
+@derive(Eq, Show)
+pub enum CookedAnimNotifyKind {
+    PlaySound
+    StopSound
+    PlayParticleEffect
+    TimedParticleEffect
+    CustomEvent
+    CustomState
+    PlayCameraShake
+    BlockTransition
+    BuffEvent
+}
+
+/// Decoded cooked animation notify payload ready for runtime playback dispatch.
+@derive(Eq, Show)
+pub struct CookedAnimNotify {
+    pub kind: CookedAnimNotifyKind
+    pub export_name: str
+    pub event_name: str
+    pub attach_name: str
+    pub volume_mult: f32
+    pub pitch_mult: f32
+    pub fade_out: f32
+    pub inner_radius: f32
+    pub outer_radius: f32
+    pub falloff: f32
+    pub follow: bool
+    pub destroy_at_end: bool
+    pub location_offset: (f32, f32, f32)
+    pub rotation_offset: (f32, f32, f32)
+}
+
+/// Classifies a cooked export class name into a `CookedAnimNotifyKind`.
+pub fn anim_notify_kind_of(cls: str) -> Option<CookedAnimNotifyKind> {
+    if cls == "AnimNotify_PlaySound_C" { return .Some(CookedAnimNotifyKind.PlaySound) }
+    if cls == "AnimNotify_StopSound" { return .Some(CookedAnimNotifyKind.StopSound) }
+    if cls == "AnimNotify_PlayParticleEffect_C" { return .Some(CookedAnimNotifyKind.PlayParticleEffect) }
+    if cls == "AnimNotifyState_TimedParticleEffect" { return .Some(CookedAnimNotifyKind.TimedParticleEffect) }
+    if cls == "AnimNotify_CustomEvent" { return .Some(CookedAnimNotifyKind.CustomEvent) }
+    if cls == "AnimNotifyState_Custom" { return .Some(CookedAnimNotifyKind.CustomState) }
+    if cls == "AnimNotify_PlayCameraShake_C" { return .Some(CookedAnimNotifyKind.PlayCameraShake) }
+    if cls == "AnimNotify_BlockTransition_C" { return .Some(CookedAnimNotifyKind.BlockTransition) }
+    if cls == "AnimNotify_BuffEvent_C" { return .Some(CookedAnimNotifyKind.BuffEvent) }
+    .None
+}
+
+/// Extracts every cooked `AnimNotify*` and `AnimNotifyState*` export from a cooked animation `.uasset`.
+pub fn read_cooked_anim_notifies(raw: [u8]) -> Vec<CookedAnimNotify> fails { Ue4Error } {
+    let pkg = parse_package(raw)?
+    let out: Vec<CookedAnimNotify> = []
+    for i in 0u64..pkg.exports.len() {
+        let cls = pkg.class_of(pkg.exports[i])
+        let .Some(kind) = anim_notify_kind_of(cls) else { continue }
+        let (props, _tail) = umg_read_export_properties(pkg, raw, i)?
+        let event_name = props.text_opt("CustomEventName")
+            ?? props.text_opt("CustomNotifyName")
+            ?? props.text_opt("EventName")
+            ?? ""
+        let attach_name = props.text_opt("AttachName")
+            ?? props.text_opt("SocketName")
+            ?? ""
+        let loc = props.vec_opt("LocationOffset") ?? (0.0f32, 0.0f32, 0.0f32)
+        let rot = props.vec_opt("RotationOffset") ?? (0.0f32, 0.0f32, 0.0f32)
+        out.push(CookedAnimNotify {
+            kind,
+            export_name: pkg.resolve_object_name((i + 1u64).to_i32()),
+            event_name,
+            attach_name,
+            volume_mult: props.float_opt("VolumeMultiplier") ?? 1.0f32,
+            pitch_mult: props.float_opt("PitchMultiplier") ?? 1.0f32,
+            fade_out: props.float_opt("FadeOutDuration") ?? 0.0f32,
+            inner_radius: props.float_opt("InnerRadius") ?? 0.0f32,
+            outer_radius: props.float_opt("OuterRadius") ?? 0.0f32,
+            falloff: props.float_opt("Falloff") ?? 1.0f32,
+            follow: props.bool_opt("bFollow") ?? props.bool_opt("Attached") ?? false,
+            destroy_at_end: props.bool_opt("bDestroyAtEnd") ?? false,
+            location_offset: loc,
+            rotation_offset: rot,
+        })
+    }
+    out
+}
+
+/// Returns whether a cooked package contains an `AnimBlueprint` export.
+/// @derived UAnimBlueprint (ShooterGame.pdb)
+pub fn package_has_anim_blueprint(raw: [u8]) -> bool fails { Ue4Error } {
+    let pkg = parse_package(raw)?
+    for i in 0u64..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) == "AnimBlueprint" { return true }
+    }
+    false
+}
