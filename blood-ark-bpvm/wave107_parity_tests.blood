@@ -1,0 +1,17 @@
+namespace blood_ark_bpvm
+
+// Wave 107 parity test: UPrimalInventoryComponent::AddItemObjectEx (0x796610) runs
+// BPInitFromItemNetInfo twice (temp item + AddItem) before BPPreventEquipItem / BPPreventEquipItemType.
+
+test "wave107 add_item_object_ex_equip_and_owner" {
+    let host = ArkNativeHost.new()
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let item = host.spawn_actor_at("PrimalItem", Vec3.zero(), .None)
+    let args: Vec<Value> = [Value.Object(.Some(item)), Value.Bool(true)]
+    let out = host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "AddItemObjectEx", mut args) catch { _ => .None }
+    assert out is .Some(.Object(.Some(_)))
+    if out is .Some(.Object(.Some(new_item))) {
+        assert host.held(new_item, "OwnerInventory") == .Object(.Some(inv))
+        assert host.held_flag(new_item, "bEquippedItem")
+    }
+}
