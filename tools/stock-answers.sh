@@ -82,43 +82,115 @@ if [ "${1:-}" = --cached ]; then
   out=${TMPDIR:-/var/tmp}/stock-answers-lists
   mkdir -p "$out" "$cache_dir/files"
   python3 tools/answer-cache.py plan server "$cache_dir" "$prev" "$(nproc)" "$all"
-  shard_count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["shards"]))' "$cache_dir/plan.json")
+  mapfile -t shard_csvs < <(python3 -c 'import json,sys
+for shard in json.load(open(sys.argv[1]))["shards"]:
+    print(",".join(shard))' "$cache_dir/plan.json")
+  shard_count=${#shard_csvs[@]}
+  run_rep=0
   if [ "$shard_count" -gt 0 ] || [ ! -s "$cache_dir/replication-verdicts.tsv" ]; then
     # Replication reads cooked structures and their mod.info mappings too.
     content & fetch_pid=$!
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
     wait "$fetch_pid"
-    (cd stock-answers && "$out/compare" replication)
-    cp stock-answers/replication-verdicts.tsv "$cache_dir/replication-verdicts.tsv"
+    run_rep=1
   else
     cp "$cache_dir/replication-verdicts.tsv" stock-answers/replication-verdicts.tsv
   fi
+  pids=()
+  rep_pid=""
+  if [ "$run_rep" = 1 ]; then
+    (cd stock-answers && "$out/compare-release" replication >"$out/replication.txt") &
+    rep_pid=$!
+  fi
   if [ "$shard_count" -gt 0 ]; then
-    pids=()
-    for idx in $(seq 0 $((shard_count - 1))); do
-      files_csv=$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["shards"][int(sys.argv[2])]))' "$cache_dir/plan.json" "$idx")
+    for idx in "${!shard_csvs[@]}"; do
+      files_csv=${shard_csvs[$idx]}
       (
         cd stock-answers
-        STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$cache_dir/files" "$out/compare" answers "$out" >"$out/shard-$idx.txt"
+        STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$cache_dir/files" "$out/compare-release" answers "$out" >"$out/shard-$idx.txt"
       ) &
       pids+=($!)
     done
-    fail=0
-    for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
-    for idx in $(seq 0 $((shard_count - 1))); do [ ! -f "$out/shard-$idx.txt" ] || cat "$out/shard-$idx.txt"; done
-    [ "$fail" = 0 ] || exit 1
   fi
+  fail=0
+  if [ -n "$rep_pid" ]; then
+    wait "$rep_pid" || fail=1
+    [ ! -f "$out/replication.txt" ] || cat "$out/replication.txt"
+    [ "$fail" = 0 ] && cp stock-answers/replication-verdicts.tsv "$cache_dir/replication-verdicts.tsv"
+  fi
+  for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+  for idx in "${!shard_csvs[@]}"; do [ ! -f "$out/shard-$idx.txt" ] || cat "$out/shard-$idx.txt"; done
+  [ "$fail" = 0 ] || exit 1
   python3 tools/answer-cache.py merge server "$cache_dir" stock-answers/answers
   exit
 fi
 out=${TMPDIR:-/var/tmp}/stock-answers-lists
 mkdir -p "$out"
-if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then content; fi
+if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then
+  # Overlap cooked content fetch with compiling the comparator.
+  content & fetch_pid=$!
+  if [ "$#" = 0 ]; then
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+  else
+    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+  fi
+  wait "$fetch_pid"
+  if [ "$#" != 0 ]; then
+    cd stock-answers
+    "$out/compare" replication
+    exit
+  fi
+  # Full default run: shard across available cores and run replication in parallel.
+  per_file="$out/full-files"
+  rm -rf "$per_file"
+  mkdir -p "$per_file"
+  mapfile -t shard_csvs < <(python3 -c 'import os,sys
+from pathlib import Path
+files = sorted(Path("stock-answers/answers").glob("*.tsv"), key=lambda p: (-p.stat().st_size, p.name))
+n = max(1, min(int(sys.argv[1]), len(files)))
+buckets = [(0, []) for _ in range(n)]
+for p in files:
+    sz, lst = min(buckets, key=lambda b: b[0])
+    i = buckets.index((sz, lst))
+    buckets[i] = (sz + p.stat().st_size, lst + [p.name])
+for _, lst in buckets:
+    if lst:
+        print(",".join(sorted(lst)))' "$(nproc)")
+  (cd stock-answers && "$out/compare-release" replication >"$out/replication.txt") &
+  rep_pid=$!
+  pids=()
+  for idx in "${!shard_csvs[@]}"; do
+    files_csv=${shard_csvs[$idx]}
+    (
+      cd stock-answers
+      STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$per_file" "$out/compare-release" answers "$out" >"$out/shard-$idx.txt"
+    ) &
+    pids+=($!)
+  done
+  fail=0
+  wait "$rep_pid" || fail=1
+  [ ! -f "$out/replication.txt" ] || cat "$out/replication.txt"
+  for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+  for idx in "${!shard_csvs[@]}"; do [ ! -f "$out/shard-$idx.txt" ] || cat "$out/shard-$idx.txt"; done
+  [ "$fail" = 0 ] || exit 1
+  python3 -c 'import sys
+from pathlib import Path
+ans = Path("stock-answers/answers")
+parent = ans.parent
+files_dir = Path(sys.argv[1])
+all_tsvs = sorted(p.name for p in ans.glob("*.tsv"))
+for out_name, header, suffix in (
+    ("verdicts.tsv", "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n", ".verdicts.tsv"),
+    ("verdicts-by-subject.tsv", "subject\tfunction\tsame\tdiffer\tnot_asked\n", ".subjects.tsv"),
+    ("verdicts-by-value.tsv", "subject\tvalue\tfunction\tsame\tdiffer\tnot_asked\n", ".values.tsv"),
+):
+    with (parent / out_name).open("w", encoding="utf-8") as out:
+        out.write(header)
+        for fname in all_tsvs:
+            out.write((files_dir / (fname + suffix)).read_text(encoding="utf-8"))' "$per_file"
+  exit
+fi
 cd stock-answers
 blood pkg fetch >/dev/null 2>&1 || true
 blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
-if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then
-  "$out/compare" replication
-  if [ "$#" != 0 ]; then exit; fi
-fi
 "$out/compare" answers "$out" "$@"

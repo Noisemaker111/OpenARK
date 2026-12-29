@@ -7,6 +7,33 @@ from native_program import Program
 
 
 class Expressions(TestCase):
+    def test_name_storage_requires_a_whole_typed_span(self):
+        reader = nm.Reader.__new__(nm.Reader)
+        reader.name_statics = {100: ("guard", "unsigned int"), 108: ("name", "FName")}
+        reader.places = SimpleNamespace(size={"unsigned int": 4, "FName": 8}.__getitem__)
+        self.assertEqual(reader.name_storage(100, 4), 100)
+        self.assertEqual(reader.name_storage(112, 4), 108)
+        self.assertIsNone(reader.name_storage(102, 4))
+        self.assertIsNone(reader.name_storage(104, 8))
+        self.assertIsNone(reader.name_storage(108, 9))
+
+    def test_unseen_stack_slot_cannot_supply_a_value_to_the_callee(self):
+        reader = nm.Reader.__new__(nm.Reader)
+        reader.allocations, reader.omitted = {}, set()
+        reader.name_scopes, reader.inside = {12}, [12, 14]
+        reader.stored = lambda sig: False
+        reader.places = SimpleNamespace(size=lambda t: 4)
+        sig = SimpleNamespace(member=False, params=["int"] * 5)
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            state = SimpleNamespace(stack={}, regs={"rsp": nm.node("ptr", 64, "stack", -48)})
+            self.assertEqual(reader.handed(sig, state, seen=0)[4][1].op, "unseen")
+            with self.assertRaisesRegex(nm.NotPlain, "omitted stack argument"):
+                reader.load(state, "stack", -8, 1)
+            state.stack[-8] = nm.const(7, 8)
+            self.assertEqual(reader.load(state, "stack", -8, 1).a, (7,))
+            with self.assertRaisesRegex(nm.NotPlain, "omitted stack argument"):
+                reader.load(state, "stack", -8, 4)
+
     def test_repeated_operands_and_undefined_bits(self):
         with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
             x = nm.node("named", 32, "x")

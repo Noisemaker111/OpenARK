@@ -1954,6 +1954,8 @@ class Reader:
         self.deep, self.frames, self.ran_at, self.comes_back = {}, {}, None, False
         self.lines, self.looping = {}, 0
         self.guarded, self.setting, self.statics, self.ready = {}, None, {}, set()
+        self.name_guards = {}
+        self.name_statics, self.name_scopes, self.omitted = {}, set(), set()
         self.p, self.a = program, program.a
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
@@ -2006,6 +2008,12 @@ class Reader:
                     symbols.add(symbol)
         return demangle([*sorted(symbols), ""])
 
+    def name_storage(self, address, size):
+        for start, (_, kind) in self.name_statics.items():
+            if start <= address and address + size <= start + self.places.size(kind):
+                return start
+        return None
+
     def globe(self, lo, hi):
         """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
         name = _PLUS_OFF_RE.sub("", self.a.name_of(BASE + lo // 8))
@@ -2014,7 +2022,11 @@ class Reader:
             text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
             self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
-        start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
+        address = BASE + lo // 8
+        if slot := self.name_storage(address, (hi - lo) // 8):
+            start, (label, kind) = slot - BASE, self.name_statics[slot]
+        else:
+            start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
         key = (start, label)
         if key not in self.globals:
             leaves = self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])
@@ -2071,7 +2083,7 @@ class Reader:
         """The parts of the image nothing can write: constants lie there."""
         return [(BASE + rva, BASE + rva + size) for name, rva, size, *_ in self.a.sections if name in (".rdata", "_RDATA")]
 
-    def meaning(self, name, receiver=None):
+    def meaning(self, name, receiver=None, self_arg=None):
         name, _, variant = name.partition("#")
         rva, size, sig = self.p.body(name, int(variant) if variant else None)
         kind = sig.owner or name.rsplit("::", 1)[0]
@@ -2084,6 +2096,7 @@ class Reader:
                 raise NotPlain("not a zero-offset base of " + receiver)
             kind = receiver
         self.receiver_dependent = False
+        self.virtual_args = set()
         # What one function was worked out of is nothing to the next.
         Node.made = dict(FIRST_NODES)
         if len(self.bodies) > 1500:
@@ -2098,6 +2111,7 @@ class Reader:
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
         s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
         self.allocations = {}
+        self.name_statics, self.name_scopes, self.omitted = {}, set(), set()
         self.alloc_sizes = {}
         self.grown = set()
         self.pointers = {}
@@ -2113,7 +2127,12 @@ class Reader:
             given.append(node("ptr", 64, "result", 0))
         for i, t in enumerate(sig.params):
             base = f"arg{i}"
-            if t.endswith("*"):
+            if i == self_arg:
+                if not sig.member or not t.endswith("*") or t[:-1].strip() not in self.events.parents(kind):
+                    raise NotPlain("argument is not a primary base of the receiver")
+                given.append(self.addrs["this"])
+                self.assumed.add(f"argument {i} is the receiver itself")
+            elif t.endswith("*"):
                 to = t[:-1].strip()
                 if to == "void" and (own := re.fullmatch(r"UScriptStruct::TCppStructOps<(.+)>", kind)):
                     to = own[1].strip()
@@ -2213,6 +2232,12 @@ class Reader:
                 finally:
                     del fn.loops[BASE + rva]
             raise NotPlain("calls itself")
+        if self.name_scopes.intersection(self.inside) and s.regs["rsp"].op == "ptr":
+            # Win64 has no red zone. The caller owns nothing below the
+            # return address. Bytes from a prior invocation cannot supply
+            # a new outgoing argument inside this callee.
+            floor = s.regs["rsp"].a[1]
+            s.stack = {i: v for i, v in s.stack.items() if i >= floor}
         s = self.run(fn, BASE + rva, s, frozenset()).get(None, (None, None))[1]
         self.inside.pop()
         self.called_on.pop()
@@ -2320,7 +2345,14 @@ class Reader:
                 raw.extend(ch.a[0].to_bytes(step, "little"))
             text = raw.decode("utf-16-le") if wide else raw.decode("latin-1")
             sig = self.p.prototype(rva, *self.p.names[rva])
-            s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+            args = self.handed(sig, s)
+            # The import hook writes the buffer and RAX. The observer sees
+            # the low byte of the copy count in the unused ENameCase slot.
+            # Never feed that volatile register back into the computation.
+            case = s.regs["r8"]
+            if case.op == "unk" and len(case.a) == 3 and case.a[:2] == ("strncpy", 0) and args[2][0] == "enum ENameCase":
+                args = (*args[:2], (args[2][0], ext(case.a[2], 0, args[2][1].w)), *args[3:])
+            s.calls += ((">" + quoted(name), args),)
             idx = ext(node("named", 64, text, 0), 0, 32)
             self.store(s, *self.deeper(*self.reach(out_idx, s), 4), idx)
             self.forget(s)
@@ -3085,6 +3117,8 @@ class Reader:
             self.store(s, *self.reach(add(to, const(off, 64)), s), v)
         self.forget(s)
         s.regs["rax"] = to
+        if self.name_scopes.intersection(self.inside):
+            s.regs["r8"] = node("unk", 64, "strncpy", 0, count)
         return s
 
     OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
@@ -3632,8 +3666,17 @@ class Reader:
             if seen <= i < 4:
                 out.append((t, node("unseen", 64)))
                 continue
-            v = self.argument(s, i, t)
             n = self.places.size(t)
+            if (i >= 4 and n in (1, 2, 4, 8) and t in NUMBERS
+                    and self.name_scopes.intersection(self.inside)):
+                offset = s.regs["rsp"].a[1] + 8 * (i + 1)
+                span = range(offset, offset + n)
+                if all(pos not in s.stack for pos in span):
+                    # Any read before assignment refuses the translation.
+                    self.omitted.update(span)
+                    out.append((t, node("unseen", 64)))
+                    continue
+            v = self.argument(s, i, t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
             out.append((t, ext(v, 0, 8 * n)))
@@ -3814,6 +3857,35 @@ class Reader:
             many = self.a.read(BASE + bytes_at, bound + 1)
         return want, looks, [BASE + self.a.u32(BASE + place + 4 * k) for k in many]
 
+    def name_guard(self, rva):
+        """A private, typed initialization flag and the name constructed behind it.
+
+        The PDB can reuse the guard spelling across translation units. Look up
+        each address in its own data record and use its stable frame number.
+        """
+        flags = self.guards(rva)
+        if len(flags) != 1 or image.PROGRAM.name != "ShooterGameServer.exe":
+            return None
+        guard, = flags
+        entry = self.p.variable_at(guard, 4, self.places.size)
+        if not entry or entry[1:] != (0, "unsigned int"):
+            return None
+        names = set()
+        for ins in self.p.md.disasm(self.a.read(BASE + rva, self.sizes[rva]), BASE + rva):
+            if ins.mnemonic != "lea":
+                continue
+            for op in ins.operands:
+                if op.type == x86.X86_OP_MEM and ins.reg_name(op.mem.base) == "rip":
+                    address = ins.address + ins.size + op.mem.disp
+                    name = self.p.variable_at(address, 8, self.places.size)
+                    if name and name[1:] == (0, "FName"):
+                        names.add((address, name[0]))
+        if len(names) != 1:
+            return None
+        (address, number), = names
+        return {guard: self.p.scalars.get(guard, (f"static{entry[0]}", entry[2])),
+                address: self.p.scalars.get(address, (f"static{number}", "FName"))}
+
     def guards(self, rva):
         """Where a function keeps whether its statics are set up: a number it reads, sets one bit of and puts back."""
         if rva not in self.guarded:
@@ -3887,7 +3959,9 @@ class Reader:
                     picked = picked or ext(self.reg(s, picks), 0, 32)
                     continue
                 self.steps += 1
-                if self.steps > 30000:
+                # A guarded name runs its own conversion loops on first use.
+                # Give each distinct initializer one reader budget, once.
+                if self.steps > 30000 * (1 + len(self.name_scopes)):
                     raise NotPlain("too many ways through")
                 mnem = insn.mnemonic
                 if mnem[0] == "j" or mnem == "ret":
@@ -4420,6 +4494,8 @@ class Reader:
             data = self.temporary(s, base, off, n)
             return cat(*(data.get(i) or unwritten(8, base, 8 * i) for i in range(off, off + n)))
         if base == "stack":
+            if getattr(self, "omitted", None) and any(k in self.omitted and k not in s.stack for k in range(off, off + n)):
+                raise NotPlain("reads an omitted stack argument")
             return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
             whole = base
@@ -4499,6 +4575,8 @@ class Reader:
                 return node("unk", 64)
             va = BASE + tables.pop()
         self.receiver_dependent |= base == "this"
+        if isinstance(base, str) and re.fullmatch(r"arg\d+\*", base):
+            self.virtual_args.add(int(base[3:-1]))
         self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
         return const(va, 64) if va is not None else node("unk", 64)
 
@@ -4924,6 +5002,13 @@ class Reader:
             if all(at + i in self.statics for i in range(n)):
                 return cat(*(self.statics[at + i] for i in range(n)))
             if n == 4 and self.inside and at in self.guards(self.inside[-1]):
+                rva = self.inside[-1]
+                if rva not in self.name_guards:
+                    self.name_guards[rva] = self.name_guard(rva)
+                if self.setting is None and self.name_guards[rva]:
+                    self.name_statics.update(self.name_guards[rva])
+                    self.name_scopes.add(rva)
+                    return self.load(s, "program", at - BASE, n)
                 return node("guard", 32, at)
             # The engine installs these two readiness bytes before any question.
             # They have no PDB names and do not belong to the adjacent statics.
@@ -5112,6 +5197,8 @@ class Reader:
             if at.op == "const" and self.setting is not None:
                 self.setting.update({at.a[0] + i: ext(v, 8 * i, 8) for i in range(v.w // 8)})
                 return
+            if at.op == "const" and self.name_storage(at.a[0], v.w // 8):
+                return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const" and len([1 for _, _, k, _ in self.a.by_name.get(re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at.a[0])), ()) if k == "data"]) == 1:
                 return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":

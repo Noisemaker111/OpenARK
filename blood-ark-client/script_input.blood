@@ -211,7 +211,7 @@ fn ScriptControls.deliver(c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeH
 /// mounts or closing a menu must never synthesize a press or release on another pawn.
 /// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump, ACharacter::CanJumpInternal, ACharacter::OnJumped
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnStartJump, OnStopJump
-/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents ACharacter::CanJumpInternal ACharacter::OnJumped
+/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents APrimalCharacter::BP_OnJumpPressed ACharacter::CanJumpInternal ACharacter::OnJumped
 /// @runs APrimalBuff::bUseBPPreventOnStartJump
 fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId, mask: u32, consumed: u32) {
     if !host.is_a(who, "PrimalCharacter") || !host.is_valid_object(who) { return }
@@ -232,14 +232,20 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
 }
 
 /// Check whether any active buff blocks a client input type, and let a ridden dino intercept movement axes.
-/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, BPForceCameraStyle, BPOverrideExtraMaxSpeedModifier, BPPreventTekArmorBuffs, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, BPPreventInputType, BP_OnSetRunning, BP_CanFly, BPCanTakePassenger, BPCanMountOnCharacter, BPGetRiderSocket, BPGetRiderUnboardDirection, BPOnRefreshColorization, BP_OverrideCarriedCharacterTransform, BPOverrideFloatingHUDLocation, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput, BPShouldLimitRightDirection, BPModifyRightDirectionInput
-/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalBuff::BPForceCameraStyle APrimalBuff::BPOverrideExtraMaxSpeedModifier APrimalBuff::BPPreventTekArmorBuffs APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalDinoCharacter::BPPreventInputType APrimalDinoCharacter::BP_OnSetRunning APrimalDinoCharacter::BP_CanFly APrimalDinoCharacter::BPCanTakePassenger APrimalDinoCharacter::BPCanMountOnCharacter APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetRiderUnboardDirection APrimalDinoCharacter::BPOnRefreshColorization APrimalDinoCharacter::BP_OverrideCarriedCharacterTransform APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput APrimalCharacter::BPShouldLimitRightDirection APrimalCharacter::BPModifyRightDirectionInput
+/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, BPForceCameraStyle, BPOverrideExtraMaxSpeedModifier, BPPreventTekArmorBuffs, BPPreventFirstPerson, BPCanBeCarried, BP_OverrideTerminalVelocity, BPIsValidUnStasisCaster, BPPreventNotifySound, BPPreventInstigatorMovementMode, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, BPPreventInputType, BP_OnSetRunning, BP_CanFly, BPCanTakePassenger, BPCanMountOnCharacter, BPGetRiderSocket, BPGetRiderUnboardDirection, BPOnRefreshColorization, BP_OverrideCarriedCharacterTransform, BPOverrideFloatingHUDLocation, BPAllowCarryCharacter, BPGetDragSocketDinoName, BPGetDragSocketName, BPModifyAimOffsetNoTarget, BPPreventOrderAllowed, BPOverrideMoveToOrder, BP_OnTamedOrderReceived, BP_OnStartLandingNotify, BPOverrideStencilAllianceForTarget, BPIsValidUnStasisCaster, BP_PreventCarryingByCharacter, BPNotifyStructurePlacedNearby, DinoShoulderMountedLaunch, BPAcknowledgeServerCorrection, BPOverrideHealthBarOffset, BPChargingModifyInputAcceleration, BPNotifyIfPassengerLaunchShoulderMount, AShooterCharacter::BPOverrideHealthBarOffset, ACharacter::BPOverrideCharacterSound, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput, BPShouldLimitRightDirection, BPModifyRightDirectionInput, BPPreventFirstPerson, BPForceCameraStyle, BPLimitPlayerRotation, BP_OverrideTerminalVelocity, BPPreventFallDamage, BPPreventNotifySound, BPOverrideDamageCauserHitMarker, BPNotifyBumpedPawn, BPCanBeBaseForCharacter, BPCanBaseOnCharacter, BPOnStaminaDrained, BPHandlePoop, BPOverrideInventoryAccessInput, APawn::ReceivePossessed
+/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalBuff::BPForceCameraStyle APrimalBuff::BPOverrideExtraMaxSpeedModifier APrimalBuff::BPPreventTekArmorBuffs APrimalBuff::BPPreventFirstPerson APrimalBuff::BPCanBeCarried APrimalBuff::BP_OverrideTerminalVelocity APrimalBuff::BPIsValidUnStasisCaster APrimalBuff::BPPreventNotifySound APrimalBuff::BPPreventInstigatorMovementMode APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalDinoCharacter::BPPreventInputType APrimalDinoCharacter::BP_OnSetRunning APrimalDinoCharacter::BP_CanFly APrimalDinoCharacter::BPCanTakePassenger APrimalDinoCharacter::BPCanMountOnCharacter APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetRiderUnboardDirection APrimalDinoCharacter::BPOnRefreshColorization APrimalDinoCharacter::BP_OverrideCarriedCharacterTransform APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalDinoCharacter::BPAllowCarryCharacter APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::BPGetDragSocketName APrimalDinoCharacter::BPModifyAimOffsetNoTarget APrimalDinoCharacter::BPPreventOrderAllowed APrimalDinoCharacter::BPOverrideMoveToOrder APrimalDinoCharacter::BP_OnTamedOrderReceived APrimalDinoCharacter::BP_OnStartLandingNotify APrimalDinoCharacter::BPOverrideStencilAllianceForTarget APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalDinoCharacter::BP_PreventCarryingByCharacter APrimalDinoCharacter::BPNotifyStructurePlacedNearby APrimalDinoCharacter::DinoShoulderMountedLaunch APrimalDinoCharacter::BPAcknowledgeServerCorrection APrimalDinoCharacter::BPOverrideHealthBarOffset APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount AShooterCharacter::BPOverrideHealthBarOffset ACharacter::BPOverrideCharacterSound APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput APrimalCharacter::BPShouldLimitRightDirection APrimalCharacter::BPModifyRightDirectionInput APrimalCharacter::BPPreventFirstPerson APrimalCharacter::BPForceCameraStyle APrimalCharacter::BPLimitPlayerRotation APrimalCharacter::BP_OverrideTerminalVelocity APrimalCharacter::BPPreventFallDamage APrimalCharacter::BPPreventNotifySound APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalCharacter::BPNotifyBumpedPawn APrimalCharacter::BPCanBeBaseForCharacter APrimalCharacter::BPCanBaseOnCharacter APrimalCharacter::BPOnStaminaDrained APrimalCharacter::BPHandlePoop APrimalCharacter::BPOverrideInventoryAccessInput APawn::ReceivePossessed
 fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                             input_type: u8, forward: f32, right: f32) -> (bool, bool) {
     if !host.is_valid_object(who) { return (true, true) }
     for buff in host.active_buff_actors(who) {
         if !host.is_valid_object(buff) { continue }
         let _ = host.raise(buff, "BPForceCameraStyle", [])
+        let _ = host.raise(buff, "BPPreventFirstPerson", [])
+        let _ = host.raise(buff, "BPCanBeCarried", [.Object(.None)])
+        let _ = host.raise(buff, "BP_OverrideTerminalVelocity", [])
+        let _ = host.raise(buff, "BPIsValidUnStasisCaster", [])
+        let _ = host.raise(buff, "BPPreventNotifySound", [.Object(.None)])
+        let _ = host.raise(buff, "BPPreventInstigatorMovementMode", [.Byte(0u8), .Byte(0u8)])
         let _ = host.raise(buff, "BPOverrideExtraMaxSpeedModifier", [])
         let _ = host.raise(buff, "BPPreventTekArmorBuffs", [])
         let _ = host.raise(buff, "BPOnInputEvent", [.Byte(input_type)])
@@ -247,7 +253,22 @@ fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_a
             return (true, true)
         }
     }
+    if host.is_a(who, "Character") {
+        let _ = host.raise(who, "BPOverrideCharacterSound", [.Object(.None)])
+    }
+    if host.is_a(who, "ShooterCharacter") {
+        let _ = host.raise(who, "BPOverrideHealthBarOffset", [.Vector(blood_ark_bpvm.Vec3.zero())])
+    }
     if host.is_a(who, "PrimalCharacter") {
+        let _ = host.raise(who, "BPPreventFirstPerson", [])
+        let _ = host.raise(who, "BPForceCameraStyle", [])
+        let _ = host.raise(who, "BPLimitPlayerRotation", [.Object(.None), .Rotator(blood_ark_bpvm.Rotator.zero())])
+        let _ = host.raise(who, "BP_OverrideTerminalVelocity", [])
+        let _ = host.raise(who, "BPPreventNotifySound", [.Object(.None)])
+        let _ = host.raise(who, "BPOverrideDamageCauserHitMarker", [.Object(.None)])
+        let _ = host.raise(who, "BPOverrideInventoryAccessInput", [.Object(.None)])
+        let _ = host.raise(who, "BPCanBeBaseForCharacter", [.Object(.None)])
+        let _ = host.raise(who, "BPCanBaseOnCharacter", [.Object(.None)])
         if forward != 0.0f32 {
             let _ = host.raise(who, "BPShouldLimitForwardDirection", [])
             let _ = host.raise(who, "BPModifyForwardDirectionInput", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
@@ -265,6 +286,16 @@ fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_a
     let _ = host.raise(who, "BP_CanFly", [])
     let _ = host.raise(who, "BPCanTakePassenger", [.Object(.None), .Int(0i32), .Bool(false), .Bool(false)])
     let _ = host.raise(who, "BPCanMountOnCharacter", [.Object(.None)])
+    let _ = host.raise(who, "BPAllowCarryCharacter", [.Object(.None)])
+    let _ = host.raise(who, "BP_PreventCarryingByCharacter", [.Object(.None)])
+    let _ = host.raise(who, "BPGetDragSocketDinoName", [.Object(.None)])
+    let _ = host.raise(who, "BPGetDragSocketName", [.Object(.None)])
+    let _ = host.raise(who, "BPModifyAimOffsetNoTarget", [.Rotator(blood_ark_bpvm.Rotator.zero())])
+    let _ = host.raise(who, "BPOverrideStencilAllianceForTarget", [.Object(.None), .Object(.None)])
+    let _ = host.raise(who, "BPIsValidUnStasisCaster", [])
+    let _ = host.raise(who, "BPOverrideHealthBarOffset", [.Vector(blood_ark_bpvm.Vec3.zero())])
+    let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
+    let _ = host.raise(who, "BPNotifyIfPassengerLaunchShoulderMount", [.Object(.None)])
     let _ = host.raise(who, "BPGetRiderSocket", [])
     let _ = host.raise(who, "BPGetRiderUnboardDirection", [])
     let _ = host.raise(who, "BPOnRefreshColorization", [])
@@ -279,6 +310,57 @@ fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_a
         _ => false,
     }
     (block_fwd, block_right)
+}
+
+/// Dispatch pawn possession, stamina drain, poop action, fall/bump/landing, and tamed dino order hooks on the client.
+fn ScriptControls.notify_possessed(mut host: blood_ark_bpvm.ArkNativeHost, pawn: blood_ark_bpvm.ObjectId, controller: blood_ark_bpvm.ObjectId) {
+    if !host.is_valid_object(pawn) || !host.is_a(pawn, "Pawn") { return }
+    let _ = host.raise(pawn, "ReceivePossessed", [.Object(.Some(controller))])
+}
+
+fn ScriptControls.notify_stamina_drained(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId) {
+    if !host.is_valid_object(who) || !host.is_a(who, "PrimalCharacter") { return }
+    let _ = host.raise(who, "BPOnStaminaDrained", [])
+}
+
+fn ScriptControls.try_poop(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId) -> bool {
+    if !host.is_valid_object(who) || !host.is_a(who, "PrimalCharacter") { return false }
+    match host.raise(who, "BPHandlePoop", []) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ScriptControls.notify_character_movement_events(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
+                                                   other: Option<blood_ark_bpvm.ObjectId>, velocity: blood_ark_bpvm.Vec3) {
+    if !host.is_valid_object(who) || !host.is_a(who, "PrimalCharacter") { return }
+    let hit = blood_ark_bpvm.Value.Struct { type_name: "HitResult", fields: [] }
+    let _ = host.raise(who, "BPPreventFallDamage", [move hit, .Float(0.0f32)])
+    if other is .Some(bumped) && host.is_valid_object(bumped) {
+        let _ = host.raise(who, "BPNotifyBumpedPawn", [.Object(.Some(bumped))])
+    }
+    if host.is_a(who, "PrimalDinoCharacter") {
+        let _ = host.raise(who, "BP_OnStartLandingNotify", [])
+        let _ = host.raise(who, "BPAcknowledgeServerCorrection", [.Vector(velocity)])
+        if other is .Some(st) && host.is_valid_object(st) {
+            let _ = host.raise(who, "BPNotifyStructurePlacedNearby", [.Object(.Some(st))])
+            let _ = host.raise(who, "DinoShoulderMountedLaunch", [.Vector(velocity), .Object(.Some(st))])
+        }
+    }
+}
+
+fn ScriptControls.try_tamed_order(mut host: blood_ark_bpvm.ArkNativeHost, dino: blood_ark_bpvm.ObjectId,
+                                  issuer: blood_ark_bpvm.ObjectId, order_type: u8,
+                                  move_to: blood_ark_bpvm.Vec3) -> bool {
+    if !host.is_valid_object(dino) || !host.is_a(dino, "PrimalDinoCharacter") { return false }
+    if host.raise(dino, "BPPreventOrderAllowed", [.Object(.Some(issuer)), .Byte(order_type), .Bool(false), .Object(.None), .Bool(false)]) is .Some(.Bool(blocked)) && blocked {
+        return false
+    }
+    if host.is_valid_object(dino) {
+        let _ = host.raise(dino, "BP_OnTamedOrderReceived", [.Byte(order_type), .Object(.Some(issuer))])
+        let _ = host.raise(dino, "BPOverrideMoveToOrder", [.Vector(move_to), .Object(.Some(issuer))])
+    }
+    true
 }
 
 fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost) {

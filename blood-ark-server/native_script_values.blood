@@ -51,7 +51,7 @@ fn ArkServer.native_script_value(srv: ArkServer, rt: ServerBpRuntime, val: blood
         (.UInt32, .Int(v)) => .Some(.UInt32 { v: v.to_u32() })
         (.UInt64, .Int64(v)) => .Some(.UInt64 { v: v.to_u64() })
         (.Name, .Name(text)) => if text.is_empty() || ascii_lower_str(text) == "none" { .Some(ty.default_value()) } else { .Some(.Name { v: numbered_name(text) }) }
-        (.Vector | .QuantizeVector { .. }, .Vector(v)) => .Some(.Vector { v: Vec3.new(v.x, v.y, v.z) })
+        (.Vector | .QuantizeVector { .. } | .NormalVector, .Vector(v)) => .Some(.Vector { v: Vec3.new(v.x, v.y, v.z) })
         (.RotatorShort | .RotatorBytes | .RotatorSmartPitch, .Rotator(v)) => .Some(.Rotator { v: Rotator { pitch: v.pitch, yaw: v.yaw, roll: v.roll } })
         (.Struct { kind }, .Struct { .. }) => {
             let paths = native_array_fields(kind)

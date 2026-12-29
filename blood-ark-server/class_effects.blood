@@ -61,10 +61,27 @@ fn ClassSettings.member_property(s: ClassSettings, key: str) -> Option<Setting> 
 pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) -> Option<str> {
     let (owner, arity, fields) = blood_ark_server_functions.setting_inputs(function) ?? return .None
     if !s.is_a(owner) || function.contains("@") { return .None }
-    let body = blood_ark_server_functions.setting_body(function, s.native) ?? return .None
-    let (source, _, required) = blood_ark_server_functions.setting_inputs(body) ?? (owner.clone(), arity, fields.clone())
     let parts = frame.split("|")
     if parts.is_empty() || (parts[0] != "member" && parts[0] != "exec") { return .None }
+    // Only positional arguments can identify the receiver. A field, nested
+    // value or observed call containing the same token cannot select a body.
+    let body = blood_ark_server_functions.setting_body(function, s.native)
+    if blood_ark_server_functions.setting_self_slot(function) is .Some(target) {
+        let slot = 0u64
+        for i in 1..parts.len() {
+            let word = parts[i]
+            if word.starts_with(".") || word.starts_with("!") { continue }
+            if slot == target {
+                if word == "@this;" {
+                    body = blood_ark_server_functions.setting_self_body(function, s.native)
+                }
+                break
+            }
+            slot += 1u64
+        }
+    }
+    let selected = body ?? return .None
+    let (source, _, required) = blood_ark_server_functions.setting_inputs(selected) ?? (owner.clone(), arity, fields.clone())
     let names = Map.new<str, str>()
     let args = 0u64
     let given = parts[0].clone()
@@ -120,5 +137,5 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
             if state != word { return .None }
         } else { given.push("|.$path=$word") }
     }
-    blood_ark_server_functions.run_with_parents(body, given, false, s.class_bases)
+    blood_ark_server_functions.run_with_parents(selected, given, false, s.class_bases)
 }

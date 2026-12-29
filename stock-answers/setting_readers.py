@@ -3,7 +3,7 @@ import argparse
 import csv
 from collections import defaultdict
 from pathlib import Path
-from native_blood import Made, Reader, Program, ROOT, image
+from native_blood import Made, Reader, Program, ROOT, image, native_flow
 
 
 def inputs(table):
@@ -70,41 +70,138 @@ def scalar_query(program, key):
     return sig.member and not sig.params and sig.result in ("bool", "float", "int")
 
 
+def _eval_one(p, reader, made, settings, name, queries):
+    """Evaluate one candidate function, returning `(kind, name, payload)` or `None`."""
+    if not p.variants(name.partition("#")[0]):
+        return ("stop", name, "no body in the server symbols")
+    if queries:
+        try:
+            if not scalar_query(p, name):
+                return None
+        except image.Unanswered as e:
+            return ("stop", name, str(e))
+    fn = made.add(name)
+    if fn is None:
+        return ("stop", name, made.why[name])
+    if queries and (fn.m.writes or fn.calls or len(fn.params) != 1 or reader.assumed):
+        return None
+    found = touched(fn, p.a.layouts, settings)
+    return ("found", name, sorted(found)) if found else None
+
+
+def _read_batch(p, reader, settings, names, queries):
+    """Run candidate reading for a list of names using one Reader instance."""
+    made = Made(reader)
+    out = []
+    for i, name in enumerate(names):
+        if i and i % 200 == 0:
+            # Free disassemblies between batches. The ranking needs only names.
+            reader.bodies.clear()
+            made = Made(reader)
+        item = _eval_one(p, reader, made, settings, name, queries)
+        if item is not None:
+            out.append(item)
+    return out
+
+
+def _parallel_read(p, reader, settings, names, queries):
+    """Read candidates across forked workers with dynamic chunk scheduling.
+
+    Each worker only returns compact `(kind, name, payload)` tuples instead of
+    pickling full AST trees. Results are returned in exact original order.
+    """
+    import fcntl
+    import gc
+    import os
+    import pickle
+    import tempfile
+
+    image.KEEP.mkdir(parents=True, exist_ok=True)
+    native_flow()  # Build and bind once before forking the worker pool.
+    gc.collect()
+    gc.freeze()
+    workers = min(4, os.cpu_count() or 2)
+    chunk = 16
+    total = len(names)
+    collected = []
+    with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
+        tmp_path = Path(tmp)
+        cursor_path = tmp_path / "cursor"
+        cursor_path.write_text("0\n")
+        parts = [tmp_path / f"part-{k}.pkl" for k in range(workers)]
+        children = []
+        for part in parts:
+            if pid := os.fork():
+                children.append(pid)
+                continue
+            try:
+                gc.disable()
+                made = Made(reader)
+                seen = 0
+                with cursor_path.open("r+") as cur, part.open("wb") as out:
+                    dump = pickle.Pickler(out, protocol=5).dump
+                    while True:
+                        fcntl.flock(cur, fcntl.LOCK_EX)
+                        cur.seek(0)
+                        lo = int(cur.read().strip() or "0")
+                        if lo >= total:
+                            fcntl.flock(cur, fcntl.LOCK_UN)
+                            break
+                        hi = min(total, lo + chunk)
+                        cur.seek(0)
+                        cur.truncate()
+                        cur.write(f"{hi}\n")
+                        cur.flush()
+                        fcntl.flock(cur, fcntl.LOCK_UN)
+                        batch = []
+                        for idx in range(lo, hi):
+                            if seen and seen % 200 == 0:
+                                reader.bodies.clear()
+                                made = Made(reader)
+                            seen += 1
+                            item = _eval_one(p, reader, made, settings, names[idx], queries)
+                            if item is not None:
+                                batch.append((idx, *item))
+                        if batch:
+                            dump(batch)
+                os._exit(0)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)
+        statuses = [os.waitpid(pid, 0)[1] for pid in children]
+        if any(statuses):
+            raise SystemExit("reading setting candidates failed")
+        for part in parts:
+            with part.open("rb") as f:
+                load = pickle.Unpickler(f).load
+                while True:
+                    try:
+                        collected.extend(load())
+                    except EOFError:
+                        break
+    collected.sort(key=lambda item: item[0])
+    return [(kind, name, payload) for _, kind, name, payload in collected]
+
+
 def readers(settings, owners, stops, queries=False, sites=None):
     p = Program(image.Ark())
     reader = Reader(p)
-    made = Made(reader)
-    names = candidates(p, settings, owners)
     if sites:
         with sites.open() as f:
             names = [r["function"] for r in csv.DictReader(f, delimiter="\t")
                      if not owners or r["function"].partition("::")[0] in owners]
         if not names or len(names) != len(set(names)):
             raise ValueError("empty or duplicate candidate functions")
-    for i, name in enumerate(names):
-        if i and i % 200 == 0:
-            # Free disassemblies between batches. The ranking needs only names.
-            reader.bodies.clear()
-            made = Made(reader)
-        if not p.variants(name.partition("#")[0]):
-            print(name, "no body in the server symbols", sep="\t", file=stops)
-            continue
-        if queries:
-            try:
-                if not scalar_query(p, name):
-                    continue
-            except image.Unanswered as e:
-                print(name, str(e), sep="\t", file=stops)
-                continue
-        fn = made.add(name)
-        if fn is None:
-            print(name, made.why[name], sep="\t", file=stops)
-            continue
-        if queries and (fn.m.writes or fn.calls or len(fn.params) != 1 or reader.assumed):
-            continue
-        found = touched(fn, p.a.layouts, settings)
-        if found:
-            yield name, found
+    else:
+        names = list(candidates(p, settings, owners))
+    results = (_parallel_read(p, reader, settings, names, queries)
+               if len(names) > 40 else _read_batch(p, reader, settings, names, queries))
+    for kind, name, payload in results:
+        if kind == "stop":
+            print(name, payload, sep="\t", file=stops)
+        else:
+            yield name, set(payload)
 
 
 def print_rank(found, pairs, present):

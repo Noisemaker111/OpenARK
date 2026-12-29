@@ -203,10 +203,6 @@ pub fn ParticleFlow.drawn_ribbons(mut f: ParticleFlow, e: ParticleEffect, stage:
                     let u2 = if use_tiling { (tu1 - tu0) * a + tu0 } else { u_acc }
                     let v0 = particle_vec(ioff.x + pos.x, ioff.y + pos.y, ioff.z + pos.z)
                     let v1 = particle_vec(pos.x - ioff.x, pos.y - ioff.y, pos.z - ioff.z)
-                    if s.r.local {
-                        v0 = v0.plus(s.world.o)
-                        v1 = v1.plus(s.world.o)
-                    }
                     push_beam_vertex(mut corners, v0, v0, isz, rot, icol, u_acc, 0.0f32, u2, 0.0f32)
                     push_beam_vertex(mut corners, v1, v1, isz, rot, icol, u_acc, 1.0f32, u2, 1.0f32)
                     if has_dyn {

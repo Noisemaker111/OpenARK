@@ -445,10 +445,19 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         "canbestoredbyexosuit" => {
             .Some(.Bool(match target { .Some(id) => host.held_flag(id, "bCanBePickedUp"), .None => false }))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupDinoType (0x12ad000)
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupDinoType (0x12ad000), GetDinoStaticClass (0x12ac780)
         "getdinosetupdinotype" => {
-            let dt = first.get_struct_field("DinoType")
-            .Some(if dt is .Class(_) { dt } else { .Class(.None) })
+            let dt = class_arg_name(first.get_struct_field("DinoType"))
+            let cls = if !dt.is_empty() {
+                dt
+            } else {
+                let soft = first.get_struct_field("DinoSoftReference")
+                match soft {
+                    .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
+                    _ => class_arg_name(soft)
+                }
+            }
+            .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup (0x12b04d0) FDinoSetup::RandomWeight
         "getrandomweighteddinosetup" => {

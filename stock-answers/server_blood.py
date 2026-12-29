@@ -1,6 +1,7 @@
 """Run the shared machine-code reader across the server list. No answer sheet filters the list."""
 import argparse
 from collections import Counter, defaultdict
+from itertools import groupby
 from pathlib import Path
 import re
 import shutil
@@ -8,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from native_blood import Made, Program, Reader, ROOT, image, package
+from native_blood import Made, Program, Reader, ROOT, image, package, parallel_meanings, register_nodes
 from native_questions import families
 
 ACTIONS = ("client call", "server call", "timed")
@@ -29,6 +30,8 @@ def targets(program):
 
 
 def read_all():
+    import gc
+
     program = Program(image.Ark())
     made = Made(Reader(program))
     names = targets(program)
@@ -36,20 +39,48 @@ def read_all():
     counts = Counter(names.values())
     read = Counter()
     reasons = {}
+    planned = []
+    pending = []
     for name, family in sorted(names.items()):
-        first = len(made.functions)
         variants = program.variants(name)
         if not variants:
             reasons[name] = "no body in the server symbols"
+            planned.append((name, family, ()))
             continue
-        for i in range(len(variants)):
-            key = name if len(variants) == 1 else f"{name}#{i+1}"
-            made.add(key)
-            if key in made.why:
-                reasons[key] = made.why[key]
-        if len(made.functions) - first == len(variants):
-            read[family] += 1
-        groups[family.replace(" ", "_")].extend(made.functions[first:])
+        keys = tuple(name if len(variants) == 1 else f"{name}#{i+1}" for i in range(len(variants)))
+        planned.append((name, family, keys))
+        pending.extend(keys)
+    # Reuse the client reader's forked worker pool for reader.meaning(), then
+    # replay Function()/bind() sequentially in sorted order for byte-identical output.
+    image.KEEP.mkdir(parents=True, exist_ok=True)
+    computed = parallel_meanings(made, pending, None)
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for name, family, keys in planned:
+            if not keys:
+                continue
+            first = len(made.functions)
+            for key in keys:
+                if computed is not None:
+                    ok, payload = computed[key]
+                    if ok:
+                        m, assumed = payload
+                        register_nodes(m)
+                        made.add_meaning(key, m, assumed)
+                    else:
+                        made.why[key] = payload
+                else:
+                    made.add(key)
+                if key in made.why:
+                    reasons[key] = made.why[key]
+            if len(made.functions) - first == len(keys):
+                read[family] += 1
+            groups[family.replace(" ", "_")].extend(made.functions[first:])
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     for family in (*ACTIONS, "value"):
         print(f"{family}: {read[family]} of {counts[family]} names read whole")
     print(f"Calls and timed: {sum(read[k] for k in ACTIONS)} of {sum(counts[k] for k in ACTIONS)}")
@@ -175,6 +206,55 @@ SERVER_OUT = ROOT / "blood-ark-server" / "functions"
 SERVER_NAMESPACE = "blood_ark_server_functions"
 
 
+def share_traces(source, prefix="setting_trace"):
+    """Emit repeated, closed sequences once, with the same Heard instance.
+
+    Use only whole lines of adjacent calls. A branch, write or local operand
+    ends a sequence. Only literals and lookups on Heard itself may move.
+    """
+    shared, helpers = share_traces_across({"_": source}, prefix=prefix)
+    if not helpers:
+        return shared["_"]
+    return shared["_"].rstrip("\n") + "\n\n" + "\n".join(helpers) + "\n"
+
+
+def share_traces_across(sources, prefix="setting_trace", private=True):
+    """Deduplicate closed call sequences across one or more generated shard files."""
+    fixed = re.compile(r'\$\{(?:heard\.thing\(ark_place\(\d+, -?\d+\)\)|heard\.name\(0x[0-9a-f]+u64\)|"[^"$]*")\}')
+
+    def closed(line):
+        return line.startswith("heard.call(") and line.endswith(")") and "$" not in fixed.sub("", line)
+
+    by_file = {name: [(is_trace, tuple(lines)) for is_trace, lines in groupby(
+        text.splitlines(), lambda line: closed(line.lstrip()))] for name, text in sources.items()}
+    counts = Counter(tuple(line.lstrip() for line in lines)
+                     for runs in by_file.values() for is_trace, lines in runs if is_trace)
+    helpers, out = {}, {}
+    for name, runs in by_file.items():
+        lines = []
+        for is_trace, run in runs:
+            if not is_trace:
+                lines.extend(run)
+                continue
+            key = tuple(line.lstrip() for line in run)
+            if counts[key] < 2 or len(key) == 1 and (counts[key] < 4 or "$" not in key[0]):
+                lines.extend(run)
+                continue
+            indent = run[0][:len(run[0]) - len(key[0])]
+            helper = helpers.setdefault(key, f"{prefix}_{len(helpers)}")
+            lines.append(indent + helper + "(mut heard)")
+        out[name] = "\n".join(lines) + "\n"
+    vis = "priv fn" if private else "fn"
+    defs = []
+    for calls, helper in helpers.items():
+        if defs:
+            defs.append("")
+        defs.append(f"{vis} {helper}(mut heard: Heard) {{")
+        defs.extend("    " + call for call in calls)
+        defs.append("}")
+    return out, defs
+
+
 def write_package(made, groups, out=SERVER_OUT):
     """Write the generated server Blood package beside `blood-ark-server`."""
     out.mkdir(parents=True, exist_ok=True)
@@ -184,16 +264,35 @@ def write_package(made, groups, out=SERVER_OUT):
     all_groups = dict(groups)
     inputs = extend(made, all_groups)
     generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
+    shards = {name: generated[name] for name in sorted(generated)
+              if re.fullmatch(r"setting_methods(?:_\d+)?\.blood", name)}
+    if shards:
+        rewritten, defs = share_traces_across(shards, prefix="setting_trace", private=False)
+        generated.update(rewritten)
+        if defs:
+            generated["setting_traces.blood"] = (
+                f"/// Shared closed call traces deduplicated across setting_methods shards.\n"
+                f"namespace {SERVER_NAMESPACE}\n\n" + "\n".join(defs) + "\n"
+            )
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
+    for stale in (*out.glob("setting_methods*.blood"), *out.glob("setting_traces.blood")):
+        if stale.name not in generated:
+            stale.unlink()
     for name, text in generated.items():
-        (out / name).write_text(text)
+        dest = out / name
+        content = text.encode()
+        if not dest.exists() or dest.read_bytes() != content:
+            dest.write_bytes(content)
     write_support(out)
-    (out / "package.blood").write_text(
+    pkg_path = out / "package.blood"
+    pkg_text = (
         '/// Functions of ARK\'s own server in Blood, made from the program\'s machine code by `stock-answers/server_blood.py`:\n'
         '/// RPCs, validators, timed callbacks and class methods on the typed fields they touch.\n'
         f'Package {{ name: "{SERVER_NAMESPACE}", entry: "{SERVER_NAMESPACE}" }}\n'
-    )
+    ).encode()
+    if not pkg_path.exists() or pkg_path.read_bytes() != pkg_text:
+        pkg_path.write_bytes(pkg_text)
 
 
 def write_support(out, namespace=SERVER_NAMESPACE):
@@ -313,7 +412,10 @@ pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str,
     }}
 }}
 '''
-        (out / name).write_text(src)
+        dest = out / name
+        content = src.encode()
+        if not dest.exists() or dest.read_bytes() != content:
+            dest.write_bytes(content)
 
 
 def main():

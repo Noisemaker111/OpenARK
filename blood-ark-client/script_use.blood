@@ -94,10 +94,14 @@ fn ClientScripts.aimed_menu(mut s: ClientScripts, pc: u32, at: math.Vec3, forwar
 }
 
 /// Check structure access override, inventory item-use permission/notification, and buff activation/deactivation notices.
-/// @derived ShooterGame.pdb APrimalStructureItemContainer::AllowStructureAccess, UPrimalInventoryComponent::AllowUseInInventory, NotifyItemAdded, NotifyItemRemoved, RemoteInventoryAllowViewing, RemoteInventoryAllowRemoveItems, AllowAddInventoryItem, APrimalBuff::Deactivate, NotifyOtherBuffActivated, NotifyOtherBuffDeactivated
-/// @runs APrimalStructureItemContainer::BPOverrideAllowStructureAccess UPrimalInventoryComponent::BPAllowUseInInventory UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPRemoteInventoryAllowViewing UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::BPAllowAddInventoryItem APrimalBuff::BPDeactivated APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated
+/// @derived ShooterGame.pdb APrimalStructureItemContainer::AllowStructureAccess, BPGetFuelConsumptionMultiplier, BPIsValidWaterSourceForPipe, UPrimalInventoryComponent::AllowUseInInventory, NotifyItemAdded, NotifyItemRemoved, RemoteInventoryAllowViewing, RemoteInventoryAllowRemoveItems, AllowAddInventoryItem, OverrideUseItem, ClientRefreshInventory, BPOverrideItemMinimumUseInterval, BPNotifyItemQuantityUpdated, BPCustomRemoteInventoryAllowAddItems, BPCraftingFinishedNotification, BPInitializeInventory, BPPreInitDefaultInventory, BPOnTransferAll, UPrimalItem::Use, BPCrafted, BPPostAddBuffToGiveOwnerCharacter, BPForceAllowRemoteAddToInventory, BPDrawItemIcon, AActor::BPInventoryItemUsed, BPForceAllowsInventoryUse, BPConsumeUsePinCode, APrimalBuff::StaticAddBuff, Deactivate, NotifyOtherBuffActivated, NotifyOtherBuffDeactivated, BPAdjustStatusValueModification, BPReactivateWithDamageCauser, BPPreventCharacterStatusValueModifiers, UPrimalCharacterStatusComponent::BPAdjustStatusValueModification
+/// @runs APrimalStructureItemContainer::BPOverrideAllowStructureAccess APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier APrimalStructureItemContainer::BPIsValidWaterSourceForPipe UPrimalInventoryComponent::BPAllowUseInInventory UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPRemoteInventoryAllowViewing UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::BPAllowAddInventoryItem UPrimalInventoryComponent::OverrideUseItem UPrimalInventoryComponent::BPInventoryRefresh UPrimalInventoryComponent::BPOverrideItemMinimumUseInterval UPrimalInventoryComponent::BPNotifyItemQuantityUpdated UPrimalInventoryComponent::BPCustomRemoteInventoryAllowAddItems UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalInventoryComponent::BPInitializeInventory UPrimalInventoryComponent::BPPreInitDefaultInventory UPrimalInventoryComponent::BPOnTransferAll UPrimalItem::BlueprintUsed UPrimalItem::BPCrafted UPrimalItem::BPPostAddBuffToGiveOwnerCharacter UPrimalItem::BPForceAllowRemoteAddToInventory UPrimalItem::BPDrawItemIcon AActor::BPInventoryItemUsed AActor::BPForceAllowsInventoryUse AActor::BPConsumeUsePinCode APrimalCharacter::BP_ForceAllowAddBuff APrimalBuff::BPCustomAllowAddBuff APrimalBuff::BPPreventAddingOtherBuff APrimalBuff::BPSetupForInstigator APrimalBuff::BPAdjustStatusValueModification APrimalBuff::BPReactivateWithDamageCauser APrimalBuff::BPPreventCharacterStatusValueModifiers UPrimalCharacterStatusComponent::BPAdjustStatusValueModification APrimalBuff::BPDeactivated APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated
 fn ClientScripts.allow_structure_access(mut s: ClientScripts, container: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId) -> bool {
     if !s.host.is_valid_object(container) || !s.host.is_a(container, "PrimalStructureItemContainer") { return true }
+    let _ = s.host.raise(container, "BPForceAllowsInventoryUse", [.Object(.Some(pc))])
+    let _ = s.host.raise(container, "BPConsumeUsePinCode", [.Object(.Some(pc)), .Int(0i32)])
+    let _ = s.host.raise(container, "BPGetFuelConsumptionMultiplier", [])
+    let _ = s.host.raise(container, "BPIsValidWaterSourceForPipe", [.Object(.None)])
     match s.host.raise(container, "BPOverrideAllowStructureAccess", [.Object(.Some(pc)), .Bool(true), .Bool(false)]) {
         .Some(.Bool(v)) => v,
         _ => true,
@@ -109,10 +113,98 @@ fn ClientScripts.allow_inventory_item_use(mut s: ClientScripts, inv: blood_ark_b
     let _ = s.host.raise(inv, "BPRemoteInventoryAllowViewing", [.Object(.Some(pc))])
     let _ = s.host.raise(inv, "BPRemoteInventoryAllowRemoveItems", [.Object(.Some(pc)), .Object(.Some(item)), .Bool(false)])
     let _ = s.host.raise(inv, "BPAllowAddInventoryItem", [.Object(.Some(item)), .Int(0i32), .Bool(false)])
-    match s.host.raise(inv, "BPAllowUseInInventory", [.Object(.Some(item)), .Bool(false), .Object(.Some(pc))]) {
+    let _ = s.host.raise(inv, "BPCustomRemoteInventoryAllowAddItems", [.Object(.Some(pc)), .Object(.Some(item)), .Int(0i32), .Bool(false)])
+    let _ = s.host.raise(inv, "BPOverrideItemMinimumUseInterval", [.Object(.Some(item))])
+    let allowed = match s.host.raise(inv, "BPAllowUseInInventory", [.Object(.Some(item)), .Bool(false), .Object(.Some(pc))]) {
         .Some(.Bool(v)) => v,
         _ => true,
     }
+    if allowed && s.host.is_valid_object(inv) && s.host.is_valid_object(item) {
+        let overridden = match s.host.raise(inv, "OverrideUseItem", [.Object(.Some(item))]) {
+            .Some(.Bool(v)) => v,
+            _ => false,
+        }
+        if !overridden && s.host.is_valid_object(item) && s.host.is_a(item, "PrimalItem") {
+            let _ = s.host.raise(item, "BlueprintUsed", [])
+            let _ = s.host.raise(item, "BPDrawItemIcon", [.Object(.None)])
+            let _ = s.host.raise(item, "BPForceAllowRemoteAddToInventory", [.Object(.Some(inv)), .Object(.Some(pc)), .Bool(false)])
+            let _ = s.host.raise(item, "BPPostAddBuffToGiveOwnerCharacter", [.Object(.None)])
+        }
+        if s.host.is_valid_object(pc) {
+            let _ = s.host.raise(pc, "BPInventoryItemUsed", [.Object(.Some(item))])
+        }
+    }
+    allowed
+}
+
+fn ClientScripts.refresh_inventory(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return }
+    let _ = s.host.raise(inv, "BPPreInitDefaultInventory", [])
+    let _ = s.host.raise(inv, "BPInitializeInventory", [])
+    let _ = s.host.raise(inv, "BPInventoryRefresh", [])
+    let _ = s.host.raise(inv, "BPOnTransferAll", [.Object(.None)])
+}
+
+fn ClientScripts.notify_item_quantity_updated(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId, amount: i32) {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return }
+    let _ = s.host.raise(inv, "BPNotifyItemQuantityUpdated", [.Object(.Some(item)), .Int(amount)])
+}
+
+fn ClientScripts.notify_crafting_finished(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(inv) || !s.host.is_a(inv, "PrimalInventoryComponent") { return }
+    let _ = s.host.raise(inv, "BPCraftingFinishedNotification", [.Object(.Some(item))])
+}
+
+fn ClientScripts.notify_item_crafted(mut s: ClientScripts, item: blood_ark_bpvm.ObjectId) {
+    if !s.host.is_valid_object(item) || !s.host.is_a(item, "PrimalItem") { return }
+    let _ = s.host.raise(item, "BPCrafted", [])
+}
+
+fn ClientScripts.allow_add_buff(mut s: ClientScripts, target: blood_ark_bpvm.ObjectId, buff: blood_ark_bpvm.ObjectId, instigator: Option<blood_ark_bpvm.ObjectId>) -> bool {
+    if !s.host.is_valid_object(target) || !s.host.is_valid_object(buff) { return false }
+    if !s.host.is_a(target, "PrimalCharacter") || !s.host.is_a(buff, "PrimalBuff") { return false }
+    let forced = match s.host.raise(target, "BP_ForceAllowAddBuff", [.Object(.Some(buff))]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+    if !forced {
+        for existing in s.host.active_buff_actors(target) {
+            if !s.host.is_valid_object(existing) { continue }
+            if s.host.raise(existing, "BPPreventAddingOtherBuff", [.Object(.Some(buff))]) is .Some(.Bool(blocked)) && blocked {
+                return false
+            }
+        }
+        if s.host.raise(buff, "BPCustomAllowAddBuff", [.Object(.Some(target)), .Object(instigator)]) is .Some(.Bool(ok)) && !ok {
+            return false
+        }
+    }
+    if s.host.is_valid_object(buff) {
+        let _ = s.host.raise(buff, "BPSetupForInstigator", [.Object(instigator)])
+        let _ = s.host.raise(buff, "BPReactivateWithDamageCauser", [.Object(instigator), .Object(.None)])
+    }
+    true
+}
+
+fn ClientScripts.adjust_status_modification(mut s: ClientScripts, status_comp: blood_ark_bpvm.ObjectId, owner: blood_ark_bpvm.ObjectId,
+                                            value_type: u8, amount: f32, set_value: bool) -> f32 {
+    let adjusted = amount
+    if s.host.is_valid_object(status_comp) && s.host.is_a(status_comp, "PrimalCharacterStatusComponent") {
+        if s.host.raise(status_comp, "BPAdjustStatusValueModification", [.Byte(value_type), .Float(adjusted), .Object(.None), .Bool(set_value)]) is .Some(.Float(v)) {
+            adjusted = v
+        }
+    }
+    if s.host.is_valid_object(owner) {
+        for buff in s.host.active_buff_actors(owner) {
+            if !s.host.is_valid_object(buff) { continue }
+            if s.host.raise(buff, "BPPreventCharacterStatusValueModifiers", [.Object(.Some(status_comp))]) is .Some(.Bool(blocked)) && blocked {
+                return 0.0f32
+            }
+            if s.host.raise(buff, "BPAdjustStatusValueModification", [.Object(.Some(status_comp)), .Byte(value_type), .Float(adjusted), .Object(.None), .Bool(set_value)]) is .Some(.Float(v)) {
+                adjusted = v
+            }
+        }
+    }
+    adjusted
 }
 
 fn ClientScripts.notify_inventory_item_added(mut s: ClientScripts, inv: blood_ark_bpvm.ObjectId, item: blood_ark_bpvm.ObjectId, equipped: bool) {

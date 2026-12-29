@@ -7,9 +7,9 @@ pub fn ParticleModuleKind.played(k: ParticleModuleKind) -> bool { true }
 
 priv fn find_sibling_emitter(e: ParticleEffect, siblings: [ParticleFlow], names: Vec<str>) -> Option<u64> {
     if names.is_empty() || names[0u64].is_empty() { return .None }
-    let name = names[0u64]
+    let name = names[0u64].lower()
     for idx in 0u64..siblings.len() {
-        if siblings[idx].runs && e.emitters[siblings[idx].emitter].name == name { return .Some(idx) }
+        if siblings[idx].runs && e.emitters[siblings[idx].emitter].name.lower() == name { return .Some(idx) }
     }
     .None
 }
@@ -184,21 +184,21 @@ pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModu
         }
         .LocationEmitter => {
             // @derived ShooterGame.pdb UParticleModuleLocationEmitter::Spawn (0x142fd1000)
+            // ARK rolls the RNG / advances the sequential index before GetParticle returns null when ActiveParticles == 0.
             if find_sibling_emitter(e, siblings, m.names) is .Some(si) {
                 let src = siblings[si]
-                if src.active > 0u64 {
-                    let sel = m.num[0u64].to_u8()
-                    let pick = 0i32
-                    if sel == 0u8 {
-                        pick = (s.roll() * src.active.to_f32()).to_i32()
-                        if pick >= src.active.to_i32() { pick = src.active.to_i32() - 1i32 }
-                        if pick < 0i32 { pick = 0i32 }
-                    } else if sel == 1u8 {
-                        let next = f.seq_index[i] + 1i32
-                        if next >= src.active.to_i32() || next < 0i32 { next = 0i32 }
-                        f.seq_index[i] = next
-                        pick = next
-                    }
+                let sel = m.num[0u64].to_u8()
+                let pick = 0i32
+                if sel == 0u8 {
+                    pick = (s.roll() * src.active.to_f32()).to_i32()
+                    if pick >= src.active.to_i32() { pick = src.active.to_i32() - 1i32 }
+                } else if sel == 1u8 {
+                    let next = f.seq_index[i] + 1i32
+                    if next >= src.active.to_i32() { next = 0i32 }
+                    f.seq_index[i] = next
+                    pick = next
+                }
+                if pick >= 0i32 && pick.to_u64() < src.active {
                     let sp = src.nth(pick.to_u64())
                     let src_loc = src.vec(sp + PARTICLE_PLACE)
                     let src_age = src.data[sp + PARTICLE_AGE]
@@ -425,12 +425,25 @@ priv fn ParticleFlow.changed(mut f: ParticleFlow, e: ParticleEffect, m: Particle
                     v = s.stand.way_back(v.minus(s.stand.at)).plus(s.stand.at)
                 }
                 let inside = v.x > once.x && v.x < twice.x && v.y > once.y && v.y < twice.y && v.z > once.z && v.z < twice.z
-                if inside == (m.num[1u64] != 0.0f32) { f.end(n) }
+                if inside == (m.num[1u64] != 0.0f32) {
+                    let lod = e.emitters[f.emitter].lods[f.level]
+                    if lod.events is .Some(ev_idx) {
+                        f.emit_particle_event(e, e.modules[ev_idx], lod, p, 2u8, mut s)
+                    }
+                    f.end(n)
+                }
             }
             .KillHeight => {
                 let v = f.vec(p + PARTICLE_PLACE)
                 if r.local { v = s.stand.way(v) }
-                if m.num[1u64] != 0.0f32 { if v.z < reach { f.end(n) } } else if reach < v.z { f.end(n) }
+                let kill = if m.num[1u64] != 0.0f32 { v.z < reach } else { reach < v.z }
+                if kill {
+                    let lod = e.emitters[f.emitter].lods[f.level]
+                    if lod.events is .Some(ev_idx) {
+                        f.emit_particle_event(e, e.modules[ev_idx], lod, p, 2u8, mut s)
+                    }
+                    f.end(n)
+                }
             }
             .CameraOffset => { f.nearer(m, mut s, r, p, own, false) }
             .Collision => {

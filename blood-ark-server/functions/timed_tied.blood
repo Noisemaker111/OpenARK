@@ -174,6 +174,28 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        "UBTDecorator_BlueprintBase::ReceiveTick" => {
+            let this = UBTDecorator_BlueprintBase {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            UBTDecorator_BlueprintBase.receive_tick(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UBrainComponent::TickComponent" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MessageObservers") {
+                row1.push(f.thing(["this.MessageObservers.$i"]))
+            }
+            let this = UBrainComponent { messages_to_process_data: f.thing(["this.MessagesToProcess#data"]), messages_to_process_count: f.number(["this.MessagesToProcess#num"]).to_i32(), messages_to_process_room: f.number(["this.MessagesToProcess#max"]).to_i32(), message_observers: row1, message_observers_count: f.number(["this.MessageObservers#num"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.thing(["arg2"])
+            UBrainComponent.tick_component(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.MessagesToProcess#data"], f.heard.thing(this.messages_to_process_data))
+            f.put(["this.MessagesToProcess#num"], "${this.messages_to_process_count}")
+            f.put(["this.MessagesToProcess#max"], "${this.messages_to_process_room}")
+            f.give("-")
+        }
         "UChannel::Tick" => {
             let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
             UChannel.tick(this, mut f.heard)
@@ -189,6 +211,13 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
         "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => {
             let arg0 = f.thing(["arg0"])
             UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
+            f.give("-")
+        }
+        "UPawnAction_BlueprintBase::Tick" => {
+            let this = UPawnAction_BlueprintBase { owner_component: f.thing(["this.OwnerComponent"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_owner_component = UPawnActionsComponent { controlled_pawn: f.thing(["this.OwnerComponent.ControlledPawn"]) }
+            UPawnAction_BlueprintBase.tick(this, arg0, this_owner_component, mut f.heard)
             f.give("-")
         }
         "UPrimalWorldBuffCustomImplement::Tick" => {
