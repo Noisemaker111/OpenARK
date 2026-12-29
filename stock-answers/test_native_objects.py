@@ -6,7 +6,7 @@ import unicorn as U
 
 from ark_image import Ark, BASE, HEAP, STACK, TRAPS, X, Layouts, Unanswered
 from native_calls import Calls, spills_only
-from native_program import Program
+from native_program import Program, Signature, signature
 from native_level import singleton
 from native_results import returned_fields
 from native_questions import Ask
@@ -55,6 +55,86 @@ class Objects(TestCase):
             trace.last = (BASE + start, 5)
             trace.enter(BASE + offset, 1)
         self.assertEqual(trace.heard, [">Keep(@this;)"])
+
+    def test_local_types_in_templates_do_not_hide_the_outer_signature(self):
+        local = "`void __cdecl Visit(int)'::`2'::Row"
+        sig = signature(f"public: __cdecl Box<struct {local}>::Box(class Box<struct {local}> const &)")
+        self.assertEqual(sig, Signature(True, "void", ("Box<`Visit'::`2'::Row> &",)))
+        with self.assertRaises(Unanswered):
+            signature(f"public: void __cdecl Box<{local}>::Set(void (__cdecl *)(int))")
+        p = Program.__new__(Program)
+        p.signatures = {"?decorated": "public: __cdecl Buffer::Buffer(int const &)"}
+        self.assertEqual(p.prototype(0, "?decorated", ""), Signature(True, "void", ("int &",)))
+
+    def test_static_reader_still_sees_saves_and_only_pointer_groups(self):
+        from native_meaning import Reader
+        code = {0: bytes.fromhex("4531c0 c3"), 1: bytes.fromhex("4489442418 4531c0 c3"),
+                2: bytes.fromhex("4c89442418 4531c0 c3")}
+        reader = Reader.__new__(Reader)
+        reader.a = SimpleNamespace(top=HEAP, read=lambda at, n: code[at])
+        reader.p = SimpleNamespace(a=reader.a, aliases=lambda r: [("base", Signature(True, "void", ())),
+                                   ("other", Signature(True, "void", ("enum Mode" if r else "int *",)))],
+                                   prototype=lambda r, name, sig: sig)
+        calls = reader.call_slots
+        self.assertEqual([calls.use(i, len(raw), 2) for i, raw in code.items()],
+                         ["dead", "read", "read pointer width"])
+        self.assertEqual(calls.pointer_slots(0), (1, 2))
+        self.assertIsNone(calls.pointer_slots(1))
+        self.assertEqual(calls.slot_bounds(1), (1, 2, frozenset({1})))
+        self.assertEqual(calls.register_use(1, len(code[1]), 2), ("dead", ((1, 4),)))
+
+    def test_wide_service_keys_by_value_and_checks_source_and_destination(self):
+        from native_outside import Outside
+        from engine_calls import _printf
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        for address in (BASE, STACK):
+            a.uc.mem_map(address, 4096)
+        a.write = a.uc.mem_write
+        a.objects = []
+        p = SimpleNamespace(a=a, constant_span=lambda at, n: BASE <= at <= BASE+128-n)
+        frame = SimpleNamespace(p=p, describe=lambda t, x: "@slot;", trace=SimpleNamespace(heard=[]))
+        service = Outside.__new__(Outside)
+        service.ark, service.transfers = a, {}
+        fmt = "%04i %s %%"
+        dst, source, args = STACK, STACK+128, STACK+256
+        a.write(BASE, (fmt+"\0").encode("utf-16-le"))
+        a.write(args, (12).to_bytes(8, "little") + source.to_bytes(8, "little"))
+        a.set_args(dst, 32, BASE, args)
+
+        def run(handler):
+            return service.wide_print(frame, "MSVCR120!_vsnwprintf", handler)
+
+        for word in ("one", "two"):
+            a.write(source, (word+"\0").encode("utf-16-le"))
+            self.assertEqual(run(_printf), 10)
+            self.assertEqual(a.wide(dst), "0012 "+word+" %")
+            a.write(dst, bytes(64))
+            self.assertEqual(run(lambda _: self.fail("missed cached reply")), 10)
+            self.assertEqual(a.wide(dst), "0012 "+word+" %")
+        self.assertEqual(len(service.transfers), 2)
+        self.assertFalse(any(fmt in label for label in frame.trace.heard))
+        for size, at, message in [(4, BASE, "truncated"), (32, STACK, "constant"), (32, BASE+1, "unaligned")]:
+            a.set_args(dst, size, at, args)
+            with self.assertRaisesRegex(Unanswered, message):
+                run(_printf)
+        for dest in (args, source):
+            a.set_args(dest, 32, BASE, args)
+            with self.assertRaisesRegex(Unanswered, "overlapping"):
+                run(_printf)
+        a.set_args(dst, 32, BASE, args)
+        for fmt in ("%n", "%06.1f", "%*i"):
+            a.write(BASE, (fmt+"\0").encode("utf-16-le"))
+            with self.assertRaisesRegex(Unanswered, "format"):
+                run(_printf)
+        a.write(BASE, "%.1f\0".encode("utf-16-le"))
+        import struct
+        a.write(args, struct.pack("<d", -0.25))
+        self.assertEqual(run(_printf), 4)
+        self.assertEqual(a.wide(dst), "-0.3")
+        a.write(args, struct.pack("<d", float("inf")))
+        with self.assertRaisesRegex(Unanswered, "non-finite"):
+            run(_printf)
 
     def test_only_home_slot_saves(self):
         self.assertTrue(spills_only(bytes.fromhex("48894c2408 4c89442418 c3")))
