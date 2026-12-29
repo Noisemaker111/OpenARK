@@ -3,6 +3,7 @@
 Use the same PDB aliases as the asker. Publish only the set of proven labels, never the image,
 addresses or instructions. Run with the native asker's Python environment from the repository root.
 """
+from array import array
 from collections import defaultdict
 import re
 
@@ -19,12 +20,12 @@ def answers():
     for path in sorted((ROOT / "client-answers/answers").glob("native-*.tsv")):
         with path.open() as lines:
             for line in lines:
-                if line.startswith(("#", "%")):
+                if not line or line[0] in "#%":
                     continue
                 name, _, _, cells = line.split("\t")
                 words = cells.split()
                 n = int(words[0])
-                yield name, b"".join(int(w).to_bytes(2, "little") for w in words[1:1+(n+1)//2])[:n].decode()
+                yield name, array("H", map(int, words[1:1+(n+1)//2])).tobytes()[:n].decode()
 
 
 def observed():

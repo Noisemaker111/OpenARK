@@ -106,10 +106,35 @@ client_inputs() {
       -name .blood -prune -o -type f -printf '%p %D %i %s %T@ %C@\0' | LC_ALL=C sort -z || return 1
   } | sha256sum
 }
+# Expand glob patterns in CLIENT_ANSWERS_FILES against client-answers/answers/ so
+# e.g. CLIENT_ANSWERS_FILES="native-*.tsv" works without silently matching nothing.
+if [ -n "${CLIENT_ANSWERS_FILES:-}" ]; then
+  case "$CLIENT_ANSWERS_FILES" in
+    *'*'*|*'?'*|*'['*)
+      expanded=()
+      IFS=',' read -r -a _caf_parts <<<"$CLIENT_ANSWERS_FILES"
+      for _caf_pat in "${_caf_parts[@]}"; do
+        [ -n "$_caf_pat" ] || continue
+        _caf_matched=()
+        for _caf_path in client-answers/answers/$_caf_pat; do
+          [ -f "$_caf_path" ] && _caf_matched+=("${_caf_path##*/}")
+        done
+        if [ "${#_caf_matched[@]}" -gt 0 ]; then
+          expanded+=("${_caf_matched[@]}")
+        else
+          expanded+=("$_caf_pat")
+        fi
+      done
+      CLIENT_ANSWERS_FILES=$(IFS=','; printf '%s' "${expanded[*]}")
+      export CLIENT_ANSWERS_FILES
+      ;;
+  esac
+fi
 (
   flock 9
+  current=$(client_inputs)
   if [ ! -d .blood/pkgs ] || [ ! -x "$build/client" ] || [ ! -f "$build/inputs" ] || \
-     [ "$(client_inputs)" != "$(<"$build/inputs")" ]; then
+     [ "$current" != "$(<"$build/inputs")" ]; then
     (cd blood-ark-client && blood pkg fetch) >"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
     before=$(client_inputs)
     (cd blood-ark-client && blood build --dev -o "$build/client.next") >>"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }

@@ -42,6 +42,21 @@ Leaf = namedtuple("Leaf", "at width kind paths to")
 
 
 WIDE_SPEC = re.compile(r"%[-+ #0]*(\*|\d*)(?:\.(\*|\d*))?(I64|ll|I32|[hlw])?([dicuxXsofgGeE])")
+_VECT_ARITH = {
+    f"{op}{sp}{sd}": (op, sp == "p", 32 if sd == "s" else 64)
+    for op in ("add", "sub", "mul", "div", "min", "max", "sqrt")
+    for sp in ("s", "p")
+    for sd in ("s", "d")
+}
+_VECT_CMP = {
+    f"cmp{kind}{sp}s": (
+        {"neq": "eq", "nlt": "lt", "nle": "le", "ord": "unord"}.get(kind, kind),
+        sp == "p",
+        kind in ("neq", "nlt", "nle", "ord"),
+    )
+    for kind in ("eq", "lt", "le", "unord", "neq", "nlt", "nle", "ord")
+    for sp in ("s", "p")
+}
 
 
 def wide_arguments(text):
@@ -461,7 +476,8 @@ def same_as(v, init, facts=frozenset(), depth=0, budget=None):
         if is_const(c, 0):
             return same_as(v.a[2], init, facts, depth + 1, budget)
         f1, f2 = add_fact(facts, c), add_fact(facts, no(c))
-        for x in tuple(f for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite")):
+        derived = [f for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite")]
+        for x in derived:
             f1 = add_fact(f1, given_facts(x, f1 - {x}, None, 0, False, budget))
             f2 = add_fact(f2, given_facts(x, f2 - {x}, None, 0, False, budget))
         return same_as(v.a[1], init, f1, depth + 1, budget) and same_as(v.a[2], init, f2, depth + 1, budget)
@@ -472,6 +488,9 @@ def add_fact(facts, f):
     """Expand conjunctive path facts so branch conditions can cancel unreachable arms."""
     if f in facts:
         return facts
+    fop = f.op
+    if fop != "both" and not (fop == "not" and f.a[0].op == "either"):
+        return facts | {f}
     out, stack = set(facts), [f]
     while stack:
         x = stack.pop()
@@ -519,17 +538,22 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
         else:
             f1 = add_fact(facts, c)
             f2 = add_fact(facts, no(c))
-            n1 = frozenset(given_facts(f, f1 - {f}, None, depth + 1, False, budget) for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite"))
-            n2 = frozenset(given_facts(f, f2 - {f}, None, depth + 1, False, budget) for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite"))
-            if ZERO in n1:
-                res = given_facts(n.a[2], f2, None, depth + 1, False, budget)
-            elif ZERO in n2:
-                res = given_facts(n.a[1], f1, None, depth + 1, False, budget)
+            derived = [f for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite")]
+            if derived:
+                n1 = frozenset(given_facts(f, f1 - {f}, None, depth + 1, False, budget) for f in derived)
+                if ZERO in n1:
+                    res = given_facts(n.a[2], f2, None, depth + 1, False, budget)
+                else:
+                    n2 = frozenset(given_facts(f, f2 - {f}, None, depth + 1, False, budget) for f in derived)
+                    if ZERO in n2:
+                        res = given_facts(n.a[1], f1, None, depth + 1, False, budget)
+                    else:
+                        for x in n1:
+                            f1 = add_fact(f1, x)
+                        for x in n2:
+                            f2 = add_fact(f2, x)
+                        res = ite(c, given_facts(n.a[1], f1, None, depth + 1, False, budget), given_facts(n.a[2], f2, None, depth + 1, False, budget))
             else:
-                for x in n1:
-                    f1 = add_fact(f1, x)
-                for x in n2:
-                    f2 = add_fact(f2, x)
                 res = ite(c, given_facts(n.a[1], f1, None, depth + 1, False, budget), given_facts(n.a[2], f2, None, depth + 1, False, budget))
     elif n.op == "not":
         res = no(given_facts(n.a[0], facts, seen, depth + 1, False, budget))
@@ -792,6 +816,7 @@ def f(op, *a):
 
 # ---- the places a type is made of --------------------------------------------------------------------------------------------
 
+_PLUS_OFF_RE = re.compile(r"\+0x[0-9a-f]+$")
 _CV_PREFIX_RE = re.compile(r"^(?:(?:const|volatile) )+")
 _ARRAY_DECL_RE = re.compile(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)")
 _DIGITS_RE = re.compile(r"\d+")
@@ -1635,51 +1660,56 @@ def has_put(told, base, idx, leaf):
     return False
 
 
-def latest_put(told, base, idx, leaf, fallback=None, depth=0):
-    """Value of `(base, idx, leaf)` after `told` if every path can be expressed without an opaque loop/move; else `None`."""
-    for i in range(len(told) - 1, -1, -1):
+def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
+    """Value of `(base, idx, leaf)` after `told[:end]` if every path can be expressed without an opaque loop/move; else `None`."""
+    stop = len(told) if end is None else end
+    for i in range(stop - 1, -1, -1):
         c = told[i]
-        if len(c) == 4 and c[0] == "zero" and c[1] == base:
+        lc = len(c)
+        if lc == 4 and c[0] == "zero" and c[1] == base:
             if fallback is None or depth >= 4:
                 return None
-            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
                 return None
             in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[3])))
             return ite(in_range, const(0, before.w), before)
-        if len(c) == 6 and c[0] == "copy" and c[1] == base:
+        if lc == 6 and c[0] == "copy" and c[1] == base:
             if fallback is None or depth >= 4 or idx.op == "pair":
                 return None
-            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
                 return None
             in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[5])))
             src_elem = node("elem", 1 if leaf.kind == "bool" else leaf.width, c[3], add(c[4], sub(idx, c[2])), leaf)
             src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
             return ite(in_range, src_elem, before)
-        if len(c) == 5 and c[0] == "move" and c[1] == base:
+        if lc == 5 and c[0] == "move" and c[1] == base:
             return None
-        if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
+        if lc == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
             if c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]:
                 continue
             if fallback is None or depth >= 4:
                 return None
-            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
             if before is None:
                 return None
             return ite(same(c[2], idx), c[4], before)
-        elif len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
-            if depth >= 4:
-                return None
-            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
-            va = latest_put(c[1], base, idx, leaf, before, depth + 1) if has_put(c[1], base, idx, leaf) else before
-            vb = latest_put(c[2], base, idx, leaf, before, depth + 1) if has_put(c[2], base, idx, leaf) else before
-            if va is None or vb is None:
-                return None
-            return ite(c[0], va, vb)
-        elif len(c) == 1 and has_put(c[0].calls, base, idx, leaf):
+        elif lc == 3:
+            hp1 = has_put(c[1], base, idx, leaf)
+            hp2 = has_put(c[2], base, idx, leaf)
+            if hp1 or hp2:
+                if depth >= 4:
+                    return None
+                before = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
+                va = latest_put(c[1], base, idx, leaf, before, depth + 1) if hp1 else before
+                vb = latest_put(c[2], base, idx, leaf, before, depth + 1) if hp2 else before
+                if va is None or vb is None:
+                    return None
+                return ite(c[0], va, vb)
+        elif lc == 1 and has_put(c[0].calls, base, idx, leaf):
             return None
     return fallback
 
@@ -1971,7 +2001,7 @@ class Reader:
 
     def globe(self, lo, hi):
         """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
-        name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(BASE + lo // 8))
+        name = _PLUS_OFF_RE.sub("", self.a.name_of(BASE + lo // 8))
         if name not in self.public_types:
             places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
             text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
@@ -3699,9 +3729,10 @@ class Reader:
                 self.steps += 1
                 if self.steps > 30000:
                     raise NotPlain("too many ways through")
-                if insn.mnemonic.startswith("j") or insn.mnemonic == "ret":
+                mnem = insn.mnemonic
+                if mnem[0] == "j" or mnem == "ret":
                     break
-                if insn.mnemonic == "call":
+                if mnem == "call":
                     to, slot = self.target(insn, s, "calls what a table says"), self.slot(insn, s)
                     s.regs["rsp"] = add(s.regs["rsp"], const(-8, 64))
                     s = self.call(to, s, insn.address + insn.size, slot)
@@ -3783,7 +3814,7 @@ class Reader:
         sym = self.a.name_of(va)
         if not sym.endswith("::`vftable'"):
             return (va - BASE, disp)
-        if re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(va + disp)) == sym:
+        if _PLUS_OFF_RE.sub("", self.a.name_of(va + disp)) == sym:
             return (va - BASE, disp)
         kind = sym.removesuffix("::`vftable'")
         if self.table_of(kind) != va:
@@ -3792,7 +3823,7 @@ class Reader:
             if allow_upgrade:
                 raise NotPlain("calls beyond a secondary virtual table")
             return None
-        some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
+        some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and _PLUS_OFF_RE.sub("", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         if top:
             tv = self.table_of(top[0])
@@ -3830,16 +3861,24 @@ class Reader:
 
     def merge(self, c, one, two):
         """Two ways as one: `one` where `c` holds."""
+        if not one:
+            return two
+        if not two:
+            return one
+        if len(one) == 1 and len(two) == 1:
+            (k1, v1), = one.items()
+            (k2, v2), = two.items()
+            if k1 == k2:
+                return {k1: (ite(c, v1[0], v2[0]), self.join(c, v1[1], v2[1]))}
         out = {}
-        for to in {**one, **two}:
-            if to in one and to in two:
-                out[to] = ite(c, one[to][0], two[to][0]), self.join(c, one[to][1], two[to][1])
-            elif two and to in one:
-                out[to] = both(c, one[to][0]), one[to][1]
-            elif one and to in two:
-                out[to] = both(no(c), two[to][0]), two[to][1]
+        for to, v1 in one.items():
+            if (v2 := two.get(to)) is not None:
+                out[to] = ite(c, v1[0], v2[0]), self.join(c, v1[1], v2[1])
             else:
-                out[to] = (one or two)[to]
+                out[to] = both(c, v1[0]), v1[1]
+        for to, v2 in two.items():
+            if to not in one:
+                out[to] = both(no(c), v2[0]), v2[1]
         return out
 
     def class_walk(self, fn, head, s):
@@ -5039,37 +5078,42 @@ class Reader:
                 raise NotPlain("repeats " + name)
         if insn.prefix[0] in (0xF0, 0xF2, 0xF3) and name.startswith(("movsb", "movsd ", "movsq", "stos", "cmps", "scas")):
             raise NotPlain("repeats " + name)
-        get = lambda i, w=None: self.value(ops[i], insn, s, w)
-        put = lambda v: self.put(ops[0], insn, s, v)
         if name in ("nop", "prefetcht0", "prefetchnta"):
             return
-        if name in ("push", "pop"):
+        if name == "push":
             sp = s.regs["rsp"]
-            if name == "push":
-                s.regs["rsp"] = sp = add(sp, const(-8, 64))
-                self.push(s, sp.a[1], self.saved(get(0), ops[0]))
-            else:
-                v = self.load(s, "stack", sp.a[1], 8)
-                s.regs["rsp"] = add(sp, const(8, 64))
-                put(v)
-            return
-        if name in ("and", "or", "xor"):
-            v = const(0, 8 * ops[0].size) if name == "xor" and ops[1].type == x86.X86_OP_REG and ops[0].reg == ops[1].reg \
-                else bitwise(name, get(0), get(1, 8 * ops[0].size))
+            s.regs["rsp"] = sp = add(sp, const(-8, 64))
+            return self.push(s, sp.a[1], self.saved(self.value(ops[0], insn, s), ops[0]))
+        if name == "pop":
+            sp = s.regs["rsp"]
+            v = self.load(s, "stack", sp.a[1], 8)
+            s.regs["rsp"] = add(sp, const(8, 64))
+            return self.put(ops[0], insn, s, v)
+        if name == "and" or name == "or" or name == "xor":
+            op0 = ops[0]
+            op1 = ops[1]
+            v = const(0, 8 * op0.size) if name == "xor" and op1.type == x86.X86_OP_REG and op0.reg == op1.reg \
+                else bitwise(name, self.value(op0, insn, s), self.value(op1, insn, s, 8 * op0.size))
             s.flags = ("logic", v, None)
-            return put(v)
-        if name in ("add", "sub", "cmp"):
-            a, b = get(0), get(1, 8 * ops[0].size)
+            return self.put(op0, insn, s, v)
+        if name == "add" or name == "sub" or name == "cmp":
+            op0 = ops[0]
+            a = self.value(op0, insn, s)
+            b = self.value(ops[1], insn, s, 8 * op0.size)
             v = add(a, b) if name == "add" else sub(a, b)
             s.flags = ("sum", v, None) if name == "add" else ("sub", a, b)
-            return None if name == "cmp" else put(v)
-        if name in ("inc", "dec"):
-            v = add(get(0), const(1 if name == "inc" else -1, 8 * ops[0].size))
+            return None if name == "cmp" else self.put(op0, insn, s, v)
+        if name == "inc" or name == "dec":
+            op0 = ops[0]
+            v = add(self.value(op0, insn, s), const(1 if name == "inc" else -1, 8 * op0.size))
             s.flags = ("sum", v, None)
-            return put(v)
+            return self.put(op0, insn, s, v)
         if name == "test":
-            s.flags = ("logic", bitwise("and", get(0), get(1, 8 * ops[0].size)), None)
+            op0 = ops[0]
+            s.flags = ("logic", bitwise("and", self.value(op0, insn, s), self.value(ops[1], insn, s, 8 * op0.size)), None)
             return
+        get = lambda i, w=None: self.value(ops[i], insn, s, w)
+        put = lambda v: self.put(ops[0], insn, s, v)
         if name == "neg":
             a = get(0)
             v = sub(const(0, a.w), a)
@@ -5259,10 +5303,10 @@ class Reader:
                 else:
                     out.append(bitwise("and" if "and" in name else "xor" if "xor" in name else "or", x, y))
             return put(cat(*out))
-        if m := re.fullmatch(r"(add|sub|mul|div|min|max|sqrt)(s|p)(s|d)", name):
-            op, w = m[1], 32 if m[3] == "s" else 64
-            a, count = get(0), 1 if m[2] == "s" else 128 // w
-            b = get(1) if m[2] == "p" else get(1, w)
+        if (va := _VECT_ARITH.get(name)) is not None:
+            op, packed, w = va
+            a, count = get(0), (128 // w) if packed else 1
+            b = get(1) if packed else get(1, w)
             out = []
             for i in range(count):
                 x, y = lane(a, i, w), lane(b, i, w)
@@ -5340,14 +5384,12 @@ class Reader:
         if name == "shufpd":
             a, b, k = get(0), get(1), ops[2].imm
             return put(cat(lane(a, k & 1, 64), lane(b, k >> 1 & 1, 64)))
-        if m := re.fullmatch(r"cmp(eq|lt|le|unord|neq|nlt|nle|ord)(s|p)s", name):
-            a, b = get(0), get(1) if m[2] == "p" else get(1, 32)
-            count, out = 1 if m[2] == "s" else 4, []
+        if (vc := _VECT_CMP.get(name)) is not None:
+            kind, packed, turn = vc
+            a, b = get(0), get(1) if packed else get(1, 32)
+            count, out = (4 if packed else 1), []
             for i in range(count):
                 x, y = lane(a, i), lane(b, i)
-                kind = m[1]
-                turn = kind in ("neq", "nlt", "nle", "ord")
-                kind = {"neq": "eq", "nlt": "lt", "nle": "le", "ord": "unord"}.get(kind, kind)
                 c = either(nan(x), nan(y)) if kind == "unord" else fcmp("f" + kind, x, y)
                 out.append(sext(no(c) if turn else c, 32))
             return put(cat(*out, ext(a, count * 32, 128 - count * 32)))
