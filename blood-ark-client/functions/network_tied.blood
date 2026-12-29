@@ -80,6 +80,47 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Num"], "${this.num}")
             f.give("-")
         }
+        "FBitWriter::WriteBit" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitWriter { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, buffer_data: f.thing(["this.Buffer#data"]), buffer_count: f.number(["this.Buffer#num"]).to_i32(), buffer_room: f.number(["this.Buffer#max"]).to_i32(), num: f.number(["this.Num"]).to_i64(), max: f.number(["this.Max"]).to_i64(), allow_resize: f.bool(["this.AllowResize"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            FBitWriter.write_bit(mut this, arg0, mut f.heard)
+            f.grow_list("this.Buffer", this.buffer.len())
+            for i in 0..this.buffer.len() {
+                f.put(["this.Buffer.$i"], "${this.buffer[i]}")
+            }
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Buffer#data"], f.heard.thing(this.buffer_data))
+            f.put(["this.Buffer#num"], "${this.buffer_count}")
+            f.put(["this.Buffer#max"], "${this.buffer_room}")
+            f.put(["this.Num"], "${this.num}")
+            f.put(["this.Max"], "${this.max}")
+            f.give("-")
+        }
+        "FBitWriter::WriteIntWrapped" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitWriter { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, buffer_data: f.thing(["this.Buffer#data"]), buffer_count: f.number(["this.Buffer#num"]).to_i32(), buffer_room: f.number(["this.Buffer#max"]).to_i32(), num: f.number(["this.Num"]).to_i64(), max: f.number(["this.Max"]).to_i64(), allow_resize: f.bool(["this.AllowResize"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            FBitWriter.write_int_wrapped(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.Buffer", this.buffer.len())
+            for i in 0..this.buffer.len() {
+                f.put(["this.Buffer.$i"], "${this.buffer[i]}")
+            }
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Buffer#data"], f.heard.thing(this.buffer_data))
+            f.put(["this.Buffer#num"], "${this.buffer_count}")
+            f.put(["this.Buffer#max"], "${this.buffer_room}")
+            f.put(["this.Num"], "${this.num}")
+            f.put(["this.Max"], "${this.max}")
+            f.give("-")
+        }
         "FCraftingResourceRequirement::NetSerialize" => {
             let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

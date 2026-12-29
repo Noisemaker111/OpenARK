@@ -3193,6 +3193,25 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.SectionUpdates#max"], "${this.section_updates_room}")
             f.give("-")
         }
+        "FRuntimeMeshBatchUpdateState::MarkSectionCreated" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.SectionUpdates") {
+                row1.push(f.number(["this.SectionUpdates.$i"]).to_u32())
+            }
+            let this = FRuntimeMeshBatchUpdateState { b_requires_scene_proxy_re_create: f.bool(["this.bRequiresSceneProxyReCreate"]), section_updates: row1, section_updates_data: f.thing(["this.SectionUpdates#data"]), section_updates_count: f.number(["this.SectionUpdates#num"]).to_i32(), section_updates_room: f.number(["this.SectionUpdates#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshBatchUpdateState.mark_section_created(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.SectionUpdates", this.section_updates.len())
+            for i in 0..this.section_updates.len() {
+                f.put(["this.SectionUpdates.$i"], "${this.section_updates[i]}")
+            }
+            f.put(["this.bRequiresSceneProxyReCreate"], if this.b_requires_scene_proxy_re_create { "T" } else { "F" })
+            f.put(["this.SectionUpdates#data"], f.heard.thing(this.section_updates_data))
+            f.put(["this.SectionUpdates#num"], "${this.section_updates_count}")
+            f.put(["this.SectionUpdates#max"], "${this.section_updates_room}")
+            f.give("-")
+        }
         "FSlideData::ForceComplete" => {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
             FSlideData.force_complete(mut this)
@@ -3894,13 +3913,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalGameData.get_dino_gestation_setup(this, arg0)
             f.give(f.heard.thing(given))
         }
-        "UPrimalGameData::TickedWorld" => {
-            let this = UPrimalGameData {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            UPrimalGameData.ticked_world(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -3908,6 +3920,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalGameData::TickedWorld" => {
+            let this = UPrimalGameData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            UPrimalGameData.ticked_world(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
         "UPrimalInventoryComponent::ClientItemMessageNotification_Implementation" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {

@@ -830,6 +830,49 @@ pub fn FCompressedOffsetData.is_valid(this: FCompressedOffsetData) -> bool {
     (0i32 < this.offset_data_count)
 }
 
+/// @derived ShooterGame.exe FFIRFilterTimeBased::RefreshValidFilters
+pub fn FFIRFilterTimeBased.refresh_valid_filters(mut this: FFIRFilterTimeBased) {
+    let round1: u64 = 0
+    let num_valid_filter1: u32 = 0
+    let v1 = this.time_duration <= 0.0f32
+    let v2 = 0i32 < this.filter_window_count
+    if !v1 {
+        if v2 {
+            round1 = 0u64
+            num_valid_filter1 = 0u32
+            loop {
+                let v3 = (this.filter_window.get_cloned(round1) ?? FFilterData {}).time
+                let v4 = this.time_duration < (this.current_time - v3)
+                let v5 = if ((if v4 { 0.0f32 } else { v3 }) <= 0.0f32) { num_valid_filter1 } else { num_valid_filter1.wrapping_add(1u32) }
+                if v4 {
+                    if round1 < this.filter_window.len() { this.filter_window[round1].time = 0.0f32 }
+                }
+                if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.filter_window_count) { break }
+                let next_round1 = round1.wrapping_add(1u64)
+                let next_num_valid_filter1 = v5
+                round1 = next_round1
+                num_valid_filter1 = next_num_valid_filter1
+            }
+        }
+    }
+    let v6 = (this.filter_window.get_cloned(round1) ?? FFilterData {}).time
+    let v7 = this.time_duration < (this.current_time - v6)
+    let v8 = if ((if v7 { 0.0f32 } else { v6 }) <= 0.0f32) { num_valid_filter1 } else { num_valid_filter1.wrapping_add(1u32) }
+    if v1 {
+        this.num_valid_filter = 0i32
+    } else {
+        if v2 {
+            if (if v7 { 0.0f32 } else { v6 }) <= 0.0f32 {
+                this.num_valid_filter = num_valid_filter1.to_i32()
+            } else {
+                this.num_valid_filter = num_valid_filter1.to_i32().wrapping_add(1i32)
+            }
+        } else {
+            this.num_valid_filter = 0i32
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FPoseLinkBase::CacheBones
 /// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FPoseLinkBase.cache_bones(this: FPoseLinkBase, arg0: FAnimationCacheBonesContext, mut heard: Heard) {

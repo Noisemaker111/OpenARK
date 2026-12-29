@@ -1337,6 +1337,42 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "SGridPanel::SetColumnFill" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("this.ColFillCoefficients") {
+                row1.push(f.f32(["this.ColFillCoefficients.$i"]))
+            }
+            let this = SGridPanel { col_fill_coefficients: row1, col_fill_coefficients_data: f.thing(["this.ColFillCoefficients#data"]), col_fill_coefficients_count: f.number(["this.ColFillCoefficients#num"]).to_i32(), col_fill_coefficients_room: f.number(["this.ColFillCoefficients#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            SGridPanel.set_column_fill(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.ColFillCoefficients", this.col_fill_coefficients.len())
+            for i in 0..this.col_fill_coefficients.len() {
+                f.put(["this.ColFillCoefficients.$i"], f.heard.f32(this.col_fill_coefficients[i]))
+            }
+            f.put(["this.ColFillCoefficients#data"], f.heard.thing(this.col_fill_coefficients_data))
+            f.put(["this.ColFillCoefficients#num"], "${this.col_fill_coefficients_count}")
+            f.put(["this.ColFillCoefficients#max"], "${this.col_fill_coefficients_room}")
+            f.give("-")
+        }
+        "SGridPanel::SetRowFill" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("this.RowFillCoefficients") {
+                row1.push(f.f32(["this.RowFillCoefficients.$i"]))
+            }
+            let this = SGridPanel { row_fill_coefficients: row1, row_fill_coefficients_data: f.thing(["this.RowFillCoefficients#data"]), row_fill_coefficients_count: f.number(["this.RowFillCoefficients#num"]).to_i32(), row_fill_coefficients_room: f.number(["this.RowFillCoefficients#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            SGridPanel.set_row_fill(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.RowFillCoefficients", this.row_fill_coefficients.len())
+            for i in 0..this.row_fill_coefficients.len() {
+                f.put(["this.RowFillCoefficients.$i"], f.heard.f32(this.row_fill_coefficients[i]))
+            }
+            f.put(["this.RowFillCoefficients#data"], f.heard.thing(this.row_fill_coefficients_data))
+            f.put(["this.RowFillCoefficients#num"], "${this.row_fill_coefficients_count}")
+            f.put(["this.RowFillCoefficients#max"], "${this.row_fill_coefficients_room}")
+            f.give("-")
+        }
         "SImage::ComputeDesiredSize" => {
             let this = SImage { image_value: f.thing(["this.Image.Value"]) }
             let this_image_value = FSlateBrush { image_size_x: f.f32(["this.Image.Value.ImageSize.X"]), image_size_y: f.f32(["this.Image.Value.ImageSize.Y"]) }
@@ -1710,6 +1746,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1736,13 +1779,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,1,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -2421,6 +2457,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinValue.bIsSet"], if this_my_spin_box_object.min_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UUMGSequencePlayer::GetAnimation" => {
             let this = UUMGSequencePlayer { animation: f.thing(["this.Animation"]) }
             let given = UUMGSequencePlayer.get_animation(this)
@@ -2433,13 +2476,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.Slot"], f.heard.thing(this.slot))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUniformGridSlot::SynchronizeProperties" => {
             let this = UUniformGridSlot { horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), row: f.number(["this.Row"]).to_i32(), column: f.number(["this.Column"]).to_i32(), slot: f.thing(["this.Slot"]) }
             let this_slot = SUniformGridPanel_FSlot { h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), column: f.number(["this.Slot.Column"]).to_i32(), row: f.number(["this.Slot.Row"]).to_i32() }

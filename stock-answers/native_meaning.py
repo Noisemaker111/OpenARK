@@ -1635,21 +1635,47 @@ def has_put(told, base, idx, leaf):
     return False
 
 
-def latest_put(told, base, idx, leaf, fallback=None):
-    """Value of `(base, idx, leaf)` after `told` if every path wrote it at `idx` without a later aliasing write; else `None`."""
+def latest_put(told, base, idx, leaf, fallback=None, depth=0):
+    """Value of `(base, idx, leaf)` after `told` if every path can be expressed without an opaque loop/move; else `None`."""
     for i in range(len(told) - 1, -1, -1):
         c = told[i]
-        if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
+        if len(c) == 4 and c[0] == "zero" and c[1] == base:
+            if fallback is None or depth >= 4:
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[3])))
+            return ite(in_range, const(0, before.w), before)
+        if len(c) == 6 and c[0] == "copy" and c[1] == base:
+            if fallback is None or depth >= 4 or idx.op == "pair":
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[5])))
+            src_elem = node("elem", 1 if leaf.kind == "bool" else leaf.width, c[3], add(c[4], sub(idx, c[2])), leaf)
+            src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
+            return ite(in_range, src_elem, before)
+        if len(c) == 5 and c[0] == "move" and c[1] == base:
             return None
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
-            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+            if c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]:
+                continue
+            if fallback is None or depth >= 4:
                 return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            if before is None:
+                return None
+            return ite(same(c[2], idx), c[4], before)
         elif len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
-            before = latest_put(told[:i], base, idx, leaf, fallback)
-            va = latest_put(c[1], base, idx, leaf, before) if has_put(c[1], base, idx, leaf) else before
-            vb = latest_put(c[2], base, idx, leaf, before) if has_put(c[2], base, idx, leaf) else before
+            if depth >= 4:
+                return None
+            before = latest_put(told[:i], base, idx, leaf, fallback, depth + 1)
+            va = latest_put(c[1], base, idx, leaf, before, depth + 1) if has_put(c[1], base, idx, leaf) else before
+            vb = latest_put(c[2], base, idx, leaf, before, depth + 1) if has_put(c[2], base, idx, leaf) else before
             if va is None or vb is None:
                 return None
             return ite(c[0], va, vb)
@@ -3864,17 +3890,36 @@ class Reader:
             (_, (_, s)), = ends.items()
         s = first
         loop = Loop(head)
-        for _ in range(12):
-            begin = self.named(loop, s)
-            ends = self.round(fn, head, begin.copy(), stops, inside)
-            if head not in ends:
-                raise NotPlain("a loop that stops coming back")
-            if begin.heap != ends[head][1].heap:
-                raise NotPlain("carries heap changes around a loop")
-            if not self.changed(loop, s, begin, ends[head][1]):
-                break
-        else:
-            raise NotPlain("a loop that never settles")
+        try:
+            for _ in range(12):
+                begin = self.named(loop, s)
+                ends = self.round(fn, head, begin.copy(), stops, inside)
+                if head not in ends:
+                    raise NotPlain("a loop that stops coming back")
+                if begin.heap != ends[head][1].heap:
+                    raise NotPlain("carries heap changes around a loop")
+                if not self.changed(loop, s, begin, ends[head][1]):
+                    break
+            else:
+                raise NotPlain("a loop that never settles")
+        except NotPlain as err:
+            if str(err) not in ("one of a fixed row", "carries heap changes around a loop") or self.steps > 15000:
+                raise
+            # Bounded early-exit unroll fallback for small fixed-trip loops over stack/heap buffers.
+            u, exits, alive = first, {}, ONE
+            for _ in range(8):
+                ends = self.round(fn, head, u.copy(), stops, inside)
+                if head not in ends:
+                    for to, (e, st) in ends.items():
+                        ec = both(alive, e)
+                        exits[to] = (either(exits[to][0], ec), self.join(ec, st, exits[to][1])) if to in exits else (ec, st)
+                    return exits
+                bc, u = ends.pop(head)
+                for to, (e, st) in ends.items():
+                    ec = both(alive, e)
+                    exits[to] = (either(exits[to][0], ec), self.join(ec, st, exits[to][1])) if to in exits else (ec, st)
+                alive = both(alive, bc)
+            raise err from None
         c, back = ends.pop(head)
         if not ends:
             raise NotPlain("a loop without an end")
@@ -4189,10 +4234,14 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
-                if (put := latest_put(s.calls, base, index, leaf)) is not None:
-                    out.append(ext(put, lo - leaf.at, hi - lo))
-                    continue
                 if has_put(s.calls, base, index, leaf):
+                    v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
+                    v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
+                    v = self.resolve_aliases(s, whole, leaf, v)
+                    if (put := latest_put(s.calls, base, index, leaf, v)) is not None:
+                        self.reads[base, leaf] = True
+                        out.append(ext(put, lo - leaf.at, hi - lo))
+                        continue
                     raise NotPlain("writes into a list")
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
                 v = cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v
@@ -4279,9 +4328,10 @@ class Reader:
                         raise NotPlain(f"writes {self.kinds[base[0]]}+{lo // 8:#x}, which no field names")
                     was = s.mem.get((base, leaf))
                     if was is None:
-                        was = latest_put(s.calls, base[0], base[1], leaf)
+                        init = self.initial(base, leaf)
+                        was = latest_put(s.calls, base[0], base[1], leaf, init) if has_put(s.calls, base[0], base[1], leaf) else init
                     if was is None:
-                        if hi - lo < leaf.width and has_put(s.calls, base[0], base[1], leaf):
+                        if hi - lo < leaf.width:
                             raise NotPlain("writes into a list")
                         was = self.initial(base, leaf)
                     full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \

@@ -415,6 +415,19 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = FCompressedOffsetData.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FFIRFilterTimeBased::RefreshValidFilters" => {
+            let row1: Vec<FFilterData> = []
+            for i in 0..f.count("this.FilterWindow") {
+                row1.push(FFilterData { time: f.f32(["this.FilterWindow.$i.Time"]) })
+            }
+            let this = FFIRFilterTimeBased { filter_window: row1, filter_window_count: f.number(["this.FilterWindow#num"]).to_i32(), time_duration: f.f32(["this.TimeDuration"]), num_valid_filter: f.number(["this.NumValidFilter"]).to_i32(), current_time: f.f32(["this.CurrentTime"]) }
+            FFIRFilterTimeBased.refresh_valid_filters(mut this)
+            for i in 0..this.filter_window.len() {
+                f.put(["this.FilterWindow.$i.Time"], f.heard.f32(this.filter_window[i].time))
+            }
+            f.put(["this.NumValidFilter"], "${this.num_valid_filter}")
+            f.give("-")
+        }
         "FPoseLinkBase::CacheBones" => {
             let this = FPoseLinkBase { linked_node: f.thing(["this.LinkedNode"]), b_processed: f.bool(["this.bProcessed"]) }
             let arg0 = FAnimationCacheBonesContext {  }
@@ -849,6 +862,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState.notify_end(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UAnimNotifyState::NotifyTick" => {
             let this = UAnimNotifyState {  }
             let arg0 = f.thing(["arg0"])
@@ -857,13 +877,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState.notify_tick(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimNotifyState_Trail::NotifyEnd" => {
             let this = UAnimNotifyState_Trail {  }
             let arg0 = f.thing(["arg0"])

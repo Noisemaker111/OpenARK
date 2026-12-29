@@ -2206,6 +2206,80 @@ pub fn FDefaultMaterialInstance.get_material_no_fallback(this: FDefaultMaterialI
     (if (v1 == 0u64) { this_material.material_resources_0 } else { (if (v1 == 1u64) { this_material.material_resources_1 } else { (if (v1 == 2u64) { this_material.material_resources_2 } else { (if (v1 == 3u64) { this_material.material_resources_3 } else { (if (v1 == 4u64) { this_material.material_resources_4 } else { (if (v1 == 5u64) { this_material.material_resources_5 } else { (if (v1 == 6u64) { this_material.material_resources_6 } else { (if (v1 == 7u64) { this_material.material_resources_7 } else { (if (v1 == 8u64) { this_material.material_resources_8 } else { (if (v1 == 9u64) { this_material.material_resources_9 } else { (if (v1 == 10u64) { this_material.material_resources_10 } else { (if (v1 == 11u64) { this_material.material_resources_11 } else { (if (v1 == 12u64) { this_material.material_resources_12 } else { (if (v1 == 13u64) { this_material.material_resources_13 } else { (if (v1 == 14u64) { this_material.material_resources_14 } else { this_material.material_resources_15 }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
 }
 
+/// @derived ShooterGame.exe FDeferredShadingSceneRenderer::RenderDynamicVelocitiesMeshElementsInner
+/// Holds where a `FMaterialRenderProxy` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where it runs on the game's own thread.
+pub fn FDeferredShadingSceneRenderer.render_dynamic_velocities_mesh_elements_inner(this: FDeferredShadingSceneRenderer, arg0: FRHICommandList, arg1: FViewInfo, every_f_set_element_id: Map<u64, FSetElementId>, arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at: Vec<FPrimitiveSceneProxy>, arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at: Vec<FPrimitiveSceneInfo>, arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at: Vec<FPrimitiveSceneProxy>, arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_scene_at: Vec<FScene>, program: ArkProgram, mut heard: Heard) {
+    let round1: u64 = 0
+    let v1 = arg1.primitive_visibility_map_secondary_data_data == 0u64
+    let v2 = arg1.final_post_process_settings_motion_blur_per_object_size * 0.02f32
+    if 0i32 < arg1.dynamic_mesh_elements_count {
+        round1 = 0u64
+        loop {
+            let v3 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at, round1).primitive_scene_info
+            let v4 = ark_row_FPrimitiveSceneInfo(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at, round1).packed_index
+            let v5 = (((v4.to_u32().wrapping_add((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 0u64
+            let v6 = (((v4.to_u32().wrapping_add((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 1u64
+            let v7 = (((v4.to_u32().wrapping_add((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 2u64
+            let v8 = ark_row_u32(arg1.primitive_visibility_map_secondary_data_data_, (((v4.to_u32().wrapping_add((if ((v4.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64())
+            let v9 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).b_static
+            let v10 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).bounds_origin_y - arg1.view_matrices_view_origin_y
+            let v11 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).bounds_origin_x - arg1.view_matrices_view_origin_x
+            let v12 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).bounds_origin_z - arg1.view_matrices_view_origin_z
+            let v13 = ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).bounds_sphere_radius
+            let v14 = ark_row_FPrimitiveSceneInfo(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at, round1).b_velocity_is_supressed
+            let v15 = ark_row_FPrimitiveSceneInfo(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at, round1).scene.wrapping_add(9952u64)
+            let v16 = v3 == 0u64
+            let v17 = ark_row_FPrimitiveSceneInfo(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at, round1).primitive_component_id_prim_id_value
+            let v18 = v17 == 0u32
+            let v19 = ark_row_FScene(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_scene_at, round1).motion_blur_info_data_motion_blur_infos_pairs_hash_size
+            let v20 = v19.to_u32() == 0u32
+            let v21 = ark_row_FScene(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_scene_at, round1).motion_blur_info_data_motion_blur_infos_pairs_hash_secondary_data_data
+            let v22 = (if (v21 == 0u64) { ark_row_FScene(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_scene_at, round1).motion_blur_info_data_motion_blur_infos_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v21.wrapping_add((((v19.wrapping_add((-1i32)).to_i64().to_u64() & v17.to_i32().to_i64().to_u64()) & 0x3fffffffffffffffu64) << 2u64))) ?? FSetElementId {}).index.to_u32() }) == 0xffffffffu32
+            if ark_row_FMeshBatchAndRelevance(arg1.dynamic_mesh_elements, round1).b_has_opaque_or_masked_material {
+                heard.call(">FPrimitiveSceneInfo::ShouldRenderVelocity(${heard.thing(v3)},${heard.thing(ark_place(17, 0))},${(if true { "T" } else { "F" })})")
+                if ((((if v1 { (if v5 { arg1.primitive_visibility_map_inline_data_0_padding_pad_0 } else { (if v6 { arg1.primitive_visibility_map_inline_data_1_padding_pad_0 } else { (if v7 { arg1.primitive_visibility_map_inline_data_2_padding_pad_0 } else { arg1.primitive_visibility_map_inline_data_3_padding_pad_0 }) }) }) } else { v8.to_u8() }).to_u32() | ((if v1 { (if v5 { arg1.primitive_visibility_map_inline_data_0_padding_pad_1 } else { (if v6 { arg1.primitive_visibility_map_inline_data_1_padding_pad_1 } else { (if v7 { arg1.primitive_visibility_map_inline_data_2_padding_pad_1 } else { arg1.primitive_visibility_map_inline_data_3_padding_pad_1 }) }) }) } else { (v8 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v1 { (if v5 { arg1.primitive_visibility_map_inline_data_0_padding_pad_2 } else { (if v6 { arg1.primitive_visibility_map_inline_data_1_padding_pad_2 } else { (if v7 { arg1.primitive_visibility_map_inline_data_2_padding_pad_2 } else { arg1.primitive_visibility_map_inline_data_3_padding_pad_2 }) }) }) } else { (v8 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v1 { (if v5 { arg1.primitive_visibility_map_inline_data_0_padding_pad_3 } else { (if v6 { arg1.primitive_visibility_map_inline_data_1_padding_pad_3 } else { (if v7 { arg1.primitive_visibility_map_inline_data_2_padding_pad_3 } else { arg1.primitive_visibility_map_inline_data_3_padding_pad_3 }) }) }) } else { (v8 >> 24u32).to_u8() }).to_u32() << 24u32)) >> (v4.to_u32() & 0x1fu32)) & 0x1u32) != 0u32 {
+                    if !v9 {
+                        if ark_row_FPrimitiveViewRelevance(arg1.primitive_view_relevance_map, v4.to_i64().to_u64()).b_opaque_relevance {
+                            if (((((v10 * v10) + (v11 * v11)) + (v12 * v12)) * (arg1.lod_distance_factor * arg1.lod_distance_factor)) * (v2 * v2)) < (v13 * v13) {
+                                heard.call(">FVelocityDrawingPolicy::HasVelocity(${heard.thing(ark_place(17, 0))},${heard.thing(v3)})")
+                                if !arg1.b_camera_cut {
+                                    if !v9 {
+                                        if !ark_row_FPrimitiveSceneProxy(arg1_dynamic_mesh_elements_each_primitive_scene_proxy_at_primitive_scene_info_at_proxy_at, round1).b_always_has_velocity {
+                                            if !v14 {
+                                                heard.call(">FMotionBlurInfoData::GetPrimitiveMotionBlurInfo(${heard.thing(v15)},${heard.thing(v3)},${"@stack65752;"})")
+                                                if v3 != 0u64 {
+                                                    if v17 != 0u32 {
+                                                        heard.call(">FMotionBlurInfoData::FindMBInfoIndex(${heard.thing(v15)},${"(PrimitiveComponentId PrimIDValue=${v17})"})")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if program.g_rendering_realtime_clock_b_game_paused {
+                                                if !v14 {
+                                                    heard.call(">FMotionBlurInfoData::GetPrimitiveMotionBlurInfo(${heard.thing(v15)},${heard.thing(v3)},${"@stack65752;"})")
+                                                    if v3 != 0u64 {
+                                                        if v17 != 0u32 {
+                                                            heard.call(">FMotionBlurInfoData::FindMBInfoIndex(${heard.thing(v15)},${"(PrimitiveComponentId PrimIDValue=${v17})"})")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg1.dynamic_mesh_elements_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial
 /// Holds where a `FMaterialRenderProxy` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `FScene` is taken to be of that class itself: one of a class made from it may do something else.
@@ -6032,7 +6106,7 @@ pub fn FProjectedShadowInfo.subjects_visible(this: FProjectedShadowInfo, arg0: F
             let v4 = (((v3.to_u32().wrapping_add((if ((v3.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 0u64
             let v5 = (((v3.to_u32().wrapping_add((if ((v3.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 1u64
             let v6 = (((v3.to_u32().wrapping_add((if ((v3.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64() == 2u64
-            let v7 = arg0.primitive_visibility_map_secondary_data_data_.get_cloned((((v3.to_u32().wrapping_add((if ((v3.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64()) ?? 0u32
+            let v7 = arg0.primitive_visibility_map_secondary_data_data__.get_cloned((((v3.to_u32().wrapping_add((if ((v3.to_u32() & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64()) ?? 0u32
             way1 = if ((((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_0 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_0 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_0 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_0 }) }) }) } else { v7.to_u8() }).to_u32() | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_1 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_1 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_1 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_1 }) }) }) } else { (v7 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_2 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_2 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_2 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_2 }) }) }) } else { (v7 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_3 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_3 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_3 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_3 }) }) }) } else { (v7 >> 24u32).to_u8() }).to_u32() << 24u32)) >> (v3.to_u32() & 0x1fu32)) & 0x1u32) != 0u32 { 1u8 } else if !(((((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_0 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_0 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_0 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_0 }) }) }) } else { v7.to_u8() }).to_u32() | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_1 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_1 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_1 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_1 }) }) }) } else { (v7 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_2 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_2 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_2 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_2 }) }) }) } else { (v7 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v2 { (if v4 { arg0.primitive_visibility_map_inline_data_0_padding_pad_3 } else { (if v5 { arg0.primitive_visibility_map_inline_data_1_padding_pad_3 } else { (if v6 { arg0.primitive_visibility_map_inline_data_2_padding_pad_3 } else { arg0.primitive_visibility_map_inline_data_3_padding_pad_3 }) }) }) } else { (v7 >> 24u32).to_u8() }).to_u32() << 24u32)) >> (v3.to_u32() & 0x1fu32)) & 0x1u32) != 0u32) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.subject_primitives_count) { 2u8 } else { 0u8 }
             if way1 != 0u8 { break }
             round1 = round1.wrapping_add(1u64)
