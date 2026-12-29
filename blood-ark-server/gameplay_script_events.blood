@@ -1,0 +1,296 @@
+/// Server-side Blueprint event dispatchers for creature minds, creatures, structures,
+/// weapons, buffs and AI states. Each dispatcher checks whether the runtime is active
+/// and invokes the Blueprint event via `rt.host.raise(...)`, syncing state back to the server.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController, APrimalDinoCharacter, APrimalStructureItemContainer, APrimalWeaponGrenade, APrimalBuff, UPrimalAIStateBPBase
+namespace blood_ark_server
+
+/// Resolves the live AI controller script object for creature actor `i`, if any.
+priv fn ArkServer.mind_object(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER { return .None }
+    let at = srv.script_body(mut rt, i)
+    .Some(srv.creature_scripts.bodies[at].controller)
+}
+
+/// Asks a tamed flyer's controller for a horizontal landing range override.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindLandingPosition BP_TamedOverrideHorizontalLandingRange
+/// @runs APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange
+pub fn ArkServer.mind_landing_range_override(mut srv: ArkServer, i: u64, default_range: f32) -> f32 {
+    if srv.creature_scripts.rt.is_none() || !srv.gameplay.ai[i].mind.use_bp_tamed_landing_range { return default_range }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return default_range }
+    let out = match srv.mind_object(mut rt, i) {
+        .Some(mind) => match rt.host.raise(mind, "BP_TamedOverrideHorizontalLandingRange", [.Float(default_range)]) {
+            .Some(v) => v.as_f32()
+            .None => default_range
+        }
+        .None => default_range
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Asks a creature's controller whether to force targeting a dino's rider.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire BPForceTargetDinoRider
+/// @runs APrimalDinoAIController::BPForceTargetDinoRider
+pub fn ArkServer.mind_force_target_rider(mut srv: ArkServer, i: u64) -> bool {
+    if srv.creature_scripts.rt.is_none() || !srv.gameplay.ai[i].mind.use_bp_force_target_rider { return srv.gameplay.ai[i].mind.force_target_dino_rider }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let out = match srv.mind_object(mut rt, i) {
+        .Some(mind) => match rt.host.raise(mind, "BPForceTargetDinoRider", []) {
+            .Some(v) => v.as_bool()
+            .None => false
+        }
+        .None => false
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Asks a creature's controller for its neighbor-aggro notification range.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation (0x005cd6b0)
+/// @runs APrimalDinoAIController::GetAggroNotifyNeighborsRange
+pub fn ArkServer.mind_aggro_notify_range(mut srv: ArkServer, i: u64) -> f32 {
+    let base = srv.gameplay.ai[i].notify_range
+    if srv.creature_scripts.rt.is_none() { return base }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return base }
+    let out = match srv.mind_object(mut rt, i) {
+        .Some(mind) => match rt.host.raise(mind, "GetAggroNotifyNeighborsRange", []) {
+            .Some(v) => v.as_f32()
+            .None => base
+        }
+        .None => base
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Asks a creature's controller whether wild dinos should ignore a target.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire BPOverrideIgnoredByWildDino
+/// @runs APrimalDinoAIController::BPOverrideIgnoredByWildDino
+pub fn ArkServer.mind_override_ignored_wild(mut srv: ArkServer, i: u64, target: u64, default_ignored: bool) -> bool {
+    if srv.creature_scripts.rt.is_none() || !srv.gameplay.ai[i].mind.use_bp_override_ignored_wild { return default_ignored }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return default_ignored }
+    let tgt = srv.creature_scripts.bodies[srv.script_body(mut rt, target)].object
+    let out = match srv.mind_object(mut rt, i) {
+        .Some(mind) => match rt.host.raise(mind, "BPOverrideIgnoredByWildDino", [.Object(.Some(tgt)), .Bool(default_ignored)]) {
+            .Some(v) => v.as_bool()
+            .None => default_ignored
+        }
+        .None => default_ignored
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Asks a bot AI controller for its Blueprint targeting desirability score.
+/// @derived ShooterGameServer.pdb APrimalBotAIController::GetTargetingDesire BPGetTargetingDesire
+/// @runs APrimalBotAIController::BPGetTargetingDesire
+pub fn ArkServer.bot_mind_targeting_desire(mut srv: ArkServer, i: u64, target: u64, base_desire: f32) -> f32 {
+    if srv.creature_scripts.rt.is_none() { return base_desire }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return base_desire }
+    let tgt = srv.creature_scripts.bodies[srv.script_body(mut rt, target)].object
+    let out = match srv.mind_object(mut rt, i) {
+        .Some(mind) => match rt.host.raise(mind, "BPGetTargetingDesire", [.Object(.Some(tgt)), .Float(base_desire)]) {
+            .Some(v) => v.as_f32()
+            .None => base_desire
+        }
+        .None => base_desire
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Notifies a structure item container when it leaves stasis.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::Unstasis BPUnstasis
+/// @runs APrimalStructureItemContainer::BPUnstasis
+pub fn ArkServer.tell_container_unstasis(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    let _ = srv.tell_structure(si, "", "BPUnstasis", [])
+}
+
+/// Starts a horde crate's `ReceiveBeginPlay` script when spawned.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate::BeginPlay
+/// @runs APrimalStructureItemContainer_HordeCrate::ReceiveBeginPlay
+pub fn ArkServer.tell_horde_crate_begin_play(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    let _ = srv.tell_structure(si, "", "ReceiveBeginPlay", [])
+}
+
+/// Dispatches mod bed fast-travel hooks on `APrimalStructureItemContainer`.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::HandleBedFastTravel BPHandleBedFastTravel
+/// @runs mods APrimalStructureItemContainer::BPHandleBedFastTravel
+pub fn ArkServer.tell_mod_bed_fast_travel(mut srv: ArkServer, pi: u64, ai: u64, si: u64) needs { std.sys.Fs } {
+    let _ = srv.tell_structure_of(si, .Some((pi, ai)), "", "BPHandleBedFastTravel", [])
+}
+
+/// Dispatches collision `ReceiveHit` on a creature when impacted by a blocking actor.
+/// @derived ShooterGameServer.pdb AActor::DispatchBlockingHit ReceiveHit
+/// @runs APrimalDinoCharacter::ReceiveHit
+pub fn ArkServer.tell_creature_hit(mut srv: ArkServer, i: u64, other: u64, hit_loc: Vec3) {
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, "ReceiveHit") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let him = srv.creature_scripts.bodies[srv.script_body(mut rt, other)].object
+    let _ = rt.host.raise(me, "ReceiveHit", [.Object(.Some(him)), .Vector(blood_ark_bpvm.Vec3.new(hit_loc.x, hit_loc.y, hit_loc.z))])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches `BPOnDinoCheat` when an admin cheat command targets a dino.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnDinoCheat BPOnDinoCheat
+/// @runs APrimalDinoCharacter::BPOnDinoCheat
+pub fn ArkServer.tell_creature_dino_cheat(mut srv: ArkServer, i: u64, cheat_name: str) {
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, "BPOnDinoCheat") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let _ = rt.host.raise(me, "BPOnDinoCheat", [.Name(cheat_name.clone())])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches mount/dismount notifications (`BPOnSetMountedDino` / `BPOnClearMountedDino`) on a creature.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetMountedDino, ClearMountedDino
+/// @runs APrimalDinoCharacter::BPOnSetMountedDino APrimalDinoCharacter::BPOnClearMountedDino
+pub fn ArkServer.tell_creature_mount_change(mut srv: ArkServer, i: u64, mounted: bool) {
+    let event = if mounted { "BPOnSetMountedDino" } else { "BPOnClearMountedDino" }
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, event) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let _ = rt.host.raise(me, event, [])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Queries a creature for its custom melee trace blocker socket name.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+/// @runs APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+pub fn ArkServer.ask_creature_melee_blocker_socket(mut srv: ArkServer, i: u64, attack_idx: i32) -> str {
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, "GetSocketForMeleeTraceForHitBlockers") { return "" }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return "" }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let out = match rt.host.raise(me, "GetSocketForMeleeTraceForHitBlockers", [.Int(attack_idx)]) {
+        .Some(.Name(s)) => s
+        .Some(.Str(s)) => s
+        _ => ""
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Dispatches `DinoShoulderMountedLaunch` when a shoulder-mounted dino is thrown/launched.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoShoulderMountedLaunch
+/// @runs APrimalDinoCharacter::DinoShoulderMountedLaunch
+pub fn ArkServer.tell_creature_shoulder_launch(mut srv: ArkServer, i: u64, launch_dir: Vec3) {
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, "DinoShoulderMountedLaunch") { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let _ = rt.host.raise(me, "DinoShoulderMountedLaunch", [.Vector(blood_ark_bpvm.Vec3.new(launch_dir.x, launch_dir.y, launch_dir.z))])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches actor begin/end overlap events on a creature.
+/// @derived ShooterGameServer.pdb AActor::NotifyActorBeginOverlap, NotifyActorEndOverlap
+/// @runs APrimalDinoCharacter::ReceiveActorBeginOverlap APrimalDinoCharacter::ReceiveActorEndOverlap
+pub fn ArkServer.tell_creature_actor_overlap(mut srv: ArkServer, i: u64, other: u64, begin: bool) {
+    let event = if begin { "ReceiveActorBeginOverlap" } else { "ReceiveActorEndOverlap" }
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, event) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let him = srv.creature_scripts.bodies[srv.script_body(mut rt, other)].object
+    let _ = rt.host.raise(me, event, [.Object(.Some(him))])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Asks a charging dino to modify its input acceleration (`BPChargingModifyInputAcceleration`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BPChargingModifyInputAcceleration
+/// @runs APrimalDinoCharacter::BPChargingModifyInputAcceleration
+pub fn ArkServer.ask_creature_charging_accel(mut srv: ArkServer, i: u64, accel: Vec3) -> Vec3 {
+    if srv.creature_scripts.rt.is_none() || !srv.creature_hears(i, "BPChargingModifyInputAcceleration") { return accel }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return accel }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    let out = match rt.host.raise(me, "BPChargingModifyInputAcceleration", [.Vector(blood_ark_bpvm.Vec3.new(accel.x, accel.y, accel.z))]) {
+        .Some(.Vector(v)) => Vec3.new(v.x, v.y, v.z)
+        _ => accel
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Dispatches client-side multi-use and aim-offset target hooks on creatures.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BPClientDoMultiUse, BPModifyAimOffsetTargetLocation
+/// @runs APrimalDinoCharacter::BPClientDoMultiUse APrimalDinoCharacter::BPModifyAimOffsetTargetLocation
+pub fn ArkServer.ask_creature_aim_offset_target(mut srv: ArkServer, i: u64, target_loc: Vec3, multi_use_idx: i32) -> Vec3 {
+    if srv.creature_scripts.rt.is_none() { return target_loc }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return target_loc }
+    let me = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+    if multi_use_idx >= 0i32 && srv.creature_hears(i, "BPClientDoMultiUse") {
+        let _ = rt.host.raise(me, "BPClientDoMultiUse", [.Int(multi_use_idx)])
+    }
+    let out = if srv.creature_hears(i, "BPModifyAimOffsetTargetLocation") {
+        match rt.host.raise(me, "BPModifyAimOffsetTargetLocation", [.Vector(blood_ark_bpvm.Vec3.new(target_loc.x, target_loc.y, target_loc.z))]) {
+            .Some(.Vector(v)) => Vec3.new(v.x, v.y, v.z)
+            _ => target_loc
+        }
+    } else { target_loc }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+/// Dispatches grenade weapon fire hooks (`BPTryFireWeapon` / `DoFireProjectileCustom`).
+/// @derived ShooterGameServer.pdb APrimalWeaponGrenade::TryFireWeapon, DoFireProjectileCustom
+/// @runs APrimalWeaponGrenade::BPTryFireWeapon APrimalWeaponGrenade::DoFireProjectileCustom
+pub fn ArkServer.ask_grenade_try_fire(mut srv: ArkServer, weapon_obj: blood_ark_bpvm.ObjectId, origin: Vec3, dir: Vec3) -> bool {
+    if srv.creature_scripts.rt.is_none() { return true }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let ok = match rt.host.raise(weapon_obj, "BPTryFireWeapon", []) {
+        .Some(v) => v.as_bool()
+        .None => true
+    }
+    if ok {
+        let _ = rt.host.raise(weapon_obj, "DoFireProjectileCustom", [
+            .Vector(blood_ark_bpvm.Vec3.new(origin.x, origin.y, origin.z)),
+            .Vector(blood_ark_bpvm.Vec3.new(dir.x, dir.y, dir.z)),
+        ])
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    ok
+}
+
+/// Dispatches buff multi-use and description queries on a live buff object.
+/// @derived ShooterGameServer.pdb APrimalBuff::BPClientDoMultiUse, GetBuffDescription
+/// @runs APrimalBuff::BPClientDoMultiUse APrimalBuff::GetBuffDescription
+pub fn ArkServer.ask_buff_description_or_use(mut srv: ArkServer, buff_obj: blood_ark_bpvm.ObjectId, multi_use_idx: i32) -> str {
+    if srv.creature_scripts.rt.is_none() { return "" }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return "" }
+    if multi_use_idx >= 0i32 {
+        let _ = rt.host.raise(buff_obj, "BPClientDoMultiUse", [.Int(multi_use_idx)])
+    }
+    let desc = match rt.host.raise(buff_obj, "GetBuffDescription", []) {
+        .Some(.Str(s)) => s
+        _ => ""
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    desc
+}
+
+/// Dispatches Blueprint AI state tick, attack-start and ranged-attack events.
+/// @derived ShooterGameServer.pdb UPrimalAIStateBPBase::OnTickEvent, BPOnAttackStart, UPrimalAIStateDinoRangedState::BPRangedAttack
+/// @runs UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateDinoRangedState::BPRangedAttack
+pub fn ArkServer.step_ai_state_events(mut srv: ArkServer, state_obj: blood_ark_bpvm.ObjectId, dt: f32, start_attack: bool, ranged: bool) {
+    if srv.creature_scripts.rt.is_none() { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let _ = rt.host.raise(state_obj, "OnTickEvent", [.Float(dt)])
+    if start_attack { let _ = rt.host.raise(state_obj, "BPOnAttackStart", []) }
+    if ranged { let _ = rt.host.raise(state_obj, "BPRangedAttack", []) }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
