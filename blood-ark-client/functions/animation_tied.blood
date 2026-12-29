@@ -439,6 +439,14 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimInstance.blueprint_initialize_animation(this, mut f.heard)
             f.give("-")
         }
+        "UAnimInstance::BlueprintPlayAnimationEvent" => {
+            let this = UAnimInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            UAnimInstance.blueprint_play_animation_event(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
         "UAnimInstance::BlueprintTriggerAnimationEvent" => {
             let this = UAnimInstance {  }
             let arg0 = f.name(["arg0"])
@@ -795,6 +803,63 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState.notify_tick(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
+        "UAnimNotifyState_Trail::NotifyEnd" => {
+            let this = UAnimNotifyState_Trail {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.AttachChildren") {
+                row1.push(f.thing(["arg0*.AttachChildren.$i"]))
+            }
+            let arg0_at = USkeletalMeshComponent { attach_children: row1, attach_children_data: f.thing(["arg0*.AttachChildren#data"]), attach_children_count: f.number(["arg0*.AttachChildren#num"]).to_i32() }
+            let arg0_at_attach_children_each_at: Vec<UParticleSystemComponent> = []
+            for i in 0..f.count("arg0*.AttachChildren") {
+                let row2: Vec<u64> = []
+                for i2 in 0..f.count("arg0*.AttachChildren.$i*.EmitterInstances") {
+                    row2.push(f.thing(["arg0*.AttachChildren.$i*.EmitterInstances.$i2"]))
+                }
+                arg0_at_attach_children_each_at.push(UParticleSystemComponent { class: f.thing(["arg0*.AttachChildren.$i*.Class"]), emitter_instances: row2, emitter_instances_count: f.number(["arg0*.AttachChildren.$i*.EmitterInstances#num"]).to_i32() })
+            }
+            UAnimNotifyState_Trail.notify_end(this, arg0, arg1, arg0_at, arg0_at_attach_children_each_at, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UAnimNotifyState_Trail::NotifyTick" => {
+            let this = UAnimNotifyState_Trail { width_scale_curve: f.name(["this.WidthScaleCurve"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.AttachChildren") {
+                row1.push(f.thing(["arg0*.AttachChildren.$i"]))
+            }
+            let arg0_at = USkeletalMeshComponent { attach_children: row1, attach_children_data: f.thing(["arg0*.AttachChildren#data"]), attach_children_count: f.number(["arg0*.AttachChildren#num"]).to_i32(), anim_script_instance: f.thing(["arg0*.AnimScriptInstance"]) }
+            let row2: Vec<TSetElement_TPair_FName_float> = []
+            for i in 0..f.count("arg0*.AnimScriptInstance.EventCurves.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_float { value_key: f.name(["arg0*.AnimScriptInstance.EventCurves.Pairs.Elements.Data.$i.Value.Key"]), hash_next_id_index: f.number(["arg0*.AnimScriptInstance.EventCurves.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0*.AnimScriptInstance.EventCurves.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["arg0*.AnimScriptInstance.EventCurves.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_at_anim_script_instance = UAnimInstance { event_curves_pairs_elements_data: row2, event_curves_pairs_hash_inline_data_0: f.number(["arg0*.AnimScriptInstance.EventCurves.Pairs.Hash.InlineData.0"]).to_i32(), event_curves_pairs_hash_secondary_data_data_: row3, event_curves_pairs_hash_secondary_data_data: f.thing(["arg0*.AnimScriptInstance.EventCurves.Pairs.Hash.SecondaryData.Data"]), event_curves_pairs_hash_size: f.number(["arg0*.AnimScriptInstance.EventCurves.Pairs.HashSize"]).to_i32() }
+            let arg0_at_attach_children_each_at: Vec<UParticleSystemComponent> = []
+            for i in 0..f.count("arg0*.AttachChildren") {
+                let row4: Vec<u64> = []
+                for i2 in 0..f.count("arg0*.AttachChildren.$i*.EmitterInstances") {
+                    row4.push(f.thing(["arg0*.AttachChildren.$i*.EmitterInstances.$i2"]))
+                }
+                arg0_at_attach_children_each_at.push(UParticleSystemComponent { class: f.thing(["arg0*.AttachChildren.$i*.Class"]), emitter_instances: row4, emitter_instances_count: f.number(["arg0*.AttachChildren.$i*.EmitterInstances#num"]).to_i32() })
+            }
+            UAnimNotifyState_Trail.notify_tick(this, arg0, arg1, arg2, arg0_at, arg0_at_anim_script_instance, arg0_at_attach_children_each_at, mut f.heard)
+            f.give("-")
+        }
         "UAnimSequence::ExtractBoneTransform" => {
             let this = UAnimSequence { sequence_length: f.f32(["this.SequenceLength"]), num_frames: f.number(["this.NumFrames"]).to_i32() }
             let row1: Vec<FRawAnimSequenceTrack> = []
@@ -841,13 +906,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimSequence.get_approx_raw_size(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimSequence::IsValidAdditive" => {
             let this = UAnimSequence { additive_anim_type: f.number(["this.AdditiveAnimType"]).to_u8(), ref_pose_type: f.number(["this.RefPoseType"]).to_u8(), ref_pose_seq: f.thing(["this.RefPoseSeq"]), ref_frame_index: f.number(["this.RefFrameIndex"]).to_i32() }
             let given = UAnimSequence.is_valid_additive(this)

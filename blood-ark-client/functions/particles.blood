@@ -60,6 +60,271 @@ pub fn FDynamicVertexBuffer.get_friendly_name(this: FDynamicVertexBuffer, mut he
     FString { count: 21i32, room: 44i32 }
 }
 
+/// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::AutoSetTangents
+pub fn FInterpCurve_FTwoVectors.auto_set_tangents(mut this: FInterpCurve_FTwoVectors, arg0: f32, arg1: bool, mut heard: Heard) {
+    let round1: u64 = 0
+    let v1 = this.points_count.to_u32().wrapping_add(0xffffffffu32)
+    let v2 = 1.0f32 - 0.0f32
+    let v3 = ((v1 & 0x80000000u32) != 0u32) || (this.points_count == 1i32)
+    if !((this.points_count < 0i32) || (this.points_count == 0i32)) {
+        round1 = 0u64
+        loop {
+            let v4 = round1.to_u32().wrapping_add(1u32)
+            let v5 = round1.to_u32() == 0u32
+            let v6 = round1.to_u32().to_i32() < v1.to_i32()
+            let v7 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).interp_mode
+            let v8 = v7.to_u32().wrapping_add(0xffffffffu32)
+            let v9 = ((v8.to_u8() & 0x3u8) == 0u8) && (((v8 >> 3u32).to_u8() & 0x1fu8) == 0u8)
+            let v10 = round1.to_u32().wrapping_add(0xffffffffu32)
+            let v11 = if (((v10 & 0x80000000u32) != 0u32) || (round1.to_u32() == 1u32)) { 0u32 } else { v10 }
+            let v12 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).interp_mode
+            let v13 = v12 == 1u8
+            let v14 = v7 == 1u8
+            let v15 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val
+            let v16 = (v11.to_i32().to_i64().to_u64().wrapping_add((v11.to_i32().to_i64().to_u64() << 2u64)) << 4u64).wrapping_add(this.points_data).wrapping_add(4u64)
+            let v17 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).in_val
+            let v18 = this.points_data.wrapping_add(4u64).wrapping_add(round1.wrapping_mul(80u64))
+            let v19 = if (v4.to_i32() < v1.to_i32()) { v4 } else { v1 }
+            let v20 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val
+            let v21 = (v19.to_i32().to_i64().to_u64().wrapping_add((v19.to_i32().to_i64().to_u64() << 2u64)) << 4u64).wrapping_add(this.points_data).wrapping_add(4u64)
+            let v22 = v7 == 5u8
+            let v23 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x
+            let v24 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x
+            let v25 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x
+            let v26 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y
+            let v27 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y
+            let v28 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y
+            let v29 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z
+            let v30 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z
+            let v31 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z
+            let v32 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x
+            let v33 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x
+            let v34 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x
+            let v35 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y
+            let v36 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y
+            let v37 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y
+            let v38 = (this.points.get_cloned(v11.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z
+            let v39 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z
+            let v40 = (this.points.get_cloned(v19.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z
+            let v41 = 2u8 < v7.to_u32().wrapping_add(0xfffffffdu32).to_u8()
+            let v42 = 2u8 < v12.to_u32().wrapping_add(0xfffffffdu32).to_u8()
+            let v43 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_x
+            let v44 = v24 - v23
+            let v45 = v25 - v24
+            let v46 = v25 - v23
+            let v47 = v44 / v46
+            let v48 = 0.667f32 < v47
+            let v49 = (v20 - v17).to_f64()
+            let v50 = 0.00009999999747378752f64 < v49
+            let v51 = std.f64.from_bits(((if v50 { std.f64.to_bits(v49).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v50 && ((std.f64.to_bits(v49) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v50 || ((std.f64.to_bits(v49) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v50 { ((std.f64.to_bits(v49) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v50 && ((std.f64.to_bits(v49) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v50 { ((std.f64.to_bits(v49) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v50 && ((std.f64.to_bits(v49) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v50 { ((std.f64.to_bits(v49) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v50 || ((std.f64.to_bits(v49) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v50 && ((std.f64.to_bits(v49) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v50 { (std.f64.to_bits(v49) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v52 = (v20 - v15).to_f64()
+            let v53 = 0.00009999999747378752f64 < v52
+            let v54 = std.f64.from_bits(((if v53 { std.f64.to_bits(v52).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v53 && ((std.f64.to_bits(v52) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v53 || ((std.f64.to_bits(v52) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v53 { ((std.f64.to_bits(v52) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v53 && ((std.f64.to_bits(v52) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v53 { ((std.f64.to_bits(v52) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v53 && ((std.f64.to_bits(v52) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v53 { ((std.f64.to_bits(v52) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v53 || ((std.f64.to_bits(v52) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v53 && ((std.f64.to_bits(v52) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v53 { (std.f64.to_bits(v52) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v55 = v46 / v54
+            let v56 = (((v47 - 0.667f32) * 3.003003f32) * ((v45 / v51) - v55)) + v55
+            let v57 = 0.333f32 <= v47
+            let v58 = (v17 - v15).to_f64()
+            let v59 = 0.00009999999747378752f64 < v58
+            let v60 = std.f64.from_bits(((if v59 { std.f64.to_bits(v58).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v59 && ((std.f64.to_bits(v58) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v59 || ((std.f64.to_bits(v58) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v59 { ((std.f64.to_bits(v58) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v59 && ((std.f64.to_bits(v58) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v59 { ((std.f64.to_bits(v58) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v59 && ((std.f64.to_bits(v58) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v59 { ((std.f64.to_bits(v58) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v59 || ((std.f64.to_bits(v58) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v59 && ((std.f64.to_bits(v58) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v59 { (std.f64.to_bits(v58) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v61 = ((1.0f32 - (v47 * 3.003003f32)) * ((v44 / v60) - v55)) + v55
+            let v62 = if v57 { v55 } else { (if (v61 < v55) { v61 } else { v55 }) }
+            let v63 = if v57 { v55 } else { (if (v61 <= v55) { v55 } else { v61 }) }
+            let v64 = if (0.0f32 < v46) { (if v48 { (if (v56 < v62) { v56 } else { v62 }) } else { v62 }) } else { (if v48 { (if (v56 <= v63) { v63 } else { v56 }) } else { v63 }) }
+            let v65 = if (0.0f32 <= v45) { 0.0f32 } else { v64 }
+            let v66 = 1.0f32 / v54
+            let v67 = if v22 { (if (0.0f32 <= v44) { (if (0.0f32 < v45) { (if (0.0f32 < v44) { v64 } else { v65 }) } else { 0.0f32 }) } else { v65 }) } else { (((v44 + v45) * v2) * v66) }
+            let v68 = v12 == 2u8
+            let v69 = v7 == 2u8
+            let v70 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v43 }) }
+            let v71 = if v14 { v67 } else { (if v41 { v70 } else { v67 }) }
+            let v72 = v7.wrapping_add(255u8)
+            let v73 = ((v72 & 0x3u8) == 0u8) && ((v72 >> 3u8) == 0u8)
+            let v74 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_y
+            let v75 = v27 - v26
+            let v76 = v28 - v27
+            let v77 = v28 - v26
+            let v78 = v75 / v77
+            let v79 = 0.667f32 < v78
+            let v80 = v77 / v54
+            let v81 = (((v78 - 0.667f32) * 3.003003f32) * ((v76 / v51) - v80)) + v80
+            let v82 = 0.333f32 <= v78
+            let v83 = ((1.0f32 - (v78 * 3.003003f32)) * ((v75 / v60) - v80)) + v80
+            let v84 = if v82 { v80 } else { (if (v83 < v80) { v83 } else { v80 }) }
+            let v85 = if v82 { v80 } else { (if (v83 <= v80) { v80 } else { v83 }) }
+            let v86 = if (0.0f32 < v77) { (if v79 { (if (v81 < v84) { v81 } else { v84 }) } else { v84 }) } else { (if v79 { (if (v81 <= v85) { v85 } else { v81 }) } else { v85 }) }
+            let v87 = if (0.0f32 <= v76) { 0.0f32 } else { v86 }
+            let v88 = if v22 { (if (0.0f32 <= v75) { (if (0.0f32 < v76) { (if (0.0f32 < v75) { v86 } else { v87 }) } else { 0.0f32 }) } else { v87 }) } else { (((v75 + v76) * v2) * v66) }
+            let v89 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v74 }) }
+            let v90 = if v14 { v88 } else { (if v41 { v89 } else { v88 }) }
+            let v91 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_z
+            let v92 = v30 - v29
+            let v93 = v31 - v30
+            let v94 = v31 - v29
+            let v95 = v92 / v94
+            let v96 = 0.667f32 < v95
+            let v97 = v94 / v54
+            let v98 = (((v95 - 0.667f32) * 3.003003f32) * ((v93 / v51) - v97)) + v97
+            let v99 = 0.333f32 <= v95
+            let v100 = ((1.0f32 - (v95 * 3.003003f32)) * ((v92 / v60) - v97)) + v97
+            let v101 = if v99 { v97 } else { (if (v100 < v97) { v100 } else { v97 }) }
+            let v102 = if v99 { v97 } else { (if (v100 <= v97) { v97 } else { v100 }) }
+            let v103 = if (0.0f32 < v94) { (if v96 { (if (v98 < v101) { v98 } else { v101 }) } else { v101 }) } else { (if v96 { (if (v98 <= v102) { v102 } else { v98 }) } else { v102 }) }
+            let v104 = if (0.0f32 <= v93) { 0.0f32 } else { v103 }
+            let v105 = if v22 { (if (0.0f32 <= v92) { (if (0.0f32 < v93) { (if (0.0f32 < v92) { v103 } else { v104 }) } else { 0.0f32 }) } else { v104 }) } else { (((v92 + v93) * v2) * v66) }
+            let v106 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v91 }) }
+            let v107 = if v14 { v105 } else { (if v41 { v106 } else { v105 }) }
+            let v108 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_x
+            let v109 = v33 - v32
+            let v110 = v34 - v33
+            let v111 = v34 - v32
+            let v112 = v109 / v111
+            let v113 = 0.667f32 < v112
+            let v114 = v111 / v54
+            let v115 = (((v112 - 0.667f32) * 3.003003f32) * ((v110 / v51) - v114)) + v114
+            let v116 = 0.333f32 <= v112
+            let v117 = ((1.0f32 - (v112 * 3.003003f32)) * ((v109 / v60) - v114)) + v114
+            let v118 = if v116 { v114 } else { (if (v117 < v114) { v117 } else { v114 }) }
+            let v119 = if v116 { v114 } else { (if (v117 <= v114) { v114 } else { v117 }) }
+            let v120 = if (0.0f32 < v111) { (if v113 { (if (v115 < v118) { v115 } else { v118 }) } else { v118 }) } else { (if v113 { (if (v115 <= v119) { v119 } else { v115 }) } else { v119 }) }
+            let v121 = if (0.0f32 <= v110) { 0.0f32 } else { v120 }
+            let v122 = if v22 { (if (0.0f32 <= v109) { (if (0.0f32 < v110) { (if (0.0f32 < v109) { v120 } else { v121 }) } else { 0.0f32 }) } else { v121 }) } else { (((v109 + v110) * v2) * v66) }
+            let v123 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v108 }) }
+            let v124 = if v14 { v122 } else { (if v41 { v123 } else { v122 }) }
+            let v125 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_y
+            let v126 = v36 - v35
+            let v127 = v37 - v36
+            let v128 = v37 - v35
+            let v129 = v126 / v128
+            let v130 = 0.667f32 < v129
+            let v131 = v128 / v54
+            let v132 = (((v129 - 0.667f32) * 3.003003f32) * ((v127 / v51) - v131)) + v131
+            let v133 = 0.333f32 <= v129
+            let v134 = ((1.0f32 - (v129 * 3.003003f32)) * ((v126 / v60) - v131)) + v131
+            let v135 = if v133 { v131 } else { (if (v134 < v131) { v134 } else { v131 }) }
+            let v136 = if v133 { v131 } else { (if (v134 <= v131) { v131 } else { v134 }) }
+            let v137 = if (0.0f32 < v128) { (if v130 { (if (v132 < v135) { v132 } else { v135 }) } else { v135 }) } else { (if v130 { (if (v132 <= v136) { v136 } else { v132 }) } else { v136 }) }
+            let v138 = if (0.0f32 <= v127) { 0.0f32 } else { v137 }
+            let v139 = if v22 { (if (0.0f32 <= v126) { (if (0.0f32 < v127) { (if (0.0f32 < v126) { v137 } else { v138 }) } else { 0.0f32 }) } else { v138 }) } else { (v66 * ((v126 + v127) * v2)) }
+            let v140 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v125 }) }
+            let v141 = if v14 { v139 } else { (if v41 { v140 } else { v139 }) }
+            let v142 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_z
+            let v143 = v39 - v38
+            let v144 = v40 - v39
+            let v145 = v40 - v38
+            let v146 = v143 / v145
+            let v147 = 0.667f32 < v146
+            let v148 = v145 / v54
+            let v149 = (((v146 - 0.667f32) * 3.003003f32) * ((v144 / v51) - v148)) + v148
+            let v150 = 0.333f32 <= v146
+            let v151 = ((1.0f32 - (v146 * 3.003003f32)) * ((v143 / v60) - v148)) + v148
+            let v152 = if v150 { v148 } else { (if (v151 < v148) { v151 } else { v148 }) }
+            let v153 = if v150 { v148 } else { (if (v151 <= v148) { v148 } else { v151 }) }
+            let v154 = if (0.0f32 < v145) { (if v147 { (if (v149 < v152) { v149 } else { v152 }) } else { v152 }) } else { (if v147 { (if (v149 <= v153) { v153 } else { v149 }) } else { v153 }) }
+            let v155 = if (0.0f32 <= v144) { 0.0f32 } else { v154 }
+            let v156 = if v22 { (if (0.0f32 <= v143) { (if (0.0f32 < v144) { (if (0.0f32 < v143) { v154 } else { v155 }) } else { 0.0f32 }) } else { v155 }) } else { (v66 * ((v143 + v144) * v2)) }
+            let v157 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v142 }) }
+            let v158 = if v14 { v156 } else { (if v41 { v157 } else { v156 }) }
+            let v159 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_x
+            let v160 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v159 }) }
+            let v161 = if v14 { v67 } else { (if v41 { v160 } else { v67 }) }
+            let v162 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_y
+            let v163 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v162 }) }
+            let v164 = if v14 { v88 } else { (if v41 { v163 } else { v88 }) }
+            let v165 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_z
+            let v166 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v165 }) }
+            let v167 = if v14 { v105 } else { (if v41 { v166 } else { v105 }) }
+            let v168 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_x
+            let v169 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v168 }) }
+            let v170 = if v14 { v122 } else { (if v41 { v169 } else { v122 }) }
+            let v171 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_y
+            let v172 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v171 }) }
+            let v173 = if v14 { v139 } else { (if v41 { v172 } else { v139 }) }
+            let v174 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_z
+            let v175 = if v68 { 0.0f32 } else { (if v69 { 0.0f32 } else { v174 }) }
+            let v176 = if v14 { v156 } else { (if v41 { v175 } else { v156 }) }
+            if round1.to_u32() != 0u32 {
+                if v6 {
+                    if v9 {
+                        if v13 {
+                            if v14 {
+                                heard.call(">ComputeClampableFloatVectorCurveTangent<FTwoVectors%3e(${heard.f32(v15)},${heard.thing(v16)},${heard.f32(v17)},${heard.thing(v18)},${heard.f32(v20)},${heard.thing(v21)},${"~"},${(if v22 { "T" } else { "F" })},${"@stack65616;"})")
+                                if v7 != 5u8 {
+                                    heard.call(">AutoCalcTangent<FTwoVectors%2cfloat%3e(${heard.thing(v16)},${heard.thing(v18)},${heard.thing(v21)},${"@stack65800;"},${"@stack65616;"})")
+                                } else {
+                                    heard.call(">ClampFloatTangent(${heard.f32(v23)},${heard.f32(v15)},${heard.f32(v24)},${heard.f32(v17)},${heard.f32(v25)},${heard.f32(v20)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v26)},${heard.f32(v15)},${heard.f32(v27)},${heard.f32(v17)},${heard.f32(v28)},${heard.f32(v20)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v29)},${heard.f32(v15)},${heard.f32(v30)},${heard.f32(v17)},${heard.f32(v31)},${heard.f32(v20)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v32)},${heard.f32(v15)},${heard.f32(v33)},${heard.f32(v17)},${heard.f32(v34)},${heard.f32(v20)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v35)},${heard.f32(v15)},${heard.f32(v36)},${heard.f32(v17)},${heard.f32(v37)},${heard.f32(v20)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v38)},${heard.f32(v15)},${heard.f32(v39)},${heard.f32(v17)},${heard.f32(v40)},${heard.f32(v20)})")
+                                }
+                            } else {
+                                if !v41 {
+                                    heard.call(">ComputeClampableFloatVectorCurveTangent<FTwoVectors%3e(${heard.f32(v15)},${heard.thing(v16)},${heard.f32(v17)},${heard.thing(v18)},${heard.f32(v20)},${heard.thing(v21)},${"~"},${(if v22 { "T" } else { "F" })},${"@stack65616;"})")
+                                    if v7 != 5u8 {
+                                        heard.call(">AutoCalcTangent<FTwoVectors%2cfloat%3e(${heard.thing(v16)},${heard.thing(v18)},${heard.thing(v21)},${"@stack65800;"},${"@stack65616;"})")
+                                    } else {
+                                        heard.call(">ClampFloatTangent(${heard.f32(v23)},${heard.f32(v15)},${heard.f32(v24)},${heard.f32(v17)},${heard.f32(v25)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v26)},${heard.f32(v15)},${heard.f32(v27)},${heard.f32(v17)},${heard.f32(v28)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v29)},${heard.f32(v15)},${heard.f32(v30)},${heard.f32(v17)},${heard.f32(v31)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v32)},${heard.f32(v15)},${heard.f32(v33)},${heard.f32(v17)},${heard.f32(v34)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v35)},${heard.f32(v15)},${heard.f32(v36)},${heard.f32(v17)},${heard.f32(v37)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v38)},${heard.f32(v15)},${heard.f32(v39)},${heard.f32(v17)},${heard.f32(v40)},${heard.f32(v20)})")
+                                    }
+                                }
+                            }
+                        } else {
+                            if !v42 {
+                                if v14 {
+                                    heard.call(">ComputeClampableFloatVectorCurveTangent<FTwoVectors%3e(${heard.f32(v15)},${heard.thing(v16)},${heard.f32(v17)},${heard.thing(v18)},${heard.f32(v20)},${heard.thing(v21)},${"~"},${(if v22 { "T" } else { "F" })},${"@stack65616;"})")
+                                    if v7 != 5u8 {
+                                        heard.call(">AutoCalcTangent<FTwoVectors%2cfloat%3e(${heard.thing(v16)},${heard.thing(v18)},${heard.thing(v21)},${"@stack65800;"},${"@stack65616;"})")
+                                    } else {
+                                        heard.call(">ClampFloatTangent(${heard.f32(v23)},${heard.f32(v15)},${heard.f32(v24)},${heard.f32(v17)},${heard.f32(v25)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v26)},${heard.f32(v15)},${heard.f32(v27)},${heard.f32(v17)},${heard.f32(v28)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v29)},${heard.f32(v15)},${heard.f32(v30)},${heard.f32(v17)},${heard.f32(v31)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v32)},${heard.f32(v15)},${heard.f32(v33)},${heard.f32(v17)},${heard.f32(v34)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v35)},${heard.f32(v15)},${heard.f32(v36)},${heard.f32(v17)},${heard.f32(v37)},${heard.f32(v20)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v38)},${heard.f32(v15)},${heard.f32(v39)},${heard.f32(v17)},${heard.f32(v40)},${heard.f32(v20)})")
+                                    }
+                                } else {
+                                    if !v41 {
+                                        heard.call(">ComputeClampableFloatVectorCurveTangent<FTwoVectors%3e(${heard.f32(v15)},${heard.thing(v16)},${heard.f32(v17)},${heard.thing(v18)},${heard.f32(v20)},${heard.thing(v21)},${"~"},${(if v22 { "T" } else { "F" })},${"@stack65616;"})")
+                                        if v7 != 5u8 {
+                                            heard.call(">AutoCalcTangent<FTwoVectors%2cfloat%3e(${heard.thing(v16)},${heard.thing(v18)},${heard.thing(v21)},${"@stack65800;"},${"@stack65616;"})")
+                                        } else {
+                                            heard.call(">ClampFloatTangent(${heard.f32(v23)},${heard.f32(v15)},${heard.f32(v24)},${heard.f32(v17)},${heard.f32(v25)},${heard.f32(v20)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v26)},${heard.f32(v15)},${heard.f32(v27)},${heard.f32(v17)},${heard.f32(v28)},${heard.f32(v20)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v29)},${heard.f32(v15)},${heard.f32(v30)},${heard.f32(v17)},${heard.f32(v31)},${heard.f32(v20)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v32)},${heard.f32(v15)},${heard.f32(v33)},${heard.f32(v17)},${heard.f32(v34)},${heard.f32(v20)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v35)},${heard.f32(v15)},${heard.f32(v36)},${heard.f32(v17)},${heard.f32(v37)},${heard.f32(v20)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v38)},${heard.f32(v15)},${heard.f32(v39)},${heard.f32(v17)},${heard.f32(v40)},${heard.f32(v20)})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v1_x = if v5 { v43 } else { (if v6 { (if v9 { (if v13 { v71 } else { (if v42 { v70 } else { v71 }) }) } else { v43 }) } else { (if v73 { 0.0f32 } else { v43 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v1_y = if v5 { v74 } else { (if v6 { (if v9 { (if v13 { v90 } else { (if v42 { v89 } else { v90 }) }) } else { v74 }) } else { (if v73 { 0.0f32 } else { v74 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v1_z = if v5 { v91 } else { (if v6 { (if v9 { (if v13 { v107 } else { (if v42 { v106 } else { v107 }) }) } else { v91 }) } else { (if v73 { 0.0f32 } else { v91 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v2_x = if v5 { v108 } else { (if v6 { (if v9 { (if v13 { v124 } else { (if v42 { v123 } else { v124 }) }) } else { v108 }) } else { (if v73 { 0.0f32 } else { v108 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v2_y = if v5 { v125 } else { (if v6 { (if v9 { (if v13 { v141 } else { (if v42 { v140 } else { v141 }) }) } else { v125 }) } else { (if v73 { 0.0f32 } else { v125 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_v2_z = if v5 { v142 } else { (if v6 { (if v9 { (if v13 { v158 } else { (if v42 { v157 } else { v158 }) }) } else { v142 }) } else { (if v73 { 0.0f32 } else { v142 }) }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v1_x = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v159 }) }) } else { (if v6 { (if v9 { (if v13 { v161 } else { (if v42 { v160 } else { v161 }) }) } else { v159 }) } else { v159 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v1_y = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v162 }) }) } else { (if v6 { (if v9 { (if v13 { v164 } else { (if v42 { v163 } else { v164 }) }) } else { v162 }) } else { v162 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v1_z = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v165 }) }) } else { (if v6 { (if v9 { (if v13 { v167 } else { (if v42 { v166 } else { v167 }) }) } else { v165 }) } else { v165 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v2_x = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v168 }) }) } else { (if v6 { (if v9 { (if v13 { v170 } else { (if v42 { v169 } else { v170 }) }) } else { v168 }) } else { v168 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v2_y = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v171 }) }) } else { (if v6 { (if v9 { (if v13 { v173 } else { (if v42 { v172 } else { v173 }) }) } else { v171 }) } else { v171 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_v2_z = if v5 { (if v3 { 0.0f32 } else { (if v73 { 0.0f32 } else { v174 }) }) } else { (if v6 { (if v9 { (if v13 { v176 } else { (if v42 { v175 } else { v176 }) }) } else { v174 }) } else { v174 }) } }
+            if !(v4.to_i32() < this.points_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::CalcBounds
 pub fn FInterpCurve_FTwoVectors.calc_bounds(this: FInterpCurve_FTwoVectors, mut arg0: FTwoVectors, mut arg1: FTwoVectors, arg2: FTwoVectors, mut heard: Heard) {
     let v1_x1: f32 = 0.0
@@ -1986,6 +2251,146 @@ pub fn FInterpCurve_FTwoVectors.eval(this: FInterpCurve_FTwoVectors, arg0: f32, 
     FTwoVectors { v1_x: (if v1 { arg1.v1_x } else { (if v13 { (if v15 { (if v18 { (if v20 { v21 } else { (if v22 { (v21 + ((v23 - v21) * v24)) } else { ((((v28 * v21) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_x) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_x) * v30)) + (v31 * v23)) }) }) } else { v21 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x }) }), v1_y: (if v1 { arg1.v1_y } else { (if v13 { (if v15 { (if v18 { (if v20 { v32 } else { (if v22 { (v32 + ((v33 - v32) * v24)) } else { ((((v28 * v32) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_y) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_y) * v30)) + (v31 * v33)) }) }) } else { v32 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y }) }), v1_z: (if v1 { arg1.v1_z } else { (if v13 { (if v15 { (if v18 { (if v20 { v34 } else { (if v22 { (v34 + ((v35 - v34) * v24)) } else { ((((v28 * v34) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_z) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_z) * v30)) + (v31 * v35)) }) }) } else { v34 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z }) }), v2_x: (if v1 { arg1.v2_x } else { (if v13 { (if v15 { (if v18 { (if v20 { v36 } else { (if v22 { (((v37 - v36) * v24) + v36) } else { ((((v28 * v36) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_x) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_x) * v30)) + (v31 * v37)) }) }) } else { v36 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x }) }), v2_y: (if v1 { arg1.v2_y } else { (if v13 { (if v15 { (if v18 { (if v20 { v38 } else { (if v22 { (((v39 - v38) * v24) + v38) } else { ((((v28 * v38) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_y) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_y) * v30)) + (v31 * v39)) }) }) } else { v38 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y }) }), v2_z: (if v1 { arg1.v2_z } else { (if v13 { (if v15 { (if v18 { (if v20 { v40 } else { (if v22 { (((v41 - v40) * v24) + v40) } else { ((((v28 * v40) + ((v17 * (this.points.get_cloned(v14.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_z) * v29)) + ((v17 * (this.points.get_cloned(v14.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_z) * v30)) + (v31 * v41)) }) }) } else { v40 }) } else { (this.points.get_cloned(v3.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z }) } else { (this.points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z }) }) }
 }
 
+/// @derived ShooterGame.exe FInterpCurve<FVector2D>::AutoSetTangents
+pub fn FInterpCurve_FVector2D.auto_set_tangents(mut this: FInterpCurve_FVector2D, arg0: f32, arg1: bool, mut heard: Heard) {
+    let round1: u64 = 0
+    let v1 = this.points_count.to_u32().wrapping_add(0xffffffffu32)
+    let v2 = ((v1 & 0x80000000u32) != 0u32) || (this.points_count == 1i32)
+    if !((this.points_count < 0i32) || (this.points_count == 0i32)) {
+        round1 = 0u64
+        loop {
+            let v3 = round1.to_u32().wrapping_add(1u32)
+            let v4 = round1.to_u32() == 0u32
+            let v5 = round1.to_u32().to_i32() < v1.to_i32()
+            let v6 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).interp_mode
+            let v7 = v6.to_u32().wrapping_add(0xffffffffu32)
+            let v8 = ((v7.to_u8() & 0x3u8) == 0u8) && (((v7 >> 3u32).to_u8() & 0x1fu8) == 0u8)
+            let v9 = round1.to_u32().wrapping_add(0xffffffffu32)
+            let v10 = if (((v9 & 0x80000000u32) != 0u32) || (round1.to_u32() == 1u32)) { 0u32 } else { v9 }
+            let v11 = (this.points.get_cloned(v10.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).interp_mode
+            let v12 = v11 == 1u8
+            let v13 = v6 == 1u8
+            let v14 = (this.points.get_cloned(v10.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val
+            let v15 = (v10.to_i32().to_i64().to_u64() << 5u64).wrapping_add(this.points_data).wrapping_add(4u64)
+            let v16 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).in_val
+            let v17 = this.points_data.wrapping_add(4u64).wrapping_add(((round1 & 0x7ffffffffffffffu64) << 5u64))
+            let v18 = if (v3.to_i32() < v1.to_i32()) { v3 } else { v1 }
+            let v19 = (this.points.get_cloned(v18.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val
+            let v20 = (v18.to_i32().to_i64().to_u64() << 5u64).wrapping_add(this.points_data).wrapping_add(4u64)
+            let v21 = v6 == 5u8
+            let v22 = (this.points.get_cloned(v10.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x
+            let v23 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).out_val_x
+            let v24 = (this.points.get_cloned(v18.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x
+            let v25 = (this.points.get_cloned(v10.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y
+            let v26 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).out_val_y
+            let v27 = (this.points.get_cloned(v18.to_i32().to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y
+            let v28 = 2u8 < v6.to_u32().wrapping_add(0xfffffffdu32).to_u8()
+            let v29 = 2u8 < v11.to_u32().wrapping_add(0xfffffffdu32).to_u8()
+            let v30 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).arrive_tangent_x
+            let v31 = v23 - v22
+            let v32 = v24 - v23
+            let v33 = v24 - v22
+            let v34 = v31 / v33
+            let v35 = 0.667f32 < v34
+            let v36 = (v19 - v16).to_f64()
+            let v37 = 0.00009999999747378752f64 < v36
+            let v38 = std.f64.from_bits(((if v37 { std.f64.to_bits(v36).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v37 && ((std.f64.to_bits(v36) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v37 || ((std.f64.to_bits(v36) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v37 { ((std.f64.to_bits(v36) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v37 && ((std.f64.to_bits(v36) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v37 { ((std.f64.to_bits(v36) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v37 && ((std.f64.to_bits(v36) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v37 { ((std.f64.to_bits(v36) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v37 || ((std.f64.to_bits(v36) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v37 && ((std.f64.to_bits(v36) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v37 { (std.f64.to_bits(v36) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v39 = (v19 - v14).to_f64()
+            let v40 = 0.00009999999747378752f64 < v39
+            let v41 = std.f64.from_bits(((if v40 { std.f64.to_bits(v39).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v40 && ((std.f64.to_bits(v39) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v40 || ((std.f64.to_bits(v39) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v40 { ((std.f64.to_bits(v39) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v40 && ((std.f64.to_bits(v39) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v40 { ((std.f64.to_bits(v39) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v40 && ((std.f64.to_bits(v39) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v40 { ((std.f64.to_bits(v39) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v40 || ((std.f64.to_bits(v39) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v40 && ((std.f64.to_bits(v39) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v40 { (std.f64.to_bits(v39) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v42 = v33 / v41
+            let v43 = (((v34 - 0.667f32) * 3.003003f32) * ((v32 / v38) - v42)) + v42
+            let v44 = 0.333f32 <= v34
+            let v45 = (v16 - v14).to_f64()
+            let v46 = 0.00009999999747378752f64 < v45
+            let v47 = std.f64.from_bits(((if v46 { std.f64.to_bits(v45).to_u32() } else { 0xe0000000u32 }).to_u64() | ((if (v46 && ((std.f64.to_bits(v45) & 0x100000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if (!v46 || ((std.f64.to_bits(v45) & 0x200000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 33u64) | ((if v46 { ((std.f64.to_bits(v45) >> 34u64).to_u8() & 0x3fu8) } else { 56u8 }).to_u64() << 34u64) | ((if (v46 && ((std.f64.to_bits(v45) & 0x10000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if v46 { ((std.f64.to_bits(v45) >> 41u64).to_u8() & 0x3u8) } else { 3u8 }).to_u64() << 41u64) | ((if (v46 && ((std.f64.to_bits(v45) & 0x80000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 43u64) | ((if v46 { ((std.f64.to_bits(v45) >> 44u64).to_u8() & 0x1fu8) } else { 3u8 }).to_u64() << 44u64) | ((if (!v46 || ((std.f64.to_bits(v45) & 0x2000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 49u64) | ((if (v46 && ((std.f64.to_bits(v45) & 0x4000000000000u64) != 0u64)) { 1u8 } else { 0u8 }).to_u64() << 50u64) | ((if v46 { (std.f64.to_bits(v45) >> 51u64).to_u16() } else { 2019u16 }).to_u64() << 51u64))).to_f32()
+            let v48 = ((1.0f32 - (v34 * 3.003003f32)) * ((v31 / v47) - v42)) + v42
+            let v49 = if v44 { v42 } else { (if (v48 < v42) { v48 } else { v42 }) }
+            let v50 = if v44 { v42 } else { (if (v48 <= v42) { v42 } else { v48 }) }
+            let v51 = if (0.0f32 < v33) { (if v35 { (if (v43 < v49) { v43 } else { v49 }) } else { v49 }) } else { (if v35 { (if (v43 <= v50) { v50 } else { v43 }) } else { v50 }) }
+            let v52 = if (0.0f32 <= v32) { 0.0f32 } else { v51 }
+            let v53 = 1.0f32 / v41
+            let v54 = if v21 { (if (0.0f32 <= v31) { (if (0.0f32 < v32) { (if (0.0f32 < v31) { v51 } else { v52 }) } else { 0.0f32 }) } else { v52 }) } else { (v53 * (v32 + v31)) }
+            let v55 = v11 == 2u8
+            let v56 = v6 == 2u8
+            let v57 = if v55 { 0.0f32 } else { (if v56 { 0.0f32 } else { v30 }) }
+            let v58 = if v13 { v54 } else { (if v28 { v57 } else { v54 }) }
+            let v59 = v6.wrapping_add(255u8)
+            let v60 = ((v59 & 0x3u8) == 0u8) && ((v59 >> 3u8) == 0u8)
+            let v61 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).arrive_tangent_y
+            let v62 = v26 - v25
+            let v63 = v27 - v26
+            let v64 = v27 - v25
+            let v65 = v62 / v64
+            let v66 = 0.667f32 < v65
+            let v67 = v64 / v41
+            let v68 = (((v65 - 0.667f32) * 3.003003f32) * ((v63 / v38) - v67)) + v67
+            let v69 = 0.333f32 <= v65
+            let v70 = ((1.0f32 - (v65 * 3.003003f32)) * ((v62 / v47) - v67)) + v67
+            let v71 = if v69 { v67 } else { (if (v70 < v67) { v70 } else { v67 }) }
+            let v72 = if v69 { v67 } else { (if (v70 <= v67) { v67 } else { v70 }) }
+            let v73 = if (0.0f32 < v64) { (if v66 { (if (v68 < v71) { v68 } else { v71 }) } else { v71 }) } else { (if v66 { (if (v68 <= v72) { v72 } else { v68 }) } else { v72 }) }
+            let v74 = if (0.0f32 <= v63) { 0.0f32 } else { v73 }
+            let v75 = if v21 { (if (0.0f32 <= v62) { (if (0.0f32 < v63) { (if (0.0f32 < v62) { v73 } else { v74 }) } else { 0.0f32 }) } else { v74 }) } else { (v53 * (v62 + v63)) }
+            let v76 = if v55 { 0.0f32 } else { (if v56 { 0.0f32 } else { v61 }) }
+            let v77 = if v13 { v75 } else { (if v28 { v76 } else { v75 }) }
+            let v78 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).leave_tangent_x
+            let v79 = if v55 { 0.0f32 } else { (if v56 { 0.0f32 } else { v78 }) }
+            let v80 = if v13 { v54 } else { (if v28 { v79 } else { v54 }) }
+            let v81 = (this.points.get_cloned(round1) ?? FInterpCurvePoint_FVector2D {}).leave_tangent_y
+            let v82 = if v55 { 0.0f32 } else { (if v56 { 0.0f32 } else { v81 }) }
+            let v83 = if v13 { v75 } else { (if v28 { v82 } else { v75 }) }
+            if round1.to_u32() != 0u32 {
+                if v5 {
+                    if v8 {
+                        if v12 {
+                            if v13 {
+                                heard.call(">ComputeClampableFloatVectorCurveTangent<FVector2D%3e(${heard.f32(v14)},${heard.thing(v15)},${heard.f32(v16)},${heard.thing(v17)},${heard.f32(v19)},${heard.thing(v20)},${"~"},${(if v21 { "T" } else { "F" })},${"@stack65528;"})")
+                                if v21 {
+                                    heard.call(">ClampFloatTangent(${heard.f32(v22)},${heard.f32(v14)},${heard.f32(v23)},${heard.f32(v16)},${heard.f32(v24)},${heard.f32(v19)})")
+                                    heard.call(">ClampFloatTangent(${heard.f32(v25)},${heard.f32(v14)},${heard.f32(v26)},${heard.f32(v16)},${heard.f32(v27)},${heard.f32(v19)})")
+                                }
+                            } else {
+                                if !v28 {
+                                    heard.call(">ComputeClampableFloatVectorCurveTangent<FVector2D%3e(${heard.f32(v14)},${heard.thing(v15)},${heard.f32(v16)},${heard.thing(v17)},${heard.f32(v19)},${heard.thing(v20)},${"~"},${(if v21 { "T" } else { "F" })},${"@stack65528;"})")
+                                    if v21 {
+                                        heard.call(">ClampFloatTangent(${heard.f32(v22)},${heard.f32(v14)},${heard.f32(v23)},${heard.f32(v16)},${heard.f32(v24)},${heard.f32(v19)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v25)},${heard.f32(v14)},${heard.f32(v26)},${heard.f32(v16)},${heard.f32(v27)},${heard.f32(v19)})")
+                                    }
+                                }
+                            }
+                        } else {
+                            if !v29 {
+                                if v13 {
+                                    heard.call(">ComputeClampableFloatVectorCurveTangent<FVector2D%3e(${heard.f32(v14)},${heard.thing(v15)},${heard.f32(v16)},${heard.thing(v17)},${heard.f32(v19)},${heard.thing(v20)},${"~"},${(if v21 { "T" } else { "F" })},${"@stack65528;"})")
+                                    if v21 {
+                                        heard.call(">ClampFloatTangent(${heard.f32(v22)},${heard.f32(v14)},${heard.f32(v23)},${heard.f32(v16)},${heard.f32(v24)},${heard.f32(v19)})")
+                                        heard.call(">ClampFloatTangent(${heard.f32(v25)},${heard.f32(v14)},${heard.f32(v26)},${heard.f32(v16)},${heard.f32(v27)},${heard.f32(v19)})")
+                                    }
+                                } else {
+                                    if !v28 {
+                                        heard.call(">ComputeClampableFloatVectorCurveTangent<FVector2D%3e(${heard.f32(v14)},${heard.thing(v15)},${heard.f32(v16)},${heard.thing(v17)},${heard.f32(v19)},${heard.thing(v20)},${"~"},${(if v21 { "T" } else { "F" })},${"@stack65528;"})")
+                                        if v21 {
+                                            heard.call(">ClampFloatTangent(${heard.f32(v22)},${heard.f32(v14)},${heard.f32(v23)},${heard.f32(v16)},${heard.f32(v24)},${heard.f32(v19)})")
+                                            heard.call(">ClampFloatTangent(${heard.f32(v25)},${heard.f32(v14)},${heard.f32(v26)},${heard.f32(v16)},${heard.f32(v27)},${heard.f32(v19)})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_x = if v4 { v30 } else { (if v5 { (if v8 { (if v12 { v58 } else { (if v29 { v57 } else { v58 }) }) } else { v30 }) } else { (if v60 { 0.0f32 } else { v30 }) }) } }
+            if round1 < this.points.len() { this.points[round1].arrive_tangent_y = if v4 { v61 } else { (if v5 { (if v8 { (if v12 { v77 } else { (if v29 { v76 } else { v77 }) }) } else { v61 }) } else { (if v60 { 0.0f32 } else { v61 }) }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_x = if v4 { (if v2 { 0.0f32 } else { (if v60 { 0.0f32 } else { v78 }) }) } else { (if v5 { (if v8 { (if v12 { v80 } else { (if v29 { v79 } else { v80 }) }) } else { v78 }) } else { v78 }) } }
+            if round1 < this.points.len() { this.points[round1].leave_tangent_y = if v4 { (if v2 { 0.0f32 } else { (if v60 { 0.0f32 } else { v81 }) }) } else { (if v5 { (if v8 { (if v12 { v83 } else { (if v29 { v82 } else { v83 }) }) } else { v81 }) } else { v81 }) } }
+            if !(v3.to_i32() < this.points_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FInterpCurve<FVector2D>::CalcBounds
 pub fn FInterpCurve_FVector2D.calc_bounds(this: FInterpCurve_FVector2D, mut arg0: FVector2D, mut arg1: FVector2D, arg2: FVector2D, mut heard: Heard) {
     let x1: f32 = 0.0
@@ -2698,7 +3103,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 585)
+    ark_place(3, 590)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -3129,7 +3534,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                         if v7 {
                             round1 = 0u64
                             loop {
-                                let v10 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
+                                let v10 = this_component.emitter_instances_.get_cloned(round1) ?? 0u64
                                 let v11 = v10 == 0u64
                                 let v12 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
                                 let v13 = v12.to_u32() == this_beam_module_source.source_name.to_u32()
@@ -3164,7 +3569,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
                             if v7 {
                                 round3 = 0u64
                                 loop {
-                                    let v18 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
+                                    let v18 = this_component.emitter_instances_.get_cloned(round3) ?? 0u64
                                     let v19 = v18 == 0u64
                                     let v20 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
                                     let v21 = v20.to_u32() == this_beam_module_source.source_name.to_u32()
@@ -3194,8 +3599,8 @@ pub fn FParticleBeam2EmitterInstance.resolve_source(mut this: FParticleBeam2Emit
             }
         }
     }
-    let v26 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-    let v27 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
+    let v26 = this_component.emitter_instances_.get_cloned(round3) ?? 0u64
+    let v27 = this_component.emitter_instances_.get_cloned(round1) ?? 0u64
     if this.beam_module_source != 0u64 {
         if v2 {
             if (this_beam_module_source.source_name >> 32u64).to_u32() != 0u32 {
@@ -3268,7 +3673,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                     if v6 {
                         round1 = 0u64
                         loop {
-                            let v9 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
+                            let v9 = this_component.emitter_instances_.get_cloned(round1) ?? 0u64
                             let v10 = v9 == 0u64
                             let v11 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round1) ?? UParticleSpriteEmitter {}).emitter_name
                             let v12 = v11.to_u32() == this_beam_module_target.target_name.to_u32()
@@ -3301,7 +3706,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
                         if v6 {
                             round3 = 0u64
                             loop {
-                                let v17 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
+                                let v17 = this_component.emitter_instances_.get_cloned(round3) ?? 0u64
                                 let v18 = v17 == 0u64
                                 let v19 = (this_component_emitter_instances_each_at_sprite_template_at.get_cloned(round3) ?? UParticleSpriteEmitter {}).emitter_name
                                 let v20 = v19.to_u32() == this_beam_module_target.target_name.to_u32()
@@ -3330,8 +3735,8 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
             }
         }
     }
-    let v25 = this_component.emitter_instances.get_cloned(round3) ?? 0u64
-    let v26 = this_component.emitter_instances.get_cloned(round1) ?? 0u64
+    let v25 = this_component.emitter_instances_.get_cloned(round3) ?? 0u64
+    let v26 = this_component.emitter_instances_.get_cloned(round1) ?? 0u64
     if this.beam_module_target != 0u64 {
         if v2 {
             if (this_beam_module_target.target_name >> 32u64).to_u32() != 0u32 {
@@ -3383,7 +3788,44 @@ pub fn FParticleBeam2EmitterInstance.update_dynamic_data(this: FParticleBeam2Emi
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 586)
+    ark_place(3, 591)
+}
+
+/// @derived ShooterGame.exe FParticleDynamicData::ClearEmitterDataArray
+/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn FParticleDynamicData.clear_emitter_data_array(mut this: FParticleDynamicData, mut heard: Heard) {
+    let was_dynamic_emitter_data_array_room = this.dynamic_emitter_data_array_room
+    let round1: u64 = 0
+    let v1 = was_dynamic_emitter_data_array_room == 0i32
+    let v2 = this.dynamic_emitter_data_array_data == 0u64
+    if 0i32 < this.dynamic_emitter_data_array_count {
+        round1 = 0u64
+        loop {
+            let v3 = this.dynamic_emitter_data_array_.get_cloned(round1) ?? 0u64
+            if v3 != 0u64 {
+                heard.call(">folded%5bFDynamicEmitterDataBase::`scalar deleting destructor'/FDynamicEmitterDataBase::`vector deleting destructor'%5d(${heard.thing(v3)},${"${1u32}"})")
+                heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(v3)})")
+                heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v3)})")
+            }
+            if round1 < this.dynamic_emitter_data_array_.len() { this.dynamic_emitter_data_array_[round1] = 0u64 }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.dynamic_emitter_data_array_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+    if was_dynamic_emitter_data_array_room != 0i32 {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8))},${"~"},${"${0i32}"},${"${8u64}"})")
+        if this.dynamic_emitter_data_array_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.dynamic_emitter_data_array_data)},${"${0u64}"},${"${0u32}"})")
+        }
+    }
+    this.dynamic_emitter_data_array_count = 0i32
+    this.dynamic_emitter_data_array_room = 0i32
+    if was_dynamic_emitter_data_array_room != 0i32 {
+        if this.dynamic_emitter_data_array_data != 0u64 {
+            this.dynamic_emitter_data_array_data = 0u64
+        }
+    }
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::ApplyWorldOffset
@@ -4248,7 +4690,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 587)
+    ark_place(3, 592)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -4386,7 +4828,7 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bUParticleSystemComponent::StaticClass/+3%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 68))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 20))})")
     }
     if !v3 {
         heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
@@ -5975,7 +6417,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
                     x6 = 0.0f32
                     x7 = 0.0f32
                     loop {
-                        let v40 = this.emitter_instances_.get_cloned(round1) ?? 0u64
+                        let v40 = this.emitter_instances__.get_cloned(round1) ?? 0u64
                         let v41 = v40 == 0u64
                         let v42 = x1 == 0u8
                         let v43 = 0i32 < (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).active_particles
@@ -6030,7 +6472,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
                         x13 = 0.0f32
                         x14 = 0.0f32
                         loop {
-                            let v59 = this.emitter_instances_.get_cloned(round2) ?? 0u64
+                            let v59 = this.emitter_instances__.get_cloned(round2) ?? 0u64
                             let v60 = v59 == 0u64
                             let v61 = x8 == 0u8
                             let v62 = 0i32 < (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).active_particles
@@ -6088,7 +6530,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
                         x20 = 0.0f32
                         x21 = 0.0f32
                         loop {
-                            let v78 = this.emitter_instances_.get_cloned(round3) ?? 0u64
+                            let v78 = this.emitter_instances__.get_cloned(round3) ?? 0u64
                             let v79 = v78 == 0u64
                             let v80 = x15 == 0u8
                             let v81 = 0i32 < (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).active_particles
@@ -6143,7 +6585,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
                             x27 = 0.0f32
                             x28 = 0.0f32
                             loop {
-                                let v97 = this.emitter_instances_.get_cloned(round4) ?? 0u64
+                                let v97 = this.emitter_instances__.get_cloned(round4) ?? 0u64
                                 let v98 = v97 == 0u64
                                 let v99 = x22 == 0u8
                                 let v100 = 0i32 < (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).active_particles
@@ -6194,7 +6636,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
             }
         }
     }
-    let v116 = this.emitter_instances_.get_cloned(round2) ?? 0u64
+    let v116 = this.emitter_instances__.get_cloned(round2) ?? 0u64
     let v117 = v116 == 0u64
     let v118 = x8 == 0u8
     let v119 = 0i32 < (this_emitter_instances_each_at.get_cloned(round2) ?? FParticleEmitterInstance {}).active_particles
@@ -6209,7 +6651,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
     let v128 = if v117 { x10 } else { (if v119 { (if v118 { (if v121 { x10 } else { v127 }) } else { (if v121 { x10 } else { (if (v127 < x10) { v127 } else { x10 }) }) }) } else { x10 }) }
     let v129 = if v4 { (if v123 { arg0.translation_x } else { v128 }) } else { arg0.translation_x }
     let v130 = ((v126 - v129) * 0.5f32) * 0.1f32
-    let v131 = this.emitter_instances_.get_cloned(round1) ?? 0u64
+    let v131 = this.emitter_instances__.get_cloned(round1) ?? 0u64
     let v132 = v131 == 0u64
     let v133 = x1 == 0u8
     let v134 = 0i32 < (this_emitter_instances_each_at.get_cloned(round1) ?? FParticleEmitterInstance {}).active_particles
@@ -6224,7 +6666,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
     let v143 = if v132 { x3 } else { (if v134 { (if v133 { (if v136 { x3 } else { v142 }) } else { (if v136 { x3 } else { (if (v142 < x3) { v142 } else { x3 }) }) }) } else { x3 }) }
     let v144 = if v4 { (if v138 { arg0.translation_x } else { v143 }) } else { arg0.translation_x }
     let v145 = ((v141 - v144) * 0.5f32) * 0.1f32
-    let v146 = this.emitter_instances_.get_cloned(round4) ?? 0u64
+    let v146 = this.emitter_instances__.get_cloned(round4) ?? 0u64
     let v147 = v146 == 0u64
     let v148 = x22 == 0u8
     let v149 = 0i32 < (this_emitter_instances_each_at.get_cloned(round4) ?? FParticleEmitterInstance {}).active_particles
@@ -6239,7 +6681,7 @@ pub fn UParticleSystemComponent.calc_bounds(this: UParticleSystemComponent, arg0
     let v158 = if v147 { x24 } else { (if v149 { (if v148 { (if v151 { x24 } else { v157 }) } else { (if v151 { x24 } else { (if (v157 < x24) { v157 } else { x24 }) }) }) } else { x24 }) }
     let v159 = if v4 { (if v153 { arg0.translation_x } else { v158 }) } else { arg0.translation_x }
     let v160 = ((v156 - v159) * 0.5f32) * 0.1f32
-    let v161 = this.emitter_instances_.get_cloned(round3) ?? 0u64
+    let v161 = this.emitter_instances__.get_cloned(round3) ?? 0u64
     let v162 = v161 == 0u64
     let v163 = x15 == 0u8
     let v164 = 0i32 < (this_emitter_instances_each_at.get_cloned(round3) ?? FParticleEmitterInstance {}).active_particles
@@ -6860,7 +7302,7 @@ pub fn UParticleSystemComponent.get_owned_trail_emitters(this: UParticleSystemCo
     round1 = 0u64
     loop {
         let v1 = round1.to_u32().to_i32() == this.emitter_instances_count
-        let v2 = this.emitter_instances_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = this.emitter_instances__.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
         if round1.to_u32().to_i32() != this.emitter_instances_count {
             if v2 != 0u64 {
                 heard.call(">FParticleEmitterInstance::IsTrailEmitter(${heard.thing(v2)})")
@@ -6992,7 +7434,7 @@ pub fn UParticleSystemComponent.set_trail_source_data(this: UParticleSystemCompo
     round1 = 0u64
     loop {
         let v1 = round1.to_u32().to_i32() == this.emitter_instances_count
-        let v2 = this.emitter_instances_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = this.emitter_instances__.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
         let v3 = v2 == 0u64
         if round1.to_u32().to_i32() != this.emitter_instances_count {
             if v2 != 0u64 {
@@ -7101,7 +7543,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                 let v31 = (every_u_level.lookup(v28) ?? ULevel {}).owning_world
                 let v32 = ((v26 & 0x10u32) != 0u32) || (v30 || (v31 == 0u64))
                 let v33 = (every_a_player_controller.lookup(v24) ?? APlayerController {}).net_driver_name
-                let v34 = v33.to_u32() == 0x8000009du32
+                let v34 = v33.to_u32() == 0x8000007au32
                 let v35 = if ((v26 & 0x10u32) != 0u32) { 0u64 } else { (if v30 { 0u64 } else { v31 }) }
                 let v36 = (v33 >> 32u64).to_u32() == 0u32
                 let v37 = (every_u_world.lookup(v31) ?? UWorld {}).net_driver
@@ -7115,7 +7557,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                     heard.call(">AActor::GetNetMode(${heard.thing(v27)})")
                     heard.call(">AActor::GetWorld(${heard.thing(v27)})")
                     if !v32 {
-                        if v33.to_u32() != 0x8000009du32 {
+                        if v33.to_u32() != 0x8000007au32 {
                             heard.call(">UEngine::FindNamedNetDriver(${heard.thing(program.g_engine)},${heard.thing(v35)},${heard.name(v33)})")
                             heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(program.g_engine)},${heard.thing(v35)})")
                             round2 = 0u64

@@ -61,6 +61,16 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             APrimalBuff_Companion.on_made_hexagon_purchase(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalDinoCharacter::BPOverrideMutationLabels" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.bool(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.bp_override_mutation_labels(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("s;")
+        }
         "APrimalStructure::GetAdditionalComponentForDyePreview" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -536,6 +546,19 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UContextMenu.get_active_item(this)
             f.give(f.heard.thing(given))
         }
+        "UContextMenu::GetMainContainer" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UContextMenu { components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
+            let this_components_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at.push(UWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]) })
+            }
+            let given = UContextMenu.get_main_container(this, this_components_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UContextMenu::InitializeMe" => {
             let this = UContextMenu { parent_menu_anchor: f.thing(["this.ParentMenuAnchor"]), parent_context_widget: f.thing(["this.ParentContextWidget"]), parent_context_menu: f.thing(["this.ParentContextMenu"]) }
             let arg0 = f.thing(["arg0"])
@@ -547,6 +570,13 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ParentContextMenu"], f.heard.thing(this.parent_context_menu))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UContextMenuItem::GetSubmenuAnchor" => {
             let this = UContextMenuItem { submenu_anchor: f.thing(["this.SubmenuAnchor"]) }
             let given = UContextMenuItem.get_submenu_anchor(this)
@@ -557,13 +587,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UContextMenuItem.get_submenu_enabled(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UCustomButtonWidget::GetParentScrollBox" => {
             let this = UCustomButtonWidget { parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
             let given = UCustomButtonWidget.get_parent_scroll_box(this)
@@ -721,6 +744,72 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryButton_HostSession.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UDataListEntryButton_HostSession::SetHasSaveData" => {
+            let this = UDataListEntryButton_HostSession { b_has_save_data: f.bool(["this.bHasSaveData"]), save_data_icon: f.thing(["this.SaveDataIcon"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_save_data_icon = USizeBox { visiblity: f.number(["this.SaveDataIcon.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.SaveDataIcon.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.SaveDataIcon.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.SaveDataIcon.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.SaveDataIcon.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_save_data_icon_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SaveDataIcon.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_save_data_icon_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SaveDataIcon.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_save_data_icon_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SaveDataIcon.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_save_data_icon_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SaveDataIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDataListEntryButton_HostSession.set_has_save_data(mut this, arg0, mut every_s_widget, mut this_save_data_icon, this_save_data_icon_my_gc_widget_object, this_save_data_icon_my_gc_widget_weak_reference_count_reference_controller, this_save_data_icon_my_widget_object, mut this_save_data_icon_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.bHasSaveData"], if this.b_has_save_data { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.SaveDataIcon.Visiblity"], "${this_save_data_icon.visiblity}")
+            f.put(["this.SaveDataIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_save_data_icon_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UDataListEntryButton_HostSession::SetHasServerData" => {
+            let this = UDataListEntryButton_HostSession { b_has_server_data: f.bool(["this.bHasServerData"]), server_data_icon: f.thing(["this.ServerDataIcon"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_server_data_icon = USizeBox { visiblity: f.number(["this.ServerDataIcon.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ServerDataIcon.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ServerDataIcon.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ServerDataIcon.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ServerDataIcon.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_server_data_icon_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ServerDataIcon.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_server_data_icon_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ServerDataIcon.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_server_data_icon_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ServerDataIcon.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_server_data_icon_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ServerDataIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDataListEntryButton_HostSession.set_has_server_data(mut this, arg0, mut every_s_widget, mut this_server_data_icon, this_server_data_icon_my_gc_widget_object, this_server_data_icon_my_gc_widget_weak_reference_count_reference_controller, this_server_data_icon_my_widget_object, mut this_server_data_icon_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.bHasServerData"], if this.b_has_server_data { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.ServerDataIcon.Visiblity"], "${this_server_data_icon.visiblity}")
+            f.put(["this.ServerDataIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_server_data_icon_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UDataListEntryButton_HostSession::SetTextJustification" => {
             let this = UDataListEntryButton_HostSession { text_border: f.thing(["this.TextBorder"]) }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -772,6 +861,39 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UDataListEntryButton_ListSession.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
+            f.give("-")
+        }
+        "UDataListEntryButton_ListSession::SetShowBuildColumn" => {
+            let this = UDataListEntryButton_ListSession { build_label: f.thing(["this.BuildLabel"]), b_show_build_column: f.bool(["this.bShowBuildColumn"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_build_label = UTextBlock { visiblity: f.number(["this.BuildLabel.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.BuildLabel.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.BuildLabel.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.BuildLabel.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.BuildLabel.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_build_label_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.BuildLabel.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_build_label_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.BuildLabel.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_build_label_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.BuildLabel.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_build_label_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.BuildLabel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDataListEntryButton_ListSession.set_show_build_column(mut this, arg0, mut every_s_widget, mut this_build_label, this_build_label_my_gc_widget_object, this_build_label_my_gc_widget_weak_reference_count_reference_controller, this_build_label_my_widget_object, mut this_build_label_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.bShowBuildColumn"], if this.b_show_build_column { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.BuildLabel.Visiblity"], "${this_build_label.visiblity}")
+            f.put(["this.BuildLabel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_build_label_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
         "UDataListEntryButton_MainMenu::ClickedButton" => {
@@ -1365,6 +1487,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1#max"], "${arg1.room}")
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UDataListPanel::GetSelectedDataObject" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EntryWidgets") {
@@ -1477,13 +1606,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListPanel.get_widget_for_object(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UDataListPanel::InitializeMe" => {
             let this = UDataListPanel { my_scene_object_index: f.number(["this.MyScene.ObjectIndex"]).to_i32(), my_scene_object_serial_number: f.number(["this.MyScene.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1525,10 +1647,26 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             UDataListPanel.internal_minimal_refresh(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, every_fu_object_item, every_u_object, program, mut f.heard)
             f.give("-")
         }
+        "UDataListPanel::OnAddItemToCustomFolder" => {
+            let this = UDataListPanel { my_data_list_type: f.number(["this.MyDataListType"]).to_i32() }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            UDataListPanel.on_add_item_to_custom_folder(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
         "UDataListPanel::OnFolderOperationFailed" => {
             let this = UDataListPanel {  }
             let arg0 = FString { data: f.thing(["arg0#data"]) }
             UDataListPanel.on_folder_operation_failed(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "UDataListPanel::OnTransferItemToRemoteFolder" => {
+            let this = UDataListPanel { my_data_list_type: f.number(["this.MyDataListType"]).to_i32() }
+            let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            UDataListPanel.on_transfer_item_to_remote_folder(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "UDataListPanel::SelectedButton" => {
@@ -1636,6 +1774,38 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UDinoAncestryEntryWidget::SetIconVisibility" => {
+            let this = UDinoAncestryEntryWidget { arrow_icon: f.thing(["this.ArrowIcon"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_arrow_icon = UImage { visiblity: f.number(["this.ArrowIcon.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ArrowIcon.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ArrowIcon.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ArrowIcon.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ArrowIcon.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_arrow_icon_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ArrowIcon.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_arrow_icon_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ArrowIcon.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_arrow_icon_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ArrowIcon.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_arrow_icon_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ArrowIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDinoAncestryEntryWidget.set_icon_visibility(this, arg0, mut every_s_widget, mut this_arrow_icon, this_arrow_icon_my_gc_widget_object, this_arrow_icon_my_gc_widget_weak_reference_count_reference_controller, this_arrow_icon_my_widget_object, mut this_arrow_icon_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.ArrowIcon.Visiblity"], "${this_arrow_icon.visiblity}")
+            f.put(["this.ArrowIcon.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_arrow_icon_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UDinoListButtonWidget::ClickedButton" => {
             let this = UDinoListButtonWidget { b_select_on_clicked: f.bool(["this.bSelectOnClicked"]), button: f.thing(["this.Button"]) }
             let arg0 = f.thing(["arg0"])
@@ -1718,6 +1888,38 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             UDinoListButtonWidget.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
+            f.give("-")
+        }
+        "UDinoListButtonWidget::SetSelectedMarkerVisibility" => {
+            let this = UDinoListButtonWidget { selected_marker: f.thing(["this.SelectedMarker"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_selected_marker = USizeBox { visiblity: f.number(["this.SelectedMarker.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.SelectedMarker.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.SelectedMarker.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.SelectedMarker.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.SelectedMarker.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_selected_marker_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SelectedMarker.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_selected_marker_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SelectedMarker.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_selected_marker_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SelectedMarker.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_selected_marker_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SelectedMarker.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDinoListButtonWidget.set_selected_marker_visibility(this, arg0, mut every_s_widget, mut this_selected_marker, this_selected_marker_my_gc_widget_object, this_selected_marker_my_gc_widget_weak_reference_count_reference_controller, this_selected_marker_my_widget_object, mut this_selected_marker_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.SelectedMarker.Visiblity"], "${this_selected_marker.visiblity}")
+            f.put(["this.SelectedMarker.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_selected_marker_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
         "UDyeRegionButtonWidget::ClickedButton" => {
@@ -2328,6 +2530,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMissionListEntryWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UMissionListEntryWidget::SetDistanceToDispatcher" => {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
             let arg0 = f.f32(["arg0"])
@@ -2377,6 +2586,38 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
+        "UMissionObjectiveEntryWidget::SetShowProgressBar" => {
+            let this = UMissionObjectiveEntryWidget { objective_progress_bar: f.thing(["this.ObjectiveProgressBar"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_objective_progress_bar = UProgressBar { visiblity: f.number(["this.ObjectiveProgressBar.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ObjectiveProgressBar.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ObjectiveProgressBar.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ObjectiveProgressBar.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ObjectiveProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_objective_progress_bar_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ObjectiveProgressBar.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_objective_progress_bar_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ObjectiveProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_objective_progress_bar_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ObjectiveProgressBar.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_objective_progress_bar_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ObjectiveProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UMissionObjectiveEntryWidget.set_show_progress_bar(this, arg0, mut every_s_widget, mut this_objective_progress_bar, this_objective_progress_bar_my_gc_widget_object, this_objective_progress_bar_my_gc_widget_weak_reference_count_reference_controller, this_objective_progress_bar_my_widget_object, mut this_objective_progress_bar_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.ObjectiveProgressBar.Visiblity"], "${this_objective_progress_bar.visiblity}")
+            f.put(["this.ObjectiveProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_objective_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UMissionRequirementEntryWidget::SetCustomTag" => {
             let this = UMissionRequirementEntryWidget { custom_tag: f.name(["this.CustomTag"]) }
             let arg0 = f.name(["arg0"])
@@ -2384,11 +2625,86 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
             f.give("-")
         }
+        "UMissionTimerWidget::SetTimeProgress" => {
+            let this = UMissionTimerWidget { time_remaining_progress_bar: f.thing(["this.TimeRemainingProgressBar"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_time_remaining_progress_bar = UProgressBar { visiblity: f.number(["this.TimeRemainingProgressBar.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.TimeRemainingProgressBar.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.TimeRemainingProgressBar.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.TimeRemainingProgressBar.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.TimeRemainingProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_interpolate_percent: f.bool(["this.TimeRemainingProgressBar.bInterpolatePercent"]), interpolate_percent_speed: f.f32(["this.TimeRemainingProgressBar.InterpolatePercentSpeed"]), percent: f.f32(["this.TimeRemainingProgressBar.Percent"]), current_interpolation_key: f.number(["this.TimeRemainingProgressBar.CurrentInterpolationKey"]).to_i32(), my_progress_bar_object: f.thing(["this.TimeRemainingProgressBar.MyProgressBar.Object"]) }
+            let this_time_remaining_progress_bar_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.TimeRemainingProgressBar.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_time_remaining_progress_bar_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TimeRemainingProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_time_remaining_progress_bar_my_progress_bar_object = SProgressBar { b_interpolate_percent: f.bool(["this.TimeRemainingProgressBar.MyProgressBar.Object.bInterpolatePercent"]), interpolate_percent_speed: f.f32(["this.TimeRemainingProgressBar.MyProgressBar.Object.InterpolatePercentSpeed"]), percent_interpolation_key: f.number(["this.TimeRemainingProgressBar.MyProgressBar.Object.PercentInterpolationKey"]).to_i32(), percent_value_b_is_set: f.bool(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.bIsSet"]), percent_value_value_padding_pad_0: f.number(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.0"]).to_u8(), percent_value_value_padding_pad_1: f.number(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.1"]).to_u8(), percent_value_value_padding_pad_2: f.number(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.2"]).to_u8(), percent_value_value_padding_pad_3: f.number(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.3"]).to_u8(), percent_getter_delegate_instance: f.thing(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Getter.DelegateInstance"]), percent_b_is_set: f.bool(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.bIsSet"]) }
+            let this_time_remaining_progress_bar_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.TimeRemainingProgressBar.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_time_remaining_progress_bar_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TimeRemainingProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UMissionTimerWidget.set_time_progress(this, arg0, mut every_s_widget, mut this_time_remaining_progress_bar, this_time_remaining_progress_bar_my_gc_widget_object, this_time_remaining_progress_bar_my_gc_widget_weak_reference_count_reference_controller, mut this_time_remaining_progress_bar_my_progress_bar_object, this_time_remaining_progress_bar_my_widget_object, mut this_time_remaining_progress_bar_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.TimeRemainingProgressBar.Visiblity"], "${this_time_remaining_progress_bar.visiblity}")
+            f.put(["this.TimeRemainingProgressBar.Percent"], f.heard.f32(this_time_remaining_progress_bar.percent))
+            f.put(["this.TimeRemainingProgressBar.CurrentInterpolationKey"], "${this_time_remaining_progress_bar.current_interpolation_key}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.bInterpolatePercent"], if this_time_remaining_progress_bar_my_progress_bar_object.b_interpolate_percent { "T" } else { "F" })
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.InterpolatePercentSpeed"], f.heard.f32(this_time_remaining_progress_bar_my_progress_bar_object.interpolate_percent_speed))
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.PercentInterpolationKey"], "${this_time_remaining_progress_bar_my_progress_bar_object.percent_interpolation_key}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.bIsSet"], if this_time_remaining_progress_bar_my_progress_bar_object.percent_value_b_is_set { "T" } else { "F" })
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.0"], "${this_time_remaining_progress_bar_my_progress_bar_object.percent_value_value_padding_pad_0}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.1"], "${this_time_remaining_progress_bar_my_progress_bar_object.percent_value_value_padding_pad_1}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.2"], "${this_time_remaining_progress_bar_my_progress_bar_object.percent_value_value_padding_pad_2}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Value.Value.Padding.Pad.3"], "${this_time_remaining_progress_bar_my_progress_bar_object.percent_value_value_padding_pad_3}")
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.Getter.DelegateInstance"], f.heard.thing(this_time_remaining_progress_bar_my_progress_bar_object.percent_getter_delegate_instance))
+            f.put(["this.TimeRemainingProgressBar.MyProgressBar.Object.Percent.bIsSet"], if this_time_remaining_progress_bar_my_progress_bar_object.percent_b_is_set { "T" } else { "F" })
+            f.put(["this.TimeRemainingProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_time_remaining_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UPaintingTexture::MarkForSaving" => {
             let this = UPaintingTexture { b_needs_saving: f.bool(["this.bNeedsSaving"]) }
             UPaintingTexture.mark_for_saving(mut this)
             f.put(["this.bNeedsSaving"], if this.b_needs_saving { "T" } else { "F" })
             f.give("-")
+        }
+        "UPanelWidget::RemoveChild" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Slots") {
+                row1.push(f.thing(["this.Slots.$i"]))
+            }
+            let this = UPanelWidget { slots: row1, slots_data: f.thing(["this.Slots#data"]), slots_count: f.number(["this.Slots#num"]).to_i32(), slots_room: f.number(["this.Slots#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_slots_each_at: Vec<UPanelSlot> = []
+            for i in 0..f.count("this.Slots") {
+                this_slots_each_at.push(UPanelSlot { parent: f.thing(["this.Slots.$i*.Parent"]), content: f.thing(["this.Slots.$i*.Content"]) })
+            }
+            let this_slots_each_at_content_at: Vec<UWidget> = []
+            for i in 0..f.count("this.Slots") {
+                this_slots_each_at_content_at.push(UWidget { slot: f.thing(["this.Slots.$i*.Content*.Slot"]) })
+            }
+            let given = UPanelWidget.remove_child(mut this, arg0, mut this_slots_each_at, mut this_slots_each_at_content_at, mut f.heard)
+            for i in 0..this.slots.len() {
+                f.put(["this.Slots.$i"], f.heard.thing(this.slots[i]))
+            }
+            f.put(["this.Slots#data"], f.heard.thing(this.slots_data))
+            f.put(["this.Slots#num"], "${this.slots_count}")
+            f.put(["this.Slots#max"], "${this.slots_room}")
+            for i in 0..this_slots_each_at.len() {
+                f.put(["this.Slots.$i*.Parent"], f.heard.thing(this_slots_each_at[i].parent))
+            }
+            for i in 0..this_slots_each_at_content_at.len() {
+                f.put(["this.Slots.$i*.Content*.Slot"], f.heard.thing(this_slots_each_at_content_at[i].slot))
+            }
+            f.give(if given { "T" } else { "F" })
         }
         "UPrimalGameData::ShouldHideSpawnRegionFromSpawnUI" => {
             let this = UPrimalGameData {  }
@@ -2431,13 +2747,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalSubMenuUI.get_parent_hub(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalUI::AddedToViewport" => {
             let this = UPrimalUI {  }
             UPrimalUI.added_to_viewport(this, mut f.heard)
@@ -3044,6 +3353,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_refresh_ark_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UStatsPanelWidget_Obelisk::EnableRefreshArkButton" => {
             let this = UStatsPanelWidget_Obelisk { refresh_ark: f.thing(["this.RefreshArk"]) }
             let every_s_widget: Map<u64, SWidget> = Map.new()
@@ -3169,13 +3485,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UTribeMemberButtonWidget::GetIndex" => {
             let this = UTribeMemberButtonWidget { index: f.number(["this.Index"]).to_i32() }
             let given = UTribeMemberButtonWidget.get_index(this)
@@ -3798,6 +4107,39 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
             f.give("${given}")
         }
+        "UUI_GenericConfirmationDialog::OnGamepadActiveChanged" => {
+            let this = UUI_GenericConfirmationDialog { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), game_pad_panel: f.thing(["this.GamePadPanel"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_game_pad_panel = UCanvasPanel { visiblity: f.number(["this.GamePadPanel.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.GamePadPanel.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.GamePadPanel.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.GamePadPanel.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.GamePadPanel.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_game_pad_panel_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.GamePadPanel.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_game_pad_panel_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.GamePadPanel.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_game_pad_panel_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.GamePadPanel.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_game_pad_panel_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.GamePadPanel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_GenericConfirmationDialog.on_gamepad_active_changed(mut this, arg0, mut every_s_widget, mut this_game_pad_panel, this_game_pad_panel_my_gc_widget_object, this_game_pad_panel_my_gc_widget_weak_reference_count_reference_controller, this_game_pad_panel_my_widget_object, mut this_game_pad_panel_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.GamePadPanel.Visiblity"], "${this_game_pad_panel.visiblity}")
+            f.put(["this.GamePadPanel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_game_pad_panel_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UUI_Hairstyle::GetSelectedFacialHairStyleIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.FacialHairStyleEntries") {
@@ -4110,6 +4452,37 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_HostSession.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        "UUI_HostSession::HideSessionPanel" => {
+            let this = UUI_HostSession { sessions_panel: f.thing(["this.SessionsPanel"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_sessions_panel = UPanelWidget { visiblity: f.number(["this.SessionsPanel.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.SessionsPanel.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.SessionsPanel.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.SessionsPanel.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.SessionsPanel.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_sessions_panel_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SessionsPanel.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_sessions_panel_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SessionsPanel.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_sessions_panel_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.SessionsPanel.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_sessions_panel_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.SessionsPanel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_HostSession.hide_session_panel(this, mut every_s_widget, mut this_sessions_panel, this_sessions_panel_my_gc_widget_object, this_sessions_panel_my_gc_widget_weak_reference_count_reference_controller, this_sessions_panel_my_widget_object, mut this_sessions_panel_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.SessionsPanel.Visiblity"], "${this_sessions_panel.visiblity}")
+            f.put(["this.SessionsPanel.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_sessions_panel_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UUI_HostSession::ShowRightColumnSubPanel" => {
             let this = UUI_HostSession { right_panel_switcher: f.thing(["this.RightPanelSwitcher"]) }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -4127,6 +4500,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_Hub.get_active_sub_menu(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_Hub::GetButtonForSubMenu" => {
             let this = UUI_Hub { inventory_menu_button: f.thing(["this.InventoryMenuButton"]), tribe_manager_menu_button: f.thing(["this.TribeManagerMenuButton"]), engrams_menu_button: f.thing(["this.EngramsMenuButton"]), tame_groups_menu_button: f.thing(["this.TameGroupsMenuButton"]), survival_profile_menu_button: f.thing(["this.SurvivalProfileMenuButton"]), mission_list_menu_button: f.thing(["this.MissionListMenuButton"]), taming_list_button: f.thing(["this.TamingListButton"]) }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -4168,6 +4548,15 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u32()
             let given = UUI_Hub.is_sub_menu_loaded(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Hub::NotifyInventoryFolderAdded" => {
+            let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FString { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let this_active_sub_menu = UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
+            UUI_Hub.notify_inventory_folder_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
+            f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalArkItemAdded" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
@@ -4337,13 +4726,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_Inventory.can_split_item(this, arg0, every_fu_object_item, every_u_object, every_u_primal_item, arg0_at, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Inventory::EnableRefreshButton" => {
             let this = UUI_Inventory { stats_panel: f.thing(["this.StatsPanel"]) }
             let every_s_widget: Map<u64, SWidget> = Map.new()
@@ -4838,6 +5220,132 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UUI_LeaderboardWidget::ClickedButton" => {
+            let this = UUI_LeaderboardWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_leaderboard_widget_visible: f.bool(["this.bLeaderboardWidgetVisible"]), close_button: f.thing(["this.CloseButton"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_LeaderboardWidget.clicked_button(mut this, arg0, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.put(["this.bLeaderboardWidgetVisible"], if this.b_leaderboard_widget_visible { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UUI_LeaderboardWidget::SetHUDVisibleInternal" => {
+            let this = UUI_LeaderboardWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_ui_visible: f.bool(["this.bUIVisible"]), b_leaderboard_widget_visible: f.bool(["this.bLeaderboardWidgetVisible"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_LeaderboardWidget.set_hud_visible_internal(mut this, arg0, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.put(["this.bUIVisible"], if this.b_ui_visible { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UUI_LeaderboardWidget::SetLeaderboardWidgetVisible" => {
+            let this = UUI_LeaderboardWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_ui_visible: f.bool(["this.bUIVisible"]), b_leaderboard_widget_visible: f.bool(["this.bLeaderboardWidgetVisible"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_LeaderboardWidget.set_leaderboard_widget_visible(mut this, arg0, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.put(["this.bLeaderboardWidgetVisible"], if this.b_leaderboard_widget_visible { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UUI_LeaderboardWidget::UpdateVisibility" => {
+            let this = UUI_LeaderboardWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), b_ui_visible: f.bool(["this.bUIVisible"]), b_leaderboard_widget_visible: f.bool(["this.bLeaderboardWidgetVisible"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_LeaderboardWidget.update_visibility(mut this, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UUI_ListCharacterData::GetSelectedSlotButtonIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EntryWidgets") {
@@ -5195,6 +5703,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_PreviewWidget.get_capture_component(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_PreviewWidget::GetPreviewMesh" => {
             let this = UUI_PreviewWidget { preview_mesh: f.thing(["this.PreviewMesh"]) }
             let given = UUI_PreviewWidget.get_preview_mesh(this)
@@ -5356,6 +5871,49 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UUI_SpawnPoint::GetNameLabel" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UUI_SpawnPoint { components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
+            let this_components_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at.push(UWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]) })
+            }
+            let given = UUI_SpawnPoint.get_name_label(this, this_components_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UUI_Subtitles::HideSubtitles" => {
+            let this = UUI_Subtitles { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_Subtitles.hide_subtitles(mut this, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UUI_Subtitles::IsIconVisible" => {
             let this = UUI_Subtitles {  }
             let this_dialogue_icon_image = UImage { visiblity: f.number(["this.DialogueIconImage.Visiblity"]).to_u8() }
@@ -5400,13 +5958,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_data_list_type_for_panel(this, arg0, this_entry_data_map_pairs_elements_data_each_value_value_button_widget_at, this_entry_data_map_pairs_elements_data_each_value_value_button_widget_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_SurvivorProfile::GetNumPanels" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
             let given = UUI_SurvivorProfile.get_num_panels(this)
@@ -5529,6 +6080,37 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             }
             let given = UUI_SurvivorProfile.get_selected_entry_widget(this, every_fu_object_item, every_u_generic_data_list_entry, every_u_object, program, this_explorer_notes_panel0, this_explorer_notes_panel0_entry_widgets_each_at, this_explorer_notes_panel1, this_explorer_notes_panel1_entry_widgets_each_at, this_explorer_notes_panel2, this_explorer_notes_panel2_entry_widgets_each_at, this_explorer_notes_panel3, this_explorer_notes_panel3_entry_widgets_each_at, this_explorer_notes_panel_half0, this_explorer_notes_panel_half0_entry_widgets_each_at, this_explorer_notes_panel_half1, this_explorer_notes_panel_half1_entry_widgets_each_at, this_explorer_notes_panel_third0, this_explorer_notes_panel_third0_entry_widgets_each_at, this_explorer_notes_panel_third1, this_explorer_notes_panel_third1_entry_widgets_each_at, this_explorer_notes_panel_third2, this_explorer_notes_panel_third2_entry_widgets_each_at, this_explorer_notes_single_panel, this_explorer_notes_single_panel_entry_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UUI_SurvivorProfile::HideDossier" => {
+            let this = UUI_SurvivorProfile { dossier_image: f.thing(["this.DossierImage"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_dossier_image = UImage { visiblity: f.number(["this.DossierImage.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.DossierImage.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.DossierImage.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.DossierImage.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.DossierImage.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_dossier_image_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.DossierImage.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_dossier_image_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.DossierImage.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_dossier_image_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.DossierImage.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_dossier_image_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.DossierImage.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_SurvivorProfile.hide_dossier(this, mut every_s_widget, mut this_dossier_image, this_dossier_image_my_gc_widget_object, this_dossier_image_my_gc_widget_weak_reference_count_reference_controller, this_dossier_image_my_widget_object, mut this_dossier_image_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.DossierImage.Visiblity"], "${this_dossier_image.visiblity}")
+            f.put(["this.DossierImage.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_dossier_image_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
         }
         "UUI_SurvivorProfile::IsDisplayFull" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }

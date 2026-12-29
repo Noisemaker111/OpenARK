@@ -187,3 +187,20 @@ class Wave6Simplifications(TestCase):
             w1 = nm.ite(pos, nm.const(1, 32), cnt)
             w2 = nm.ite(nm.no(pos), nm.const(2, 32), cnt)
             self.assertTrue(nm.disjoint(nm.write_guard(w1, cnt), nm.write_guard(w2, cnt)))
+
+    def test_heap_copy_and_heap_text(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": None}
+            s = nm.State()
+            s.regs, s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, {}, None, (), frozenset()
+            s.heap["heap0"] = {}
+            src = nm.node("leaf", 64, "arg0", nm.Leaf(0, 64, "data", ("#data",), "wchar_t"))
+            cnt = nm.node("named", 64, "cnt")
+            to = nm.ite(nm.same(cnt, nm.const(0, 64)), nm.const(0, 64), nm.node("ptr", 64, "heap0", 0))
+            self.assertTrue(r.copy_into_heap(s, to, src, cnt))
+            self.assertEqual(s.heap_copy["heap0"], (src, cnt))
+            raw = "Hi\0".encode("utf-16-le")
+            heap = {"heap1": {i: nm.const(b, 8) for i, b in enumerate(raw)}}
+            txt = nm.heap_text(nm.node("ptr", 64, "heap1", 0), nm.const(3, 32), heap)
+            self.assertEqual(txt, nm.node("text", 64, "Hi"))

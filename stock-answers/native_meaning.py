@@ -356,6 +356,32 @@ def write_guard(v, init, depth=0):
     return ONE
 
 
+def heap_text(v, n, heap, depth=0):
+    """Resolve a temporary heap FString (or ite of them) to `node('text', 64, ...)`."""
+    if depth > 24:
+        return None
+    if is_const(v, 0) and is_const(n, 0):
+        return node("text", 64, "")
+    if v.op == "ptr" and v.a[0] in heap and v.a[1] == 0 and n.op == "const" and 1 <= n.a[0] <= 4096:
+        block = heap[v.a[0]]
+        if all(i in block and block[i].op == "const" for i in range(2 * n.a[0])):
+            raw = bytes(block[i].a[0] for i in range(2 * n.a[0]))
+            if raw[-2:] == b"\0\0":
+                try:
+                    return node("text", 64, raw[:-2].decode("utf-16-le"))
+                except UnicodeDecodeError:
+                    return None
+    if v.op == "ite":
+        c = v.a[0]
+        n1 = n.a[1] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), c))
+        n2 = n.a[2] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), no(c)))
+        a = heap_text(v.a[1], n1, heap, depth + 1)
+        b = heap_text(v.a[2], n2, heap, depth + 1)
+        if a is not None and b is not None:
+            return ite(c, a, b)
+    return None
+
+
 def disjoint(g, og):
     """True when `g && og` is unsatisfiable."""
     if is_const(both(g, og), 0):
@@ -1702,19 +1728,21 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
         # objects. Each path owns its byte map, including which bytes it wrote.
         self.heap = {}
         self.freed = frozenset()
+        self.heap_copy = {}
 
     def copy(self):
         s = State()
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
         s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.freed = self.freed
+        s.heap_copy = dict(self.heap_copy)
         s.facts = self.facts
         return s
 
@@ -1948,34 +1976,11 @@ class Reader:
                 writes[base, leaf] = v
                 guards[base, leaf] = g
         if stored:
-            def heap_text(v, n, depth=0):
-                if depth > 24:
-                    return None
-                if is_const(v, 0) and is_const(n, 0):
-                    return node("text", 64, "")
-                if v.op == "ptr" and v.a[0] in s.heap and v.a[1] == 0 and n.op == "const" and 1 <= n.a[0] <= 4096:
-                    block = s.heap[v.a[0]]
-                    if all(i in block and block[i].op == "const" for i in range(2 * n.a[0])):
-                        raw = bytes(block[i].a[0] for i in range(2 * n.a[0]))
-                        if raw[-2:] == b"\0\0":
-                            try:
-                                return node("text", 64, raw[:-2].decode("utf-16-le"))
-                            except UnicodeDecodeError:
-                                return None
-                if v.op == "ite":
-                    c = v.a[0]
-                    n1 = n.a[1] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), c))
-                    n2 = n.a[2] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), no(c)))
-                    a = heap_text(v.a[1], n1, depth + 1)
-                    b = heap_text(v.a[2], n2, depth + 1)
-                    if a is not None and b is not None:
-                        return ite(c, a, b)
-                return None
             by_path = {leaf.paths[0]: (leaf, v) for (base, leaf), v in writes.items() if base == "result"}
             for path, (leaf, v) in list(by_path.items()):
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
-                    if num_entry and (tv := heap_text(v, num_entry[1])) is not None:
+                    if num_entry and (tv := heap_text(v, num_entry[1], s.heap)) is not None:
                         writes["result", leaf] = tv
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
@@ -2232,6 +2237,7 @@ class Reader:
             if old.a[1] or old.a[0] not in s.heap:
                 raise NotPlain("invalid temporary allocation base")
             prior = s.heap.pop(old.a[0])
+            s.heap_copy.pop(old.a[0], None)
             s.freed = s.freed | {old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
             if (shrunk := self.shrinking_realloc(old, size)) is not None:
@@ -2276,11 +2282,37 @@ class Reader:
         name = self.p.names[to - BASE][0] if to - BASE in self.p.names else self.a.name_of(to)
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
+    def copy_into_heap(self, s, to, what, count):
+        """Record a symbolic-length copy of a caller TArray/FString into a fresh temporary heap block."""
+        live_to, _ = self.solid(to)
+        if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
+                and not s.heap[live_to.a[0]] and live_to.a[0] not in s.heap_copy):
+            return False
+        def is_data_src(v, depth=0):
+            if depth > 6:
+                return False
+            if is_const(v, 0):
+                return True
+            if v.op in ("leaf", "elem") and v.a[-1].kind == "data":
+                return True
+            if v.op == "ite":
+                return is_data_src(v.a[1], depth + 1) and is_data_src(v.a[2], depth + 1)
+            return False
+        if not is_data_src(what):
+            return False
+        s.heap_copy[live_to.a[0]] = (what, count)
+        return True
+
     def fills(self, s, name):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         if count.op != "const" or count.a[0] > 4096:
             if name in ("MSVCR120!memmove", "MSVCR120!memcpy"):
+                if self.copy_into_heap(s, to, what, count):
+                    s.calls += ((">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))),)
+                    self.forget(s)
+                    s.regs["rax"] = to
+                    return s
                 s_to, o_to = linear(to)
                 s_wh, o_wh = linear(what)
                 h_to = [x for x, k in s_to.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
@@ -2643,7 +2675,7 @@ class Reader:
         if links["FirstPropertyToInit"] or taken and (given.op != "ptr" or given.a[0] != "stack"):
             raise NotPlain("an event with things of its own to set up")
         for field, kind, _, data, _ in props:
-            if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS:
+            if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS | {"UStrProperty", "UArrayProperty"}:
                 raise NotPlain(f"hands an event a {kind[1:]}")
         stack = lambda off: f"@stack{0x10000 - off};"
         frame = own + self.frame_offset
@@ -2734,8 +2766,8 @@ class Reader:
         say = lambda text: s.calls.__add__(((">" + text, ()),))
         stack = lambda off: f"@stack{0x10000 - off};"
         s.calls = say(f"FFrame::StepExplicitProperty({stack(frame.a[1])},{stack(to.a[1]) if to.op == 'ptr' else '@;'},@property {label};)")
-        # For a by-value struct the virtual copy can traverse inherited fields.
-        if kind == "UStructProperty" and not data["PropertyFlags"] & 0x100:
+        # For a by-value struct, string, or array the virtual copy can allocate or traverse fields.
+        if kind in ("UStructProperty", "UStrProperty", "UArrayProperty") and not data["PropertyFlags"] & 0x100:
             return self.whole(self.a.rva("FFrame::StepExplicitProperty"), s, frame)
         off, size = data["Offset_Internal"], data["ElementSize"] * data["ArrayDim"]
         recent = frame.a[1] + self.a.layouts.field("FFrame", "MostRecentPropertyAddress")[0]
@@ -2765,11 +2797,18 @@ class Reader:
             raise NotPlain("runs a script's function it works out")
         kind = self.events.handed(*what.a)
         if kind and given.op == "ptr" and given.a[0] == "stack":
+            leaves = self.places.of(kind)
             held = []
-            for leaf in self.places.of(kind):
+            for leaf in leaves:
                 lo, hi = leaf.at // 8, (leaf.at + max(leaf.width, 1) + 7) // 8
                 v = ext(self.load(s, "stack", given.a[1] + lo, hi - lo), leaf.at - 8 * lo, leaf.width) if leaf.width else const(0, 1)
                 held.append(v)
+            by_path = {leaf.paths[0]: (i, leaf, v) for i, (leaf, v) in enumerate(zip(leaves, held))}
+            for path, (i, leaf, v) in by_path.items():
+                if path.endswith("#data") and leaf.to == "wchar_t":
+                    num_entry = by_path.get(path[:-5] + "#num")
+                    if num_entry and (tv := heap_text(v, num_entry[2], s.heap)) is not None:
+                        held[i] = tv
             given = node("block", 64, kind, given.a[1], *held)
         elif kind:
             raise NotPlain("hands an event what lies elsewhere")
@@ -3541,6 +3580,17 @@ class Reader:
         for key in b.heap.keys() - a.heap.keys():
             if key not in a.freed:
                 s.heap[key] = b.heap[key].copy()
+        for key in a.heap_copy.keys() & b.heap_copy.keys():
+            if a.heap_copy[key] == b.heap_copy[key]:
+                s.heap_copy[key] = a.heap_copy[key]
+            else:
+                s.heap_copy[key] = (ite(c, a.heap_copy[key][0], b.heap_copy[key][0]), ite(c, a.heap_copy[key][1], b.heap_copy[key][1]))
+        for key in a.heap_copy.keys() - b.heap_copy.keys():
+            if key not in b.freed:
+                s.heap_copy[key] = a.heap_copy[key]
+        for key in b.heap_copy.keys() - a.heap_copy.keys():
+            if key not in a.freed:
+                s.heap_copy[key] = b.heap_copy[key]
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -4204,6 +4254,16 @@ class Reader:
                     return const(0, 8 * n)
                 if bound and off + (bound - 1) * stride + n <= hi:
                     return node("table", 8 * n, off, stride, bound, idx)
+        if s.heap_copy:
+            h_ptrs = [x for x, k in some.items() if k == 1 and x.op == "ptr" and x.a[0] in s.heap_copy and not s.heap.get(x.a[0])]
+            if len(h_ptrs) == 1:
+                hp = h_ptrs[0]
+                src_ptr = s.heap_copy[hp.a[0]][0]
+                redir = add(src_ptr, const(off, 64))
+                for x, k in sorted(some.items(), key=lambda t: t[0].n):
+                    if x is not hp:
+                        redir = add(redir, x if k == 1 else mul(x, const(k, 64)))
+                return self.fetch(redir, n, s)
         base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 
@@ -4546,6 +4606,12 @@ class Reader:
         each = insn.operands[0].size
         count, to = self.reg(s, "rcx"), self.reg(s, "rdi")
         if count.op != "const" or count.a[0] * each > 1024:
+            if "movs" in insn.mnemonic:
+                src = self.reg(s, "rsi")
+                byte_cnt = count if each == 1 else mul(count, const(each, 64))
+                if self.copy_into_heap(s, to, src, byte_cnt):
+                    s.regs["rcx"], s.regs["rdi"], s.regs["rsi"] = const(0, 64), add(to, byte_cnt), add(src, byte_cnt)
+                    return
             raise NotPlain(f"{insn.mnemonic} of a size it works out")
         n = count.a[0] * each
         copies = "movs" in insn.mnemonic
