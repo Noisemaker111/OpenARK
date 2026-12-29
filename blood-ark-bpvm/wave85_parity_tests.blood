@@ -1,0 +1,36 @@
+namespace blood_ark_bpvm
+
+// Wave 85 parity tests: LinkStructure syncing LinkedStructures property for BPGetAllLinkedStructures,
+// BPInitVelocity routing through init_shot_velocity.
+
+test "wave85 link_structure_syncs_linked_structures_property" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    let plat = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    let lad1 = host.spawn_actor_at("PrimalStructure", Vec3.new(100.0f32, 0.0f32, 0.0f32), .None)
+    let lad2 = host.spawn_actor_at("PrimalStructure", Vec3.new(-100.0f32, 0.0f32, 0.0f32), .None)
+    let _ = call_thunk(mut host, .Some(plat), .Some("PrimalStructure"), "LinkStructure", [.Object(.Some(lad1))])?
+    let _ = call_thunk(mut host, .Some(plat), .Some("PrimalStructure"), "LinkStructure", [.Object(.Some(lad2))])?
+    let out: Vec<Value> = [.Array([])]
+    let _ = host.call_native(.Some(plat), .Some("PrimalStructure"), "BPGetAllLinkedStructures", mut out) catch { _ => .None }
+    assert(out[0] is .Array(arr) && arr.len() == 3u64)
+}
+
+test "wave85 get_placement_origin_and_item_stat_modifier" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // AShooterWeapon_Placer::GetPlacementOrigin reads ItemToPlace3P (zero if absent)
+    let weap = host.spawn_actor_at("ShooterWeapon_Placer", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    let po_args: Vec<Value> = [.Vector(Vec3.zero()), .Rotator(Rotator.zero())]
+    let _ = host.call_native(.Some(weap), .Some("ShooterWeapon_Placer"), "GetPlacementOrigin", mut po_args) catch { _ => .None }
+    assert(po_args[0] == .Vector(Vec3.zero()))
+
+    // UPrimalItem::GetItemStatModifier applies UPrimalItem C++ defaults (stat 4 -> bCalculateAsPercent = 1.0, stat 2 -> 100.0)
+    let item = host.memory.spawn_object("Item_W85", "PrimalItem")
+    let s4: Vec<Value> = [.Byte(4u8)]
+    let s2: Vec<Value> = [.Byte(2u8)]
+    assert (host.call_native(.Some(item), .Some("PrimalItem"), "GetItemStatModifier", mut s4) catch { _ => .None }) == .Some(.Float(1.0f32))
+    assert (host.call_native(.Some(item), .Some("PrimalItem"), "GetItemStatModifier", mut s2) catch { _ => .None }) == .Some(.Float(100.0f32))
+}

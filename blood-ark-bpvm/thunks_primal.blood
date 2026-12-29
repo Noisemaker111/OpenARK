@@ -1123,6 +1123,7 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalStructure::LinkStructure (0x92c0a0) LinkedStructures
         "linkstructure" => {
             if target is .Some(aid) && arg_at(args, 0).as_object() is .Some(bid) {
                 let la = match host.structure_links.remove(aid.id) { .Some(v) => v, .None => [] }
@@ -1131,6 +1132,12 @@ pub fn call_primal_thunk(
                 let lb = match host.structure_links.remove(bid.id) { .Some(v) => v, .None => [] }
                 lb.push(aid)
                 host.structure_links.insert(bid.id, move lb)
+                let pa: Vec<Value> = match host.held(aid, "LinkedStructures") { .Array(l) => l.clone(), _ => [] }
+                let has_b = for i in 0..pa.len() { if pa[i].as_object() == .Some(bid) { break true } } else { false }
+                if !has_b { pa.push(.Object(.Some(bid))); host.keep(aid, "LinkedStructures", .Array(move pa)) }
+                let pb: Vec<Value> = match host.held(bid, "LinkedStructures") { .Array(l) => l.clone(), _ => [] }
+                let has_a = for i in 0..pb.len() { if pb[i].as_object() == .Some(aid) { break true } } else { false }
+                if !has_a { pb.push(.Object(.Some(aid))); host.keep(bid, "LinkedStructures", .Array(move pb)) }
             }
             .None
         }

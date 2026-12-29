@@ -47,12 +47,24 @@ fn with_field(whole: Value, name: str, move to: Value) -> Value {
 }
 
 /// What a stat of an item comes to at the value it rolled.
-/// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (bDisplayAsPercent, bCalculateAsPercent, InitialValueConstant, RandomizerRangeMultiplier, StateModifierScale, AbsoluteMaxValue)
-fn stat_of_item(stat: Value, rolled: i32) -> f32 {
-    let base = (if stat.get_struct_field("bDisplayAsPercent").as_bool() || stat.get_struct_field("bCalculateAsPercent").as_bool() { 1.0f32 } else { 0.0f32 }) + stat.get_struct_field("InitialValueConstant").as_f32()
-    let full = base * stat.get_struct_field("RandomizerRangeMultiplier").as_f32() * stat.get_struct_field("StateModifierScale").as_f32() * rolled.to_f32() + base
+/// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (0x837db0), FItemStatInfo::FItemStatInfo (0x838080), UPrimalItem::UPrimalItem (ItemStatInfos[2/3/4/6] defaults)
+fn stat_of_item_at(stat: Value, idx: i32, rolled: i32) -> f32 {
+    let disp_v = stat.get_struct_field("bDisplayAsPercent")
+    let calc_v = stat.get_struct_field("bCalculateAsPercent")
+    let init_v = stat.get_struct_field("InitialValueConstant")
+    let scale_v = stat.get_struct_field("StateModifierScale")
+    let disp = if disp_v is .None { idx == 6i32 } else { disp_v.as_bool() }
+    let calc = if calc_v is .None { idx == 3i32 || idx == 4i32 } else { calc_v.as_bool() }
+    let init_c = if init_v is .None { if idx == 2i32 { 100.0f32 } else { 0.0f32 } } else { init_v.as_f32() }
+    let scale = if scale_v is .None { 1.0f32 } else { scale_v.as_f32() }
+    let base = (if disp || calc { 1.0f32 } else { 0.0f32 }) + init_c
+    let full = base * stat.get_struct_field("RandomizerRangeMultiplier").as_f32() * scale * rolled.to_f32() + base
     let most = stat.get_struct_field("AbsoluteMaxValue").as_f32()
     if most != 0.0f32 && most < full { most } else { full }
+}
+
+fn stat_of_item(stat: Value, rolled: i32) -> f32 {
+    stat_of_item_at(stat, -1i32, rolled)
 }
 
 fn has_reached_native(lower: str) -> bool {
@@ -345,7 +357,7 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
         "bpgetitemstatmodifier" => {
             let at = first.as_i32()
             if at < 0i32 || at > 7i32 { return .Some(.Some(.Float(0.0f32))) }
-            .Some(.Some(.Float(stat_of_item(host.held_at(id, "ItemStatInfos", at), arg_at(args, 1).as_i32() & 0xffffi32))))
+            .Some(.Some(.Float(stat_of_item_at(host.held_at(id, "ItemStatInfos", at), at, arg_at(args, 1).as_i32() & 0xffffi32))))
         }
         "elevatedinobp" => { host.lift(id, first.as_f32()); .Some(.None) }
         "lowerdinobp" => { host.lift(id, -first.as_f32()); .Some(.None) }

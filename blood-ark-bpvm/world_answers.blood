@@ -1420,8 +1420,13 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb AShooterWeapon_Placer::GetPlacementOrigin (0xfaf050)
         "getplacementorigin" => {
-            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
-            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            let (loc, rot) = match target {
+                .Some(id) => match host.object_prop(id, "ItemToPlace3P") {
+                    .Some(comp) => (host.get_actor_location(comp), host.get_actor_rotation(comp))
+                    .None => (Vec3.zero(), Rotator.zero())
+                }
+                .None => (Vec3.zero(), Rotator.zero())
+            }
             if !args.is_empty() { args[0] = .Vector(loc) }
             if args.len() > 1u64 { args[1] = .Rotator(rot) }
             .None
