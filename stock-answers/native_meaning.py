@@ -20,7 +20,7 @@ import ark_image as image
 import engine_calls
 import native_codeview
 from ark_image import BASE, Unanswered
-from native_calls import Calls
+from native_calls import Calls, spills_only
 from native_program import Signature, arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
 from native_registry import registrations
@@ -1955,6 +1955,10 @@ class Reader:
                 else:
                     return None
             return label, args
+        # A complete body that only saves incoming registers in their own
+        # x64 home slots consumes no argument. Retain the symbol group.
+        if spills_only(self.a.read(BASE + rva, self.sizes[rva])):
+            return label, ()
         return None
 
     def callee(self, r, s):

@@ -8076,11 +8076,12 @@ pub fn APrimalCharacter.notify_bumped_pawn(this: APrimalCharacter, arg0: u64, pr
         x1 = 0u32
         loop {
             let v4 = this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-            let v5 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
-            let v6 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
-            let v7 = ((v5 & 0x10u32) != 0u32) || ((((v6 & 0x100u32) != 0u32) || ((v6 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
-            let v8 = ((v5 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-            let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
+            let v5 = v4 == 0u64
+            let v6 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
+            let v7 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
+            let v8 = ((v6 & 0x10u32) != 0u32) || ((((v7 & 0x100u32) != 0u32) || ((v7 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
+            let v9 = ((v6 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+            let v10 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v9 }
             if x1.to_i32() < this.buffs_count {
                 if v4 != 0u64 {
                     if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_pawn {
@@ -8093,16 +8094,16 @@ pub fn APrimalCharacter.notify_bumped_pawn(this: APrimalCharacter, arg0: u64, pr
                         heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalBuff;,24)")
                         heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"})")
                         heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                        if !v7 {
+                        if !v8 {
                             heard.call(">AActor::GetWorld(${heard.thing(v4)})")
                         }
-                        if if v7 { v8 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v9 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) } {
+                        if if v8 { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v10 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v10 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v10 }) }) }) } {
                             heard.call(">UObject::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"})")
-                            if !((v5 & 0x4000u32) != 0u32) {
+                            if !((v6 & 0x4000u32) != 0u32) {
                                 heard.call(">AActor::GetFunctionCallspace(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"},${heard.thing(0u64)})")
                                 if !program.g_allow_actor_script_execution_in_editor {
                                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                                    if !v7 {
+                                    if !v8 {
                                         heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v4.wrapping_add(304u64))})")
                                     }
                                 }
@@ -8116,7 +8117,11 @@ pub fn APrimalCharacter.notify_bumped_pawn(this: APrimalCharacter, arg0: u64, pr
                                 heard.call(">APrimalBuff::execNotifyBumpedPawn(${heard.thing(v4)},${"@stack65928;"},${"@stack105;"})")
                                 heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(${"@property APrimalBuff::NotifyBumpedPawn.BumpedPawn;"},${"@stack69416;"},${"@stack65968;"})")
                                 heard.call(">UObjectProperty::GetObjectPropertyValue(${"@property APrimalBuff::NotifyBumpedPawn.BumpedPawn;"},${"@stack65968;"})")
-                                heard.call(">APrimalBuff::NotifyBumpedPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                                if v5 {
+                                    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
+                                } else {
+                                    heard.call(">APrimalBuff::NotifyBumpedPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                                }
                                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 heard.call(">FFrame::~FFrame(@stack65928;)")
                                 heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -17234,7 +17239,7 @@ pub fn APrimalStructureItemContainer.set_player_constructor(this: APrimalStructu
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
 
 /// @derived ShooterGameServer.exe UPrimalAIStateBPBase::OnAnimNotifyCustomEvent
@@ -22852,11 +22857,12 @@ pub fn APrimalCharacter.notify_bumped_by_pawn(this: APrimalCharacter, arg0: u64,
     x1 = 0u32
     loop {
         let v4 = this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-        let v5 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
-        let v6 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
-        let v7 = ((v5 & 0x10u32) != 0u32) || ((((v6 & 0x100u32) != 0u32) || ((v6 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
-        let v8 = ((v5 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-        let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
+        let v5 = v4 == 0u64
+        let v6 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
+        let v7 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
+        let v8 = ((v6 & 0x10u32) != 0u32) || ((((v7 & 0x100u32) != 0u32) || ((v7 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
+        let v9 = ((v6 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+        let v10 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v9 }
         if x1.to_i32() < this.buffs_count {
             if v4 != 0u64 {
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_by_pawn {
@@ -22869,16 +22875,16 @@ pub fn APrimalCharacter.notify_bumped_by_pawn(this: APrimalCharacter, arg0: u64,
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalBuff;,25)")
                     heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                    if !v7 {
+                    if !v8 {
                         heard.call(">AActor::GetWorld(${heard.thing(v4)})")
                     }
-                    if if v7 { v8 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v9 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) } {
+                    if if v8 { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v10 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v10 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v10 }) }) }) } {
                         heard.call(">UObject::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"})")
-                        if !((v5 & 0x4000u32) != 0u32) {
+                        if !((v6 & 0x4000u32) != 0u32) {
                             heard.call(">AActor::GetFunctionCallspace(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"},${heard.thing(0u64)})")
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                                if !v7 {
+                                if !v8 {
                                     heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v4.wrapping_add(304u64))})")
                                 }
                             }
@@ -22892,7 +22898,11 @@ pub fn APrimalCharacter.notify_bumped_by_pawn(this: APrimalCharacter, arg0: u64,
                             heard.call(">APrimalBuff::execNotifyBumpedByPawn(${heard.thing(v4)},${"@stack65928;"},${"@stack105;"})")
                             heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"},${"@stack69416;"},${"@stack65968;"})")
                             heard.call(">UObjectProperty::GetObjectPropertyValue(${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"},${"@stack65968;"})")
-                            heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                            if v5 {
+                                heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
+                            } else {
+                                heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                            }
                             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                             heard.call(">FFrame::~FFrame(@stack65928;)")
                             heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -44682,11 +44692,12 @@ pub fn APrimalDinoCharacter.notify_bumped_by_pawn(this: APrimalDinoCharacter, ar
     x1 = 0u32
     loop {
         let v4 = this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-        let v5 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
-        let v6 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
-        let v7 = ((v5 & 0x10u32) != 0u32) || ((((v6 & 0x100u32) != 0u32) || ((v6 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
-        let v8 = ((v5 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-        let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
+        let v5 = v4 == 0u64
+        let v6 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
+        let v7 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
+        let v8 = ((v6 & 0x10u32) != 0u32) || ((((v7 & 0x100u32) != 0u32) || ((v7 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
+        let v9 = ((v6 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+        let v10 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v9 }
         if x1.to_i32() < this.buffs_count {
             if v4 != 0u64 {
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_by_pawn {
@@ -44699,16 +44710,16 @@ pub fn APrimalDinoCharacter.notify_bumped_by_pawn(this: APrimalDinoCharacter, ar
                     heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalBuff;,25)")
                     heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                    if !v7 {
+                    if !v8 {
                         heard.call(">AActor::GetWorld(${heard.thing(v4)})")
                     }
-                    if if v7 { v8 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v9 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) } {
+                    if if v8 { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v10 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v10 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v10 }) }) }) } {
                         heard.call(">UObject::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"})")
-                        if !((v5 & 0x4000u32) != 0u32) {
+                        if !((v6 & 0x4000u32) != 0u32) {
                             heard.call(">AActor::GetFunctionCallspace(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"},${heard.thing(0u64)})")
                             if !program.g_allow_actor_script_execution_in_editor {
                                 heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                                if !v7 {
+                                if !v8 {
                                     heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v4.wrapping_add(304u64))})")
                                 }
                             }
@@ -44722,7 +44733,11 @@ pub fn APrimalDinoCharacter.notify_bumped_by_pawn(this: APrimalDinoCharacter, ar
                             heard.call(">APrimalBuff::execNotifyBumpedByPawn(${heard.thing(v4)},${"@stack65928;"},${"@stack105;"})")
                             heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"},${"@stack69416;"},${"@stack65968;"})")
                             heard.call(">UObjectProperty::GetObjectPropertyValue(${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"},${"@stack65968;"})")
-                            heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                            if v5 {
+                                heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
+                            } else {
+                                heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                            }
                             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                             heard.call(">FFrame::~FFrame(@stack65928;)")
                             heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -44774,11 +44789,12 @@ pub fn APrimalDinoCharacter.notify_bumped_pawn(this: APrimalDinoCharacter, arg0:
         x1 = 0u32
         loop {
             let v4 = this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-            let v5 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
-            let v6 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
-            let v7 = ((v5 & 0x10u32) != 0u32) || ((((v6 & 0x100u32) != 0u32) || ((v6 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
-            let v8 = ((v5 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-            let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
+            let v5 = v4 == 0u64
+            let v6 = (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags
+            let v7 = (this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
+            let v8 = ((v6 & 0x10u32) != 0u32) || ((((v7 & 0x100u32) != 0u32) || ((v7 & 0x8000u32) != 0u32)) || ((this_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
+            let v9 = ((v6 & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+            let v10 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v9 }
             if x1.to_i32() < this.buffs_count {
                 if v4 != 0u64 {
                     if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_pawn {
@@ -44791,16 +44807,16 @@ pub fn APrimalDinoCharacter.notify_bumped_pawn(this: APrimalDinoCharacter, arg0:
                         heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalBuff;,24)")
                         heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"})")
                         heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                        if !v7 {
+                        if !v8 {
                             heard.call(">AActor::GetWorld(${heard.thing(v4)})")
                         }
-                        if if v7 { v8 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v9 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) } {
+                        if if v8 { v9 } else { (if ((this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v10 } else { (if ((this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v10 } else { (if (this_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v10 }) }) }) } {
                             heard.call(">UObject::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"})")
-                            if !((v5 & 0x4000u32) != 0u32) {
+                            if !((v6 & 0x4000u32) != 0u32) {
                                 heard.call(">AActor::GetFunctionCallspace(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(arg0)}}"},${heard.thing(0u64)})")
                                 if !program.g_allow_actor_script_execution_in_editor {
                                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
-                                    if !v7 {
+                                    if !v8 {
                                         heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v4.wrapping_add(304u64))})")
                                     }
                                 }
@@ -44814,7 +44830,11 @@ pub fn APrimalDinoCharacter.notify_bumped_pawn(this: APrimalDinoCharacter, arg0:
                                 heard.call(">APrimalBuff::execNotifyBumpedPawn(${heard.thing(v4)},${"@stack65928;"},${"@stack105;"})")
                                 heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(${"@property APrimalBuff::NotifyBumpedPawn.BumpedPawn;"},${"@stack69416;"},${"@stack65968;"})")
                                 heard.call(">UObjectProperty::GetObjectPropertyValue(${"@property APrimalBuff::NotifyBumpedPawn.BumpedPawn;"},${"@stack65968;"})")
-                                heard.call(">APrimalBuff::NotifyBumpedPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                                if v5 {
+                                    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
+                                } else {
+                                    heard.call(">APrimalBuff::NotifyBumpedPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
+                                }
                                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 heard.call(">FFrame::~FFrame(@stack65928;)")
                                 heard.call(">KERNEL32%21GetCurrentThreadId()")
@@ -51235,7 +51255,7 @@ pub fn APrimalStructureBed.set_player_constructor(this: APrimalStructureBed, arg
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
 
 /// @derived ShooterGameServer.exe APrimalStructureItemContainer::SetPlayerConstructor
@@ -51266,7 +51286,7 @@ pub fn APrimalStructureItemContainer_CropPlot.set_player_constructor(this: APrim
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
 
 /// @derived ShooterGameServer.exe APrimalStructureItemContainer::SetPlayerConstructor
@@ -51297,7 +51317,7 @@ pub fn APrimalStructureItemContainer_VisualItems.set_player_constructor(this: AP
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
 
 /// @derived ShooterGameServer.exe APrimalStructureItemContainer::SetPlayerConstructor
@@ -51331,7 +51351,7 @@ pub fn APrimalStructureTurretBallista.set_player_constructor(this: APrimalStruct
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
 
 /// @derived ShooterGameServer.exe APrimalStructureItemContainer_CropPlot::ForceAllowsInventoryUse

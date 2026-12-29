@@ -118,3 +118,10 @@ test "an inherited event checks each declared interface before searching the nex
         assert maps[i + 1u64].starts_with("${expected[i]};,$slot,nBPClientDoMultiUse;)")
     }
 }
+
+test "a folded home-slot save retains its symbol group without arguments" {
+    let container = native_settings("PrimalStructureItemContainer")
+    container.values.insert("bUseBPSetPlayerConstructor", .Flag { v: false })
+    let effect = container.method_effect("APrimalStructureItemContainer::SetPlayerConstructor", "member|@;")
+    assert effect == .Some("-|>folded%5bIHUDInterface::DrawHUD/+532%5d()")
+}
