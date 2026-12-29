@@ -873,6 +873,16 @@ pub fn FCullObjectsForShadowCS_1.get_type_size(this: FCullObjectsForShadowCS_1) 
     280u32
 }
 
+/// @derived ShooterGame.exe FExponentialHeightFogPS<1>::ConstructSerializedInstance
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FExponentialHeightFogPS_1.construct_serialized_instance(mut heard: Heard) -> u64 {
+    heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${280u64}"})")
+    heard.call(">FMemory::Malloc(${"${280u64}"},${"${0u32}"})")
+    heard.call(">FExponentialHeightFogPS<1%3e::FExponentialHeightFogPS<1%3e(${"@heap;"})")
+    heard.call(">FShader::FShader(${"@heap;"})")
+    ark_place(6, 0)
+}
+
 /// @derived ShooterGame.exe FExponentialHeightFogPS<1>::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FExponentialHeightFogPS_1.serialize(mut this: FExponentialHeightFogPS_1, arg0: FArchive, mut heard: Heard) -> bool {
@@ -968,6 +978,16 @@ pub fn FExponentialHeightFogPS_1.serialize(mut this: FExponentialHeightFogPS_1, 
     this.exponential_parameters_directional_inscattering_start_distance_base_index = ((if arg0.ar_force_byte_swapping { (this.exponential_parameters_directional_inscattering_start_distance_base_index >> 8u16).to_u8() } else { this.exponential_parameters_directional_inscattering_start_distance_base_index.to_u8() }).to_u16() | ((if arg0.ar_force_byte_swapping { this.exponential_parameters_directional_inscattering_start_distance_base_index.to_u8() } else { (this.exponential_parameters_directional_inscattering_start_distance_base_index >> 8u16).to_u8() }).to_u16() << 8u16))
     this.exponential_parameters_directional_inscattering_start_distance_num_bytes = ((if arg0.ar_force_byte_swapping { (this.exponential_parameters_directional_inscattering_start_distance_num_bytes >> 8u16).to_u8() } else { this.exponential_parameters_directional_inscattering_start_distance_num_bytes.to_u8() }).to_u16() | ((if arg0.ar_force_byte_swapping { this.exponential_parameters_directional_inscattering_start_distance_num_bytes.to_u8() } else { (this.exponential_parameters_directional_inscattering_start_distance_num_bytes >> 8u16).to_u8() }).to_u16() << 8u16))
     false
+}
+
+/// @derived ShooterGame.exe FExponentialHeightFogPS<2>::ConstructSerializedInstance
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FExponentialHeightFogPS_2.construct_serialized_instance(mut heard: Heard) -> u64 {
+    heard.call(">folded%5boperator new/operator new%5b%5d%5d(${"${280u64}"})")
+    heard.call(">FMemory::Malloc(${"${280u64}"},${"${0u32}"})")
+    heard.call(">FExponentialHeightFogPS<2%3e::FExponentialHeightFogPS<2%3e(${"@heap;"})")
+    heard.call(">FShader::FShader(${"@heap;"})")
+    ark_place(6, 0)
 }
 
 /// @derived ShooterGame.exe FExponentialHeightFogPS<2>::Serialize

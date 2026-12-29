@@ -42,6 +42,16 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AHUD.get_owning_pawn(this, this_player_owner)
             f.give(f.heard.thing(given))
         }
+        "AMissionType::BPGetMissionDurationText" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionType.bp_get_mission_duration_text(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("s;")
+        }
         "AMissionType::BPOverrideMissionTimerColor" => {
             let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -621,6 +631,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FCanvasTextItem::EnableShadow" => {
             let this = FCanvasTextItem { shadow_color_r: f.f32(["this.ShadowColor.R"]), shadow_color_g: f.f32(["this.ShadowColor.G"]), shadow_color_b: f.f32(["this.ShadowColor.B"]), shadow_color_a: f.f32(["this.ShadowColor.A"]), shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
@@ -634,13 +651,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FColor::WithAlpha" => {
             let this = FColor { b: f.number(["this.B"]).to_u8(), g: f.number(["this.G"]).to_u8(), r: f.number(["this.R"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -1468,6 +1478,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPlayerHUDUI::UpdateExtraProgressBar" => {
             let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
             let arg0 = f.f32(["arg0"])
@@ -1492,13 +1509,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.DisplayString#max"], "${this_extra_progress_bar.display_string_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
             let given = URadialSelectorHUD.get_current_selection_index(this)

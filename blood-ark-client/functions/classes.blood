@@ -282,6 +282,8 @@ pub struct AMissionSpline {
 pub struct AMissionType {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub mission_display_name_data: u64 = 0
+    pub mission_display_name_count: i32 = 0
     pub trigger_keys: Vec<u64> = []
     pub trigger_keys_count: i32 = 0
     pub mission_max_duration_seconds: f32 = 0.0
@@ -739,6 +741,7 @@ pub struct APrimalDinoCharacter {
     pub b_use_player_mounted_carrying_dino_animation: bool = false
     pub tribe_group_pet_ordering_rank: u8 = 0
     pub tribe_group_pet_riding_rank: u8 = 0
+    pub follow_stopping_distance: u8 = 0
     pub imprinter_name_data: u64 = 0
     pub imprinter_name: Vec<u16> = []
     pub imprinter_name_count: i32 = 0
@@ -2144,7 +2147,122 @@ pub struct ArkProgram {
     pub g_max_shadow_depth_buffer_size_y: i32 = 2048
     pub g_projection_sign_y: f32 = 1.0f32
     pub g_max_rhi_feature_level: u32 = 3
+    pub g_shader_platform_for_feature_level_0: u32 = 28
+    pub g_shader_platform_for_feature_level_1: u32 = 28
+    pub g_shader_platform_for_feature_level_2: u32 = 28
+    pub g_shader_platform_for_feature_level_3: u32 = 28
+    pub g_pixel_formats_0_block_size_x: i32 = 0
+    pub g_pixel_formats_0_block_size_y: i32 = 0
+    pub g_pixel_formats_1_block_size_x: i32 = 1
+    pub g_pixel_formats_1_block_size_y: i32 = 1
+    pub g_pixel_formats_2_block_size_x: i32 = 1
+    pub g_pixel_formats_2_block_size_y: i32 = 1
+    pub g_pixel_formats_3_block_size_x: i32 = 1
+    pub g_pixel_formats_3_block_size_y: i32 = 1
+    pub g_pixel_formats_4_block_size_x: i32 = 1
+    pub g_pixel_formats_4_block_size_y: i32 = 1
+    pub g_pixel_formats_5_block_size_x: i32 = 4
+    pub g_pixel_formats_5_block_size_y: i32 = 4
+    pub g_pixel_formats_6_block_size_x: i32 = 4
+    pub g_pixel_formats_6_block_size_y: i32 = 4
+    pub g_pixel_formats_7_block_size_x: i32 = 4
+    pub g_pixel_formats_7_block_size_y: i32 = 4
+    pub g_pixel_formats_8_block_size_x: i32 = 2
+    pub g_pixel_formats_8_block_size_y: i32 = 1
+    pub g_pixel_formats_9_block_size_x: i32 = 1
+    pub g_pixel_formats_9_block_size_y: i32 = 1
+    pub g_pixel_formats_10_block_size_x: i32 = 1
+    pub g_pixel_formats_10_block_size_y: i32 = 1
+    pub g_pixel_formats_11_block_size_x: i32 = 1
+    pub g_pixel_formats_11_block_size_y: i32 = 1
+    pub g_pixel_formats_12_block_size_x: i32 = 1
+    pub g_pixel_formats_12_block_size_y: i32 = 1
+    pub g_pixel_formats_13_block_size_x: i32 = 1
+    pub g_pixel_formats_13_block_size_y: i32 = 1
+    pub g_pixel_formats_14_block_size_x: i32 = 1
+    pub g_pixel_formats_14_block_size_y: i32 = 1
+    pub g_pixel_formats_15_block_size_x: i32 = 1
+    pub g_pixel_formats_15_block_size_y: i32 = 1
+    pub g_pixel_formats_16_block_size_x: i32 = 1
+    pub g_pixel_formats_16_block_size_y: i32 = 1
+    pub g_pixel_formats_17_block_size_x: i32 = 1
+    pub g_pixel_formats_17_block_size_y: i32 = 1
+    pub g_pixel_formats_18_block_size_x: i32 = 1
+    pub g_pixel_formats_18_block_size_y: i32 = 1
+    pub g_pixel_formats_19_block_size_x: i32 = 1
+    pub g_pixel_formats_19_block_size_y: i32 = 1
+    pub g_pixel_formats_20_block_size_x: i32 = 1
+    pub g_pixel_formats_20_block_size_y: i32 = 1
+    pub g_pixel_formats_21_block_size_x: i32 = 1
+    pub g_pixel_formats_21_block_size_y: i32 = 1
+    pub g_pixel_formats_22_block_size_x: i32 = 1
+    pub g_pixel_formats_22_block_size_y: i32 = 1
+    pub g_pixel_formats_23_block_size_x: i32 = 4
+    pub g_pixel_formats_23_block_size_y: i32 = 4
+    pub g_pixel_formats_24_block_size_x: i32 = 1
+    pub g_pixel_formats_24_block_size_y: i32 = 1
+    pub g_pixel_formats_25_block_size_x: i32 = 1
+    pub g_pixel_formats_25_block_size_y: i32 = 1
+    pub g_pixel_formats_26_block_size_x: i32 = 1
+    pub g_pixel_formats_26_block_size_y: i32 = 1
+    pub g_pixel_formats_27_block_size_x: i32 = 1
+    pub g_pixel_formats_27_block_size_y: i32 = 1
+    pub g_pixel_formats_28_block_size_x: i32 = 1
+    pub g_pixel_formats_28_block_size_y: i32 = 1
+    pub g_pixel_formats_29_block_size_x: i32 = 1
+    pub g_pixel_formats_29_block_size_y: i32 = 1
+    pub g_pixel_formats_30_block_size_x: i32 = 8
+    pub g_pixel_formats_30_block_size_y: i32 = 4
+    pub g_pixel_formats_31_block_size_x: i32 = 4
+    pub g_pixel_formats_31_block_size_y: i32 = 4
+    pub g_pixel_formats_32_block_size_x: i32 = 1
+    pub g_pixel_formats_32_block_size_y: i32 = 1
+    pub g_pixel_formats_33_block_size_x: i32 = 1
+    pub g_pixel_formats_33_block_size_y: i32 = 1
+    pub g_pixel_formats_34_block_size_x: i32 = 1
+    pub g_pixel_formats_34_block_size_y: i32 = 1
+    pub g_pixel_formats_35_block_size_x: i32 = 1
+    pub g_pixel_formats_35_block_size_y: i32 = 1
+    pub g_pixel_formats_36_block_size_x: i32 = 1
+    pub g_pixel_formats_36_block_size_y: i32 = 1
+    pub g_pixel_formats_37_block_size_x: i32 = 1
+    pub g_pixel_formats_37_block_size_y: i32 = 1
+    pub g_pixel_formats_38_block_size_x: i32 = 1
+    pub g_pixel_formats_38_block_size_y: i32 = 1
+    pub g_pixel_formats_39_block_size_x: i32 = 4
+    pub g_pixel_formats_39_block_size_y: i32 = 4
+    pub g_pixel_formats_40_block_size_x: i32 = 1
+    pub g_pixel_formats_40_block_size_y: i32 = 1
+    pub g_pixel_formats_41_block_size_x: i32 = 4
+    pub g_pixel_formats_41_block_size_y: i32 = 4
+    pub g_pixel_formats_42_block_size_x: i32 = 4
+    pub g_pixel_formats_42_block_size_y: i32 = 4
+    pub g_pixel_formats_43_block_size_x: i32 = 4
+    pub g_pixel_formats_43_block_size_y: i32 = 4
+    pub g_pixel_formats_44_block_size_x: i32 = 1
+    pub g_pixel_formats_44_block_size_y: i32 = 1
+    pub g_pixel_formats_45_block_size_x: i32 = 4
+    pub g_pixel_formats_45_block_size_y: i32 = 4
+    pub g_pixel_formats_46_block_size_x: i32 = 4
+    pub g_pixel_formats_46_block_size_y: i32 = 4
+    pub g_pixel_formats_47_block_size_x: i32 = 4
+    pub g_pixel_formats_47_block_size_y: i32 = 4
+    pub g_pixel_formats_48_block_size_x: i32 = 1
+    pub g_pixel_formats_48_block_size_y: i32 = 1
+    pub g_pixel_formats_49_block_size_x: i32 = 1
+    pub g_pixel_formats_49_block_size_y: i32 = 1
+    pub g_pixel_formats_50_block_size_x: i32 = 4
+    pub g_pixel_formats_50_block_size_y: i32 = 4
+    pub g_pixel_formats_51_block_size_x: i32 = 6
+    pub g_pixel_formats_51_block_size_y: i32 = 6
+    pub g_pixel_formats_52_block_size_x: i32 = 8
+    pub g_pixel_formats_52_block_size_y: i32 = 8
+    pub g_pixel_formats_53_block_size_x: i32 = 10
+    pub g_pixel_formats_53_block_size_y: i32 = 10
+    pub g_pixel_formats_54_block_size_x: i32 = 12
+    pub g_pixel_formats_54_block_size_y: i32 = 12
     pub g_max_csm_radius_to_allow_per_object_shadows: f32 = 8000.0f32
+    pub u_texture2_d_g_min_texture_resident_mip_count: i32 = 7
     pub fx_console_variables_b_allow_culling: i32 = 1
     pub g_light_shafts: i32 = 1
     pub g_single_sample_transition_speed: f32 = 400.0f32
@@ -2165,6 +2283,11 @@ pub struct ArkProgram {
     pub actor_cross_thread_properties_active_sequences: Vec<u64> = []
     pub actor_cross_thread_properties_active_sequences_data: u64 = 0
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
+    pub follow_distance_multipliers_0: f32 = 1.0f32
+    pub follow_distance_multipliers_1: f32 = 2.0f32
+    pub follow_distance_multipliers_2: f32 = 3.5f32
+    pub follow_distance_multipliers_3: f32 = 0.6f32
+    pub follow_distance_multipliers_4: f32 = 0.25f32
     pub temp_owner_inventory: u64 = 0
     pub uui_depth_of_field_menu_current_index: i32 = 0
     pub u_victory_core_b_force_return_is_xbox_one_build_on_pc: bool = false
@@ -2189,6 +2312,10 @@ pub struct ArkProgram {
     pub g_engine: u64 = 0
     pub b_is_overriden: bool = false
     pub g_world_is_save_game: bool = false
+    pub g_default_materials_0: u64 = 0
+    pub g_default_materials_1: u64 = 0
+    pub g_default_materials_2: u64 = 0
+    pub g_default_materials_3: u64 = 0
     pub g_slate_shader_color_vision_deficiency_type: u32 = 0
     pub f_dino_key_invalid_dino_id1: u32 = 0
     pub f_dino_key_invalid_dino_id2: u32 = 0
@@ -2222,7 +2349,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000026eu64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000271u64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2255,7 +2382,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000026fu64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000272u64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -2267,7 +2394,6 @@ pub struct ArkProgram {
     pub g_text_localization_manager: u64 = 0
     pub names: u64 = 0
     pub the_allocator_free_links: u64 = 0
-    pub b_supports_multithreading: bool = false
     pub exec_params_int_param1: i32 = 0
     pub exec_params_int_param2: i32 = 0
     pub exec_params_int_param3: i32 = 0
@@ -2470,6 +2596,8 @@ pub struct FAnimNotifyEvent {
     pub display_time: f32 = 0.0
     pub trigger_time_offset: f32 = 0.0
     pub end_trigger_time_offset: f32 = 0.0
+    pub trigger_weight_threshold: f32 = 0.0
+    pub notify_state_class: u64 = 0
     pub duration: f32 = 0.0
 }
 
@@ -5377,6 +5505,12 @@ pub struct FDistortionApplyScreenPS {
     pub scene_color_rect_num_bytes: u16 = 0
 }
 
+/// @derived ShooterGame.pdb FDistortionPrimSet
+pub struct FDistortionPrimSet {
+    pub prims: Vec<u64> = []
+    pub prims_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FDockTabStyle
 pub struct FDockTabStyle {
     pub tab_padding_left: f32 = 0.0
@@ -6452,6 +6586,9 @@ pub struct FGeometry {
     pub accumulated_render_transform_trans_x: f32 = 0.0
     pub accumulated_render_transform_trans_y: f32 = 0.0
 }
+
+/// @derived ShooterGame.pdb FGlobalDynamicMeshPoolPolicy
+pub struct FGlobalDynamicMeshPoolPolicy {}
 
 /// @derived ShooterGame.pdb FGraphEvent
 pub struct FGraphEvent {
@@ -15350,6 +15487,7 @@ pub struct FSceneViewFamily {
     pub views: Vec<u64> = []
     pub views_data: u64 = 0
     pub views_count: i32 = 0
+    pub engine_show_flags_hit_proxies: bool = false
 }
 
 /// @derived ShooterGame.pdb FSceneViewFamily::ConstructionValues
@@ -15845,6 +15983,9 @@ pub struct FShadowObjectCullVS {
     pub min_radius_base_index: u16 = 0
     pub min_radius_num_bytes: u16 = 0
 }
+
+/// @derived ShooterGame.pdb FSharedPoolPolicyData
+pub struct FSharedPoolPolicyData {}
 
 /// @derived ShooterGame.pdb FShipFuel
 pub struct FShipFuel {
@@ -17116,6 +17257,12 @@ pub struct FTexture {}
 /// @derived ShooterGame.pdb FTexture2DDynamicResource
 pub struct FTexture2DDynamicResource {}
 
+/// @derived ShooterGame.pdb FTexture2DMipMap
+pub struct FTexture2DMipMap {
+    pub size_x: i32 = 0
+    pub size_y: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FTextureLayout
 pub struct FTextureLayout {
     pub nodes_allocator_instance_inline_data_0_padding_pad_0: u8 = 0
@@ -17179,6 +17326,8 @@ pub struct FTextureParameterValue {
 pub struct FTexturePlatformData {
     pub size_x: i32 = 0
     pub size_y: i32 = 0
+    pub pixel_format: u32 = 0
+    pub mips_array_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FTextureRenderTarget2DResource
@@ -17751,6 +17900,10 @@ pub struct FVertexBuffer {}
 /// @derived ShooterGame.pdb FViewInfo
 pub struct FViewInfo {
     pub state: u64 = 0
+    pub view_rect_min_x: i32 = 0
+    pub view_rect_min_y: i32 = 0
+    pub view_rect_max_x: i32 = 0
+    pub view_rect_max_y: i32 = 0
     pub view_matrices_view_origin_x: f32 = 0.0
     pub view_matrices_view_origin_y: f32 = 0.0
     pub view_matrices_view_origin_z: f32 = 0.0
@@ -17759,6 +17912,7 @@ pub struct FViewInfo {
     pub b_camera_cut: bool = false
     pub b_static_scene_only: bool = false
     pub final_post_process_settings_motion_blur_per_object_size: f32 = 0.0
+    pub feature_level: u32 = 0
     pub primitive_visibility_map_inline_data_0_padding_pad_0: u8 = 0
     pub primitive_visibility_map_inline_data_0_padding_pad_1: u8 = 0
     pub primitive_visibility_map_inline_data_0_padding_pad_2: u8 = 0
@@ -17782,6 +17936,7 @@ pub struct FViewInfo {
     pub translucent_prim_set_sorted_prims_count: i32 = 0
     pub translucent_prim_set_sorted_separate_translucency_prims_count: i32 = 0
     pub visible_light_infos: Vec<FVisibleLightViewInfo> = []
+    pub view_mesh_elements_array_count: i32 = 0
     pub dynamic_mesh_elements: Vec<FMeshBatchAndRelevance> = []
     pub dynamic_mesh_elements_count: i32 = 0
     pub b_has_translucent_view_mesh_elements: bool = false
@@ -18729,6 +18884,7 @@ pub struct TArray_FActiveVertexAnim_TSizedDefaultAllocator_32 {
 /// @derived ShooterGame.pdb TArray<FAnimNotifyEvent *,TSizedDefaultAllocator<32>>
 pub struct TArray_FAnimNotifyEvent_TSizedDefaultAllocator_32 {
     pub data: u64 = 0
+    pub items: Vec<u64> = []
     pub count: i32 = 0
     pub room: i32 = 0
 }
@@ -20050,6 +20206,10 @@ pub struct UAnimInstance {
     pub active_montages_map_pairs_hash_secondary_data_data__: Vec<FSetElementId> = []
     pub active_montages_map_pairs_hash_secondary_data_data___: Vec<FSetElementId> = []
     pub active_montages_map_pairs_hash_size: i32 = 0
+    pub anim_notifies_data: u64 = 0
+    pub anim_notifies: Vec<u64> = []
+    pub anim_notifies_count: i32 = 0
+    pub anim_notifies_room: i32 = 0
     pub event_curves_pairs_elements_data: Vec<TSetElement_TPair_FName_float> = []
     pub event_curves_pairs_hash_inline_data_0: i32 = 0
     pub event_curves_pairs_hash_secondary_data_data: u64 = 0
@@ -23950,6 +24110,9 @@ pub struct UShooterGameInstance {
     pub day_cycle_manager_object_serial_number: i32 = 0
     pub sotf_notification_manager_object_index: i32 = 0
     pub sotf_notification_manager_object_serial_number: i32 = 0
+    pub terrain_generation_progress_bar_msg_data: u64 = 0
+    pub terrain_generation_progress_bar_msg_count: i32 = 0
+    pub terrain_generation_progress_bar_msg_room: i32 = 0
     pub vivox_user_map_pairs_elements_data: Vec<TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject> = []
     pub vivox_user_map_pairs_elements_data_data: u64 = 0
     pub vivox_user_map_pairs_hash_inline_data_0: i32 = 0

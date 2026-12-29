@@ -979,6 +979,37 @@ class Objects(TestCase):
         with self.assertRaises(Unanswered):
             singleton(a, "get")
 
+    def test_strip_field_name_and_bare_array_size(self):
+        from native_meaning import Places, _strip_field_name
+        self.assertEqual(_strip_field_name("unsigned char Data[16]", "Data"), "unsigned char[16]")
+        self.assertEqual(_strip_field_name("UMaterial * Materials[4]", "Materials"), "UMaterial *[4]")
+        self.assertEqual(_strip_field_name("int Count", "Count"), "int")
+        places = Places(SimpleNamespace(size=lambda t: 40 if t == "FPixelFormatInfo" else 0, known=lambda t: t == "FPixelFormatInfo"))
+        self.assertEqual(places.size("unsigned char[16]"), 16)
+        self.assertEqual(places.size("UMaterial *[4]"), 32)
+        self.assertEqual(places.size("FPixelFormatInfo[55]"), 2200)
+        leaves = list(places.parts("unsigned char[4]", 0, ".Buf", 0))
+        self.assertEqual([(l.at, l.width, l.kind, l.paths) for l in leaves], [
+            (0, 8, "u8", (".Buf.0",)), (8, 8, "u8", (".Buf.1",)),
+            (16, 8, "u8", (".Buf.2",)), (24, 8, "u8", (".Buf.3",)),
+        ])
+
+    def test_codeview_numeric_leaf(self):
+        import struct
+        from native_codeview import _numeric_leaf
+        self.assertEqual(_numeric_leaf(struct.pack("<H", 32), 0), (32, 2))
+        self.assertEqual(_numeric_leaf(struct.pack("<HH", 0x8002, 2200), 0), (2200, 4))
+        self.assertEqual(_numeric_leaf(struct.pack("<HI", 0x8004, 32768), 0), (32768, 6))
+
+    def test_program_max_size_prefers_largest_folded_body(self):
+        p = Program.__new__(Program)
+        p.funcs = {"A::f": [(0x100, 21, "m1")], "B::f": [(0x100, 113, "m2")]}
+        p.max_size = {0x100: 113}
+        p.diverted = set()
+        p.typed = {}
+        p.prototype = lambda r, n, m: "sig"
+        self.assertEqual(p.body("A::f"), (0x100, 113, "sig"))
+
 
 if __name__ == "__main__":
     main()

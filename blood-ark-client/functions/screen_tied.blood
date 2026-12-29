@@ -17,6 +17,16 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.bp_consume_use_pin_code(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AMissionType::BPGetMissionTimerText" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionType.bp_get_mission_timer_text(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("s;")
+        }
         "AMissionType::GetDifficultyAsInt" => {
             let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -44,6 +54,16 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = AMissionType.get_int_from_mission_type(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("${given}")
+        }
+        "AMissionType::GetMissionDisplayName" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), mission_display_name_data: f.thing(["this.MissionDisplayName#data"]), mission_display_name_count: f.number(["this.MissionDisplayName#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AMissionType.get_mission_display_name(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${f.empty(given.count, "s;")}")
         }
         "AMissionType::StaticGetDifficultyAsInt" => {
             let arg0 = f.number(["arg0"]).to_u32()
@@ -555,6 +575,13 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UComboBoxString.get_selected_index(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UContextMenu::GetActiveItem" => {
             let this = UContextMenu { active_item: f.thing(["this.ActiveItem"]) }
             let given = UContextMenu.get_active_item(this)
@@ -573,13 +600,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UContextMenu.get_main_container(this, this_components_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UContextMenu::InitializeMe" => {
             let this = UContextMenu { parent_menu_anchor: f.thing(["this.ParentMenuAnchor"]), parent_context_widget: f.thing(["this.ParentContextWidget"]), parent_context_menu: f.thing(["this.ParentContextMenu"]) }
             let arg0 = f.thing(["arg0"])
@@ -1463,6 +1483,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListPanel.get_button_for_entry(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UDataListPanel::GetCustomFolderBlueprint" => {
             let this = UDataListPanel { custom_folder_blueprint_class: f.thing(["this.CustomFolderBlueprint.Class"]) }
             let given = UDataListPanel.get_custom_folder_blueprint(this)
@@ -1482,13 +1509,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListPanel.get_engram_list_by_level(this, arg0, this_list_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UDataListPanel::GetItemsInSubfolder" => {
             let this = UDataListPanel { my_data_list_provider_object_object_index: f.number(["this.MyDataListProviderObject.ObjectIndex"]).to_i32(), my_data_list_provider_object_object_serial_number: f.number(["this.MyDataListProviderObject.ObjectSerialNumber"]).to_i32() }
             let arg0 = FString {  }
@@ -2587,6 +2607,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UInventoryStatsPanel.get_remote_stats_panel(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UInventoryStatsPanel::SetupSpecialWidgetAdjacents" => {
             let this = UInventoryStatsPanel { player_stats_panel: f.thing(["this.PlayerStatsPanel"]) }
             let arg0 = f.thing(["arg0"])
@@ -2620,13 +2647,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMissionBiomeCompletionWidget.get_button(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UMissionBiomeCompletionWidget::IsSelected" => {
             let this = UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
             let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
@@ -3411,6 +3431,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = USizeBox.get_slot_class(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USlider::SetValue" => {
             let this = USlider { value: f.f32(["this.Value"]), my_slider_object: f.thing(["this.MySlider.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -3430,13 +3457,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.SpawnUI"], f.heard.thing(this.spawn_ui))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USpawnMapWidget::SetBedNameFilter" => {
             let row1: Vec<u16> = []
             for i in 0..f.count("this.BedNameFilter") {
@@ -4387,6 +4407,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_GenericConfirmationDialog::OnGamepadActiveChanged" => {
             let this = UUI_GenericConfirmationDialog { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), game_pad_panel: f.thing(["this.GamePadPanel"]) }
             let arg0 = f.bool(["arg0"])
@@ -4441,13 +4468,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_Hairstyle.get_selected_facial_hair_style_index(this, this_facial_hair_style_entries_each_at, this_facial_hair_style_entries_each_at_button_at, this_facial_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Hairstyle::GetSelectedHeadHairStyleIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.HeadHairStyleEntries") {
@@ -5785,6 +5805,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_ListTamedDinos.get_selected_slot_button_index(this, this_entry_widgets_each_at_my_data_list_button_at)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_MainMenu::ConfirmationDialogCancelled" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TotalConversionsEntryWidgets") {
@@ -5834,13 +5861,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_MainMenu.get_selected_tc_widget_index(this, this_total_conversions_entry_widgets_each_at, this_total_conversions_entry_widgets_each_at_button_at, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_MainMenu::GetSelectedTotalConversion" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.TotalConversionsEntryWidgets") {
@@ -6723,6 +6743,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UVictoryCore::ChangeSaturation" => {
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
             let arg1 = f.f32(["arg1"])

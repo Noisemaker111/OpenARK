@@ -841,7 +841,16 @@ def f(op, *a):
 
 _PLUS_OFF_RE = re.compile(r"\+0x[0-9a-f]+$")
 _CV_PREFIX_RE = re.compile(r"^(?:(?:const|volatile) )+")
-_ARRAY_DECL_RE = re.compile(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)")
+_ARRAY_DECL_RE = re.compile(r"(.+?)((?:\[\d+\])+)")
+
+
+def _strip_field_name(decl, name):
+    decl = decl.strip()
+    if decl.endswith(name):
+        return decl[:-len(name)].strip()
+    if (i := decl.find(" " + name + "[")) >= 0:
+        return decl[:i].strip() + decl[i + 1 + len(name):]
+    return decl
 _DIGITS_RE = re.compile(r"\d+")
 _WEAK_PTR_RE = re.compile(r"(TWeakObjectPtr|TAutoWeakObjectPtr)<")
 _HEAP_ALLOC_RE = re.compile(r"TSizedHeapAllocator<32,FMemory>::ForElementType<(.+?) ?>")
@@ -872,6 +881,11 @@ class Places:
         return t
 
     def size(self, t):
+        if "[" in t and (array := _ARRAY_DECL_RE.fullmatch(t)):
+            each, count = array[1].strip(), 1
+            for n in _DIGITS_RE.findall(array[2]):
+                count *= int(n)
+            return self.size(each) * count
         if t.endswith(("*", "&")) or t == "std::nullptr_t":
             return 8
         if t.startswith("enum "):
@@ -958,7 +972,7 @@ class Places:
             t = _CV_PREFIX_RE.sub("", t)
         t = self._lambda_type(t)
         if "[" in t and (array := _ARRAY_DECL_RE.fullmatch(t)):
-            each, count = array[1], 1
+            each, count = array[1].strip(), 1
             for n in _DIGITS_RE.findall(array[2]):
                 count *= int(n)
             # A frame writes a table of rows as one list.
@@ -1041,7 +1055,7 @@ class Places:
                         own = own[:k]
                         break
                 for name, (off, n, bit, bits, decl) in fields.items():
-                    for part in self.parts(decl.removesuffix(name).strip(), at + 8 * off, f"{path}.{name}", depth + 1):
+                    for part in self.parts(_strip_field_name(decl, name), at + 8 * off, f"{path}.{name}", depth + 1):
                         yield part._replace(to=own) if part.kind == "data" else part
                 return
             taken = []
@@ -1066,7 +1080,7 @@ class Places:
                     found = [Leaf(at + lo, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")]
                 else:
                     try:
-                        found = list(self.parts(decl.removesuffix(name).strip(), at + lo, where, depth + 1))
+                        found = list(self.parts(_strip_field_name(decl, name), at + lo, where, depth + 1))
                     except NotPlain:
                         found = [Leaf(at + lo, 8 * n, "clash", (where,), "")]
                 for x in found:
@@ -2012,19 +2026,36 @@ class Reader:
         self.events = Events(program)
         self.public_types = {}
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
+        # Some classes have a second UClass* slot inside their own `StaticClass()` body
+        # (e.g. UBoolProperty, UArrayProperty) that wasn't the majority slot across call sites.
+        for name, places in self.a.by_name.items():
+            if name.endswith("::StaticClass") and "::" in name:
+                cls = name[:-13]
+                if cls in self.a.class_pointers or cls in self.a.class_flags:
+                    rva = places[0][0]
+                    raw = self.a.read(BASE + rva, 32)
+                    idx = raw.find(b"\x48\x8b\x05")
+                    if idx >= 0 and idx + 7 <= len(raw):
+                        target = BASE + rva + idx + 7 + struct.unpack_from("<i", raw, idx + 3)[0]
+                        self.own_class.setdefault(target, cls)
         # The compiler marks what the source calls `const` in the name.
         self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
         # A header's own constants stand once in every file that takes it in, without a name anyone else could use.
         self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
-        self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
+        self.sizes = dict(program.max_size) if hasattr(program, "max_size") else {}
+        if not self.sizes:
+            for places in program.funcs.values():
+                for r, n, _ in places:
+                    if n > self.sizes.get(r, 0):
+                        self.sizes[r] = n
         self.fmemory_malloc = {r for r, *_ in self.a.by_name.get("FMemory::Malloc", ())}
         self.fmemory_free = {r for r, *_ in self.a.by_name.get("FMemory::Free", ())}
         self.fmemory_realloc = {r for r, *_ in self.a.by_name.get("FMemory::Realloc", ())}
 
     @cached_property
     def data_symbols(self):
-        symbols = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        symbols = image.cached("native-data-symbols-v2", lambda: native_codeview.data_symbols(self.a))
         return sorted(symbols), symbols
 
     def private_global(self, lo, hi, name):
@@ -2067,12 +2098,25 @@ class Reader:
         """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
         name = _PLUS_OFF_RE.sub("", self.a.name_of(BASE + lo // 8))
         if name not in self.public_types:
-            places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
-            text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
+            places = [(r, sz, m) for r, sz, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
+            text = self.public_spellings.get(places[0][2], "") if len(places) == 1 else ""
             if "`" in text:
                 text = re.sub(r"`[^`'()]+ __cdecl ([^ ()`']+)\([^()`']*\)(?: const)?'::", r"`\1'::", text)
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&])|(?=`))" + re.escape(name), text)
-            self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
+            if m:
+                kind = clean(m[1])
+                sym_size = places[0][1]
+                if kind.endswith(" *") and sym_size > 8:
+                    elem = kind[:-2].strip()
+                    try:
+                        esize = self.places.size(elem)
+                    except NotPlain:
+                        esize = 0
+                    if esize > 0 and sym_size % esize == 0:
+                        kind = f"{elem}[{sym_size // esize}]"
+                self.public_types[name] = (places[0][0], name, kind)
+            else:
+                self.public_types[name] = None
         address = BASE + lo // 8
         if slot := self.name_storage(address, (hi - lo) // 8):
             start, (label, kind) = slot - BASE, self.name_statics[slot]
@@ -2082,6 +2126,22 @@ class Reader:
                 start, label, kind = pub
             else:
                 start, label, kind = self.private_global(lo, hi, name)
+        if "[" in kind and (array := _ARRAY_DECL_RE.fullmatch(kind)):
+            each, count = array[1].strip(), 1
+            for n in _DIGITS_RE.findall(array[2]):
+                count *= int(n)
+            if count > 64:
+                esize = self.places.size(each)
+                idx0 = (lo // 8 - start) // esize
+                idx1 = (hi // 8 - 1 - start) // esize
+                if 0 <= idx0 <= idx1 < count and idx1 - idx0 < 64:
+                    key = (start, label, idx0, idx1)
+                    if key not in self.globals:
+                        parts = []
+                        for i in range(idx0, idx1 + 1):
+                            parts.extend(x for x in self.places.parts(each, 8 * (start + i * esize), f".{label}.{i}", 0) if not x.kind.startswith("face:"))
+                        self.globals[key] = self.places.merge(parts)
+                    return self.globals[key]
         key = (start, label)
         if key not in self.globals:
             leaves = self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])
@@ -2845,7 +2905,7 @@ class Reader:
         """Record a symbolic-length copy of a caller TArray/FString/literal into a fresh temporary heap block."""
         live_to, _ = self.solid(to)
         if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
-                and not s.heap[live_to.a[0]] and live_to.a[0] not in s.heap_copy):
+                and not s.heap[live_to.a[0]]):
             return False
         def resolve_src(v, depth=0):
             if depth > 6:
@@ -2922,14 +2982,15 @@ class Reader:
             lx = self.unwrap_array_ptr(self.solid(x)[0], s)
             unwrapped[lx] = unwrapped.get(lx, 0) + k
         terms = {x: k for x, k in unwrapped.items() if k}
-        holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
+        holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and (
+            x.a[-1].kind == "data" or (x.a[-1].kind == "obj" and x.a[-1].paths[0].endswith(".Data")))]
         if len(holders) != 1:
             return None
         holder = holders[0]
         leaf = holder.a[-1]
         to_type = self.to_level(holder, leaf.to)
-        at = holder.a[0] + leaf.paths[0].replace("#data", "[]")
-        if not to_type or to_type == "void" or at.count("[]") != 1:
+        at = holder.a[0] + (leaf.paths[0].replace("#data", "[]") if leaf.kind == "data" else leaf.paths[0] + "[]")
+        if not to_type or to_type in ("void", "FScriptContainerElement") or at.count("[]") != 1:
             return None
         try:
             size = self.places.size(to_type)
@@ -5232,6 +5293,40 @@ class Reader:
         """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
         some, off = linear(p)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
+        if not holders and some and BASE <= off < image.TRAPS:
+            # Indexing a fixed-length global array in `.data` (e.g. `GDefaultMaterials[Domain]`, `GPixelFormats[Fmt]`).
+            rva = off - BASE
+            name = _PLUS_OFF_RE.sub("", self.a.name_of(off))
+            if name not in self.public_types:
+                try:
+                    self.globe(8 * rva, 8 * (rva + n))
+                except NotPlain:
+                    pass
+            pub = self.public_types.get(name)
+            start = kind = None
+            if pub and pub[0] <= rva < pub[0] + self.places.size(pub[2]):
+                start, _, kind = pub
+            else:
+                try:
+                    start, _, kind = self.private_global(8 * rva, 8 * (rva + n), name)
+                except NotPlain:
+                    pass
+            if kind and "[" in kind and (array := _ARRAY_DECL_RE.fullmatch(kind)):
+                each, count = array[1].strip(), 1
+                for k_str in _DIGITS_RE.findall(array[2]):
+                    count *= int(k_str)
+                try:
+                    step = self.places.size(each)
+                except NotPlain:
+                    step = 0
+                if 1 < count <= 64 and step >= n and not any(k % step for k in some.values()):
+                    first, more = divmod(rva - start, step)
+                    index = const(first, 64)
+                    for x, k in sorted(some.items(), key=lambda t: t[0].n):
+                        index = add(mul(x, const(k // step, 64)), index)
+                    self.assumed.add("a number that picks one of a row of a known length picks one that is there")
+                    return [(same(index, const(i, 64)), const(BASE + start + i * step + more, 64)) for i in range(count)]
+            return None
         if len(holders) != 1 or len(some) < 2:
             return None
         if holders[0].op == "ptr" and (holders[0].a[0] == "stack" or holders[0].a[0] in self.allocations):
@@ -5477,6 +5572,12 @@ class Reader:
                 if name == "GMalloc" and n == 8:
                     self.assumed.add("the allocator is initialized")
                     return node("gmalloc", 64)
+                if name == "FCommandLine::CmdLine" and n <= 8:
+                    self.assumed.add("the command line is empty")
+                    return const(0, 8 * n)
+                if raw_name == name == "FCommandLine::bIsInitialized" and n == 1:
+                    self.assumed.add("the command line is empty")
+                    return const(1, 8)
                 if name in self.fixed or _FNAME_GLOBAL_RE.fullmatch(name) and _FNAME_SYM_RE.search(self.a.by_name[name][0][3]):
                     # Generated code makes one name for each event of a module, and nothing changes one after the start.
                     if (own := self.own_name(at, n)) is not None:

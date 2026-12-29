@@ -1880,6 +1880,12 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "FGlobalDynamicMeshPoolPolicy::GetPoolBucketIndex" => {
+            let this = FGlobalDynamicMeshPoolPolicy {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FGlobalDynamicMeshPoolPolicy.get_pool_bucket_index(this, arg0)
+            f.give("${given}")
+        }
         "FHZBTestPS::Serialize" => {
             let this = FHZBTestPS { inv_size_parameter_buffer_index: f.number(["this.InvSizeParameter.BufferIndex"]).to_u16(), inv_size_parameter_base_index: f.number(["this.InvSizeParameter.BaseIndex"]).to_u16(), inv_size_parameter_num_bytes: f.number(["this.InvSizeParameter.NumBytes"]).to_u16(), hzb_texture_base_index: f.number(["this.HZBTexture.BaseIndex"]).to_u16(), hzb_texture_num_resources: f.number(["this.HZBTexture.NumResources"]).to_u16(), hzb_sampler_base_index: f.number(["this.HZBSampler.BaseIndex"]).to_u16(), hzb_sampler_num_resources: f.number(["this.HZBSampler.NumResources"]).to_u16(), bounds_center_texture_base_index: f.number(["this.BoundsCenterTexture.BaseIndex"]).to_u16(), bounds_center_texture_num_resources: f.number(["this.BoundsCenterTexture.NumResources"]).to_u16(), bounds_center_sampler_base_index: f.number(["this.BoundsCenterSampler.BaseIndex"]).to_u16(), bounds_center_sampler_num_resources: f.number(["this.BoundsCenterSampler.NumResources"]).to_u16(), bounds_extent_texture_base_index: f.number(["this.BoundsExtentTexture.BaseIndex"]).to_u16(), bounds_extent_texture_num_resources: f.number(["this.BoundsExtentTexture.NumResources"]).to_u16(), bounds_extent_sampler_base_index: f.number(["this.BoundsExtentSampler.BaseIndex"]).to_u16(), bounds_extent_sampler_num_resources: f.number(["this.BoundsExtentSampler.NumResources"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -2478,6 +2484,12 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             let given = FMaterialResource.is_crack_free_displacement_enabled(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
+        "FMaterialResource::IsDefaultMaterial" => {
+            let this = FMaterialResource { material: f.thing(["this.Material"]) }
+            let program = ArkProgram {}
+            let given = FMaterialResource.is_default_material(this, program)
+            f.give(if given { "T" } else { "F" })
+        }
         "FMaterialResource::IsDistorted" => {
             let this = FMaterialResource {  }
             let this_material = UMaterial { b_uses_distortion: f.bool(["this.Material.bUsesDistortion"]) }
@@ -2559,6 +2571,13 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             let given = FMaterialResource.is_used_with_instanced_static_meshes(this, this_material, this_material_instance)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FMaterialResource::IsUsedWithLandscape" => {
             let this = FMaterialResource { material_instance: f.thing(["this.MaterialInstance"]) }
             let this_material = UMaterial { b_used_with_landscape: f.bool(["this.Material.bUsedWithLandscape"]) }
@@ -2573,13 +2592,6 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             let given = FMaterialResource.is_used_with_mesh_particles(this, this_material, this_material_instance)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FMaterialResource::IsUsedWithMorphTargets" => {
             let this = FMaterialResource {  }
             let this_material = UMaterial { b_used_with_morph_targets: f.bool(["this.Material.bUsedWithMorphTargets"]) }
@@ -6441,6 +6453,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.GeometryIndexCountParameter.NumBytes"], "${this.geometry_index_count_parameter_num_bytes}")
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FProjectManager::IsRestartRequired" => {
             let this = FProjectManager { b_restart_required: f.bool(["this.bRestartRequired"]) }
             let given = FProjectManager.is_restart_required(this)
@@ -6464,13 +6483,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.OutValues.NumResources"], "${this.out_values_num_resources}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FRadixSortSpineCS::Serialize" => {
             let this = FRadixSortSpineCS { in_offsets_base_index: f.number(["this.InOffsets.BaseIndex"]).to_u16(), in_offsets_num_resources: f.number(["this.InOffsets.NumResources"]).to_u16(), out_offsets_base_index: f.number(["this.OutOffsets.BaseIndex"]).to_u16(), out_offsets_num_resources: f.number(["this.OutOffsets.NumResources"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -7481,6 +7493,13 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             if arg1 != was_1 { f.put(["arg1"], if arg1 { "T" } else { "F" }) }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FRuntimeMeshSectionInternal<6,0>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_6_0 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -7503,13 +7522,6 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             if arg1 != was_1 { f.put(["arg1"], if arg1 { "T" } else { "F" }) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FRuntimeMeshSectionInternal<7,0>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_7_0 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -9255,6 +9267,13 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             FStreamingManagerCollection.notify_level_change(this)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FStreamingManagerCollection::NotifyPrimitiveAttached" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.StreamingManagers") {
@@ -9278,13 +9297,6 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             FStreamingManagerCollection.notify_primitive_detached(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "FStreamingManagerCollection::NotifyPrimitiveUpdated" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.StreamingManagers") {
