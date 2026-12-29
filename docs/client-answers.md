@@ -570,7 +570,11 @@ symbols, which `openark pdb client src <any function>` puts in place. The sky an
 own (trueSKY, `SimulSky_MD.dll` and `SimulClouds_MD.dll`): their families are in `sky_questions.py` and
 `clouds_questions.py`, `ask sky [family]` and `ask clouds [family]` ask them, and `bash tools/ark-client-list.sh` puts them
 in place. The clouds' calls of trueSKY's maths library run that library's own code (`beside` in `sky_libraries.py`), so a
-third one is loaded the same way. The game's own sky sequences they are asked with are fetched the first time. Those files never go in git, and neither
+third one is loaded the same way. Sibling Simul DLL exports registered by `beside` (`beside_handlers`) are kept
+direct during measured questions rather than intercepted as external OS calls, `SimulBase_MD`'s zero-initialized
+profiling pointers (`profilingInterface`, `gpuProfilingInterface`) are marked initialized, Simul constructors receive
+a 12M block budget (allowing `simul::clouds::Environment` to build its atmospheric tables), and `native_outside.py`
+handles deterministic ASCII `strcmp`/`_stricmp` with the same bounded, sign-only replay rules as wide comparisons. The game's own sky sequences they are asked with are fetched the first time. Those files never go in git, and neither
 do bytes of the game's animations: `packed_keys` makes tracks up in each of ARK's formats. An input called `track...` is
 all the numbers that follow, the track's own 32-bit words.
 
