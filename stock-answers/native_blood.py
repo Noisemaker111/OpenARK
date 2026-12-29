@@ -473,6 +473,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 5 and c[0] == "put":
+                    yield c[2]
+                    yield c[4]
 
         def loops(told):
             for c in told:
@@ -484,7 +487,20 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+
+        def puts(told):
+            for c in told:
+                if len(c) == 5 and c[0] == "put":
+                    yield c[1], c[3]
+                elif len(c) == 3:
+                    yield from puts(c[1])
+                    yield from puts(c[2])
+                elif len(c) == 1:
+                    yield from puts(c[0].calls)
+
+        def has_heard(told):
+            return any(len(c) == 2 or len(c) == 3 and (has_heard(c[1]) or has_heard(c[2])) or len(c) == 1 and has_heard(c[0].calls) for c in told)
         todo = finals + list(roots(m.calls))
 
         def wake(loop):
@@ -586,6 +602,13 @@ class Function:
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif len(c) == 5 and c[0] == "put":
+                    _, base, idx, leaf, val = c
+                    if val.op == "unk" or leaf.kind == "clash":
+                        raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
+                    if leaf.kind in ("obj", "data") and not a_place(val):
+                        raise NotPlain("makes a place out of numbers")
+                    out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -633,11 +656,13 @@ class Function:
                 lines[-1] = f"let given = {lines[-1]}"
                 put_back.append("given")
             lines += put_back
+        self.loop_puts = list(dict.fromkeys(puts(m.calls)))
         params = []
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others)
+            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
+                or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -655,7 +680,7 @@ class Function:
                 kind = f"Vec<{self.struct_of(base)}>"
             params.append(f"{'mut ' if changed else ''}{name}: {kind}")
             self.params.append((base, name, kind, changed))
-        self.calls = bool(m.calls) or any("heard." in x for x in lines)
+        self.calls = has_heard(m.calls) or any("heard." in x for x in lines)
         if self.calls:
             params.append("mut heard: Heard")
         body = "\n".join("    " + x for x in lines)
@@ -1033,7 +1058,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
-        for (b, leaf) in dict.fromkeys((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)):
+        for (b, leaf) in dict.fromkeys([(k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)] + fn.loop_puts):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
