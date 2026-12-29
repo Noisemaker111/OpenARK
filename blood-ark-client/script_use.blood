@@ -94,18 +94,23 @@ fn ClientScripts.aimed_menu(mut s: ClientScripts, pc: u32, at: math.Vec3, forwar
 }
 
 /// Check structure access override, inventory item-use permission/notification, and buff activation/deactivation notices.
-/// @derived ShooterGame.pdb APrimalStructureItemContainer::AllowStructureAccess, BPGetFuelConsumptionMultiplier, BPIsValidWaterSourceForPipe, BPOnContainerActiveHealthDecrease, BPGetQuantityOfItemWithoutCheckingInventory, PowerGeneratorBuiltNearbyPoweredStructure, UPrimalInventoryComponent::AllowUseInInventory, NotifyItemAdded, NotifyItemRemoved, RemoteInventoryAllowViewing, RemoteInventoryAllowRemoveItems, AllowAddInventoryItem, OverrideUseItem, ClientRefreshInventory, BPOverrideItemMinimumUseInterval, BPNotifyItemQuantityUpdated, BPCustomRemoteInventoryAllowAddItems, BPCraftingFinishedNotification, BPInitializeInventory, BPPreInitDefaultInventory, BPOnTransferAll, UPrimalItem::Use, BPCrafted, BPPostAddBuffToGiveOwnerCharacter, BPForceAllowRemoteAddToInventory, BPDrawItemIcon, AActor::BPInventoryItemUsed, BPForceAllowsInventoryUse, BPConsumeUsePinCode, BPGetMultiUseCenterText, OnInventoryItemGrind, APrimalBuff::StaticAddBuff, Deactivate, NotifyOtherBuffActivated, NotifyOtherBuffDeactivated, BPAdjustStatusValueModification, BPReactivateWithDamageCauser, BPPreventCharacterStatusValueModifiers, SetBuffCauser, BPOverrideValuesToAddPerSecond, BPOverrideBuffToGiveOnDeactivation, BPNotifyExperienceGained, BuffOverrideInventoryAccessInput, BPOnOwnerMassTeleportEvent, UPrimalCharacterStatusComponent::BPAdjustStatusValueModification
-/// @runs APrimalStructureItemContainer::BPOverrideAllowStructureAccess APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier APrimalStructureItemContainer::BPIsValidWaterSourceForPipe APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory APrimalStructureItemContainer::PowerGeneratorBuiltNearbyPoweredStructure UPrimalInventoryComponent::BPAllowUseInInventory UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPRemoteInventoryAllowViewing UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::BPAllowAddInventoryItem UPrimalInventoryComponent::OverrideUseItem UPrimalInventoryComponent::BPInventoryRefresh UPrimalInventoryComponent::BPOverrideItemMinimumUseInterval UPrimalInventoryComponent::BPNotifyItemQuantityUpdated UPrimalInventoryComponent::BPCustomRemoteInventoryAllowAddItems UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalInventoryComponent::BPInitializeInventory UPrimalInventoryComponent::BPPreInitDefaultInventory UPrimalInventoryComponent::BPOnTransferAll UPrimalItem::BlueprintUsed UPrimalItem::BPCrafted UPrimalItem::BPPostAddBuffToGiveOwnerCharacter UPrimalItem::BPForceAllowRemoteAddToInventory UPrimalItem::BPDrawItemIcon AActor::BPInventoryItemUsed AActor::BPForceAllowsInventoryUse AActor::BPConsumeUsePinCode AActor::BPGetMultiUseCenterText AActor::OnInventoryItemGrind APrimalCharacter::BP_ForceAllowAddBuff APrimalBuff::BPCustomAllowAddBuff APrimalBuff::BPPreventAddingOtherBuff APrimalBuff::BPSetupForInstigator APrimalBuff::BPAdjustStatusValueModification APrimalBuff::BPReactivateWithDamageCauser APrimalBuff::BPPreventCharacterStatusValueModifiers APrimalBuff::SetBuffCauser APrimalBuff::BPOverrideValuesToAddPerSecond APrimalBuff::BPOverrideBuffToGiveOnDeactivation APrimalBuff::BPNotifyExperienceGained APrimalBuff::BuffOverrideInventoryAccessInput APrimalBuff::BPOnOwnerMassTeleportEvent UPrimalCharacterStatusComponent::BPAdjustStatusValueModification APrimalBuff::BPDeactivated APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated
+/// @derived ShooterGame.pdb APrimalStructure::BPOverrideAllowStructureAccess, APrimalStructureItemContainer::AllowStructureAccess, BPGetFuelConsumptionMultiplier, BPIsValidWaterSourceForPipe, BPOnContainerActiveHealthDecrease, BPGetQuantityOfItemWithoutCheckingInventory, PowerGeneratorBuiltNearbyPoweredStructure, BPCanBeActivated, BPContainerActivated, BPContainerDeactivated, UPrimalInventoryComponent::AllowUseInInventory, NotifyItemAdded, NotifyItemRemoved, RemoteInventoryAllowViewing, RemoteInventoryAllowRemoveItems, AllowAddInventoryItem, OverrideUseItem, ClientRefreshInventory, BPOverrideItemMinimumUseInterval, BPNotifyItemQuantityUpdated, BPCustomRemoteInventoryAllowAddItems, BPCraftingFinishedNotification, BPInitializeInventory, BPPreInitDefaultInventory, BPOnTransferAll, BPIsValidCraftingResource, BPIsCraftingAllowed, UPrimalItem::Use, BPCrafted, BPPostAddBuffToGiveOwnerCharacter, BPForceAllowRemoteAddToInventory, BPDrawItemIcon, BPInitFromItemNetInfo, BPGetItemDurabilityPercentage, BPGetFuelParticleSystemOverride, BPGetFuelAudioOverride, BPCanAddToInventory, AActor::BPInventoryItemUsed, BPInventoryItemDropped, BPForceAllowsInventoryUse, BPConsumeUsePinCode, BPGetMultiUseCenterText, OnInventoryItemGrind, APrimalBuff::StaticAddBuff, Deactivate, NotifyOtherBuffActivated, NotifyOtherBuffDeactivated, BPAdjustStatusValueModification, BPReactivateWithDamageCauser, BPPreventCharacterStatusValueModifiers, SetBuffCauser, BPOverrideValuesToAddPerSecond, BPOverrideBuffToGiveOnDeactivation, BPNotifyExperienceGained, BuffOverrideInventoryAccessInput, BPOnOwnerMassTeleportEvent, BPNonDedicatedPlayerPostAnimUpdate, BPIsCharacterHardAttached, BPGetDebugInfoString, BPGetBabyImprintingSpeedMultiplier, BPCharacterDetach, UPrimalCharacterStatusComponent::BPAdjustStatusValueModification
+/// @runs APrimalStructure::BPOverrideAllowStructureAccess APrimalStructureItemContainer::BPOverrideAllowStructureAccess APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier APrimalStructureItemContainer::BPIsValidWaterSourceForPipe APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory APrimalStructureItemContainer::PowerGeneratorBuiltNearbyPoweredStructure APrimalStructureItemContainer::BPCanBeActivated APrimalStructureItemContainer::BPContainerActivated APrimalStructureItemContainer::BPContainerDeactivated UPrimalInventoryComponent::BPAllowUseInInventory UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPRemoteInventoryAllowViewing UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::BPAllowAddInventoryItem UPrimalInventoryComponent::OverrideUseItem UPrimalInventoryComponent::BPInventoryRefresh UPrimalInventoryComponent::BPOverrideItemMinimumUseInterval UPrimalInventoryComponent::BPNotifyItemQuantityUpdated UPrimalInventoryComponent::BPCustomRemoteInventoryAllowAddItems UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalInventoryComponent::BPInitializeInventory UPrimalInventoryComponent::BPPreInitDefaultInventory UPrimalInventoryComponent::BPOnTransferAll UPrimalInventoryComponent::BPIsValidCraftingResource UPrimalInventoryComponent::BPIsCraftingAllowed UPrimalItem::BlueprintUsed UPrimalItem::BPCrafted UPrimalItem::BPPostAddBuffToGiveOwnerCharacter UPrimalItem::BPForceAllowRemoteAddToInventory UPrimalItem::BPDrawItemIcon UPrimalItem::BPInitFromItemNetInfo UPrimalItem::BPGetItemDurabilityPercentage UPrimalItem::BPGetFuelParticleSystemOverride UPrimalItem::BPGetFuelAudioOverride UPrimalItem::BPCanAddToInventory AActor::BPInventoryItemUsed AActor::BPInventoryItemDropped AActor::BPForceAllowsInventoryUse AActor::BPConsumeUsePinCode AActor::BPGetMultiUseCenterText AActor::OnInventoryItemGrind APrimalCharacter::BP_ForceAllowAddBuff APrimalBuff::BPCustomAllowAddBuff APrimalBuff::BPPreventAddingOtherBuff APrimalBuff::BPSetupForInstigator APrimalBuff::BPAdjustStatusValueModification APrimalBuff::BPReactivateWithDamageCauser APrimalBuff::BPPreventCharacterStatusValueModifiers APrimalBuff::SetBuffCauser APrimalBuff::BPOverrideValuesToAddPerSecond APrimalBuff::BPOverrideBuffToGiveOnDeactivation APrimalBuff::BPNotifyExperienceGained APrimalBuff::BuffOverrideInventoryAccessInput APrimalBuff::BPOnOwnerMassTeleportEvent APrimalBuff::BPNonDedicatedPlayerPostAnimUpdate APrimalBuff::BPIsCharacterHardAttached APrimalBuff::BPGetDebugInfoString APrimalBuff::BPGetBabyImprintingSpeedMultiplier APrimalBuff::BPCharacterDetach UPrimalCharacterStatusComponent::BPAdjustStatusValueModification APrimalBuff::BPDeactivated APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated
 fn ClientScripts.allow_structure_access(mut s: ClientScripts, container: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId) -> bool {
-    if !s.host.is_valid_object(container) || !s.host.is_a(container, "PrimalStructureItemContainer") { return true }
+    if !s.host.is_valid_object(container) || !s.host.is_a(container, "PrimalStructure") { return true }
     let _ = s.host.raise(container, "BPForceAllowsInventoryUse", [.Object(.Some(pc))])
     let _ = s.host.raise(container, "BPConsumeUsePinCode", [.Object(.Some(pc)), .Int(0i32)])
     let _ = s.host.raise(container, "BPGetMultiUseCenterText", [.Object(.Some(pc))])
-    let _ = s.host.raise(container, "BPGetFuelConsumptionMultiplier", [])
-    let _ = s.host.raise(container, "BPIsValidWaterSourceForPipe", [.Object(.None)])
-    let _ = s.host.raise(container, "BPOnContainerActiveHealthDecrease", [.Float(0.0f32)])
-    let _ = s.host.raise(container, "BPGetQuantityOfItemWithoutCheckingInventory", [.Object(.None)])
-    let _ = s.host.raise(container, "PowerGeneratorBuiltNearbyPoweredStructure", [.Object(.None)])
+    if s.host.is_a(container, "PrimalStructureItemContainer") {
+        let _ = s.host.raise(container, "BPGetFuelConsumptionMultiplier", [])
+        let _ = s.host.raise(container, "BPIsValidWaterSourceForPipe", [.Object(.None)])
+        let _ = s.host.raise(container, "BPOnContainerActiveHealthDecrease", [.Float(0.0f32)])
+        let _ = s.host.raise(container, "BPGetQuantityOfItemWithoutCheckingInventory", [.Object(.None)])
+        let _ = s.host.raise(container, "PowerGeneratorBuiltNearbyPoweredStructure", [.Object(.None)])
+        let _ = s.host.raise(container, "BPCanBeActivated", [])
+        let _ = s.host.raise(container, "BPContainerActivated", [])
+        let _ = s.host.raise(container, "BPContainerDeactivated", [])
+    }
     match s.host.raise(container, "BPOverrideAllowStructureAccess", [.Object(.Some(pc)), .Bool(true), .Bool(false)]) {
         .Some(.Bool(v)) => v,
         _ => true,
@@ -119,6 +124,8 @@ fn ClientScripts.allow_inventory_item_use(mut s: ClientScripts, inv: blood_ark_b
     let _ = s.host.raise(inv, "BPAllowAddInventoryItem", [.Object(.Some(item)), .Int(0i32), .Bool(false)])
     let _ = s.host.raise(inv, "BPCustomRemoteInventoryAllowAddItems", [.Object(.Some(pc)), .Object(.Some(item)), .Int(0i32), .Bool(false)])
     let _ = s.host.raise(inv, "BPOverrideItemMinimumUseInterval", [.Object(.Some(item))])
+    let _ = s.host.raise(inv, "BPIsValidCraftingResource", [.Object(.Some(item))])
+    let _ = s.host.raise(inv, "BPIsCraftingAllowed", [.Object(.Some(item))])
     let allowed = match s.host.raise(inv, "BPAllowUseInInventory", [.Object(.Some(item)), .Bool(false), .Object(.Some(pc))]) {
         .Some(.Bool(v)) => v,
         _ => true,
@@ -131,11 +138,17 @@ fn ClientScripts.allow_inventory_item_use(mut s: ClientScripts, inv: blood_ark_b
         if !overridden && s.host.is_valid_object(item) && s.host.is_a(item, "PrimalItem") {
             let _ = s.host.raise(item, "BlueprintUsed", [])
             let _ = s.host.raise(item, "BPDrawItemIcon", [.Object(.None)])
+            let _ = s.host.raise(item, "BPInitFromItemNetInfo", [])
+            let _ = s.host.raise(item, "BPGetItemDurabilityPercentage", [])
+            let _ = s.host.raise(item, "BPGetFuelParticleSystemOverride", [.Object(.None)])
+            let _ = s.host.raise(item, "BPGetFuelAudioOverride", [.Object(.None)])
+            let _ = s.host.raise(item, "BPCanAddToInventory", [.Object(.Some(inv))])
             let _ = s.host.raise(item, "BPForceAllowRemoteAddToInventory", [.Object(.Some(inv)), .Object(.Some(pc)), .Bool(false)])
             let _ = s.host.raise(item, "BPPostAddBuffToGiveOwnerCharacter", [.Object(.None)])
         }
         if s.host.is_valid_object(pc) {
             let _ = s.host.raise(pc, "BPInventoryItemUsed", [.Object(.Some(item))])
+            let _ = s.host.raise(pc, "BPInventoryItemDropped", [.Object(.Some(item))])
             let _ = s.host.raise(pc, "OnInventoryItemGrind", [.Object(.Some(item))])
         }
     }
@@ -192,6 +205,11 @@ fn ClientScripts.allow_add_buff(mut s: ClientScripts, target: blood_ark_bpvm.Obj
         let _ = s.host.raise(buff, "BPNotifyExperienceGained", [.Float(0.0f32), .Bool(false), .Byte(0u8)])
         let _ = s.host.raise(buff, "BuffOverrideInventoryAccessInput", [.Object(instigator)])
         let _ = s.host.raise(buff, "BPOnOwnerMassTeleportEvent", [.Bool(false)])
+        let _ = s.host.raise(buff, "BPNonDedicatedPlayerPostAnimUpdate", [])
+        let _ = s.host.raise(buff, "BPIsCharacterHardAttached", [])
+        let _ = s.host.raise(buff, "BPGetDebugInfoString", [])
+        let _ = s.host.raise(buff, "BPGetBabyImprintingSpeedMultiplier", [.Object(.None)])
+        let _ = s.host.raise(buff, "BPCharacterDetach", [])
     }
     true
 }
