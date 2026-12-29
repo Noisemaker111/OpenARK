@@ -109,7 +109,6 @@ pub struct AGameMode {
 /// @derived ShooterGameServer.pdb AGameState
 pub struct AGameState {
     pub class: u64 = 0
-    pub primary_actor_tick_target: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb AHazardTrigger
@@ -467,6 +466,7 @@ pub struct APrimalCharacter {
     pub effector_interp_speed: f32 = 0.0
     pub buffs: Vec<u64> = []
     pub buffs_: Vec<u64> = []
+    pub buffs__: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_has_buff_pre_serialize_for_instigator: bool = false
     pub water_submerged_depth_threshold: f32 = 0.0
@@ -2717,7 +2717,15 @@ pub struct FProjectileWeaponData {
 }
 
 /// @derived ShooterGameServer.pdb FReplicatePingData
-pub struct FReplicatePingData {}
+pub struct FReplicatePingData {
+    pub rep_ping_id: u8 = 0
+    pub rep_pinged_location_x: f32 = 0.0
+    pub rep_pinged_location_y: f32 = 0.0
+    pub rep_pinged_location_z: f32 = 0.0
+    pub rep_pinged_component: u64 = 0
+    pub rep_pinged_by_player_id: u32 = 0
+    pub rep_pinged_by_player_char: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb FRotator
 pub struct FRotator {
@@ -2860,7 +2868,11 @@ pub struct FVector4 {
 }
 
 /// @derived ShooterGameServer.pdb FVector_NetQuantize
-pub struct FVector_NetQuantize {}
+pub struct FVector_NetQuantize {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+}
 
 /// @derived ShooterGameServer.pdb FVector_NetQuantize100
 pub struct FVector_NetQuantize100 {}
@@ -3682,7 +3694,6 @@ pub struct UPrimalCharacterStatusComponent {
     pub taming_ineffectiveness_multiplier: f32 = 0.0
     pub kill_xp_multiplier_per_character_level: f32 = 0.0
     pub b_allow_level_ups: bool = false
-    pub b_never_allow_xp: bool = false
     pub b_force_refresh_weight: bool = false
     pub base_character_level: i32 = 0
     pub extra_character_level: u16 = 0
@@ -3779,7 +3790,6 @@ pub struct UPrimalDinoStatusComponent {
     pub taming_max_stat_additions_11: f32 = 0.0
     pub taming_ineffectiveness_multiplier: f32 = 0.0
     pub b_allow_level_ups: bool = false
-    pub b_never_allow_xp: bool = false
     pub extra_character_level: u16 = 0
     pub experience_points: f32 = 0.0
     pub level_experience_ramp_type: u8 = 0
@@ -3905,17 +3915,23 @@ pub struct UPrimalInventoryComponent {
     pub equipped_items_: Vec<u64> = []
     pub equipped_items__: Vec<u64> = []
     pub equipped_items___: Vec<u64> = []
+    pub equipped_items____: Vec<u64> = []
     pub equipped_items_count: i32 = 0
     pub b_receiving_equipped_items: bool = false
     pub b_receiving_inventory_items: bool = false
     pub b_receiving_ark_inventory_items: bool = false
     pub b_free_crafting_mode: bool = false
     pub b_can_equip_items: bool = false
+    pub b_can_inventory_items: bool = false
+    pub b_allow_remote_crafting: bool = false
+    pub b_allow_remote_repairing: bool = false
     pub b_add_max_inventory_items_to_default_items: bool = false
     pub b_crafting_enabled: bool = false
     pub b_repairing_enabled: bool = false
     pub b_override_crafting_min_durability_requirement: bool = false
     pub b_remote_inventory_allow_remove_items: bool = false
+    pub b_remote_inventory_allow_add_items: bool = false
+    pub b_allow_remote_inventory: bool = false
     pub b_allow_adding_to_ark_tribute: bool = false
     pub b_max_inventory_weight_use_character_status: bool = false
     pub b_ignore_max_inventory_items: bool = false
@@ -3967,8 +3983,14 @@ pub struct UPrimalInventoryComponent_Static {
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
+    pub world: u64 = 0
     pub b_free_crafting_mode: bool = false
+    pub b_can_equip_items: bool = false
+    pub b_can_inventory_items: bool = false
     pub b_crafting_enabled: bool = false
+    pub b_remote_inventory_allow_remove_items: bool = false
+    pub b_allow_remote_inventory: bool = false
+    pub b_bp_force_custom_remote_inventory_allow_remove_items: bool = false
     pub b_use_bp_is_crafting_allowed: bool = false
     pub only_allow_crafting_item_classes: Vec<TSubclassOf_UPrimalItem> = []
     pub only_allow_crafting_item_classes_data: u64 = 0
@@ -4250,7 +4272,6 @@ pub struct UPrimalPlayerStatusComponent {
     pub cached_owner: u64 = 0
     pub world: u64 = 0
     pub b_allow_level_ups: bool = false
-    pub b_never_allow_xp: bool = false
     pub extra_character_level: u16 = 0
     pub experience_points: f32 = 0.0
     pub level_experience_ramp_type: u8 = 0
