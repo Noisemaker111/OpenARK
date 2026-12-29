@@ -47,6 +47,17 @@ class KeptAnswersTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_targeted_inventory_preserves_class_order_and_client_only_calls(self):
+        server, client, stock = (self.dir / name for name in ("server", "client", "stock"))
+        server.write_text("@/Game/Foo\tA\tARK\nStart\tx\n@/Game/Bar\tB\tARK\nFoo\tx\n")
+        client.write_text("# heading\n@/Game/Foo\tA\tARK\nStart\tx\nDraw\tx\nDraw\tx\n@/Game/FooAnim\tC\tARK\nTick\tx\n")
+        stock.write_text("moving picture\t/Game/FooAnim (AnimBlueprintGeneratedClass)\t1")
+        with mock.patch.multiple(ka, LIST=server, CLIENT_LIST=client, SEEN=stock):
+            classes, only = ka.script_inventory("Foo")
+            self.assertEqual(classes, {("/Game/Foo", "A"): ["Start", "Draw"], ("/Game/FooAnim", ""): None})
+            self.assertEqual(only, {("/Game/Foo", "Draw")})
+            self.assertIn(("/Game/Bar", "B"), ka.scripts_by_class())
+
     def test_plan_caches_exact_and_reasks_changed_hash_or_non_exact(self):
         files = ka.Files(self.manifest, self.mods)
         dodo_chain = "/Game/PrimalEarth/Dinos/Dodo_BP|/Game/PrimalEarth/Dinos/Dino_Base"
@@ -74,16 +85,14 @@ class KeptAnswersTest(unittest.TestCase):
         )
 
         # When asker() changed, exact scripts (and 0-script moving bodies) are kept; only non-exact LayEgg is asked!
-        with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
-             mock.patch.object(ka, "client_only_set", return_value=set()), \
+        with mock.patch.object(ka, "script_inventory", return_value=(self.fake_classes, set())), \
              mock.patch.object(ka, "asker", return_value="newasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         ask_rows = ka.rows(self.dir / "ask.tsv")
         self.assertEqual(ask_rows, [["0", "/Game/PrimalEarth/Dinos/Dodo_BP", "LayEgg"]])
 
         # When asker() is unchanged, nothing is asked!
-        with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
-             mock.patch.object(ka, "client_only_set", return_value=set()), \
+        with mock.patch.object(ka, "script_inventory", return_value=(self.fake_classes, set())), \
              mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         self.assertEqual(ka.rows(self.dir / "ask.tsv"), [])
@@ -96,8 +105,7 @@ class KeptAnswersTest(unittest.TestCase):
             "PrimalEarth/Dinos/Dodo_AnimBP": "3" * 40,
             "PrimalEarth/Dinos/Empty_AnimBP": "4" * 40,
         })
-        with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
-             mock.patch.object(ka, "client_only_set", return_value=set()), \
+        with mock.patch.object(ka, "script_inventory", return_value=(self.fake_classes, set())), \
              mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         ask_rows = ka.rows(self.dir / "ask.tsv")
@@ -222,8 +230,7 @@ class KeptAnswersTest(unittest.TestCase):
             f"{dodo_pkg}\tOnRep_HatColor\t{dodo_chain}\t{dodo_key}\toldasker\n",
             encoding="utf-8",
         )
-        with mock.patch.object(ka, "scripts_by_class", return_value=classes), \
-             mock.patch.object(ka, "client_only_set", return_value=client_only), \
+        with mock.patch.object(ka, "script_inventory", return_value=(classes, client_only)), \
              mock.patch.object(ka, "asker", return_value="newasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         # Both server and client-only exact scripts are cached even when asker() changes.
