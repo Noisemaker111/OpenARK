@@ -989,13 +989,23 @@ pub fn call_math_ext_thunk(
         // --- KismetInputLibrary & KismetNodeHelperLibrary ---
         "equalequal_keykey" => .Some(.Bool(eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
         "notequal_keykey" => .Some(.Bool(!eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
-        // @derived ShooterGame.pdb UKismetInputLibrary::execGetKey / execControllerEvent_GetEffectingButton (0x1430a5b00)
-        "getkey" | "controllerevent_geteffectingbutton" => {
+        // @derived ShooterGame.pdb UKismetInputLibrary::execGetKey (0x1430a5b00)
+        "getkey" => {
             let ev = arg_at(args, 0)
-            let k0 = ev.get_struct_field("Key")
-            let k = if k0 is .None { ev.get_struct_field("EffectingButton") } else { k0 }
+            let k = ev.get_struct_field("Key")
             if k is .None {
                 .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("SpaceBar") }] })
+            } else {
+                .Some(move k)
+            }
+        }
+        // @derived ShooterGame.pdb UKismetInputLibrary::execControllerEvent_GetEffectingButton (0x1430a5b00)
+        "controllerevent_geteffectingbutton" => {
+            let ev = arg_at(args, 0)
+            let k0 = ev.get_struct_field("EffectingButton")
+            let k = if k0 is .None { ev.get_struct_field("Key") } else { k0 }
+            if k is .None {
+                .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("Gamepad_RightTrigger") }] })
             } else {
                 .Some(move k)
             }
@@ -1047,14 +1057,13 @@ pub fn call_math_ext_thunk(
         // @derived ShooterGame.pdb FText::AsTimespan (0x142201ce0): L"{Hours}:{Minutes}:{Seconds}" with 2-digit M/S
         "astimespan_timespan" => {
             let ticks = arg_at(args, 0).get_struct_field("Ticks").as_i64()
-            let neg = ticks < 0i64
-            let abs_ticks: u64 = if neg { (-ticks).to_u64() } else { ticks.to_u64() }
-            let total_secs = abs_ticks / 10_000_000
-            let h = total_secs / 3600
-            let m = (total_secs % 3600) / 60
-            let s = total_secs % 60
-            let pfx = if neg { "-" } else { "" }
-            let txt = "${pfx}${h}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            let total_secs = ticks / 10_000_000i64
+            let h = total_secs / 3600i64
+            let m = (total_secs % 3600i64) / 60i64
+            let s = total_secs % 60i64
+            let ms = if m < 0i64 { "-${fmt_two_digits((-m).to_u64())}" } else { fmt_two_digits(m.to_u64()) }
+            let ss = if s < 0i64 { "-${fmt_two_digits((-s).to_u64())}" } else { fmt_two_digits(s.to_u64()) }
+            let txt = "${h}:${ms}:${ss}"
             .Some(.Text(FText.from_string(txt)))
         }
         "gettotalseconds" => {

@@ -150,4 +150,18 @@ test "client started-script missing natives" {
     assert (host.call_native(.Some(hud), .None, "FormatRichTextWithKeyBindings", mut fmt_a) catch { _ => .None }) == .Some(.Str(""))
     host_set_prop_quiet(mut host, hud, "PlayerOwner", .Object(.Some(pc)))
     assert (host.call_native(.Some(hud), .None, "FormatRichTextWithKeyBindings", mut fmt_a) catch { _ => .None }) == .Some(.Str("Press [Use]"))
+
+    // FMatrix2x2 identity default, negative AsTimespan_Timespan, ControllerEvent default, and 3 final missing client natives
+    assert struct_start("matrix2x2", "m") == .Some(.Array([.Float(1.0f32), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)]))
+    let ts_neg: Vec<Value> = [.Struct { type_name: "Timespan", fields: [StructFieldEntry { name: "Ticks", val: .Int64(-100i64 * 10_000_000i64) }] }]
+    assert (host.call_native(.None, .None, "AsTimespan_Timespan", mut ts_neg) catch { _ => .None }) == .Some(.Text(FText.from_string("0:-01:-40")))
+    let ce_empty: Vec<Value> = [.Struct { type_name: "ControllerEvent", fields: [] }]
+    let ce_def = host.call_native(.None, .None, "ControllerEvent_GetEffectingButton", mut ce_empty) catch { _ => .None }
+    assert ce_def is .Some(cv) && cv.get_struct_field("KeyName") == .Name("Gamepad_RightTrigger")
+    let bp_team: Vec<Value> = [.Object(.None), .Int(42i32)]
+    assert (host.call_native(.Some(ch), .None, "BPForceDinoNameTargetingTeamOverride", mut bp_team) catch { _ => .None }) == .Some(.Int(42i32))
+    let bp_proj: Vec<Value> = [.Object(.Some(pc)), .Vector(Vec3.zero())]
+    assert (host.call_native(.Some(ch), .None, "BaseProjectWorldToScreenPosition", mut bp_proj) catch { _ => .None }) == .Some(make_vector2d(0.0f32, 0.0f32))
+    let pm_a: Vec<Value> = [.Str("Credits"), .Bool(false)]
+    assert (host.call_native(.None, .None, "PlayMovie", mut pm_a) catch { _ => .None }) == .Some(.Bool(false))
 }
