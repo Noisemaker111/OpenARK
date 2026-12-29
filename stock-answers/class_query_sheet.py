@@ -1,6 +1,6 @@
 """Ask scalar class methods about every listed package, without reading product verdicts."""
 from collections import Counter, defaultdict
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
 import re
 import struct
@@ -75,14 +75,20 @@ def arguments(fn, props):
 
 
 def contexts(fn, field):
-    """The cooked state first. Try each other direct input separately to open a closed branch."""
-    yield None, []
+    """Open dependent branches with one input, then pairs. Never change the subject here."""
+    yield (), []
+    choices = []
     for leaf in sorted(fn.touched["this"], key=lambda item: item.at):
         name = leaf.paths[0].removeprefix(".")
         if name == field or name.endswith("#num"):
             continue
-        for value, text in enumerate({"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]):
-            yield (name, value), [name + "=" + text]
+        values = {"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]
+        choices.append([((name, v), name + "=" + token) for v, token in enumerate(values)])
+    for count in (1, 2):
+        for fields in combinations(choices, count):
+            for trial in product(*fields):
+                state, text = zip(*trial)
+                yield state, list(text)
 
 
 def change(content, pairs, a, fn, key, prop):
