@@ -421,8 +421,21 @@ priv fn call_ark_ext4_dino_status_item(
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalItem::ServerSendItemExecCommandToPlayer (0x82dad0):
-        // forwards to ClientProcessItemNetExecCommandBP / UnreliableBP client RPC (no-op on dedicated server).
-        "serversenditemexeccommandtoplayer" => .None
+        // forwards to ClientProcessItemNetExecCommandBP / ClientProcessItemNetExecCommandUnreliableBP when OwnerInventory, owner Role == 3, and ToPC are valid.
+        "serversenditemexeccommandtoplayer" => {
+            if host.is_server && target is .Some(item_id) {
+                if host.held(item_id, "OwnerInventory").as_object() is .Some(inv) {
+                    if host.get_owner(inv) is .Some(owner) && host.held(owner, "Role").as_u8() == 3u8 {
+                        if arg_at(args, 0).as_object() is .Some(pc) {
+                            let reliable = arg_at(args, 3).as_bool()
+                            let rpc = if reliable { "ClientProcessItemNetExecCommandBP" } else { "ClientProcessItemNetExecCommandUnreliableBP" }
+                            host.remote_calls.push(RemoteCall { object: pc, function: rpc, everyone: false, args: [.Object(.Some(inv)), arg_at(args, 1), arg_at(args, 2)] })
+                        }
+                    }
+                }
+            }
+            .None
+        }
         "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsEmoteUnlocked (0xeb9620): null PlayerState => true
