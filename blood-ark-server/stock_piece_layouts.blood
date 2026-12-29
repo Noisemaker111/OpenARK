@@ -1,0 +1,32 @@
+/// The same layouts used when the server opens a channel for a placed piece.
+/// Resolve each class from the cooked package, independently of the answers.
+namespace blood_ark_server
+
+pub fn stock_piece_layouts() -> Vec<(str, str, RepLayout)> needs { std.sys.Host } {
+    let out = Vec.new<(str, str, RepLayout)>()
+
+    let roots = ArkMapRoots.empty()
+    roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
+    let srv = ArkServer.new("Replication", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    srv.dino_registry.roots = roots.clone()
+    srv.load_device_specs(roots)
+    for kind in 1u16..=MAX_STRUCT_KIND {
+        let spec = structure_spec(kind)
+        if spec.kind != kind || spec.blueprint_path.is_empty() { continue }
+        let package = package_of_class_path(spec.blueprint_path)
+        let native = native_base_class(roots, package)
+        if !native_is_a(native, "PrimalStructure") { continue }
+        let layout = stock_layout_for(kind)
+        srv.extend_turret_layout(kind, mut layout)
+        srv.load_structure_script(roots, kind, package, native)
+        srv.structure_scripts.extend_layout(kind, mut layout)
+        if srv.turrets.seats_on(kind) {
+            let values = layout.default_values()
+            srv.add_seat_values(mut layout, mut values, kind, 0u32)
+        }
+        out.push(("A$native", package, move layout))
+    }
+    move out
+}
+
+pub fn stock_egg_layout() -> RepLayout { build_dropped_egg_layout() }

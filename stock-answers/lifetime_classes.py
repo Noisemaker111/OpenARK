@@ -22,8 +22,16 @@ class Lifetime:
             raise Unanswered("incompatible lifetime receiver " + kind)
         self.cls = a.call("Z_Construct_UClass_" + kind)
         a.classes[kind] = self.cls
-        self.obj = construct(a, kind)
-        a.set(self.cls, "UClass", "ClassDefaultObject", self.obj)
+
+        # A class default belongs to the registered package. In particular,
+        # AActor::GetWorld during construction must see RF_ClassDefaultObject.
+        def prepare(obj):
+            flags = a.layouts.enum("EObjectFlags")
+            a.set(obj, "UObject", "ObjectFlags", flags["RF_ClassDefaultObject"] | flags["RF_Public"])
+            a.set(obj, "UObject", "Outer", a.get(self.cls, "UClass", "Outer"))
+            a.set(self.cls, "UClass", "ClassDefaultObject", obj)
+
+        self.obj = construct(a, kind, before=prepare)
         self.original = a.read(self.obj, a.layouts.size(kind))
         self.fields = a.layouts.of(kind)[1]
         self.reads = set()

@@ -39,6 +39,8 @@ The Blood comparison uses the server's own `RepLayout.send_properties`. It check
 
 For creatures whose native base is `APrimalDinoCharacter`, the questioner also runs `GetLifetimeReplicatedProps` on the settings of every listed class. A memory hook finds the receiver fields it reads. The questioner applies inherited overrides and repeats until a new branch reads no further inputs. It chooses real packages covering each additional property index and condition. Each selected package gets a fresh layout and a full sender comparison. A package path in the layout column asks Blood to load that creature and check its actual class filter before sending. Missing packages or suppressed updates count as failures.
 
+For structures, the questioner runs the lifetime function on every listed cooked class. Classes can share a sender trial only if their native type, registered indices and conditions all agree. A row beginning with `@ ` names the packages in one such group. Blood resolves its own catalog by package and native base and tests every matching layout, including turret, seat and script extensions. A difference on any tested package fails that value. Packages outside the catalog remain untested. The dropped egg uses its separate channel layout.
+
 To regenerate the replies with the private server image, symbols and cooked classes from `bash tools/stock-answers.sh files`, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
 
 ```sh
