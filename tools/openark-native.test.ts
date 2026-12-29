@@ -1,15 +1,25 @@
-// openark-native.test.ts — unit & live parity tests for native Blood `openark-cli` delegation
-// and Bun fallback in tools/openark.ts.
+// openark-native.test.ts — unit & live tests for workspace-current Blood `openark-cli` resolution,
+// atomic caching, invalidation, stale-binary bypass in Linux InstaBox worker checkouts, and Bun fallback.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildNativeInvocation, isNativeDisabled, resolveNativeCli, tryNativeCli } from "./openark-native.ts";
+import {
+  buildNativeInvocation,
+  computeNativeCliKey,
+  ensureWorkspaceNativeCli,
+  execNativeCli,
+  isNativeDisabled,
+  isWorkerCheckout,
+  NativeCliBuildError,
+  resolveNativeCli,
+  tryNativeCli,
+} from "./openark-native.ts";
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const OPENARK_SCRIPT = path.join(REPO_ROOT, "tools", "openark.ts");
-const LIVE_TIMEOUT_MS = 60_000;
+const LIVE_TIMEOUT_MS = 120_000;
 
 function runOpenark(args: string[], envOverrides: Record<string, string | undefined> = {}, cwd = REPO_ROOT) {
   const env: Record<string, string> = {};
@@ -33,10 +43,53 @@ function runOpenark(args: string[], envOverrides: Record<string, string | undefi
   };
 }
 
+function makeFakeBlood(dir: string, versionText: string): string {
+  const bin = path.join(dir, "blood");
+  writeFileSync(bin, `#!/usr/bin/env sh\nif [ "$1" = "--version" ]; then echo "${versionText}"; exit 0; fi\nexit 1\n`);
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+function makeFakeWorkspace(root: string): void {
+  mkdirSync(path.join(root, "blood", "cli"), { recursive: true });
+  mkdirSync(path.join(root, "blood-ark-core"), { recursive: true });
+  writeFileSync(path.join(root, "workspace.blood"), "Workspace { members: [\"blood/cli\", \"blood-ark-core\"] }\n");
+  writeFileSync(path.join(root, "package.lock"), "Lock { deps: [] }\n");
+  writeFileSync(path.join(root, "blood", "cli", "package.blood"), "Package { name: \"openark_cli\" }\n");
+  writeFileSync(path.join(root, "blood", "cli", "main.blood"), "fn main() {}\n");
+  writeFileSync(path.join(root, "blood", "cli", "cli_tests.blood"), "test \"a\" {}\n");
+  writeFileSync(path.join(root, "blood-ark-core", "package.blood"), "Package { name: \"blood_ark_core\" }\n");
+  writeFileSync(path.join(root, "blood-ark-core", "main.blood"), "fn core() {}\n");
+  writeFileSync(path.join(root, "README.md"), "# docs\n");
+}
+
+describe("isWorkerCheckout", () => {
+  test("detects Linux InstaBox (.t3box) worker checkouts and rejects PC/OVH/missing-cli", () => {
+    const repo = "/work/OpenARK";
+    const hasCli = (p: string) => p === path.join(repo, "blood", "cli", "package.blood");
+    const hasT3Box = (p: string) => hasCli(p) || p === path.join("/srv/t3", ".t3box");
+
+    expect(isWorkerCheckout(repo, { platform: "linux", env: { T3CODE_BOX_UNIT: "instabox:abc" }, homeDir: "/srv/t3", exists: hasCli })).toBe(true);
+    expect(isWorkerCheckout(repo, { platform: "linux", env: { GIT_CONFIG_GLOBAL: "/srv/t3/.t3box/gitconfig" }, homeDir: "/srv/t3", exists: hasCli })).toBe(true);
+    expect(isWorkerCheckout(repo, { platform: "linux", env: {}, homeDir: "/srv/t3", exists: hasT3Box })).toBe(true);
+
+    // Never on Windows PC or macOS
+    expect(isWorkerCheckout(repo, { platform: "win32", env: { T3CODE_BOX_UNIT: "instabox:abc" }, homeDir: "C:\\Users\\jon", exists: hasCli })).toBe(false);
+    expect(isWorkerCheckout(repo, { platform: "darwin", env: { T3CODE_BOX_UNIT: "instabox:abc" }, homeDir: "/Users/jon", exists: hasCli })).toBe(false);
+
+    // Never on OVH (/srv/ark present)
+    expect(isWorkerCheckout(repo, { platform: "linux", env: { T3CODE_BOX_UNIT: "instabox:abc" }, homeDir: "/srv/t3", exists: (p) => hasCli(p) || p === "/srv/ark" })).toBe(false);
+
+    // Never outside an OpenARK checkout with blood/cli/package.blood
+    expect(isWorkerCheckout(repo, { platform: "linux", env: { T3CODE_BOX_UNIT: "instabox:abc" }, homeDir: "/srv/t3", exists: () => false })).toBe(false);
+  });
+});
+
 describe("resolveNativeCli", () => {
-  test("OPENARK_CLI_RUNTIME=bun disables native delegation regardless of PATH or ~/.local/bin", () => {
+  test("OPENARK_CLI_RUNTIME=bun and OPENARK_USE_BUN=1 disable native delegation", () => {
     expect(isNativeDisabled({ OPENARK_CLI_RUNTIME: "bun" })).toBe(true);
     expect(isNativeDisabled({ OPENARK_CLI_RUNTIME: " BUN " })).toBe(true);
+    expect(isNativeDisabled({ OPENARK_USE_BUN: "1" })).toBe(true);
     expect(isNativeDisabled({ OPENARK_CLI_RUNTIME: "blood" })).toBe(false);
     expect(isNativeDisabled({})).toBe(false);
 
@@ -49,7 +102,7 @@ describe("resolveNativeCli", () => {
     expect(resolved).toBeNull();
   });
 
-  test("prefers openark-cli on PATH when present", () => {
+  test("prefers openark-cli on PATH when outside a worker checkout", () => {
     const winBin = "D:\\fakehome\\.local\\bin\\openark-cli.exe";
     expect(
       resolveNativeCli({
@@ -62,7 +115,7 @@ describe("resolveNativeCli", () => {
     ).toBe(winBin);
   });
 
-  test("falls back to ~/.local/bin/openark-cli(.exe) when not on PATH", () => {
+  test("falls back to ~/.local/bin/openark-cli(.exe) when not on PATH outside a worker checkout", () => {
     const linuxExpected = path.join("/home/tester", ".local", "bin", "openark-cli");
     expect(
       resolveNativeCli({
@@ -86,6 +139,29 @@ describe("resolveNativeCli", () => {
     ).toBe(winExpected);
   });
 
+  test("never returns stale PATH or ~/.local/bin binary inside a worker checkout", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-worker-"));
+    try {
+      const repo = path.join(tmp, "repo");
+      makeFakeWorkspace(repo);
+      const stale = path.join(tmp, "stale-openark-cli");
+      writeFileSync(stale, "#!/bin/sh\necho STALE\nexit 99\n");
+      chmodSync(stale, 0o755);
+      const bloodBin = makeFakeBlood(tmp, "blood 0.0.19 (#test)");
+
+      const resolved = resolveNativeCli({
+        repoRoot: repo,
+        platform: "linux",
+        homeDir: tmp,
+        env: { T3CODE_BOX_UNIT: "instabox:test", OPENARK_CLI_CACHE_DIR: path.join(tmp, "cache") },
+        which: (cmd) => (cmd === "openark-cli" ? stale : cmd === "blood" ? bloodBin : null),
+      });
+      expect(resolved).toBeNull();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test("honors OPENARK_CLI_BIN explicit override and empty-string disable", () => {
     expect(
       resolveNativeCli({
@@ -100,6 +176,107 @@ describe("resolveNativeCli", () => {
         exists: () => true,
       }),
     ).toBeNull();
+  });
+});
+
+describe("computeNativeCliKey & ensureWorkspaceNativeCli", () => {
+  test("invalidates on compiler, blood/cli, blood-ark-core, workspace.blood, and package.lock; ignores unrelated and *_tests.blood edits", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-key-"));
+    try {
+      const repo = path.join(tmp, "repo");
+      makeFakeWorkspace(repo);
+      const bloodBin = makeFakeBlood(tmp, "blood 0.0.19 (#aaa)");
+      const opts = { platform: "linux" as const, homeDir: tmp, env: {}, which: (c: string) => (c === "blood" ? bloodBin : null) };
+
+      const base = computeNativeCliKey(repo, opts).key;
+
+      // Unrelated edit and *_tests.blood edit keep the exact same key
+      writeFileSync(path.join(repo, "README.md"), "# changed docs\n");
+      writeFileSync(path.join(repo, "blood", "cli", "cli_tests.blood"), "test \"b\" {}\n");
+      expect(computeNativeCliKey(repo, opts).key).toBe(base);
+
+      // blood/cli source edit changes key
+      writeFileSync(path.join(repo, "blood", "cli", "main.blood"), "fn main() { /* v2 */ }\n");
+      const afterCli = computeNativeCliKey(repo, opts).key;
+      expect(afterCli).not.toBe(base);
+
+      // blood-ark-core edit changes key
+      writeFileSync(path.join(repo, "blood-ark-core", "main.blood"), "fn core() { /* v2 */ }\n");
+      const afterCore = computeNativeCliKey(repo, opts).key;
+      expect(afterCore).not.toBe(afterCli);
+
+      // workspace.blood edit changes key
+      writeFileSync(path.join(repo, "workspace.blood"), "Workspace { members: [\"blood/cli\"] }\n");
+      const afterWs = computeNativeCliKey(repo, opts).key;
+      expect(afterWs).not.toBe(afterCore);
+
+      // package.lock edit changes key
+      writeFileSync(path.join(repo, "package.lock"), "Lock { deps: [\"x\"] }\n");
+      const afterLock = computeNativeCliKey(repo, opts).key;
+      expect(afterLock).not.toBe(afterWs);
+
+      // Compiler version change changes key
+      makeFakeBlood(tmp, "blood 0.0.20 (#bbb)");
+      expect(computeNativeCliKey(repo, opts).key).not.toBe(afterLock);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("builds atomically on first use, reuses cached binary, and fails loudly without leaving temp files", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-build-"));
+    try {
+      const repo = path.join(tmp, "repo");
+      const cache = path.join(tmp, "cache");
+      makeFakeWorkspace(repo);
+      const bloodBin = makeFakeBlood(tmp, "blood 0.0.19 (#aaa)");
+      let buildCalls = 0;
+      const logs: string[] = [];
+      const opts = {
+        platform: "linux" as const,
+        homeDir: tmp,
+        env: { OPENARK_CLI_CACHE_DIR: cache, T3CODE_BOX_UNIT: "instabox:test" },
+        which: (c: string) => (c === "blood" ? bloodBin : null),
+        stderr: (m: string) => logs.push(m),
+        build: (_r: string, _b: string, tmpOut: string) => {
+          buildCalls++;
+          writeFileSync(tmpOut, "#!/bin/sh\necho OK\n");
+          return { code: 0, output: "" };
+        },
+      };
+
+      const first = ensureWorkspaceNativeCli(repo, opts);
+      const second = ensureWorkspaceNativeCli(repo, opts);
+      expect(second).toBe(first);
+      expect(buildCalls).toBe(1);
+      expect(logs.length).toBe(1);
+      expect(readdirSync(path.dirname(first))).toEqual(["openark-cli"]);
+
+      // Source edit triggers clean rebuild; failing build cleans up tmp file and throws
+      writeFileSync(path.join(repo, "blood", "cli", "main.blood"), "fn main() { broken }\n");
+      expect(() =>
+        ensureWorkspaceNativeCli(repo, {
+          ...opts,
+          build: (_r, _b, tmpOut) => {
+            writeFileSync(tmpOut, "partial");
+            return { code: 2, output: "compile boom" };
+          },
+        }),
+      ).toThrow(NativeCliBuildError);
+
+      const errLogs: string[] = [];
+      return execNativeCli(["pdb", "where"], repo, {
+        repoRoot: repo,
+        ...opts,
+        stderr: (m: string) => errLogs.push(m),
+        build: () => ({ code: 3, output: "boom" }),
+      }).then((code) => {
+        expect(code).toBe(3);
+        expect(errLogs.some((m) => m.includes("boom"))).toBe(true);
+      });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 
@@ -123,7 +300,6 @@ describe("buildNativeInvocation", () => {
       cwd,
     });
 
-    // In-cwd absolute path is normalized to relative; out-of-cwd absolute path falls back to Bun.
     const inCwdAbs = path.join(cwd, "tools", "openark-shared.ts");
     expect(buildNativeInvocation("search", ["wantsJson", inCwdAbs], { repoRoot, cwd })).toEqual({
       args: ["search", "wantsJson", "tools/openark-shared.ts"],
@@ -151,7 +327,6 @@ describe("tryNativeCli", () => {
     expect(code).toBe(1);
     expect(seen).toEqual([{ bin: "/bin/openark-cli", args: ["offset-lint", path.resolve("/repo"), "--json"], cwd: path.resolve("/repo") }]);
 
-    // OPENARK_CLI_RUNTIME=bun bypasses native spawn
     const bunFallback = await tryNativeCli("offset-lint", ["--json"], {
       repoRoot: "/repo",
       cwd: "/repo",
@@ -164,7 +339,6 @@ describe("tryNativeCli", () => {
     });
     expect(bunFallback).toBeNull();
 
-    // Missing binary bypasses native spawn
     const missingFallback = await tryNativeCli("offset-lint", ["--json"], {
       repoRoot: "/repo",
       cwd: "/repo",
@@ -180,57 +354,92 @@ describe("tryNativeCli", () => {
   });
 });
 
-describe("tools/openark.ts live native delegation & Bun fallback", () => {
-
-  test("symbols, files, and search match across native Blood, OPENARK_CLI_RUNTIME=bun, and empty-PATH missing-binary fallback", () => {
-    const emptyHome = mkdtempSync(path.join(os.tmpdir(), "openark-nobin-"));
+describe("tools/openark.ts live native delegation, stale bypass & Bun fallback", () => {
+  test("--help and non-native commands do not compile a workspace Blood CLI", () => {
+    const freshCache = mkdtempSync(path.join(os.tmpdir(), "openark-nocache-"));
     try {
-      const noBinEnv = {
+      const env = { OPENARK_CLI_CACHE_DIR: freshCache };
+      for (const [args, expectedCode] of [
+        [["--help"], 0],
+        [["commands", "--json"], 0],
+        [["asset", "--help"], 0],
+        [["pdb", "--help"], 0],
+        [["pdb", "help"], 0],
+        [["have", "--help"], 0],
+        [["vps", "--help"], 0],
+        [["mod", "--help"], 0],
+        [["symbols", "--help"], 0],
+        [["lookup", "--help"], 2], // existing Bun tools/lookup.ts usage exit code
+        [["server", "--help"], 1], // existing Bun tools/server-mcp.ts usage exit code
+      ] as const) {
+        const res = runOpenark([...args], env);
+        expect(res.code).toBe(expectedCode);
+        expect(res.err).not.toContain("building workspace Blood CLI");
+      }
+      expect(readdirSync(freshCache)).toEqual([]);
+    } finally {
+      rmSync(freshCache, { recursive: true, force: true });
+    }
+  });
+
+  test("bypasses stale installed openark-cli in worker checkout and matches Bun fallback", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-stale-"));
+    try {
+      const fakeBinDir = path.join(tmp, "bin");
+      mkdirSync(fakeBinDir, { recursive: true });
+      const stale = path.join(fakeBinDir, "openark-cli");
+      writeFileSync(stale, "#!/usr/bin/env sh\necho STALE_IMAGE_CLI >&2\nexit 97\n");
+      chmodSync(stale, 0o755);
+
+      const staleEnv = {
         OPENARK_CLI_RUNTIME: undefined,
+        OPENARK_USE_BUN: undefined,
         OPENARK_CLI_BIN: undefined,
-        PATH: "",
-        Path: "",
-        HOME: emptyHome,
-        USERPROFILE: emptyHome,
+        PATH: `${fakeBinDir}:${process.env.PATH ?? ""}`,
       };
+      const disabledEnv = { OPENARK_CLI_BIN: "" };
+      const bunEnv = { OPENARK_CLI_RUNTIME: "bun" };
 
       // symbols
-      const symNat = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"]);
-      const symBun = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], { OPENARK_CLI_RUNTIME: "bun" });
-      const symMissing = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], noBinEnv);
+      const symNat = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], staleEnv);
+      const symBun = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], bunEnv);
+      const symDisabled = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], disabledEnv);
       expect(symNat.code).toBe(0);
+      expect(symNat.err).not.toContain("STALE_IMAGE_CLI");
       expect(symBun.code).toBe(0);
-      expect(symMissing.code).toBe(0);
+      expect(symDisabled.code).toBe(0);
       expect(JSON.parse(symNat.out)).toEqual(JSON.parse(symBun.out));
-      expect(JSON.parse(symMissing.out)).toEqual(JSON.parse(symBun.out));
+      expect(JSON.parse(symDisabled.out)).toEqual(JSON.parse(symBun.out));
 
       // files
-      const filesNat = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"]);
-      const filesBun = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], { OPENARK_CLI_RUNTIME: "bun" });
-      const filesMissing = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], noBinEnv);
+      const filesNat = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], staleEnv);
+      const filesBun = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], bunEnv);
+      const filesDisabled = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], disabledEnv);
       expect(filesNat.code).toBe(0);
+      expect(filesNat.err).not.toContain("STALE_IMAGE_CLI");
       expect(filesBun.code).toBe(0);
-      expect(filesMissing.code).toBe(0);
+      expect(filesDisabled.code).toBe(0);
       expect(JSON.parse(filesNat.out)).toEqual(JSON.parse(filesBun.out));
-      expect(JSON.parse(filesMissing.out)).toEqual(JSON.parse(filesBun.out));
+      expect(JSON.parse(filesDisabled.out)).toEqual(JSON.parse(filesBun.out));
 
       // search (hit -> exit 0, miss -> exit 1)
-      const hitNat = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"]);
-      const hitBun = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], { OPENARK_CLI_RUNTIME: "bun" });
-      const hitMissing = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], noBinEnv);
+      const hitNat = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], staleEnv);
+      const hitBun = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], bunEnv);
+      const hitDisabled = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], disabledEnv);
       expect(hitNat.code).toBe(0);
+      expect(hitNat.err).not.toContain("STALE_IMAGE_CLI");
       expect(hitBun.code).toBe(0);
-      expect(hitMissing.code).toBe(0);
+      expect(hitDisabled.code).toBe(0);
       expect(JSON.parse(hitNat.out)).toEqual(JSON.parse(hitBun.out));
-      expect(JSON.parse(hitMissing.out)).toEqual(JSON.parse(hitBun.out));
+      expect(JSON.parse(hitDisabled.out)).toEqual(JSON.parse(hitBun.out));
 
-      const missNat = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"]);
-      const missBun = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], { OPENARK_CLI_RUNTIME: "bun" });
+      const missNat = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], staleEnv);
+      const missBun = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], bunEnv);
       expect(missNat.code).toBe(1);
       expect(missBun.code).toBe(1);
       expect(JSON.parse(missNat.out)).toEqual(JSON.parse(missBun.out));
     } finally {
-      rmSync(emptyHome, { recursive: true, force: true });
+      rmSync(tmp, { recursive: true, force: true });
     }
   }, LIVE_TIMEOUT_MS);
 });

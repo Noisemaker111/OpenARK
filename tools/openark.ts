@@ -13,8 +13,20 @@ import { cmdFastCheck, cmdPruneWorktrees } from "./openark-ops";
 export * from "./openark-ops";
 import { cmdHygieneCheck, cmdMapsCheck, cmdOffsetLint } from "./openark-hygiene";
 export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, checkHygiene } from "./openark-hygiene";
-import { buildNativeInvocation, isNativeDisabled, tryNativeCli } from "./openark-native";
-export { buildNativeInvocation, isNativeDisabled, isNativeSubcommand, NATIVE_SUBCOMMANDS, resolveNativeCli, tryNativeCli } from "./openark-native";
+import { execNativeCli, isNativeDisabled, tryNativeCli } from "./openark-native";
+export {
+  computeNativeCliKey,
+  ensureWorkspaceNativeCli,
+  execNativeCli,
+  isNativeDisabled,
+  isNativeSubcommand,
+  isWorkerCheckout,
+  NATIVE_SUBCOMMANDS,
+  NativeCliBuildError,
+  nativeCliCacheDir,
+  resolveNativeCli,
+  tryNativeCli,
+} from "./openark-native";
 
 // ---------- symbols ----------
 
@@ -838,44 +850,25 @@ const internalFlags: Record<string, string[]> = {
 };
 
 const NATIVE_VPS_SUBS = new Set([
-  "", "help", "-h", "--help", "cmd", "sh", "exec", "run-script", "pull",
+  "cmd", "sh", "exec", "run-script", "pull",
   "promote", "release", "staging", "rollback", "gate", "wait", "run",
 ]);
 const NATIVE_MOD_SUBS = new Set([
-  "", "help", "-h", "--help", "new", "clock", "add-clock", "studio", "ui",
+  "new", "clock", "add-clock", "studio", "ui",
 ]);
 
-function resolveBloodCliBin(env: Record<string, string | undefined> = process.env): string | null {
-  if ((env.OPENARK_USE_BUN ?? "").trim() === "1" || isNativeDisabled(env)) return null;
-  if (env.OPENARK_CLI_BIN !== undefined) {
-    const override = env.OPENARK_CLI_BIN.trim();
-    return override && existsSync(override) ? override : null;
-  }
-  const binName = process.platform === "win32" ? "openark-cli.exe" : "openark-cli";
-  const onPath = Bun.which("openark-cli");
-  if (onPath && existsSync(onPath)) return onPath;
-  const home = env.HOME ?? env.USERPROFILE ?? os.homedir();
-  if (home) {
-    for (const candidate of [
-      path.join(home, ".local", "bin", binName),
-      path.join(home, ".cache", "blood-bins", binName),
-    ]) {
-      if (existsSync(candidate)) return candidate;
-    }
-  }
-  return null;
+function hasHelpFlag(args: string[]): boolean {
+  const end = args.indexOf("--");
+  const pre = end >= 0 ? args.slice(0, end) : args;
+  return pre.includes("--help") || pre.includes("-h");
 }
 
-async function execBloodCli(args: string[], cwd: string): Promise<number | null> {
-  const bin = resolveBloodCliBin();
-  if (!bin) return null;
-  try {
-    const env = { ...process.env, OPENARK_CALLER_CWD: process.env.OPENARK_CALLER_CWD ?? process.cwd() };
-    const proc = Bun.spawn([bin, ...args], { cwd, env, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
-    return await proc.exited;
-  } catch {
-    return null;
-  }
+function isHelpRequest(args: string[]): boolean {
+  return args[0] === "help" || hasHelpFlag(args);
+}
+
+async function execBloodCli(args: string[], cwd: string, repoRoot: string): Promise<number | null> {
+  return execNativeCli(args, cwd, { repoRoot });
 }
 
 async function tryBloodRegistryCommand(
@@ -884,30 +877,31 @@ async function tryBloodRegistryCommand(
   repoRoot: string,
 ): Promise<number | null> {
   const { repo, dryRun, help, rest } = flags;
-  if (repo) return null;
+  if (repo || dryRun || help || hasHelpFlag(rest)) return null;
   if (cmd === "lookup" || cmd === "have") {
-    return execBloodCli([cmd, "--root", repoRoot, ...rest], process.cwd());
+    return execBloodCli([cmd, "--root", repoRoot, ...rest], process.cwd(), repoRoot);
   }
   if (cmd === "server") {
-    return execBloodCli(["server", ...rest], process.cwd());
+    if (rest[0] === "help") return null;
+    return execBloodCli(["server", ...rest], process.cwd(), repoRoot);
   }
-  if (cmd === "setup-worktree" && !dryRun && !help) {
+  if (cmd === "setup-worktree") {
     const arkRoot = path.join(repoRoot, "ark-render");
     const cwd = existsSync(arkRoot) ? arkRoot : repoRoot;
-    return execBloodCli(["setup-worktree", ...rest], cwd);
+    return execBloodCli(["setup-worktree", ...rest], cwd, repoRoot);
   }
   if (cmd === "vps") {
     const sub = (rest[0] ?? "").replace(/^[A-Za-z]:[\\/]Program Files[\\/]Git(?=[\\/])/, "");
     const offlineInfo = sub === "info" && rest.includes("--offline");
     if (NATIVE_VPS_SUBS.has(sub) || offlineInfo) {
-      return execBloodCli(["vps", "--root", repoRoot, ...rest], process.cwd());
+      return execBloodCli(["vps", "--root", repoRoot, ...rest], process.cwd(), repoRoot);
     }
     return null;
   }
   if (cmd === "mod") {
     const sub = rest[0] ?? "";
     if (NATIVE_MOD_SUBS.has(sub)) {
-      return execBloodCli(["mod", "--root", repoRoot, ...rest], process.cwd());
+      return execBloodCli(["mod", "--root", repoRoot, ...rest], process.cwd(), repoRoot);
     }
     return null;
   }
@@ -927,12 +921,20 @@ export async function main(argv: string[]): Promise<number> {
   const cmd = command === "sym" ? "symbols" : command === "art" ? "artifacts" : command;
   const repoRoot = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
   if (cmd === "asset") {
-    const code = await execBloodCli(["asset", ...args], process.cwd());
+    if (isHelpRequest(args)) {
+      console.log(`Usage: ${INTERNAL.asset?.usage}`);
+      return 0;
+    }
+    const code = await execBloodCli(["asset", ...args], process.cwd(), repoRoot);
     if (code !== null) return code;
-    return commandError("asset needs the native openark-cli (from the repo root: blood build openark_cli.main -o ~/.local/bin/openark-cli)", wantsJson(args));
+    return commandError("asset needs the native openark-cli (from the repo root: blood build --release blood/cli -o ~/.local/bin/openark-cli)", wantsJson(args));
   }
   if (cmd === "status") {
-    const code = await execBloodCli(["status", repoRoot, ...args], repoRoot);
+    if (isHelpRequest(args)) {
+      console.log("Usage: openark status [repo_root] [--json]");
+      return 0;
+    }
+    const code = await execBloodCli(["status", repoRoot, ...args], repoRoot, repoRoot);
     if (code !== null) return code;
   }
   let flags: ReturnType<typeof readDispatchFlags>;
@@ -990,11 +992,15 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (dryRun) rest.push("--dry-run");
   if (cmd === "pdb") {
-    const pdbCode = await execBloodCli(["pdb", "--root", repoRoot, ...rest], process.cwd());
-    if (pdbCode !== null) return pdbCode;
+    if (!isHelpRequest(rest)) {
+      const pdbCode = await execBloodCli(["pdb", "--root", repoRoot, ...rest], process.cwd(), repoRoot);
+      if (pdbCode !== null) return pdbCode;
+    }
   } else if (cmd === "hook") {
-    const hookCode = await execBloodCli(["hook", ...rest], process.cwd());
-    if (hookCode !== null) return hookCode;
+    if (!isHelpRequest(rest)) {
+      const hookCode = await execBloodCli(["hook", ...rest], process.cwd(), repoRoot);
+      if (hookCode !== null) return hookCode;
+    }
     const rhBin = process.env.OPENARK_RUNTIME_HOOK || Bun.which("runtime-hook") || path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "runtime-hook.exe" : "runtime-hook");
     if (!existsSync(rhBin)) {
       return commandError("openark hook: runtime-hook is not installed (install from https://github.com/Noisemaker111/runtime-hook into ~/.local/bin)", json, 1);
@@ -1002,14 +1008,8 @@ export async function main(argv: string[]): Promise<number> {
     const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
     return proc.exitCode ?? 1;
   } else {
-    const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
-    if (inv) {
-      const bloodCode = await execBloodCli(inv.args, inv.cwd);
-      if (bloodCode !== null) return bloodCode;
-    } else if ((process.env.OPENARK_USE_BUN ?? "").trim() !== "1") {
-      const nativeCode = await tryNativeCli(cmd, rest, { repoRoot, cwd: process.cwd() });
-      if (nativeCode !== null) return nativeCode;
-    }
+    const nativeCode = await tryNativeCli(cmd, rest, { repoRoot, cwd: process.cwd() });
+    if (nativeCode !== null) return nativeCode;
   }
   switch (cmd) {
     case "commands": {
