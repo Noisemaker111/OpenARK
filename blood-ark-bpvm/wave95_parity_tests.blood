@@ -1,0 +1,12 @@
+namespace blood_ark_bpvm
+
+// Wave 95 parity tests: APrimalBuff_Grappled::ShouldUseDynamicTetherTension_Implementation (0x473560)
+// delegates to GetTetherBreakLimit_OwnerPastCurrentLengthDelta > 0.0.
+
+test "wave95 should_use_dynamic_tether_tension_delegates_to_break_limit" {
+    let host = ArkNativeHost.new()
+    let gr = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    let empty_tether = Value.Struct { type_name: "GrappleTether", fields: [] }
+    let a1: Vec<Value> = [empty_tether]
+    assert (host.call_native(.Some(gr), .Some("PrimalBuff_Grappled"), "ShouldUseDynamicTetherTension", mut a1) catch { _ => .None }) == .Some(.Bool(false))
+}

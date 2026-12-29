@@ -1718,10 +1718,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(force))
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldUseDynamicTetherTension_Implementation (0x473560)
+        // @runs APrimalBuff_Grappled::GetTetherBreakLimit_OwnerPastCurrentLengthDelta
         "shouldusedynamictethertension" => {
-            let has_owner = first.get_struct_field("GrappleOwner").as_object().is_some()
-            let ok = has_owner && match target { .Some(id) => host.held_flag(id, "bUseDynamicTetherTension"), .None => false }
-            .Some(.Bool(ok))
+            let lim = match target {
+                .Some(id) => match host.raise(id, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [first.clone()]) {
+                    .Some(v) => v.as_f32()
+                    .None => match host.try_native(id, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [first.clone()]) {
+                        .Some(v) => v.as_f32()
+                        .None => -1.0f32
+                    }
+                }
+                .None => -1.0f32
+            }
+            .Some(.Bool(lim > 0.0f32))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappledCharDeath_Implementation (0x475cb0)
         "ongrappledchardeath" => {
