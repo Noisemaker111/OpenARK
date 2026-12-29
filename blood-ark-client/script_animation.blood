@@ -35,6 +35,12 @@ fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, packag
                 let _ = s.faults.insert("$package  cannot load animation class ${mesh.graph}")
                 continue
             }
+            if !s.graphs.contains(kind) {
+                match AnimGraph.read(files, mesh.graph) {
+                    .Ok(g) => s.graphs.insert(kind.clone(), g.clone())
+                    .Err(e) => { let _ = s.faults.insert(e.clone()) }
+                }
+            }
             let m = mesh.clone()
             m.class = kind
             ready.push(move m)
@@ -59,7 +65,15 @@ fn ClientScripts.attach_meshes(mut s: ClientScripts, who: blood_ark_bpvm.ObjectI
         s.host.set_owner(mesh, who)
         s.host.keep(who, m.property, .Object(.Some(mesh)))
         s.host.keep(mesh, "GlobalAnimRateScale", .Float(m.rate))
-        let _ = s.host.init_mesh_animation(who, mesh, m.class)
+        let anim = s.host.init_mesh_animation(who, mesh, m.class)
+        if s.graphs.get_view(m.class) is .Some(graph) {
+            // Graph update only needs the pose links and baked state machines. The renderer owns
+            // the sequence samples. Each mesh has its own machine state and script fields.
+            let play = PlayingGraph.of(graph)
+            play.begin(graph, AnimBook {})
+            play.step_with(graph, AnimBook {}, 0.0f32, mut s.host, anim.id)
+            s.playing.insert(anim.id, move play)
+        }
         attached.push(mesh)
     }
     if !attached.is_empty() { s.attached.insert(who.id, move attached) }

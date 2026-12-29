@@ -143,7 +143,16 @@ animation instance or notify object. Missing animation files appear in the local
 `blood run blood-ark-client -- script-meshes <packages> <Content>...` reads the component bindings without
 starting an actor. Each row names the actor package, component, animation package and method with its
 defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
-Exposed inputs of animation graph nodes, other mesh sources and an actor's visual pose are separate.
+The animation graph keeps its own state per mesh. After BlueprintUpdateAnimation and before montage
+notifies, a visited node runs the handler in its cooked EvaluateGraphExposedInputs.BoundFunction.
+The handler writes the instance's node property. Its values select children and transitions during that
+same update. A cached pose updates once and the transition search stops on the first usable exit.
+
+`blood run blood-ark-client -- script-graph-inputs ark-client-list/script-meshes.tsv <Content>...`
+follows links from each attached graph's root through the possible states and pose choices. Each row
+names the graph, the node property and the handler's implementing package and method. The script
+update uses the graph links and state machines. The renderer's sequence sampling, visible pose and
+notifies from those sampled sequences are separate.
 
 ## Client input
 

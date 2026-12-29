@@ -1,0 +1,136 @@
+/// Values supplied by a caller are already set on the playing graph. A running Blueprint
+/// instead evaluates its bound handler at the point where the graph reads the node.
+namespace blood_ark_client
+
+trait AnimationInputs {
+    fn evaluate(mut source: Self, id: u64, mut input: AnimSet)
+}
+
+struct SuppliedInputs {}
+impl AnimationInputs for SuppliedInputs {
+    fn evaluate(mut source: SuppliedInputs, id: u64, mut input: AnimSet) {}
+}
+
+impl AnimationInputs for blood_ark_bpvm.ArkNativeHost {
+    /// @derived ShooterGame.pdb FAnimNode_BlendListBase::Update, FAnimNode_StateMachine::FindValidTransition
+    /// @runs UAnimInstance::EvaluateGraphExposedInputs
+    fn evaluate(mut host: blood_ark_bpvm.ArkNativeHost, id: u64, mut input: AnimSet) {
+        if input.handler.is_empty() { return }
+        let anim = blood_ark_bpvm.ObjectId { id }
+        if host.raise(anim, input.handler, []) is .None { return }
+        input.read_instance(host.held(anim, input.property))
+    }
+}
+
+fn AnimSet.read_instance(mut input: AnimSet, node: blood_ark_bpvm.Value) {
+    let .Struct { fields, .. } = node else { return }
+    for f in fields {
+        match f.name {
+            "bActiveValue" | "ActiveEnumValue" | "ActiveChildIndex" => input.picks = f.val.as_i32().to_i64()
+            "bCanEnterTransition" => input.may = f.val.as_bool()
+            "PlayRate" => input.rate = f.val.as_f32()
+            "ExplicitTime" => input.at = f.val.as_f32()
+            "X" => input.x = f.val.as_f32()
+            "Y" => input.y = f.val.as_f32()
+            "Alpha" => input.alpha = f.val.as_f32()
+            "BlendWeights" => if f.val is .Array(a) { input.shares = a.map { x => x.as_f32() } }
+            "Translation" => { let v = f.val.as_vector(); input.place = [v.x, v.y, v.z] }
+            "Rotation" => { let v = f.val.as_rotator(); input.turn = [v.pitch, v.yaw, v.roll] }
+            "Scale" => { let v = f.val.as_vector(); input.size = [v.x, v.y, v.z] }
+            "BoneTransform" => {
+                let v = f.val.get_struct_field("Rotation")
+                if v is .Quat(q) { input.turned = [q.x, q.y, q.z, q.w] }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Walk the pose links from the root, including the states the baked transition table can reach.
+/// A handler is looked up on this mesh's animation class, then on its parents, exactly like dispatch.
+fn AnimGraph.bound_handlers(g: AnimGraph, memory: blood_ark_bpvm.MemoryHost, class: str) -> Vec<str> {
+    let rows = Vec.new<str>()
+    let visited: Set<u64> = Set.new()
+    let pending = Vec.new<u64>()
+    if g.root is .Some(root) { pending.push(root) }
+    while !pending.is_empty() {
+        let i = pending.pop() catch { NotFound => break }
+        if i >= g.nodes.len() || !visited.insert(i) { continue }
+        let node = g.nodes[i]
+        if node.steered {
+            let method = node.set.handler.lower()
+            let at = class.lower()
+            for _ in 0..64u64 {
+                let c = memory.classes.get_view(at) ?? break
+                if c.functions.lookup(method) is .Some(index) {
+                    let package = c.path.split(".")[0].clone()
+                    if mounted_blueprint(package) { rows.push("${node.set.property}\t$package::${memory.functions[index].name}") }
+                    break
+                }
+                at = (c.super_class.clone() ?? break).lower()
+            }
+        }
+        if node.does == .States {
+            if node.machine is .Some(k) && k < g.machines.len() { g.possible_states(g.machines[k], mut pending) }
+            continue
+        }
+        for j in 0..node.from.len() {
+            let to = node.from[j] ?? continue
+            if !node.steered {
+                if node.picks() && j != node.picked(node.set.picks) { continue }
+                let alpha = std.num.clamp(node.set.alpha * node.scale + node.bias, 0.0f32, 1.0f32)
+                if j == 1u64 && (node.does == .Adds || node.does == .Mixes) && alpha <= ANIM_WEIGHT_MIN { continue }
+                if j == 0u64 && node.does == .Mixes && alpha >= 0.99999f32 { continue }
+            }
+            pending.push(to)
+        }
+    }
+    rows
+}
+
+fn AnimGraph.possible_states(g: AnimGraph, machine: AnimMachine, mut pending: Vec<u64>) {
+    let reached: Set<u64> = Set.new()
+    let todo = [machine.begins_in].to_vec()
+    while !todo.is_empty() {
+        let i = todo.pop() catch { NotFound => break }
+        if i >= machine.states.len() || !reached.insert(i) { continue }
+        let state = machine.states[i]
+        if !state.passes && state.root is .Some(root) { pending.push(root) }
+        if state.asks is .Some(n) {
+            pending.push(n)
+            if !g.nodes[n].steered && !g.nodes[n].set.may { continue }
+        }
+        for exit in state.exits {
+            let n = exit.asks ?? continue
+            let way = exit.way ?? continue
+            if way >= machine.ways.len() { continue }
+            pending.push(n)
+            if !g.nodes[n].steered && g.nodes[n].set.may != exit.when { continue }
+            let to = machine.ways[way].to
+            todo.push(to)
+            if !g.nodes[n].steered && to < machine.states.len() && !machine.states[to].passes { break }
+        }
+    }
+}
+
+fn cmd_graph_handlers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-graph-inputs <script meshes> <Content>..."); return 2u8 }
+    let meshes = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let seen: Set<str> = Set.new()
+    let rows = Vec.new<str>()
+    for i in 2u64..args.len() {
+        let files = drop_content(args[i])
+        let s = ClientScripts.new("")
+        for line in meshes.lines() {
+            let c = line.split("\t")
+            if c.len() != 4u64 || !mounted_blueprint(c[2]) || seen.contains(c[2]) { continue }
+            let .Ok(graph) = AnimGraph.read(files, c[2]) else { continue }
+            let class = s.load_class(files, c[2]) ?? continue
+            let _ = seen.insert(c[2].clone())
+            for key in graph.bound_handlers(s.host.memory, class) { rows.push("${c[2]}\t$key") }
+        }
+    }
+    rows.sort()
+    for row in rows { write_line(row) }
+    if rows.is_empty() { 1u8 } else { 0u8 }
+}
