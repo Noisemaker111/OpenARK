@@ -5,7 +5,8 @@ if [[ $phase != ask ]]; then
     # everything, nothing is fetched for them either.
     [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh
     export RECORDINGS_KEPT=$PWD/client-answers/recording-samples.tsv
-    RECORDINGS_CODE=$(cat blood-ark-client/{vorbis,ue4_audio,stock_answers_recordings}.blood client-answers/answers/player_recordings.tsv | sha256sum | cut -c1-16)
+    source tools/player-answer-stamps.sh
+    RECORDINGS_CODE=$(recording_reader_stamp)
     export RECORDINGS_CODE
   fi
   return 0
@@ -13,8 +14,10 @@ fi
 # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
 voices=$HOME/.cache/openark/vorbis
 [[ " ${*:-player_recordings} " != *" player_recordings "* ]] || bash tools/player-files.sh
-if [[ " ${*:-recordings} " == *"recordings "* ]]; then
+if [[ " ${*:-recordings} " == *" recordings "* ]]; then
   command -v oggenc >/dev/null || sudo apt-get install -y -q vorbis-tools
+fi
+if [[ " ${*:-recordings} " == *"recordings "* ]]; then
   if [ ! -e "$voices/files/Engine" ]; then
     want=$(mktemp)
     echo 'regex:^Engine/Binaries/ThirdParty/(Ogg|Vorbis)/Win64/.*\.dll$' >"$want"

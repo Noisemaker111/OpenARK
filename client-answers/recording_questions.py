@@ -227,13 +227,13 @@ def some(k):
 
 
 @family("player_recordings")
-def player_recordings(a, s):
+def player_recordings(a, s, files=None):
     """Every recording there is, whole."""
     global DECODER, FILES
     s.function(DECODES, "bytes.high bytes.low", "stream.1 stream.2 stream.3 stream.4 rate.low rate.high channels size.high size.low " + " ".join(f"sound.{k + 1}" for k in range(8)))
     calls = libraries(a)
     a.answer("USoundWave::GetResourceSize", lambda a: 0)
-    FILES = sorted(("/Game/" + str(p.relative_to(COPY).with_suffix("")), p) for p in COPY.rglob("*.uasset"))
+    FILES = sorted(files) if files is not None else sorted(("/Game/" + str(p.relative_to(COPY).with_suffix("")), p) for p in COPY.rglob("*.uasset"))
     # The shortest of each rate and number of channels goes through the emulator, which has to say the same.
     first = {}
     for name, path in FILES:
