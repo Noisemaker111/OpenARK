@@ -1490,6 +1490,8 @@ pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
     else if name == "ShooterCharacter" || name == "/Script/ShooterGame.ShooterCharacter" { .Some(build_shooter_character_layout()) }
     else if name == "ShooterWeapon" || name == "/Script/ShooterGame.ShooterWeapon" { .Some(build_shooter_weapon_layout()) }
     else if name == "PrimalDinoCharacter" || name == "/Script/ShooterGame.PrimalDinoCharacter" { .Some(build_dino_character_layout()) }
+    else if name == "PrimalDinoStatusComponent" || name == "/Script/ShooterGame.PrimalDinoStatusComponent" { .Some(build_dino_status_component_layout()) }
+    else if name == "InstancedStaticMeshComponent" || name == "/Script/Engine.InstancedStaticMeshComponent" { .Some(build_instanced_mesh_layout()) }
     else if name == "PrimalCharacterStatusComponent" || name == "/Script/ShooterGame.PrimalCharacterStatusComponent" { .Some(build_status_component_layout()) }
     else if name == "PrimalInventoryComponent" || name == "/Script/ShooterGame.PrimalInventoryComponent" { .Some(build_inventory_component_layout()) }
     else if name == "CharacterMovementComponent" || name == "/Script/Engine.CharacterMovementComponent" { .Some(build_character_movement_layout()) }

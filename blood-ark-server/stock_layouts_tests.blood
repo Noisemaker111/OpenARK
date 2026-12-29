@@ -184,3 +184,40 @@ test "StockNetGuidRegistry outer chains and full 194-handle GameState + 94-handl
     assert schanged.len() == 3u64
     assert st.get_by_name(srecv, "CurrentStatusStates[6]") == .Some(.Int8 { v: -2i8 })
 }
+
+test "creature initial stats and foliage visibility reach each new peer once" {
+    let cache = NetGuidCache.new()
+    let pm = PackageMapClient.new()
+    let initial = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    let later = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    let .Some(status) = find_stock_rep_layout("/Script/ShooterGame.PrimalDinoStatusComponent") else { assert false; return }
+    let values = status.default_values()
+    let shadow = RepState.new(status)
+    let wire = BitWriter.new()
+    for (name, v) in [("ReplicatedGlobalMaxStatusValues", 110.0f32), ("ReplicatedBaseLevelMaxStatusValues[11]", 1.5f32),
+                      ("ReplicatedGlobalCurrentStatusValues", 100.0f32), ("DinoImprintingQuality", 0.25f32)] {
+        assert status.set_by_name(mut values, name, .Float { v })
+    }
+    let count = status.send_properties(mut wire, values, mut shadow, initial, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert count == 4u64
+    assert status.set_by_name(mut values, "DinoImprintingQuality", .Float { v: 0.5f32 })
+    assert status.set_by_name(mut values, "ReplicatedGlobalMaxStatusValues", .Float { v: 120.0f32 })
+    assert status.set_by_name(mut values, "ReplicatedBaseLevelMaxStatusValues[11]", .Float { v: 1.6f32 })
+    assert status.set_by_name(mut values, "ReplicatedGlobalCurrentStatusValues", .Float { v: 95.0f32 })
+    let delta = status.send_properties(mut wire, values, mut shadow, later, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert delta == 1u64
+    assert status.get_by_name(shadow.values, "ReplicatedGlobalCurrentStatusValues") == .Some(.Float { v: 95.0f32 })
+    assert status.get_by_name(shadow.values, "DinoImprintingQuality") == .Some(.Float { v: 0.25f32 })
+    let joining = RepState.new(status)
+    let fresh = status.send_properties(mut wire, values, mut joining, initial, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert fresh == 4u64 && joining.values == values
+
+    let .Some(mesh) = find_stock_rep_layout("/Script/Engine.InstancedStaticMeshComponent") else { assert false; return }
+    let leaves = mesh.default_values()
+    let seen = RepState.new(mesh)
+    assert mesh.set_by_name(mut leaves, "InstancesVisibility", .Array { items: [.UInt32 { v: 3u32 }] })
+    let hidden = mesh.send_properties(mut wire, leaves, mut seen, later, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert hidden == 0u64 && seen.values != leaves
+    let first = mesh.send_properties(mut wire, leaves, mut seen, initial, mut pm, cache) catch { NetError { .. } => { assert false; return } }
+    assert first == 1u64 && seen.values == leaves
+}

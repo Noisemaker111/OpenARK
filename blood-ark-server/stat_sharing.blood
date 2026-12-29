@@ -185,12 +185,12 @@ fn ArkServer.mark_watched_creatures(mut srv: ArkServer) {
     }
 }
 
-/// What a creature's status component may send: the maximums only as the client first meets it. One
-/// that is tamed or asleep sends them when they change too, since we do not call `NetSyncMaxStatusValues`.
+/// Maximums and imprint quality are initial properties on every creature.
+/// Later changes go through NetSyncMaxStatusValues and UpdateImprintingQuality.
 /// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent::GetLifetimeReplicatedProps (0x006f67e0) COND_InitialOnly
-fn ArkServer.creature_status_layout(srv: ArkServer, ai: u64) -> RepLayout {
+pub fn build_dino_status_component_layout() -> RepLayout {
     let layout = build_status_component_layout()
-    if srv.gameplay.is_tamed[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return layout }
+    layout.class_name = "PrimalDinoStatusComponent"
     for k in 0..layout.properties.len() {
         let name = layout.properties[k].name
         if name.starts_with("ReplicatedGlobalMaxStatusValues") || name.starts_with("ReplicatedBaseLevelMaxStatusValues") || name == "DinoImprintingQuality" {
