@@ -619,6 +619,75 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
                         verdict = False
                 if verdict is not None:
                     return (ZERO if verdict else ONE) if qneg else (ONE if verdict else ZERO)
+            # Bidirectional signed/sign-extended interval check (e.g. i32 enum/state comparisons).
+            def _sval(cnode):
+                v = cnode.a[0]
+                return v - (1 << cnode.w) if v >> (cnode.w - 1) else v
+            def _satom(expr):
+                neg_e = expr.op == "not"
+                core = expr.a[0] if neg_e else expr
+                if core.op not in ("eq", "slt"):
+                    return None
+                a, b = core.a
+                ax = a.a[0] if a.op == "sext" else a
+                bx = b.a[0] if b.op == "sext" else b
+                if core.op == "eq":
+                    if b.op == "const":
+                        return (neg_e, "eq", ax, _sval(b))
+                    if a.op == "const":
+                        return (neg_e, "eq", bx, _sval(a))
+                    return None
+                if b.op == "const":
+                    return (neg_e, "lt", ax, _sval(b))
+                if a.op == "const":
+                    return (neg_e, "gt", bx, _sval(a))
+                return None
+            sq = _satom(n)
+            if sq is not None:
+                qneg, qop, qx, qk = sq
+                lo, hi, neq = -(1 << (qx.w - 1)), (1 << (qx.w - 1)) - 1, set()
+                for f in facts:
+                    if f.hole:
+                        continue
+                    fa = _satom(f)
+                    if fa is None or fa[2] is not qx:
+                        continue
+                    fneg, fop, _, fk = fa
+                    if fop == "eq":
+                        if fneg:
+                            neq.add(fk)
+                        else:
+                            lo, hi = max(lo, fk), min(hi, fk)
+                    elif fop == "lt":
+                        if fneg:
+                            lo = max(lo, fk)
+                        else:
+                            hi = min(hi, fk - 1)
+                    elif fop == "gt":
+                        if fneg:
+                            hi = min(hi, fk)
+                        else:
+                            lo = max(lo, fk + 1)
+                verdict = None
+                if lo > hi:
+                    verdict = False
+                elif qop == "eq":
+                    if qk < lo or qk > hi or qk in neq:
+                        verdict = False
+                    elif lo == hi == qk:
+                        verdict = True
+                elif qop == "lt":
+                    if hi < qk:
+                        verdict = True
+                    elif lo >= qk:
+                        verdict = False
+                elif qop == "gt":
+                    if lo > qk:
+                        verdict = True
+                    elif hi <= qk:
+                        verdict = False
+                if verdict is not None:
+                    return (ZERO if verdict else ONE) if qneg else (ONE if verdict else ZERO)
     seen = {} if seen is None else seen
     if n in seen:
         return seen[n]
@@ -4700,7 +4769,7 @@ class Reader:
                     c = ONE
                 elif no(c) in s.facts:
                     c = ZERO
-                elif c.op in ("ite", "eq", "slt", "ult") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult"):
+                elif c.op in ("ite", "eq", "slt", "ult", "both", "either") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult", "both", "either"):
                     c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]

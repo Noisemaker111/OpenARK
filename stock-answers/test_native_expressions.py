@@ -672,3 +672,8 @@ class Wave6Simplifications(TestCase):
             self.assertIs(nm.given_facts(lt3, frozenset({eq3})), nm.ZERO)
             self.assertIs(nm.given_facts(eq2, frozenset({nm.no(lt3)})), nm.ZERO)
             self.assertIs(nm.given_facts(nm.same(nm.cat(role, nm.const(0, 24)), nm.const(3, 32)), frozenset({eq3})), nm.ONE)
+            # Signed interval pruning: !(idx < 0) & idx != 0 => idx > 0 (so idx == -1 and idx < 0 are false)
+            idx = nm.node("leaf", 32, "this", nm.Leaf(0, 32, "i32", (".State",), ""))
+            ge3 = nm.no(nm.less("slt", idx, nm.const(3, 32)))
+            self.assertIs(nm.given_facts(nm.same(idx, nm.const(2, 32)), frozenset({ge3})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.less("slt", nm.sext(idx, 64), nm.const(3, 64)), frozenset({ge3})), nm.ZERO)

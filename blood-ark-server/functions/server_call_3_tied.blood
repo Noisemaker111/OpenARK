@@ -1070,14 +1070,6 @@ priv fn server_call_3_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerState.client_get_server_options_implementation(this, arg0, mut f.heard)
             f.give("-")
         }
-        "AShooterWeapon_Instant::NetSimulateForceShot_Implementation" => {
-            let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = FVector {  }
-            let arg1 = FVector {  }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            AShooterWeapon_Instant.net_simulate_force_shot_implementation(this, arg0, arg1, this_outer, mut f.heard)
-            f.give("-")
-        }
         "AShooterWeapon_Instant::SimulateInstantHit" => {
             let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -1091,23 +1083,6 @@ priv fn server_call_3_tied_2(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             AShooterWeapon_Instant.simulate_instant_hit(this, arg0, arg1, arg2, arg3, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "UInstancedStaticMeshComponent::MulticastShowInstance_Implementation" => {
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.InstanceAttachedComponents.Array") {
-                row1.push(f.thing(["this.InstanceAttachedComponents.Array.$i"]))
-            }
-            let row2: Vec<u32> = []
-            for i in 0..f.count("this.InstancesVisibility") {
-                row2.push(f.number(["this.InstancesVisibility.$i"]).to_u32())
-            }
-            let this = UInstancedStaticMeshComponent { b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
-            let arg0 = f.number(["arg0"]).to_i32()
-            UInstancedStaticMeshComponent.multicast_show_instance_implementation(mut this, arg0, mut f.heard)
-            for i in 0..this.instances_visibility.len() {
-                f.put(["this.InstancesVisibility.$i"], "${this.instances_visibility[i]}")
-            }
             f.give("-")
         }
         "UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues_Implementation" => {
@@ -1238,13 +1213,6 @@ priv fn server_call_3_tied_2(function: str, mut f: Frame) -> bool {
             UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this, arg0, every_u_object, program, this_cached_owner, this_cached_owner_outer, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.put(["this.TribeGroupInventoryRank"], "${this.tribe_group_inventory_rank}")
-            f.give("-")
-        }
-        "UStructurePaintingComponent::ClientPaint_Implementation" => {
-            let this = UStructurePaintingComponent {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = TArray_FPaintItem_TSizedDefaultAllocator_32 {  }
-            UStructurePaintingComponent.client_paint_implementation(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         _ => return false

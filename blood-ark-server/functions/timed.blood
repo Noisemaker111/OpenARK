@@ -29,13 +29,12 @@ pub fn AActor.receive_tick(this: AActor, arg0: f32, program: ArkProgram, this_ou
 pub fn AFadingDestructibleActor.setup_fade(this: AFadingDestructibleActor, this_root_component: UMeshComponent, mut heard: Heard) {
     let v1 = this.root_component == 0u64
     let v2 = heard.is_a(this_root_component.class, "UMeshComponent")
-    let v3 = !v2 || v1
     if this.root_component != 0u64 {
         heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})")
         heard.call(">folded%5bUMeshComponent::StaticClass/+2%5d(${"~"})")
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.root_component)},${heard.thing(ark_place(5, 2))})")
-        if v2 && (this.root_component != 0u64) {
-            if v3 {
+        if v2 {
+            if !v2 || v1 {
                 heard.call(">folded%5bOggClose/+972%5d()")
             } else {
                 heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v2 { this.root_component } else { 0u64 }))})")
@@ -448,7 +447,7 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_my_pawn.controller)},${heard.thing(ark_place(5, 26))})")
         }
-        if !(v1 || (!heard.is_a(this_my_pawn_controller.class, "AShooterPlayerController") || v1)) {
+        if (this_my_pawn.controller != 0u64) && heard.is_a(this_my_pawn_controller.class, "AShooterPlayerController") {
             heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
             heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000085u64)},${"~"})")
@@ -704,15 +703,12 @@ pub fn UShooterGameInstance.tick(this: UShooterGameInstance, arg0: f32) -> bool 
 /// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: UStructurePaintingComponent, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) {
     let x1: u64 = 0
-    let x2: u64 = 0
     let v1 = this.world == 0u64
-    let v2 = this.cached_owner == 0u64
-    let v3 = !this.b_has_cached_owner || v2
-    let v4 = this.outer == 0u64
-    let v5 = v4 || ((this_outer.class == 0u64) || !heard.is_a(this_outer.class, "UWorld"))
-    let v6 = (((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64)
-    let v7 = v1 && (if v3 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v5 } else { (v6 && v5) }) })
-    let v8 = v1 || this.b_has_cached_owner
+    let v2 = this.outer == 0u64
+    let v3 = this.cached_owner == 0u64
+    let v4 = !this.b_has_cached_owner || v3
+    let v5 = (((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64)
+    let v6 = v2 || ((this_outer.class == 0u64) || !heard.is_a(this_outer.class, "UWorld"))
     if this.b_is_extra_dino_saddle_canvas {
         heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
         if v1 {
@@ -721,49 +717,38 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
                 if this.outer != 0u64 {
                     x1 = this.outer
                     loop {
-                        let v9 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                        let v7 = (every_u_object.lookup(x1) ?? UObject {}).outer
                         heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                        if v9 == 0u64 { break }
-                        x1 = v9
+                        if v7 == 0u64 { break }
+                        x1 = v7
                     }
                 }
             }
-            if v3 {
+            if v4 {
                 heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
             } else {
                 if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
                     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                 } else {
                     heard.call(">AActor::GetWorld(${heard.thing((if this.b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
-                    if v6 {
+                    if v5 {
                         heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                     }
                 }
             }
         }
-        if !v7 {
+        if !(v1 && (if v4 { v6 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v6 } else { (v5 && v6) }) })) {
             heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
             if v1 {
                 heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                if !v8 {
-                    if this.outer != 0u64 {
-                        x2 = this.outer
-                        loop {
-                            let v10 = (every_u_object.lookup(x2) ?? UObject {}).outer
-                            heard.call(">UObject::IsActor(${heard.thing(x2)})")
-                            if v10 == 0u64 { break }
-                            x2 = v10
-                        }
-                    }
-                }
-                if !v8 || v2 {
+                if v3 {
                     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                 } else {
                     if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
                         heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                     } else {
-                        heard.call(">AActor::GetWorld(${heard.thing((if v8 { this.cached_owner } else { 0u64 }))})")
-                        if v6 {
+                        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                        if v5 {
                             heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                         }
                     }
@@ -773,10 +758,6 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
         }
     }
     if this.b_is_extra_dino_saddle_canvas {
-        if v7 {
-            this.b_has_cached_owner = v8
-        } else {
-            this.b_has_cached_owner = (v1 || v8)
-        }
+        this.b_has_cached_owner = (v1 || this.b_has_cached_owner)
     }
 }
