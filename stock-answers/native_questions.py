@@ -317,6 +317,8 @@ class Ask:
             symbol = self.a.name_of(v)
             if symbol.startswith("0x") or "+0x" in symbol and not any(
                     r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
+                if self.p.constant_span(v, 1) and (number := self.p.constant_ids.get(v)):
+                    return f"@constant{number};"
                 raise Unanswered("image pointer outside a named symbol")
             if symbol.endswith("::`vcall'"):
                 thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
