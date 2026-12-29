@@ -78,6 +78,16 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.bp_adjust_temperature_implementation(this, arg0, arg1, arg2, arg3)
             f.give(f.heard.f32(given))
         }
+        "ADayCycleManager::BPAllowSpawningCrate" => {
+            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = TSubclassOf_APrimalStructureItemContainer_SupplyCrate { class: f.thing(["arg0.Class"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = ADayCycleManager.bp_allow_spawning_crate(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "ADayCycleManager::BPGetAdditionalMapMarkers" => {
             let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -425,6 +435,12 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.RenderingEnabled"], if this.rendering_enabled { "T" } else { "F" })
             f.give("-")
         }
+        "FTrueSkyPlugin::ShutdownModule" => {
+            let this = FTrueSkyPlugin { path_env: f.thing(["this.PathEnv"]) }
+            FTrueSkyPlugin.shutdown_module(mut this, mut f.heard)
+            f.put(["this.PathEnv"], f.heard.thing(this.path_env))
+            f.give("-")
+        }
         "TShaderMap<FGlobalShaderType>::GetShader<FAtmosphereDayCycleBlendPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -451,6 +467,20 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_screen_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UExponentialHeightFogComponent::AddFogIfNeeded" => {
+            let this = UExponentialHeightFogComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), detail_mode: f.number(["this.DetailMode"]).to_u8() }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]) }
+            UExponentialHeightFogComponent.add_fog_if_needed(mut this, every_u_object, program, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {  }
             let arg0 = f.thing(["arg0"])
@@ -468,6 +498,12 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.InscatterMuSNum"], "${arg0_at.inscatter_mu_s_num}")
             f.put(["arg0*.InscatterNuNum"], "${arg0_at.inscatter_nu_num}")
             f.give("-")
+        }
+        "UTextureRenderTarget::GetRenderTargetResource" => {
+            let this = UTextureRenderTarget { resource: f.thing(["this.Resource"]) }
+            let this_resource = FTextureResource { b_initialized: f.bool(["this.Resource.bInitialized"]) }
+            let given = UTextureRenderTarget.get_render_target_resource(this, this_resource)
+            f.give(f.heard.thing(given))
         }
         _ => return false
     }

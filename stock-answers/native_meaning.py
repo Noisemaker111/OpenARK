@@ -91,7 +91,7 @@ class Node:
 
 
 STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
-    fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
+    umulh smulh bsr bsf fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
 
 
 def node(op, w, *a):
@@ -150,6 +150,8 @@ def joined(parts):
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == "ext" and last.a[0].op == "named" and last.a[1] == 0 and last.w == 32 and q.op == "const" and q.w == 32:
+                out[-1] = node("named", 64, last.a[0].a[0], q.a[0])
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
                     "cat" not in ((one := cat(last.a[1], q.a[1])).op, (two := cat(last.a[2], q.a[2])).op):
                 # One of two values, kept in parts: whole again where both are.
@@ -443,8 +445,16 @@ def same(a, b):
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
             return ZERO
-        if a.op == b.op and a.a[0] == b.a[0]:
-            return const(a.a[1] == b.a[1], 1)
+        if a.op == b.op:
+            if a.a[0] == b.a[0]:
+                return const(a.a[1] == b.a[1], 1)
+            if "stack" in (a.a[0], b.a[0]):
+                return ZERO
+        for x, y in ((a, b), (b, a)):
+            if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
+                    y.op in ("const", "class", "function", "property", "gmalloc")
+                    or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
+                return ZERO
     if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr") or a.a[2].op in ("const", "ptr")):
         return ite(a.a[0], same(a.a[1], b), same(a.a[2], b))
     if a.w == 1:
@@ -540,8 +550,10 @@ class Places:
             if len(sizes) != 1:
                 raise NotPlain("enum of unknown width")
             return sizes.pop()
-        if t.startswith("TArray<") and list(arguments(t[7:-1]))[1:] == ["TSizedDefaultAllocator<32>"]:
-            return 16
+        if t.startswith("TArray<"):
+            alloc = list(arguments(t[7:-1]))[1:]
+            if alloc == ["TSizedDefaultAllocator<32>"] or len(alloc) == 1 and re.fullmatch(r"TMemStackAllocator<\d+>", alloc[0]):
+                return 16
         if t.startswith("TEnumAsByte<"):
             return 1
         try:
@@ -552,7 +564,11 @@ class Places:
     def of(self, t):
         if t not in self.made:
             self.made[t] = None
-            parts = list(self.parts(t, 0, "", 0))
+            try:
+                parts = list(self.parts(t, 0, "", 0))
+            except BaseException:
+                self.made.pop(t, None)
+                raise
             # The other faces of a union say again what its first one holds.
             self.faces[t] = [p._replace(kind=p.kind[5:]) for p in parts if p.kind.startswith("face:")]
             self.made[t] = self.merge([p for p in parts if not p.kind.startswith("face:")])
@@ -894,7 +910,9 @@ class Events:
     def property(self, what, off, n):
         """A number the registration left in one of an event's arguments."""
         of, at, i = what.a
-        name, kind, _, values, chain = self.classes[of][at][2][1][i - 1]
+        name, kind, vtable, values, chain = self.classes[of][at][2][1][i - 1]
+        if 0 <= off and off + n <= 8:
+            return ext(const(vtable, 64), 8 * off, 8 * n)
         for key, value in {**values, **chain}.items():
             lo, size, *_ = self.a.layouts.field(kind, key)
             if lo <= off and off + n <= lo + size:
@@ -952,6 +970,8 @@ class Reader:
         self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
+        self.fmemory_free = {r for r, *_ in self.a.by_name.get("FMemory::Free", ())}
+        self.fmemory_realloc = {r for r, *_ in self.a.by_name.get("FMemory::Realloc", ())}
 
     @cached_property
     def data_symbols(self):
@@ -1160,6 +1180,24 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if isinstance(to, tuple) and to[0] == "ite":
+            c, a, b = to[1].a
+            def resolve(x):
+                if x.op == "gmalloc_fn":
+                    return ("gmalloc", x.a[0])
+                if x.op == "ite":
+                    return ("ite", x)
+                if x.op != "const" or not x.a[0]:
+                    raise NotPlain("calls what a table says")
+                return x.a[0]
+            ra, rb = resolve(a), resolve(b)
+            sa = self.call(ra, self.where(s.copy(), c), last, slot)
+            sb = self.call(rb, self.where(s.copy(), no(c)), last, slot)
+            if sa is None:
+                return sb
+            if sb is None:
+                return sa
+            return self.join(c, sa, sb)
         if isinstance(to, tuple) and to[0] == "gmalloc":
             return self.gmalloc_call(to[1], s)
         if image.TRAPS <= to < image.TRAPS + image.TRAPS_SIZE:
@@ -1194,18 +1232,65 @@ class Reader:
             return self.run_event(s)
         if name == "FFrame::StepExplicitProperty":
             return self.step_argument(s)
-        if name == "FMemory::Free":
-            s.calls += ((">FMalloc::Free", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")))),)
+        if rva in self.fmemory_free:
+            label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Free"
+            s.calls += ((label, (("void *", self.reg(s, "rcx")),)),)
             self.forget(s)
             return s
-        if name == "FMemory::Realloc":
+        if rva in self.fmemory_realloc:
             count = self.reg(s, "rdx")
             if is_const(count, 0):
-                s.calls += ((">FMalloc::Realloc", (("void *", node("gmalloc", 64)), ("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
+                label = ">" + quoted(self.p.folded_name(rva)) if rva in self.p.folded else ">FMemory::Realloc"
+                s.calls += ((label, (("void *", self.reg(s, "rcx")), ("unsigned __int64", count), ("unsigned int", ext(self.reg(s, "r8"), 0, 32)))),)
                 self.forget(s)
                 s.regs["rax"] = const(0, 64)
                 return s
             raise NotPlain("calls FMalloc::Realloc")
+        if name == "UObjectBaseUtility::GetInterfaceAddress":
+            obj, wanted = self.reg(s, "rcx"), self.reg(s, "rdx")
+            if wanted.op == "class":
+                s.calls += ((">UObjectBaseUtility::GetInterfaceAddress", (("this *", obj), ("UClass *", wanted))),)
+                iface = "I" + wanted.a[0][1:]
+                if is_const(obj, 0):
+                    res = const(0, 64)
+                else:
+                    base, off = self.reach(obj, s)
+                    kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
+                    if not kind or off != 0:
+                        raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                    self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
+                                     f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
+                    res = const(0, 64)
+                    for k in self.events.parents(kind):
+                        if f"??_7{k}@@6B{iface}@@@" in self.a.by_mangled:
+                            at = next((o for o, b in self.a.layouts.of(k)[2] if b == iface), None)
+                            if at is None:
+                                raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                            res = add(obj, const(at, 64))
+                            break
+                self.forget(s)
+                s.regs["rax"] = res
+                return s
+            raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+        if name in ("FName::InitInternal_FindOrAddNameEntry<char>", "FName::InitInternal_FindOrAddNameEntry<wchar_t>"):
+            wide = name.endswith("<wchar_t>")
+            src, out_idx = self.reg(s, "rcx"), self.reg(s, "r9")
+            step, raw = (2, bytearray()) if wide else (1, bytearray())
+            while len(raw) < 512:
+                ch = self.fetch(add(src, const(len(raw), 64)), step, s)
+                if ch.op != "const":
+                    raise NotPlain("calls " + name)
+                if ch.a[0] == 0:
+                    break
+                raw.extend(ch.a[0].to_bytes(step, "little"))
+            text = raw.decode("utf-16-le") if wide else raw.decode("latin-1")
+            sig = self.p.prototype(rva, *self.p.names[rva])
+            s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+            idx = ext(node("named", 64, text, 0), 0, 32)
+            self.store(s, *self.deeper(*self.reach(out_idx, s), 4), idx)
+            self.forget(s)
+            s.regs["rax"] = const(1, 64)
+            return s
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
@@ -1375,6 +1460,31 @@ class Reader:
         s.regs["rax"] = zext(v, 64)
         return s
 
+    def strncpy_call(self, s, name):
+        """`strncpy(dst, src, n)` for constant `n <= 4096` and NUL-terminated constant bytes at `src`."""
+        to, src, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" or count.a[0] > 4096:
+            raise NotPlain(f"{name} of a size it works out")
+        n = count.a[0]
+        raw = bytearray()
+        while len(raw) < n:
+            b = self.fetch(add(src, const(len(raw), 64)), 1, s)
+            if b.op != "const":
+                raise NotPlain(f"calls {name}")
+            raw.append(b.a[0])
+            if b.a[0] == 0:
+                break
+        if len(raw) < n:
+            raw.extend(bytes(n - len(raw)))
+        s.calls += ((">" + quoted(name), (("void *", to), ("void *", src), ("unsigned __int64", count))),)
+        for off in range(0, n, 8):
+            k = min(8, n - off)
+            v = const(int.from_bytes(raw[off:off + k], "little"), 8 * k)
+            self.store(s, *self.reach(add(to, const(off, 64)), s), v)
+        self.forget(s)
+        s.regs["rax"] = to
+        return s
+
     OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
                "KERNEL32!GetCurrentThreadId": thread,
                "KERNEL32!QueryPerformanceCounter": counter,
@@ -1382,19 +1492,19 @@ class Reader:
                "KERNEL32!TryEnterCriticalSection": lock,
                "KERNEL32!LeaveCriticalSection": lock,
                **{f"MSVCR120!{n}": f for n, f in dict(
-                   memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number,
+                   memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
         cls, name = self.reg(s, "rcx"), self.reg(s, "rdx")
-        while cls.op == "ite":
-            # One of two things of one kind, or nothing, which has no class to ask.
-            one, two = cls.a[1:]
-            of = lambda x: self.kinds[x.a[0]] if x.op in ("leaf", "elem") and ".Class" in x.a[-1].paths else None
-            if not (is_const(one, 0) or is_const(two, 0) or of(one) and of(one) == of(two)):
-                break
-            cls = two if is_const(one, 0) else one
+        while cls.op == "ite" and (is_const(cls.a[1], 0) or is_const(cls.a[2], 0)):
+            cls = cls.a[2] if is_const(cls.a[1], 0) else cls.a[1]
+        if cls.op == "ite":
+            cond, one, two = cls.a
+            a_s, b_s = s.copy(), s.copy()
+            a_s.regs["rcx"], b_s.regs["rcx"] = one, two
+            return self.join(cond, self.find_event(rva, a_s, last), self.find_event(rva, b_s, last))
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
@@ -1479,6 +1589,37 @@ class Reader:
     THINGS = frozenset(("UObjectProperty", "UClassProperty"))
     COPY = quoted("folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]")
 
+    @cached_property
+    def frame_offset(self):
+        """Offset of `FFrame` above `UObject::ProcessEvent`'s `sub rsp` frame base (`0x50` client, `0x40` server)."""
+        (rva, size, _), = self.p.variants("UObject::ProcessEvent")
+        code = bytearray(self.a.read(BASE + rva, size))
+        if "UObject::ProcessEvent" in self.a.first_bytes:
+            first = self.a.first_bytes["UObject::ProcessEvent"][1]
+            code[:len(first)] = first
+        insns = list(self.p.md.disasm(bytes(code), BASE + rva))
+        rbp_off, seen_sub = 0, False
+        for ins in insns[:24]:
+            if ins.mnemonic == "sub" and ins.op_str.startswith("rsp, "):
+                seen_sub = True
+            elif seen_sub and ins.mnemonic == "lea" and len(ins.operands) == 2 and ins.operands[0].type == x86.X86_OP_REG \
+                    and ins.reg_name(ins.operands[0].reg) == "rbp" and ins.operands[1].type == x86.X86_OP_MEM \
+                    and ins.reg_name(ins.operands[1].mem.base) == "rsp":
+                rbp_off = ins.operands[1].mem.disp
+                break
+        fframe_rvas = {r for r, _, _ in self.p.variants("FFrame::FFrame")}
+        for i, ins in enumerate(insns):
+            if ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_IMM and (ins.operands[0].imm - BASE) in fframe_rvas:
+                for prev in reversed(insns[max(0, i - 16):i]):
+                    if prev.mnemonic == "lea" and len(prev.operands) == 2 and prev.operands[0].type == x86.X86_OP_REG \
+                            and prev.reg_name(prev.operands[0].reg) == "rcx" and prev.operands[1].type == x86.X86_OP_MEM:
+                        base = prev.reg_name(prev.operands[1].mem.base)
+                        if base == "rbp":
+                            return rbp_off + prev.operands[1].mem.disp
+                        if base == "rsp":
+                            return prev.operands[1].mem.disp
+        raise NotPlain("could not locate FFrame offset in UObject::ProcessEvent")
+
     def native_event(self, s, this, what, given):
         """An event the program itself has: it is run here, or goes to the other side of the connection."""
         of, at = what.a
@@ -1521,7 +1662,7 @@ class Reader:
             if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS:
                 raise NotPlain(f"hands an event a {kind[1:]}")
         stack = lambda off: f"@stack{0x10000 - off};"
-        frame = own + 0x50
+        frame = own + self.frame_offset
         low, local = own, None
         say = lambda text: on.calls.__add__(((">" + text, ()),))
         if size:
@@ -2070,6 +2211,8 @@ class Reader:
         v = self.value(op, insn, s, 64)
         if v.op == "gmalloc_fn":
             return ("gmalloc", v.a[0])
+        if v.op == "ite":
+            return ("ite", v)
         if v.op != "const" or not v.a[0]:
             raise NotPlain(why)
         return v.a[0]
@@ -2417,6 +2560,9 @@ class Reader:
             if leaf is None:
                 if piece.op == "unk" or base == "result":
                     continue
+                if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
+                        and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
+                    continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
             was = s.mem.get((base, leaf)) or self.initial(base, leaf)
             s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
@@ -2679,6 +2825,18 @@ class Reader:
         out.facts = s.facts | {fact}
         return out
 
+    @staticmethod
+    def split_ite(p):
+        """Peels outer `add`s to find an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
+        base_p, more = p, const(0, 64)
+        while base_p.op == "add":
+            if base_p.a[0].op == "ite":
+                return base_p.a[0], add(base_p.a[1], more)
+            if base_p.a[1].op == "ite":
+                return base_p.a[1], add(base_p.a[0], more)
+            base_p, more = base_p.a[0], add(base_p.a[1], more)
+        return (base_p, more) if base_p.op == "ite" else (None, None)
+
     def fetch(self, p, n, s):
         if p.op == "const":
             at = p.a[0]
@@ -2714,12 +2872,14 @@ class Reader:
                 return self.load(s, "program", at - BASE, n)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
-        more = const(0, 64)
-        if p.op == "add" and p.a[0].op == "ite":
-            p, more = p.a
-        if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
-            return ite(p.a[0], self.fetch(add(p.a[1], more), n, self.where(s, p.a[0])), self.fetch(add(p.a[2], more), n, self.where(s, no(p.a[0]))))
-        some, off = linear(add(p, more))
+        base_p, more = self.split_ite(p)
+        if base_p is not None:
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
+            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
+                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+                return self.fetch(add(live, more), n, self.where(s, fact))
+        some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
@@ -2728,12 +2888,12 @@ class Reader:
             return node("gmalloc_vt", 64)
         if len(some) == 1 and next(iter(some)).op == "gmalloc_vt" and n == 8:
             return node("gmalloc_fn", 64, off)
-        if row := self.picks(add(p, more), n, s):
+        if row := self.picks(p, n, s):
             v = self.fetch(row[-1][1], n, s)
             for c, one in reversed(row[:-1]):
                 v = ite(c, self.fetch(one, n, s), v)
             return v
-        base, off = self.deeper(*self.reach(add(p, more), s), n)
+        base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 
     # -- instructions
@@ -2767,6 +2927,23 @@ class Reader:
             raise NullRead("reads the null page")
         return self.fetch(at, (w or 8 * op.size) // 8, s)
 
+    def write_at(self, at, v, s, guard=ONE):
+        """Stores `v` at `at` (conditionally under `guard`), splitting `ite` pointers."""
+        n = v.w // 8
+        base_p, more = self.split_ite(at)
+        if base_p is not None:
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
+                self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                return
+            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
+                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+                self.write_at(add(live, more), v, self.where(s, fact), guard)
+                return
+        for c, one in self.picks(at, n, s) or [(ONE, at)]:
+            cond = both(guard, c)
+            self.store(s, *self.deeper(*self.reach(one, s), n), v if cond is ONE else ite(cond, v, self.fetch(one, n, s)))
+
     def put(self, op, insn, s, v):
         if op.type == x86.X86_OP_REG:
             self.set_reg(s, insn.reg_name(op.reg), v)
@@ -2779,8 +2956,7 @@ class Reader:
                 return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
-            for c, one in self.picks(at, v.w // 8, s) or [(ONE, at)]:
-                self.store(s, *self.deeper(*self.reach(one, s), v.w // 8), v if c is ONE else ite(c, v, self.fetch(one, v.w // 8, s)))
+            self.write_at(at, v, s)
 
     def condition(self, cc, s):
         if cc not in CONDITIONS:
@@ -2846,7 +3022,7 @@ class Reader:
         if name.startswith(("rep movs", "rep stos")):
             return self.row_of_bytes(insn, s)
         # No other thread looks on, so what is done in one go is done like anything else.
-        if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor"):
+        if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor", "lock xchg"):
             name = name[5:]
         if name == "lock cmpxchg":
             was, to = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
@@ -2948,13 +3124,26 @@ class Reader:
             return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
         if name in ("mul", "imul") and len(ops) == 1:
             b = get(0)
-            if b.w != 32:
-                raise NotPlain("a wide multiplication")
-            wide = zext if name == "mul" else sext
-            v = mul(wide(self.reg(s, "eax"), 64), wide(b, 64))
-            s.flags = None
-            self.set_reg(s, "eax", ext(v, 0, 32))
-            return self.set_reg(s, "edx", ext(v, 32, 32))
+            if b.w == 32:
+                wide = zext if name == "mul" else sext
+                v = mul(wide(self.reg(s, "eax"), 64), wide(b, 64))
+                s.flags = None
+                self.set_reg(s, "eax", ext(v, 0, 32))
+                return self.set_reg(s, "edx", ext(v, 32, 32))
+            if b.w == 64:
+                a = self.reg(s, "rax")
+                s.flags = None
+                if a.op == b.op == "const":
+                    x, y = a.a[0], b.a[0]
+                    if name == "imul":
+                        x = x - (1 << 64) if x >> 63 else x
+                        y = y - (1 << 64) if y >> 63 else y
+                    prod = x * y
+                    self.set_reg(s, "rax", const(prod, 64))
+                    return self.set_reg(s, "rdx", const(prod >> 64, 64))
+                self.set_reg(s, "rax", mul(a, b))
+                return self.set_reg(s, "rdx", node("umulh" if name == "mul" else "smulh", 64, a, b))
+            raise NotPlain("a wide multiplication")
         if name == "imul":
             s.flags = None
             return put(mul(get(0), get(1)) if len(ops) == 2 else mul(get(1), get(2, 8 * ops[0].size)))
@@ -3013,8 +3202,19 @@ class Reader:
             return put(zext(self.condition(name[3:], s), 8))
         if name.startswith("cmov"):
             return put(ite(self.condition(name[4:], s), get(1), get(0)))
-        if name == "xchg" and ops[0].type == ops[1].type == x86.X86_OP_REG:
+        if name in ("bsr", "bsf"):
+            src = get(1)
+            s.flags = ("logic", src, None)
+            if src.op == "const":
+                v = const((src.a[0].bit_length() - 1) if name == "bsr" else (src.a[0] & -src.a[0]).bit_length() - 1, src.w) if src.a[0] else node("unk", src.w)
+            else:
+                v = node(name, src.w, src)
+            return put(v)
+        if name == "xchg":
             a, b = get(0), get(1)
+            if ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM:
+                self.put(ops[1], insn, s, a)
+                return put(b)
             put(b)
             return self.put(ops[1], insn, s, a)
         return self.vector(insn, s, ops, name, get, put)
@@ -3094,6 +3294,16 @@ class Reader:
             v = get(1, 32)
             v = f("fsqrt", v) if name == "rsqrtss" else v
             return put(cat(f("fdiv", const(0x3F800000, 32), v), ext(get(0), 32, 96)))
+        if name in ("rsqrtps", "rcpps"):
+            v = get(1)
+            return put(cat(*(f("fdiv", const(0x3F800000, 32), f("fsqrt", lane(v, i)) if name == "rsqrtps" else lane(v, i)) for i in range(4))))
+        if name in ("psrldq", "pslldq"):
+            a, k = get(0), ops[1].imm
+            if k >= 16:
+                return put(const(0, 128))
+            if k == 0:
+                return
+            return put(zext(ext(a, 8 * k, 128 - 8 * k), 128) if name == "psrldq" else cat(const(0, 8 * k), ext(a, 0, 128 - 8 * k)))
         if name in ("comiss", "ucomiss", "comisd", "ucomisd"):
             w = 32 if name.endswith("ss") else 64
             s.flags = ("float", get(0, w), get(1, w))

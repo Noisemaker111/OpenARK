@@ -3217,7 +3217,7 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.has_extra_bone_influences(this, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -3235,7 +3235,7 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i.BoneMap#num"]).to_i32(), max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.requires_cpu_skinning(this, arg0, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -3330,7 +3330,7 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Chunks") {
                 row1.push(FSkelMeshChunk { max_bone_influences: f.number(["this.Chunks.$i.MaxBoneInfluences"]).to_i32() })
             }
-            let this = FStaticLODModel { chunks_: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
+            let this = FStaticLODModel { chunks: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
             let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -3529,6 +3529,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let this = FUniqueNetIdSteamOrEOS { b_is_stadia: f.bool(["this.bIsStadia"]) }
             let given = FUniqueNetIdSteamOrEOS.is_stadia(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FUntypedBulkData::StoreCompressedOnDisk" => {
+            let this = FUntypedBulkData { bulk_data_flags: f.number(["this.BulkDataFlags"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            FUntypedBulkData.store_compressed_on_disk(mut this, arg0, mut f.heard)
+            f.put(["this.BulkDataFlags"], "${this.bulk_data_flags}")
+            f.give("-")
         }
         "FUpdateTexture2DSubresouceCS::Serialize" => {
             let this = FUpdateTexture2DSubresouceCS { src_pitch_parameter_buffer_index: f.number(["this.SrcPitchParameter.BufferIndex"]).to_u16(), src_pitch_parameter_base_index: f.number(["this.SrcPitchParameter.BaseIndex"]).to_u16(), src_pitch_parameter_num_bytes: f.number(["this.SrcPitchParameter.NumBytes"]).to_u16(), src_buffer_base_index: f.number(["this.SrcBuffer.BaseIndex"]).to_u16(), src_buffer_num_resources: f.number(["this.SrcBuffer.NumResources"]).to_u16(), dest_pos_size_parameter_buffer_index: f.number(["this.DestPosSizeParameter.BufferIndex"]).to_u16(), dest_pos_size_parameter_base_index: f.number(["this.DestPosSizeParameter.BaseIndex"]).to_u16(), dest_pos_size_parameter_num_bytes: f.number(["this.DestPosSizeParameter.NumBytes"]).to_u16(), dest_texture_base_index: f.number(["this.DestTexture.BaseIndex"]).to_u16(), dest_texture_num_resources: f.number(["this.DestTexture.NumResources"]).to_u16() }
@@ -3763,6 +3770,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = UEnum.get_enum(this, arg0)
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UFont::GetCharSize" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -3784,7 +3798,7 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.CharRemap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures_: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
+            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u16()
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
@@ -3793,13 +3807,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], f.heard.f32(arg2))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)
@@ -3900,6 +3907,15 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "ULinkerLoad::IsTimeLimitExceeded" => {
+            let this = ULinkerLoad { b_time_limit_exceeded: f.bool(["this.bTimeLimitExceeded"]), b_use_time_limit: f.bool(["this.bUseTimeLimit"]), is_time_limit_exceeded_call_count: f.number(["this.IsTimeLimitExceededCallCount"]).to_i32(), time_limit: f.f32(["this.TimeLimit"]), tick_start_time: f.f64(["this.TickStartTime"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let program = ArkProgram {}
+            let given = ULinkerLoad.is_time_limit_exceeded(mut this, arg0, arg1, program, mut f.heard)
+            f.put(["this.bTimeLimitExceeded"], if this.b_time_limit_exceeded { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -3917,6 +3933,54 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let given = UScriptStruct_TCppStructOps_FDateTime.serialize(this, arg0, arg1, mut arg1_at, mut f.heard)
             f.put(["arg1*.Ticks"], "${arg1_at.ticks}")
             f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FIndexedCurve>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FIndexedCurve {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FIndexedCurve { key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#data"]), key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#num"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#max"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_hash_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Hash.SecondaryData.Data"]), key_handles_to_indices_key_handles_to_indices_pairs_hash_size: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"]).to_i32() }
+            UScriptStruct_TCppStructOps_FIndexedCurve.destruct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#data"], f.heard.thing(arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#num"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#max"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FIntegralCurve>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FIntegralCurve {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FIntegralCurve { key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#data"]), key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#num"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#max"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"]).to_i32(), key_handles_to_indices_key_handles_to_indices_pairs_hash_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Hash.SecondaryData.Data"]), key_handles_to_indices_key_handles_to_indices_pairs_hash_size: f.number(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"]).to_i32(), keys_data: f.thing(["arg0*.Keys#data"]) }
+            UScriptStruct_TCppStructOps_FIntegralCurve.destruct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#data"], f.heard.thing(arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#num"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.Data#max"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices}")
+            f.put(["arg0*.KeyHandlesToIndices.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FKeyHandleMap>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FKeyHandleMap {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FKeyHandleMap { key_handles_to_indices_pairs_elements_data_data: f.thing(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#data"]), key_handles_to_indices_pairs_elements_data_count: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#num"]).to_i32(), key_handles_to_indices_pairs_elements_data_room: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#max"]).to_i32(), key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_handles_to_indices_pairs_elements_allocation_flags_num_bits: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), key_handles_to_indices_pairs_elements_allocation_flags_max_bits: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), key_handles_to_indices_pairs_elements_first_free_index: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"]).to_i32(), key_handles_to_indices_pairs_elements_num_free_indices: f.number(["arg0*.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"]).to_i32(), key_handles_to_indices_pairs_hash_secondary_data_data: f.thing(["arg0*.KeyHandlesToIndices.Pairs.Hash.SecondaryData.Data"]), key_handles_to_indices_pairs_hash_size: f.number(["arg0*.KeyHandlesToIndices.Pairs.HashSize"]).to_i32() }
+            UScriptStruct_TCppStructOps_FKeyHandleMap.destruct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#data"], f.heard.thing(arg0_at.key_handles_to_indices_pairs_elements_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#num"], "${arg0_at.key_handles_to_indices_pairs_elements_data_count}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.Data#max"], "${arg0_at.key_handles_to_indices_pairs_elements_data_room}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.NumBits"], "${arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_num_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.AllocationFlags.MaxBits"], "${arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_max_bits}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.FirstFreeIndex"], "${arg0_at.key_handles_to_indices_pairs_elements_first_free_index}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.Elements.NumFreeIndices"], "${arg0_at.key_handles_to_indices_pairs_elements_num_free_indices}")
+            f.put(["arg0*.KeyHandlesToIndices.Pairs.HashSize"], "${arg0_at.key_handles_to_indices_pairs_hash_size}")
+            f.give("-")
         }
         "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
@@ -3965,6 +4029,13 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.SessionOwner#data"], f.heard.thing(arg0_at.session_owner_data))
             f.put(["arg0*.SessionOwner#num"], "${arg0_at.session_owner_count}")
             f.put(["arg0*.SessionOwner#max"], "${arg0_at.session_owner_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FSessionServicePong>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FSessionServicePong {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FSessionServicePong { build_date_data: f.thing(["arg0*.BuildDate#data"]), device_name_data: f.thing(["arg0*.DeviceName#data"]), instance_name_data: f.thing(["arg0*.InstanceName#data"]), platform_name_data: f.thing(["arg0*.PlatformName#data"]), session_name_data: f.thing(["arg0*.SessionName#data"]), session_owner_data: f.thing(["arg0*.SessionOwner#data"]) }
+            UScriptStruct_TCppStructOps_FSessionServicePong.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         "UStructProperty::UseBinaryOrNativeSerialization" => {
