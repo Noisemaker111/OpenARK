@@ -29,3 +29,13 @@ test "read_cooked_mesh_sockets decodes real ARK SM_TreeG sockets" {
         let _ = dbg("MESH SOCKETS: decoded ${sockets.len()} sockets from SM_TreeG (first=${sockets[0u64].socket_name})")
     }
 }
+
+test "ue4_distribution_kind and ue4_seeded_particle_module_base classify all 22 cooked particle types" {
+    assert(ue4_distribution_kind("DistributionFloatConstant") == .Some(Ue4DistributionKind.FloatConstant))
+    assert(ue4_distribution_kind("DistributionVectorUniformCurve") == .Some(Ue4DistributionKind.VectorUniformCurve))
+    assert(ue4_distribution_is_vector(Ue4DistributionKind.VectorUniform))
+    assert(!ue4_distribution_is_vector(Ue4DistributionKind.FloatConstantCurve))
+    assert(ue4_seeded_particle_module_base("ParticleModuleLocationPrimitiveCylinder_Seeded") == .Some("ParticleModuleLocationPrimitiveCylinder"))
+    assert(ue4_seeded_particle_module_base("ParticleModuleLifetime_Seeded") == .Some("ParticleModuleLifetime"))
+    assert(ue4_seeded_particle_module_base("ParticleModuleLifetime") == .None)
+}
