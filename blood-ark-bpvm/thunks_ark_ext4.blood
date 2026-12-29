@@ -1520,8 +1520,21 @@ priv fn call_ark_ext4_world_math_ui(
             let ok = arg_at(args, 0).as_object().is_some()
             .Some(.Bool(ok))
         }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsPawnAcknowledged (0xeda590)
         "ispawnacknowledged" => {
-            let ok = match target { .Some(id) => host.get_controlled_pawn(id).is_some(), .None => false }
+            let ok = match target {
+                .Some(id) => {
+                    let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                    if role == 3i32 {
+                        let pawn: Option<ObjectId> = match host.held(id, "Pawn").as_object() { .Some(p) => .Some(p), .None => host.get_controlled_pawn(id) }
+                        let ack = host.held(id, "AcknowledgedPawn").as_object()
+                        ack == pawn
+                    } else {
+                        true
+                    }
+                }
+                .None => false
+            }
             .Some(.Bool(ok))
         }
         "allowedtobepurchased" => {
