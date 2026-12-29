@@ -446,9 +446,14 @@ pub fn call_primal_thunk(
                         }
                     }
                     if set_mode {
-                        mv.movement_mode = new_mode
                         if host.held(id, "CharacterMovement").as_object() is .Some(cm) {
-                            host_set_prop_quiet(mut host, cm, "MovementMode", .Byte(new_mode))
+                            // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode (0x24b3f10): requires CharacterOwner != null
+                            if !host.lists_nobody || host.held(cm, "CharacterOwner").as_object().is_some() {
+                                mv.movement_mode = new_mode
+                                host_set_prop_quiet(mut host, cm, "MovementMode", .Byte(new_mode))
+                            }
+                        } else if !host.lists_nobody {
+                            mv.movement_mode = new_mode
                         }
                     }
                     host.movement.insert(id.id, mv)
@@ -883,14 +888,15 @@ pub fn call_primal_thunk(
             }
             .Some(.Float(val))
         }
-        // @derived ShooterGameServer.pdb AShooterGameMode::GetBoolOptionIni (args[2] is bUseGameUserSettingsIni, not default)
+        // @derived ShooterGameServer.pdb AShooterGameMode::GetBoolOptionIni (0xcdb9b0): local_48 = param_3 (default value) before GConfig->GetBool
         "getbooloptionini" => {
             if target.is_none() { return .Some(.Some(.Bool(false))) }
             let sec = arg_at(args, 0).as_str_value()
             let opt = arg_at(args, 1).as_str_value()
+            let def_v = if args.len() > 2u64 { args[2].as_bool() } else { false }
             let val = match host.lookup_ini_str(sec, opt) {
                 .Some(s) => parse_ue_bool(s)
-                .None => false
+                .None => def_v
             }
             .Some(.Bool(val))
         }
@@ -1122,6 +1128,7 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalStructure::LinkStructure (0x92c0a0) LinkedStructures
         "linkstructure" => {
             if target is .Some(aid) && arg_at(args, 0).as_object() is .Some(bid) {
                 let la = match host.structure_links.remove(aid.id) { .Some(v) => v, .None => [] }
@@ -1130,6 +1137,12 @@ pub fn call_primal_thunk(
                 let lb = match host.structure_links.remove(bid.id) { .Some(v) => v, .None => [] }
                 lb.push(aid)
                 host.structure_links.insert(bid.id, move lb)
+                let pa: Vec<Value> = match host.held(aid, "LinkedStructures") { .Array(l) => l.clone(), _ => [] }
+                let has_b = for i in 0..pa.len() { if pa[i].as_object() == .Some(bid) { break true } } else { false }
+                if !has_b { pa.push(.Object(.Some(bid))); host.keep(aid, "LinkedStructures", .Array(move pa)) }
+                let pb: Vec<Value> = match host.held(bid, "LinkedStructures") { .Array(l) => l.clone(), _ => [] }
+                let has_a = for i in 0..pb.len() { if pb[i].as_object() == .Some(aid) { break true } } else { false }
+                if !has_a { pb.push(.Object(.Some(aid))); host.keep(bid, "LinkedStructures", .Array(move pb)) }
             }
             .None
         }
@@ -1331,25 +1344,34 @@ pub fn call_primal_thunk(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Vector(rotator_axes(rot).0))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetViewLocation (0xe650a0), AShooterWeapon_Climb::GetViewLocation (0xf91cd0), APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
         // @runs APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalStructure::BPOverrideTargetLocation AActor::BPOverrideUILocation
         "getviewlocation" => {
             let loc = match target {
                 .Some(id) => {
-                    let base = host.get_actor_location(id)
-                    if host.is_a(id, "PrimalCharacter") {
-                        if host.raise(id, "BPOverrideFPVViewLocation", [.Object(.Some(id))]) is .Some(yes) && yes.as_bool() {
-                            if host.raise(id, "BPGetFPVViewLocation", [.Object(.Some(id))]) is .Some(.Vector(v)) { base = v }
+                    if host.is_a(id, "ShooterPlayerController") {
+                        if host.lists_nobody { Vec3.new(400000.0f32, 400000.0f32, 400000.0f32) } else { host.eyes_of(id).0 }
+                    } else if host.is_a(id, "ShooterWeapon") {
+                        match host.held(id, "MyPawn").as_object() {
+                            .Some(p) => host.eyes_of(p).0
+                            .None => Vec3.zero()
                         }
+                    } else {
+                        let base = host.get_actor_location(id)
+                        if host.is_a(id, "PrimalCharacter") {
+                            if host.raise(id, "BPOverrideFPVViewLocation", [.Object(.Some(id))]) is .Some(yes) && yes.as_bool() {
+                                if host.raise(id, "BPGetFPVViewLocation", [.Object(.Some(id))]) is .Some(.Vector(v)) { base = v }
+                            }
+                        }
+                        if host.is_a(id, "PrimalDinoCharacter") {
+                            let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
+                        }
+                        if host.is_a(id, "PrimalStructure") {
+                            if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
+                        }
+                        let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
+                        base
                     }
-                    if host.is_a(id, "PrimalDinoCharacter") {
-                        let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
-                    }
-                    if host.is_a(id, "PrimalStructure") {
-                        if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
-                    }
-                    let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
-                    base
                 }
                 .None => Vec3.zero()
             }
@@ -1453,14 +1475,24 @@ pub fn call_primal_thunk(
             host.set_actor_rotation(dino, rot)
             .Some(.Object(.Some(dino)))
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x65ffd0)
         "tamedino" => {
             if target is .Some(dino_id) {
                 let team_ov = arg_at(args, 2).as_i32()
-                let team = if team_ov >= 50_000i32 { team_ov } else { 50_000i32 }
-                host_set_prop_quiet(mut host, dino_id, "TargetingTeam", .Int(team))
-                let st = host.take_or_init_status(dino_id)
-                st.is_tamed = true
-                host.statuses.insert(dino_id.id, move st)
+                let team = if team_ov != 0i32 {
+                    team_ov
+                } else if arg_at(args, 0).as_object() is .Some(pc) {
+                    let pt = host.held(pc, "TargetingTeam").as_i32()
+                    if pt >= 50_000i32 { pt } else { 50_000i32 }
+                } else {
+                    host.held(dino_id, "TamingTeamID").as_i32()
+                }
+                if team >= 50_000i32 {
+                    host_set_prop_quiet(mut host, dino_id, "TargetingTeam", .Int(team))
+                    let st = host.take_or_init_status(dino_id)
+                    st.is_tamed = true
+                    host.statuses.insert(dino_id.id, move st)
+                }
             }
             .None
         }
@@ -1523,16 +1555,51 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080), OnCompanionReactionPlayed (0x01397310)
-        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::OnCompanionReactionPlayed
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction (0x45b970), AddCompanionReaction_Internal (0x45c080), PlayNextCompanionReaction (0x45f2c0) -> OnCompanionReactionPlayed (0x1397310)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::IsCompanionAbleToMonologue APrimalBuff_Companion::OnCompanionReactionPlayed
         "addcompanionreaction" => {
             if target is .Some(id) && host.is_a(id, "PrimalBuff_Companion") {
-                let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
-                let _ = host.raise(id, "OnCompanionReactionPlayed", [arg_at(args, 0), .Int(0i32)])
+                let reaction = arg_at(args, 0)
+                let can_1 = match host.raise(id, "CanPlayCompanionReaction", [reaction.clone()]) {
+                    .Some(v) => v.as_bool()
+                    .None => false
+                }
+                if can_1 {
+                    let can_2 = match host.raise(id, "CanPlayCompanionReaction", [reaction.clone()]) {
+                        .Some(v) => v.as_bool()
+                        .None => false
+                    }
+                    if can_2 {
+                        let played = reaction.with_struct_field("bIsReactionPlaying", .Bool(true))
+                        let is_mono = played.get_struct_field("bReactionIsMonologue").as_bool()
+                        let st = host.held(id, "CompanionState_Current").as_u8()
+                        let set_time = if !is_mono || st == 2u8 || st == 3u8 {
+                            true
+                        } else {
+                            let able = match host.raise(id, "IsCompanionAbleToMonologue", []) {
+                                .Some(v) => v.as_bool()
+                                .None => false
+                            }
+                            if able {
+                                let _ = host.try_native(id, "Net_SetCompanionState", [.Byte(3u8)])
+                                false
+                            } else { true }
+                        }
+                        let final_react = if set_time {
+                            played.with_struct_field("ReactionStartTime", .Double(host.world_time_seconds()))
+                        } else { move played }
+                        let stack: Vec<Value> = match host.held(id, "ReactionStack") { .Array(a) => a.clone(), _ => [] }
+                        stack.push(final_react.clone())
+                        host.keep(id, "ReactionStack", .Array(move stack))
+                        let rid = arg_at(args, 3).as_i32()
+                        let _ = host.raise(id, "OnCompanionReactionPlayed", [move final_react, .Int(rid)])
+                        host.keep(id, "LastPlayedReactionNetworkTime", .Double(host.world_time_seconds() + host.network_time_offset))
+                    }
+                }
             }
             .None
         }
-        // @derived ShooterGame.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x140451700), FCompanionReactionData::IsValidCompanionReaction (0x140461f20)
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x45b6f0), FCompanionReactionData::IsValidCompanionReaction (0x467120)
         "canplaycompanionreaction" => {
             let reaction = arg_at(args, 0)
             let has_anim = reaction.get_struct_field("ReactionAnim").as_object().is_some()
@@ -1552,15 +1619,18 @@ pub fn call_primal_thunk(
             if !has_sfx {
                 if reaction.get_struct_field("LocalizedSoundWaves") is .Array(arr) {
                     if !arr.is_empty() {
-                        if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) {
-                            if !paths.is_empty() {
-                                if paths[0].as_object().is_some() {
-                                    has_sfx = true
-                                } else {
-                                    let s0 = paths[0].as_str_value()
-                                    let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
-                                    if !p0.is_empty() { has_sfx = true }
-                                }
+                        if arr[0].get_struct_field("SoundWaveAnimTexturePairs") is .Array(pairs) && !pairs.is_empty() {
+                            let sw = pairs[0].get_struct_field("LocalizedSoundWave")
+                            let s0 = sw.as_str_value()
+                            let p0 = if s0.is_empty() { sw.get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                            if !p0.is_empty() { has_sfx = true }
+                        } else if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) && !paths.is_empty() {
+                            if paths[0].as_object().is_some() {
+                                has_sfx = true
+                            } else {
+                                let s0 = paths[0].as_str_value()
+                                let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                                if !p0.is_empty() { has_sfx = true }
                             }
                         }
                     }

@@ -17,7 +17,7 @@ pub fn has_inventory_thunk(lower_name: str) -> bool {
         // PrimalItem
         | "getcustomitemdata" | "setcustomitemdata" | "bpgetitemid" | "bpmatchesitemid"
         | "additemdurability" | "getitemweight" | "canfullycraft"
-        | "getcraftingresourcerequirement" | "staticgetcolorforitemcolorid" | "bpcanuse"
+        | "getcraftingresourcerequirement" | "staticgetcolorforitemcolorid"
         | "getweapontemplateharvestdamagemultiplier" | "getinitializeitemownerinventory"
         | "getownerinventory" | "getitemquantity" | "setitemquantity"
         | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
@@ -684,12 +684,14 @@ pub fn call_inventory_thunk(
                 .Class(.Some(c)) => .Class(.Some(c))
                 _ => .Class(host.memory.get_class_name(id))
             }
+            let raw_qty = host.held(id, "ItemQuantity").as_i32()
+            let net_qty = if raw_qty > 0i32 { raw_qty - 1i32 } else { 0i32 }
             let fields: Vec<StructFieldEntry> = [
                 StructFieldEntry { name: "ItemArchetype", val: move arch },
                 StructFieldEntry { name: "ItemID", val: host.held(id, "ItemID") },
-                StructFieldEntry { name: "ItemQuantity", val: .Int(host.held(id, "ItemQuantity").as_i32()) },
+                StructFieldEntry { name: "ItemQuantity", val: .Int(net_qty) },
                 StructFieldEntry { name: "CustomItemID", val: .Int(host.held(id, "CustomItemID").as_i32()) },
-                StructFieldEntry { name: "SlotIndex", val: .Int(host.held(id, "SlotIndex").as_i32()) },
+                StructFieldEntry { name: "SlotIndex", val: .Int(host.held(id, "TempSlotIndex").as_i32() + 1i32) },
                 StructFieldEntry { name: "CreationTime", val: .Double(host.held(id, "CreationTime").as_f64()) },
                 StructFieldEntry { name: "CustomItemName", val: .Str(host.held(id, "CustomItemName").as_str_value()) },
                 StructFieldEntry { name: "CustomItemDescription", val: .Str(host.held(id, "CustomItemDescription").as_str_value()) },
@@ -706,7 +708,7 @@ pub fn call_inventory_thunk(
             ]
             .Some(.Struct { type_name: "ItemNetInfo", fields: move fields })
         }
-        "canfullycraft" | "bpcanuse" => .Some(.Bool(target.is_some()))
+        "canfullycraft" => .Some(.Bool(target.is_some()))
         "getcraftingresourcerequirement" => .Some(.Int(0i32))
         // @derived ShooterGameServer.pdb UPrimalItem::StaticGetColorForItemColorID (0x7f26f0) ColorDefinitions, MasterItemList
         "staticgetcolorforitemcolorid" => {
@@ -768,14 +770,14 @@ pub fn call_inventory_thunk(
         "getitemstatmodifier" => {
             let stat_u8 = arg_at(args, 0).as_u8()
             let val = if stat_u8 < 8u8 {
+                let at = stat_u8.to_i32()
                 match target {
                     .Some(id) => match host.lookup_item(id) {
                         .Some(it) => it.stat_modifier(stat_u8.to_u64())
                         .None => {
-                            let idx = stat_u8.to_u64()
-                            if host.held(id, "ItemStatInfos") is .Array(infos) && idx < infos.len() {
-                                infos[idx].get_struct_field("InitialValueConstant").as_f32()
-                            } else { 0.0f32 }
+                            let info = host.held_at(id, "ItemStatInfos", at)
+                            let rolled = host.held_at(id, "ItemStatValues", at).as_i32() & 0xffffi32
+                            stat_of_item_at(info, at, rolled)
                         }
                     }
                     .None => 0.0f32

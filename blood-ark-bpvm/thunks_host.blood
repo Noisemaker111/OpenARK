@@ -648,6 +648,63 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
     tfs.insert(dc_id.id, Transform.identity())
     let us_id = mem.spawn_object("ShooterGameUserSettings_0", "ShooterGameUserSettings")
     tfs.insert(us_id.id, Transform.identity())
+    // @derived ShooterGameServer.pdb UShooterGameUserSettings::UShooterGameUserSettings (0xda83f0), SetToDefaults (0xda85e0)
+    let _ = mem.try_set_property(us_id, "CompanionReactionVerbosity", .Int(3i32))
+    let _ = mem.try_set_property(us_id, "CompanionSubtitleVerbosityLevel", .Int(3i32))
+    let _ = mem.try_set_property(us_id, "EnableEnvironmentalReactions", .Bool(true))
+    let _ = mem.try_set_property(us_id, "EnableRespawnReactions", .Bool(true))
+    let _ = mem.try_set_property(us_id, "EnableDeathReactions", .Bool(true))
+    let _ = mem.try_set_property(us_id, "EnableSayHelloReactions", .Bool(true))
+    let _ = mem.try_set_property(us_id, "EnableEmoteReactions", .Bool(true))
+    let _ = mem.try_set_property(us_id, "EnableMovementSounds", .Bool(true))
+    let _ = mem.try_set_property(us_id, "PlayActionWheelClickSound", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bAllowAnimationStaggering", .Bool(true))
+    let _ = mem.try_set_property(us_id, "AmbientSoundVolume", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "Gamma1", .Float(2.2f32))
+    let _ = mem.try_set_property(us_id, "Gamma2", .Float(3.0f32))
+    let _ = mem.try_set_property(us_id, "bLocalInventoryCraftingShowAllItems", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bRemoteInventoryShowEngrams", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bChatShowTribeName", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bForceDisableSuperDetailMode", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bEnableColorGrading", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bUseLowQualityLevelStreaming", .Bool(true))
+    let _ = mem.try_set_property(us_id, "MasterAudioVolume", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "MusicAudioVolume", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "SFXAudioVolume", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "CharacterAudioVolume", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "VoiceAudioVolume", .Float(2.0f32))
+    let _ = mem.try_set_property(us_id, "UIScaling", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "UIQuickbarScaling", .Float(0.65f32))
+    let _ = mem.try_set_property(us_id, "CameraShakeScale", .Float(0.65f32))
+    let _ = mem.try_set_property(us_id, "ActiveLingeringWorldTiles", .Int(7i32))
+    let _ = mem.try_set_property(us_id, "TrueSkyQuality", .Float(0.7f32))
+    let _ = mem.try_set_property(us_id, "LookLeftRightSensitivity", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "LookUpDownSensitivity", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "bShowStatusNotificationMessages", .Bool(true))
+    let _ = mem.try_set_property(us_id, "FOVMultiplier", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "bShowChatBox", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bCameraViewBob", .Bool(true))
+    let _ = mem.try_set_property(us_id, "LastPVESearchType", .Int(-1i32))
+    let _ = mem.try_set_property(us_id, "LODScalar", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "bDistanceFieldShadowing", .Bool(true))
+    let _ = mem.try_set_property(us_id, "GraphicsQuality", .Int(1i32))
+    let _ = mem.try_set_property(us_id, "bUseSSAO", .Bool(true))
+    let _ = mem.try_set_property(us_id, "GroundClutterDensity", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "bFloatingNames", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bChatBubbles", .Bool(true))
+    let _ = mem.try_set_property(us_id, "HideItemTextOverlay", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bQuickToggleItemNames", .Bool(true))
+    let _ = mem.try_set_property(us_id, "HighQualityMaterials", .Bool(true))
+    let _ = mem.try_set_property(us_id, "HighQualitySurfaces", .Bool(true))
+    let _ = mem.try_set_property(us_id, "bEnableInventoryItemTooltips", .Bool(true))
+    let _ = mem.try_set_property(us_id, "ClientNetQuality", .Int(3i32))
+    let _ = mem.try_set_property(us_id, "LastDLCTypeSearchType", .Int(-1i32))
+    let _ = mem.try_set_property(us_id, "LastServerSortAsc", .Bool(true))
+    let _ = mem.try_set_property(us_id, "LastAutoFavorite", .Bool(true))
+    let _ = mem.try_set_property(us_id, "LastServerSort", .Int(2i32))
+    let _ = mem.try_set_property(us_id, "bShowRTSKeyBinds", .Bool(true))
+    let _ = mem.try_set_property(us_id, "TemporaryMusicStingerReductionMultiplier", .Float(1.0f32))
+    let _ = mem.try_set_property(us_id, "LastServerSearchIncludeServersWithActiveMods", .Bool(true))
 
     ArkNativeHost {
         memory: move mem,
@@ -1398,9 +1455,18 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
     // A body without its own health or already dead takes no harm.
-    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent, bIsDead
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x4bc940) MyCharacterStatusComponent, bIsDead, UPrimalGameData::CanTeamDamage (0x72f0b0)
     if base_damage <= 0.0f32 || !host.memory.has_object(victim) || host.held(victim, "bCanBeDamaged") is .Bool(false) || host.held_flag(victim, "bIsDead") || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
+    }
+    if host.lists_nobody && host.is_a(victim, "PrimalCharacter") {
+        if blow.causer is .Some(by) && by != victim && host.is_a(by, "PrimalDinoCharacter") {
+            let t_causer = host.held(by, "TargetingTeam").as_i32()
+            let t_victim = host.held(victim, "TargetingTeam").as_i32()
+            if t_causer == t_victim {
+                return 0.0f32
+            }
+        }
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
     let dmg = host.adjusted_damage(victim, base_damage, blow)
@@ -1431,6 +1497,15 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     }
     let st = host.take_or_init_status(victim)
     let is_targetable = host.is_a(victim, "PrimalTargetableActor") && !host.is_a(victim, "PrimalCharacter")
+    if !is_targetable && dmg > 0.0f32 {
+        if host.held(victim, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+            if host.held_flag(sc, "bUseBPAdjustStatusValueModification") {
+                let kind_val: Value = if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) }
+                let adj = (host.raise(sc, "BPAdjustStatusValueModification", [.Byte(0u8), .Float(-dmg), kind_val, .Bool(false)]) ?? .Float(-dmg)).as_f32()
+                dmg = if adj < 0.0f32 { -adj } else { 0.0f32 }
+            }
+        }
+    }
     let cur_hp = if is_targetable {
         match host_get_prop_opt(host, victim, "Health") {
             .Some(v) => v.as_f32()
@@ -1490,8 +1565,8 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                     StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
                 ] }
             }
-            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalTargetableActor::BPHitEffect (0x13843a0), BPDied (0x1384300)
-            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPDied
+            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalDinoCharacter::BPClampMaxHarvestHealth, APrimalTargetableActor::BPHitEffect (0x13843a0), BPDied (0x1384300)
+            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalDinoCharacter::BPClampMaxHarvestHealth APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPDied
             if host.is_a(victim, "PrimalTargetableActor") && host.held_flag(victim, "bUseBPHitEffect") {
                 let _ = host.raise(victim, "BPHitEffect", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer), .Bool(false), .Object(.None), .Vector(host.get_actor_location(victim)), .Rotator(Rotator.zero())])
             }
@@ -1503,9 +1578,13 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 if prevent { return dmg }
             }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
-            if blow.causer is .Some(killer) && killer != victim && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
+            if host.is_a(victim, "PrimalCharacter") && blow.causer is .Some(killer) && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
+            if host.is_a(victim, "PrimalDinoCharacter") && host.held_flag(victim, "bUseBPClampMaxHarvestHealth") {
+                let _ = host.raise(victim, "BPClampMaxHarvestHealth", [])
+            }
+            if host.is_a(victim, "PrimalCharacter") { host.detach_character(victim, true, true, .None) }
             host.creature_dies(victim)
             if host.is_a(victim, "PrimalTargetableActor") {
                 let _ = host.raise(victim, "BPDied", [.Float(dmg), ev.clone(), blow.controller(host), .Object(blow.causer)])
@@ -1514,6 +1593,14 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])
             if host.is_a(victim, "PrimalDinoCharacter") { let _ = host.try_native(victim, "ClearCarriedCharacter", []) }
         }
+    } else if dmg > 0.0f32 && next_hp > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
+        let ev = Value.Struct { type_name: "DamageEvent", fields: [
+            StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
+            StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
+            StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
+            StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+        ] }
+        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
     }
     dmg
 }

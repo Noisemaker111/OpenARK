@@ -564,6 +564,47 @@ priv fn native_enum_ordinal(enum_key: str, entry: str) -> Option<u8> {
             "max" => .Some(9u8)
             _ => .None
         }
+        // @derived ShooterGameServer.pdb Z_Construct_UEnum_ShooterGame_ESimpleCurve (0x13f1f10)
+        "esimplecurve" => match e {
+            "linear" => .Some(0u8)
+            "pow0_5" => .Some(1u8)
+            "pow1_0" => .Some(2u8)
+            "pow1_5" => .Some(3u8)
+            "pow2_0" => .Some(4u8)
+            "pow2_5" => .Some(5u8)
+            "pow3_0" => .Some(6u8)
+            "pow3_5" => .Some(7u8)
+            "powcos0_5" => .Some(8u8)
+            "powcos1_0" => .Some(9u8)
+            "powcos1_5" => .Some(10u8)
+            "powcos2_0" => .Some(11u8)
+            "powcos2_5" => .Some(12u8)
+            "powcos3_0" => .Some(13u8)
+            "powcos3_5" => .Some(14u8)
+            "powsin0_5" => .Some(15u8)
+            "powsin1_0" => .Some(16u8)
+            "powsin1_5" => .Some(17u8)
+            "powsin2_0" => .Some(18u8)
+            "powsin2_5" => .Some(19u8)
+            "powsin3_0" => .Some(20u8)
+            "powsin3_5" => .Some(21u8)
+            "powmincos0_5" => .Some(22u8)
+            "powmincos1_0" => .Some(23u8)
+            "powmincos1_5" => .Some(24u8)
+            "powmincos2_0" => .Some(25u8)
+            "powmincos2_5" => .Some(26u8)
+            "powmincos3_0" => .Some(27u8)
+            "powmincos3_5" => .Some(28u8)
+            "powmax0_5" => .Some(29u8)
+            "powmax1_0" => .Some(30u8)
+            "powmax1_5" => .Some(31u8)
+            "powmax2_0" => .Some(32u8)
+            "powmax2_5" => .Some(33u8)
+            "powmax3_0" => .Some(34u8)
+            "powmax3_5" => .Some(35u8)
+            "esimplecurve_max" => .Some(36u8)
+            _ => .None
+        }
         _ => .None
     }
 }

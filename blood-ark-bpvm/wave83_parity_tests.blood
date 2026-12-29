@@ -1,0 +1,33 @@
+namespace blood_ark_bpvm
+
+// Wave 83 parity tests: AddGrappleTether ReservedTetherTags & ForceAddAtIndex (0x46f2a0),
+// Value.ue_eq Byte/Int interoperability for Array_Find/Array_Contains,
+// SetRider PreviousRider & Role==3 null controller guard (0x61b850).
+
+test "wave83 add_grapple_tether_ue_eq_and_set_rider" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // AddGrappleTether matches ReservedTetherTags and returns its reserved slot index
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(buff, "Role", .Byte(3u8))
+    host.keep(buff, "ReservedTetherTags", .Array([.Str("LeftHand"), .Str("RightHand")]))
+    let data: Value = .Struct { type_name: "CreateGrappleTetherData", fields: [
+        StructFieldEntry { name: "WithMasterGrappleBuff", val: .Object(.Some(buff)) },
+        StructFieldEntry { name: "WithTag", val: .Str("RightHand") },
+    ] }
+    let (idx_opt, _) = call_thunk(mut host, .Some(buff), .Some("PrimalBuff_Grappled"), "AddGrappleTether", [data, .Bool(false), .Int(-1i32)])?
+    assert(idx_opt == .Some(.Int(1i32)))
+
+    // Value.ue_eq matches Byte and Int for Array_Find / Array_Contains
+    assert(Value.Byte(0u8).ue_eq(.Int(0i32)))
+    assert(Value.Int(5i32).ue_eq(.Byte(5u8)))
+    assert(!Value.Byte(1u8).ue_eq(.Int(2i32)))
+
+    // SetRider skips mounting when Role == 3 and rider has no Controller in lists_nobody
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let rider = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host.keep(dino, "Role", .Byte(3u8))
+    let _ = call_thunk(mut host, .Some(dino), .Some("PrimalDinoCharacter"), "SetRider", [.Object(.Some(rider))])?
+    assert(host.held(dino, "Rider").as_object().is_none())
+}

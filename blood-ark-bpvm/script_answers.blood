@@ -384,21 +384,17 @@ priv fn load_game_data_defaults(mut shelf: ScriptShelf) -> Vec<PropertyEntry> ne
     let out = Vec.new<PropertyEntry>()
     let .Some(file) = shelf.file_of("/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP") else { return out }
     let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return out }
-    let all = placed_exports(raw.view_of()) catch { LoaderError { .. } => return out }
-    for i in 0..all.len() {
-        if !all[i].name.starts_with("Default__") { continue }
-        for j in 0..all[i].values.len() {
-            let n = all[i].values[j].name
-            if n.starts_with("LevelExperienceRamps")
-                || n.starts_with("SinglePlayerLevelExperienceRamps")
-                || n == "NamedTeamDefinitions"
-                || n == "ColorDefinitions"
-                || n == "ItemQualityDefinitions"
-            {
-                out.push(all[i].values[j].clone())
-            }
+    let props = default_export_props(raw.view_of()) catch { LoaderError { .. } => return out }
+    for j in 0..props.len() {
+        let n = props[j].name
+        if n.starts_with("LevelExperienceRamps")
+            || n.starts_with("SinglePlayerLevelExperienceRamps")
+            || n == "NamedTeamDefinitions"
+            || n == "ColorDefinitions"
+            || n == "ItemQualityDefinitions"
+        {
+            out.push(props[j].clone())
         }
-        break
     }
     out
 }

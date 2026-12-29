@@ -123,10 +123,8 @@ fn call_shot_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_nam
         }
         // @derived ShooterGameServer.pdb AShooterProjectile::InitVelocity (0x00f18d60)
         "bpinitvelocity" => {
-            let speed = host.held_num(id, "InitialSpeed")
             let way = first.as_vector()
-            host.show_shot(id, host.get_actor_location(id), Vec3.new(way.x * speed, way.y * speed, way.z * speed))
-            let _ = host.raise(id, "BPInitializedVelocity", [first, .Float(0.0f32)])
+            host.init_shot_velocity(id, way, 0.0f32)
             .None
         }
         // @derived ShooterGameServer.pdb AShooterProjectile::BPApplyExplosionDamageAndVFX (0x00f28380)

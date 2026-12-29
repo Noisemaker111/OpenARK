@@ -36,7 +36,7 @@ fn has_world_answer(lower: str) -> bool {
         | "isinfrustum" | "getdinoentry" | "setcharactermeshesmaterialscalarparamvalue"
         | "ispointinvacuumbase" | "addcontrolleryawinput" | "setouterconeangle"
         | "setitemcolors" | "unloadextrapaintingcomponent" | "addinstance" | "drawdebugcircle"
-        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onplayerdeath" | "onspawnedforplayer"
+        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onspawnedforplayer"
         | "stopcompanionmontage" | "playcompanionmontage" | "tick_companionevents" | "tick_updatecompanionstate"
         | "stopcompanionreaction" | "stopcompanionevent" | "setcinematicmodeadvanced" | "allowmissioncreation"
         | "getscreenpercentlocation" | "getallavailablemissions" | "getallmissiondispatcherpoints"
@@ -547,7 +547,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.keep(shot, "Instigator", .Object(.Some(by)))
                 host.keep(shot, "DamageCauser", .Object(.Some(by)))
             }
-            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(vel), .Float(0.0f32)])
+            host.init_shot_velocity(shot, vel, 0.0f32)
             .None
         }
         // @derived ShooterGameServer.pdb UVictoryCore::CalculateGPSCoordinates (0x12ecbf0)
@@ -943,14 +943,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(broke))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850)
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850) PreviousRider, Role, Rider, bHasRider
         // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
         "setrider" => {
             if target is .Some(id) {
                 let prev = host.held(id, "Rider").as_object()
+                let prev_rider = host.held(id, "PreviousRider").as_object()
                 if first.as_object() is .Some(rider) {
-                    if prev != .Some(rider) && !host.held_flag(id, "bIsDead") {
+                    let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                    if role == 3i32 && host.lists_nobody && host.held(rider, "Controller").as_object().is_none() {
+                        return .Some(.None)
+                    }
+                    if prev != .Some(rider) && prev_rider != .Some(rider) && !host.held_flag(id, "bIsDead") {
                         let _ = host.memory.try_set_property(id, "Rider", .Object(.Some(rider)))
+                        let _ = host.memory.try_set_property(id, "PreviousRider", .Object(.Some(rider)))
                         host_set_prop_quiet(mut host, id, "bHasRider", .Bool(true))
                         let _ = host.memory.try_set_property(rider, "RidingDino", .Object(.Some(id)))
                         let _ = host.raise(rider, "BPOnSetMountedDino", [.Object(.Some(id))])
@@ -1288,11 +1294,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
-        "onplayerdeath" => {
-            if target is .Some(id) { host.keep(id, "ReactionExplorerNotesToUnlock", .Array([])) }
-            .None
-        }
         // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer_Implementation
         "onspawnedforplayer" => {
             if target is .Some(id) && first.as_object() is .Some(pc) { host.keep(id, "MyPC", .Object(.Some(pc))) }
@@ -1414,8 +1415,13 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb AShooterWeapon_Placer::GetPlacementOrigin (0xfaf050)
         "getplacementorigin" => {
-            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
-            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            let (loc, rot) = match target {
+                .Some(id) => match host.object_prop(id, "ItemToPlace3P") {
+                    .Some(comp) => (host.get_actor_location(comp), host.get_actor_rotation(comp))
+                    .None => (Vec3.zero(), Rotator.zero())
+                }
+                .None => (Vec3.zero(), Rotator.zero())
+            }
             if !args.is_empty() { args[0] = .Vector(loc) }
             if args.len() > 1u64 { args[1] = .Rotator(rot) }
             .None
@@ -1939,15 +1945,24 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Int(idx))
         }
-        // @derived ShooterGameServer.pdb AShooterCharacter::GiveHexagons (0xbb2720)
+        // @derived ShooterGameServer.pdb AShooterCharacter::GiveHexagons (0xbb2720), SetPlayerHexagonCount (0xbb3590)
+        // @runs AShooterCharacter::BPSetPlayerHexagonCount
         "givehexagons" => {
             let .Some(id) = target else { return .Some(.Some(.Int(-1i32))) }
             let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
             if role < 3i32 { return .Some(.Some(.Int(-1i32))) }
+            let delta = first.as_i32()
             let cur = host.held(id, "PlayerHexagonCount").as_i32()
-            let next = cur + first.as_i32()
+            let next = cur + delta
+            if host.lists_nobody {
+                let ok = match host.raise(id, "BPSetPlayerHexagonCount", [.Int(if next < 0i32 { 0i32 } else { next })]) {
+                    .Some(v) => v.as_bool()
+                    .None => false
+                }
+                if !ok { return .Some(.Some(.Int(0i32))) }
+            }
             host.keep(id, "PlayerHexagonCount", .Int(next))
-            .Some(.Int(next))
+            .Some(.Int(if host.lists_nobody { delta } else { next }))
         }
         // @derived ShooterGameServer.pdb ABaseBoxTrigger::GetAllCharactersTouchingTrigger (0x1ef860)
         "getallcharacterstouchingtrigger" => {

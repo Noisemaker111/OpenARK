@@ -1946,6 +1946,26 @@ pub struct PlacedExport {
     pub values: Vec<PropertyEntry>
 }
 
+/// Reads only the first `Default__*` CDO export's tagged properties from a cooked package,
+/// avoiding parsing every export in multi-megabyte packages like `COREMEDIA_PrimalGameData_BP`.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
+pub fn default_export_props(data: [u8]) -> Vec<PropertyEntry> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if !pkg_name(pkg, e.object_name).starts_with("Default__") { continue }
+        if e.serial_offset < 0i64 || e.serial_size <= 0i64 { continue }
+        let start = e.serial_offset.to_u64()
+        let end = start + e.serial_size.to_u64()
+        if end > data.len() { continue }
+        let r = PkgReader { pos: start, end }
+        let imports: Vec<(str, str)> = []
+        return read_props_with_imports(pkg, mut r, data, mut imports)?
+    }
+    Vec.new<PropertyEntry>()
+}
+
 /// Every object a cooked package holds, as a behaviour tree is made of them.
 /// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
 pub fn placed_exports(data: [u8]) -> Vec<PlacedExport> fails { LoaderError } {

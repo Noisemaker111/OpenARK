@@ -26,7 +26,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "onfoundpoi" | "drawfocusedactortooltip" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getmaxtetherlength" | "gettetherbreaklimit_ownerpastcurrentlengthdelta" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
         | "startfire" | "adjustmovementvectorifagainstsurface" | "updatetethersbystate" | "breakgrapple" | "bp_performmovement" | "setmouseposition" | "sendaimessage" | "sp_saferemovefrominventory" | "sp_getinventorycapacityforitem" => true
@@ -287,7 +287,36 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // No biome covers a world without volumes.
         // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetBiomeMissionTag, ABiomeZoneVolume::GetBiomeZoneVolume
         "getbiomemissiontag" => if alone { .Some(.Name("None")) } else { return .None }
-        "bpgetbiometemperature" => if who.is_none() { .Some(.Float(0.0f32)) } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPGetBiomeTemperature (0x12eb0f0), ABiomeZoneVolume::GetBiomeTemperature (0x201e10)
+        "bpgetbiometemperature" => {
+            let .Some(vol) = who else { return .Some(.Some(.Float(0.0f32))) }
+            let abs_ov = host.held_or(vol, "AbsoluteTemperatureOverride", -1_000_000.0f32)
+            if abs_ov != -1_000_000.0f32 { return .Some(.Some(.Float(abs_ov))) }
+            let base_temp = arg_at(args, 1).as_f32()
+            let max_m = host.held_or(vol, "MaxMultiplier", 1000.0f32)
+            let pre_m = f32_min_val(host.held_or(vol, "PreOffsetTemperatureMultiplier", 1.0f32), max_m)
+            let pre_e = host.held_or(vol, "PreOffsetTemperatureExponent", 1.0f32)
+            let pre_a = host.held_num(vol, "PreOffsetTemperatureAddition")
+            let t = pre_m * std.f32.pow(base_temp, pre_e) + pre_a
+            let above_th = host.held_num(vol, "AboveTemperatureOffsetThreshold")
+            let below_th = host.held_num(vol, "BelowTemperatureOffsetThreshold")
+            if t > above_th {
+                let am = f32_min_val(host.held_or(vol, "AboveTemperatureOffsetMultiplier", 1.0f32), max_m)
+                let ae = host.held_or(vol, "AboveTemperatureOffsetExponent", 1.0f32)
+                t = above_th + am * std.f32.pow(t - above_th, ae)
+            } else if t < below_th {
+                let bm = f32_min_val(host.held_or(vol, "BelowTemperatureOffsetMultiplier", 1.0f32), max_m)
+                let be = host.held_or(vol, "BelowTemperatureOffsetExponent", 1.0f32)
+                t = below_th - bm * std.f32.pow(below_th - t, be)
+            }
+            let fin_m = f32_min_val(host.held_or(vol, "FinalTemperatureMultiplier", 1.0f32), max_m)
+            let fin_e = host.held_or(vol, "FinalTemperatureExponent", 1.0f32)
+            let fin_a = host.held_num(vol, "FinalTemperatureAddition")
+            let raw = fin_m * std.f32.pow(t, fin_e) + fin_a
+            let lo = host.held_or(vol, "AbsoluteMinTemperature", -1000.0f32)
+            let hi = host.held_or(vol, "AbsoluteMaxTemperature", 1000.0f32)
+            .Some(.Float(if raw < lo { lo } else if raw < hi { raw } else { hi }))
+        }
         // @derived ShooterGameServer.pdb APrimalStructure::BPIsAllowedToBuildEx_Implementation (0x74d480): returns InAllowed (arg 1)
         "bpisallowedtobuildex" => .Some(.Int(arg_at(args, 1).as_i32()))
         // @derived ShooterGameServer.pdb AShooterGameMode::BPIsSpawnpointPreferred_Implementation (0xd3f280), BPIsSpawnpointAllowed_Implementation (0xd3f240)
@@ -336,11 +365,27 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
         // @runs APrimalBuff::BPDeactivated
         "onplayerdeath" => {
-            if who.is_some() && who == host.held(id, "Instigator").as_object() || who == host.held(id, "MyOwner").as_object() {
-                let _ = host.raise(id, "BPDeactivated", [.Object(who)])
+            host.keep(id, "ReactionExplorerNotesToUnlock", .Array([]))
+            if who == host.held(id, "MyPlayer").as_object() {
+                let _ = host.raise(id, "BPDeactivated", [.Object(host.held(id, "Instigator").as_object())])
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnFoundPoI_Implementation (0x460bb0)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction
+        "onfoundpoi" => {
+            let pd = first.get_struct_field("PointData")
+            let valid = pd.get_struct_field("PointType").as_u8() != 0u8
+                || !pd.get_struct_field("PointTag").as_str_value().is_empty()
+                || pd.get_struct_field("PointLocation").as_vector().len_sq() > 0.0f32
+            if valid {
+                let react = first.get_struct_field("PointCompanionBehavior").get_struct_field("CompanionReaction_PointViewed")
+                let _ = host.try_native(id, "AddCompanionReaction", [react, .Bool(true), .Object(.None), .Int(-1i32)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::DrawFocusedActorToolTip (0x463670)
+        "drawfocusedactortooltip" => .None
         // @derived ShooterGameServer.pdb APrimalCharacter::StaticGetSnapshotPose (0x4e1630)
         "staticgetsnapshotpose" => {
             let pose: Value = .Struct { type_name: "PrimalSnapshotPose", fields: [
@@ -500,8 +545,6 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "playercommand" => if host.is_a(id, "PrimalCharacter") { .Some(.Str("")) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::OrderedToLand ShouldLand
         "orderedtoland" => if host.held(id, "Pawn").as_object().is_none() || alone { .Some(.Bool(false)) } else { return .None }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnFoundPoI_Implementation, FPointOfInterestData::IsPointValid
-        "onfoundpoi" => if first.get_struct_field("PointData").get_struct_field("PointTag").as_str_value() == "None" { .None } else { return .None }
         // @derived ShooterGameServer.pdb UVictoryCore::NormalizeRotator, FRotator::NormalizeAxis
         "normalizerotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(short_way(r.pitch), short_way(r.yaw), short_way(r.roll)))) }
         // @derived ShooterGameServer.pdb AShooterHUD::IsUsingMultiUseRadialSelector CurrentRadialSelector, MultiUseRadialSelector
@@ -510,8 +553,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "isusingclimbingpick" => match host.held(id, "CurrentWeapon").as_object() { .None => .Some(.Bool(false)), .Some(_) => return .None }
         // @derived ShooterGameServer.pdb USkeletalMeshComponent::IsPlayingMontage
         "isplayingmontage" => if who.is_none() || alone { .Some(.Bool(false)) } else { return .None }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::IsPlayingCompanionReaction ReactionStack
-        "isplayingcompanionreaction" => match host.held(id, "ReactionStack") { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => .Some(.Bool(false)) }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::IsPlayingCompanionReaction (0x45ed70) ReactionStack
+        "isplayingcompanionreaction" => match host.held(id, "ReactionStack") { .Array(l) => .Some(.Bool(!l.is_empty())), _ => .Some(.Bool(false)) }
         // @derived ShooterGameServer.pdb UVictoryCore::IsOfficialServer GIsOfficialServer
         "isofficialserver" => .Some(.Bool(false))
         // Where nothing stands nobody is inside of anything.
@@ -658,15 +701,28 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .Some(.Bool(drags <= limit))
         }
-        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0)
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0) ReservedTetherTags, CurrentGrappleTethers
         "addgrappletether" => {
             if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
                 return .Some(.Some(.Int(-1i32)))
             }
-            let add_at = if args.len() > 2u64 { arg_at(args, 2).as_i32() } else { -1i32 }
             let list: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
-            if add_at >= 0i32 && add_at.to_u64() != list.len() {
-                return .Some(.Some(.Int(-1i32)))
+            let tag = first.get_struct_field("WithTag").as_str_value()
+            if !tag.is_empty() && host.held(id, "ReservedTetherTags") is .Array(res) {
+                for ri in 0..res.len() {
+                    if eq_ignore_ascii_case(res[ri].as_str_value(), tag) {
+                        while list.len() <= ri { list.push(.Struct { type_name: "GrappleTether", fields: [] }) }
+                        list[ri] = first.clone()
+                        host.keep(id, "CurrentGrappleTethers", .Array(move list))
+                        return .Some(.Some(.Int(ri.to_i32())))
+                    }
+                }
+            }
+            let add_at = if args.len() > 2u64 { arg_at(args, 2).as_i32() } else { -1i32 }
+            if add_at >= 0i32 && add_at.to_u64() < list.len() {
+                list[add_at.to_u64()] = first.clone()
+                host.keep(id, "CurrentGrappleTethers", .Array(move list))
+                return .Some(.Some(.Int(add_at)))
             }
             list.push(first.clone())
             let idx = (list.len() - 1u64).to_i32()
@@ -826,7 +882,20 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Float(if at >= 0i32 && at.to_u64() < steps.len() { steps[at.to_u64()].as_f32() * arg_at(args, 2).as_f32() } else { 0.0f32 }))
         }
         // @derived ShooterGameServer.pdb APointOfInterestManagerList::ManualAddPointOfInterestActor, CheckListForTagCollisions
-        "manualaddpointofinterestactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APointOfInterestManagerList::ManualAddPointOfInterestActor (0x3ec8d0), CheckListForTagCollisions (0x3ec2d0)
+        // @runs IPointOfInterestInterface::SetPointTagUniqueState IPointOfInterestInterface::GetPointOfInterestData
+        "manualaddpointofinterestactor" => {
+            let .Some(actor) = who else { return .Some(.Some(.Bool(false))) }
+            let cur: Vec<Value> = match host.held(id, "ManualPointOfInterestActors") { .Array(a) => a.clone(), _ => [] }
+            for i in 0..cur.len() {
+                if cur[i].as_object() == .Some(actor) { return .Some(.Some(.Bool(false))) }
+            }
+            cur.push(.Object(.Some(actor)))
+            host.keep(id, "ManualPointOfInterestActors", .Array(move cur))
+            let _ = host.raise(actor, "SetPointTagUniqueState", [.Bool(true)])
+            let _ = host.raise(actor, "GetPointOfInterestData", [])
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanOrder bCanBeOrdered, TargetingTeam; APrimalRaft::CanOrder
         "canorder" => {
             let own = arg_at(args, 1).as_bool()

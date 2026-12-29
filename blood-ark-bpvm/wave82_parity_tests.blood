@@ -1,0 +1,42 @@
+namespace blood_ark_bpvm
+
+// Wave 82 parity tests: AShooterProjectile::InitVelocity (MovementComp.Velocity & LastVelocity),
+// APrimalCharacter::TakeDamage hooks (BPAdjustStatusValueModification, BPAdjustImpulseFromDamage, BPClampMaxHarvestHealth).
+
+test "wave82 projectile_init_velocity_and_take_damage_hooks" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // init_shot_velocity multiplies dir by MovementComp.InitialSpeed when custom_speed <= 0
+    let shot = host.spawn_actor_at("ShooterProjectile", Vec3.zero(), .None)
+    let mc = host.held(shot, "MovementComp").as_object()
+    assert(mc.is_some())
+    if mc is .Some(mc_id) {
+        host.keep(mc_id, "InitialSpeed", .Float(2000.0f32))
+        host.init_shot_velocity(shot, Vec3.new(0.5f32, 0.0f32, 0.0f32), -1.0f32)
+        assert(host.held(mc_id, "Velocity").as_vector().x == 1000.0f32)
+        assert(host.held(shot, "LastVelocity").as_vector().x == 1000.0f32)
+
+        // custom_speed > 0 overrides InitialSpeed and MaxSpeed
+        host.init_shot_velocity(shot, Vec3.new(0.0f32, 1.0f32, 0.0f32), 750.0f32)
+        assert(host.held_num(mc_id, "InitialSpeed") == 750.0f32)
+        assert(host.held_num(mc_id, "MaxSpeed") == 750.0f32)
+        assert(host.held(mc_id, "Velocity").as_vector().y == 750.0f32)
+    }
+
+    // GetItemNetInfo uses ItemQuantity - 1 and TempSlotIndex + 1 (0x1407a6c00)
+    let item = host.memory.spawn_object("TestEgg", "PrimalItem")
+    host.keep(item, "ItemQuantity", .Int(5i32))
+    host.keep(item, "TempSlotIndex", .Int(2i32))
+    let (info_opt, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemNetInfo", [])?
+    let .Some(info) = info_opt else { assert(false); return }
+    assert(info.get_struct_field("ItemQuantity") == .Int(4i32))
+    assert(info.get_struct_field("SlotIndex") == .Int(3i32))
+
+    // BPGetBiomeTemperature computes ABiomeZoneVolume::GetBiomeTemperature (0x201e10)
+    let vol = host.spawn_actor_at("BiomeZoneVolume", Vec3.zero(), .None)
+    host.keep(vol, "AbsoluteTemperatureOverride", .Float(-1_000_000.0f32))
+    host.keep(vol, "PreOffsetTemperatureAddition", .Float(12.5f32))
+    let (temp_opt, _) = call_thunk(mut host, .None, .Some("VictoryCore"), "BPGetBiomeTemperature", [.Object(.Some(vol)), .Float(10.0f32)])?
+    assert(temp_opt == .Some(.Float(22.5f32)))
+}

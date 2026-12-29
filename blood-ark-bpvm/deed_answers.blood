@@ -369,7 +369,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
-            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
+            host.init_shot_velocity(shot, dir, arg_at(args, 5).as_f32())
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             .None
         }
@@ -387,7 +387,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 host.set_actor_rotation(shot, vec_to_rotator(dir))
                 host.keep(shot, "Instigator", .Object(.Some(id)))
                 host.keep(shot, "DamageCauser", .Object(.Some(id)))
-                let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
+                host.init_shot_velocity(shot, dir, arg_at(args, 5).as_f32())
                 let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             }
             .None
@@ -405,7 +405,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
-            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
+            host.init_shot_velocity(shot, dir, 0.0f32)
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             .None
         }
@@ -516,4 +516,21 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         _ => return .None
     }
     .Some(answer)
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile::InitVelocity (0x00f18d60, 0x00f18ee0) MovementComp, InitialSpeed, MaxSpeed, Velocity, LastVelocity
+pub fn ArkNativeHost.init_shot_velocity(mut host: ArkNativeHost, shot: ObjectId, dir: Vec3, custom_speed: f32) {
+    let speed = custom_speed
+    if host.held(shot, "MovementComp").as_object() is .Some(mc) {
+        if custom_speed > 0.0f32 {
+            host.keep(mc, "InitialSpeed", .Float(custom_speed))
+            host.keep(mc, "MaxSpeed", .Float(custom_speed))
+        } else {
+            speed = host.held_num(mc, "InitialSpeed")
+        }
+        let vel = Vec3.new(dir.x * speed, dir.y * speed, dir.z * speed)
+        host.keep(mc, "Velocity", .Vector(vel))
+        host.keep(shot, "LastVelocity", .Vector(vel))
+    }
+    let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(if custom_speed > 0.0f32 { custom_speed } else { 0.0f32 })])
 }

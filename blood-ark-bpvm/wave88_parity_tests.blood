@@ -1,0 +1,33 @@
+namespace blood_ark_bpvm
+
+// Wave 88 parity tests: APlayerCameraManager::GetCameraRotation CameraCache.POV.Rotation,
+// deal_blow BPKilledSomethingEvent restricted to PrimalCharacter victims,
+// and Blow.controller preserving null EventInstigator in lists_nobody.
+
+test "wave88 camera_rotation_and_blow_controller" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // GetCameraRotation reads CameraCache.POV.Rotation, not actor rotation
+    let cm = host.spawn_actor_at("PlayerCameraManager", Vec3.zero(), .None)
+    host.set_actor_rotation(cm, Rotator.new(0.0f32, 90.0f32, 0.0f32))
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraRotation", mut e1) catch { _ => .None }) == .Some(.Rotator(Rotator.zero()))
+
+    let pov = Value.Struct { type_name: "MinimalViewInfo", fields: [
+        StructFieldEntry { name: "Rotation", val: .Rotator(Rotator.new(10.0f32, 20.0f32, 0.0f32)) },
+    ] }
+    let cache = Value.Struct { type_name: "CameraCacheEntry", fields: [
+        StructFieldEntry { name: "POV", val: move pov },
+    ] }
+    host.keep(cm, "CameraCache", move cache)
+    let e2: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraRotation", mut e2) catch { _ => .None }) == .Some(.Rotator(Rotator.new(10.0f32, 20.0f32, 0.0f32)))
+
+    // Blow.controller returns None in lists_nobody when instigator is None even if causer has a controller
+    let killer = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    host.controllers.insert(killer.id, pc)
+    let b = Blow.plain(.Some(killer))
+    assert b.controller(host) == .Object(.None)
+}
