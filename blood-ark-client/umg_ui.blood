@@ -2193,7 +2193,18 @@ priv fn umg_build_widget_node_from_props(
                 // `UTextBlock::SynchronizeProperties` always hands over the element's own colour and
                 // shadow, so only rich text shows its style's.
                 if cls == "PrimalRichTextBlock" {
-                    if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
+                    let ws_fg = false
+                    if ws.get_idx("ColorAndOpacity") is .Some(sci) {
+                        if ws.entries[sci].value is .Struct { props: sc_p } {
+                            let rule = sc_p.text_opt("ColorUseRule") ?? ""
+                            if rule.is_empty() || umg_ascii_lower(rule).contains("foreground") {
+                                ws_fg = true
+                            }
+                        }
+                    }
+                    if ws_fg {
+                        use_foreground_color = true
+                    } else if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
                         color_and_opacity = sc
                         has_color_and_opacity = true
                     }
@@ -2392,14 +2403,14 @@ priv fn umg_build_widget_node_from_props(
                 }
             }
         }
-    } else if cls == "EditableText" {
+    } else if cls == "EditableText" || cls == "MultiLineEditableText" {
         is_interactive = true
         font.file = "Slate/Fonts/Roboto-Bold.ttf"
         font.size = 12i32
         umg_overlay_font_info(mut font, umg_struct_of(props, "Font"))
         text = props.text_opt("Text") ?? ""
         hint_text = props.text_opt("HintText") ?? ""
-        color_and_opacity = umg_prop_slate_color(props, "ColorAndOpacity") ?? UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+        color_and_opacity = umg_prop_slate_color(props, "ColorAndOpacity") ?? if cls == "MultiLineEditableText" { UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32) } else { UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32) }
         has_color_and_opacity = true
     } else if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         is_interactive = true
@@ -2414,7 +2425,8 @@ priv fn umg_build_widget_node_from_props(
         let back = UmgBrush.engine_back("TextBox", 0.25f32)
         brush = umg_brush_of(ws, "BackgroundImageNormal", if cls == "EditableTextBox" { back.tinted(UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)) } else { back })
         brush_hovered = umg_brush_of(ws, "BackgroundImageHovered", UmgBrush.engine_back("TextBox_Hovered", 0.25f32))
-        content_padding = umg_margin_of(ws, "Padding", UmgMargin.zero())
+        let default_pad = if cls == "MultiLineEditableTextBox" { UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 } } else { UmgMargin.zero() }
+        content_padding = umg_margin_of(ws, "Padding", default_pad)
         umg_overlay_font_info(mut font, umg_struct_of(ws, "Font"))
         if props.get_idx("Font") is .Some(fi) {
             if props.entries[fi].value is .Struct { props: fp } {
