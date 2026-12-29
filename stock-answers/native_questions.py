@@ -1041,14 +1041,18 @@ class Ask:
             if old != new:
                 writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
         self.vary = []
-        for field in sorted(touched):
-            name, _, n, _, count, t = field
-            old, new = self.field_change(self.obj, field, changes)
-            before.append(f".{name}={old}")
-            if old != new:
-                writes.append(f".{name}={new}")
-            if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
-                self.vary.append((name, t))
+        self.payloads = set()
+        try:
+            for field in sorted(touched):
+                name, _, n, _, count, t = field
+                old, new = self.field_change(self.obj, field, changes)
+                before.append(f".{name}={old}")
+                if old != new:
+                    writes.append(f".{name}={new}")
+                if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
+                    self.vary.append((name, t))
+        finally:
+            self.payloads = None
         if self.components:
             for p, n, label, kind in self.components.get(self.obj, ()):
                 if p in self.referenced_parts or any(obj == p for _, obj, _ in surrounding):

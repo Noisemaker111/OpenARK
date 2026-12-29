@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 from itertools import groupby
+import os
 from pathlib import Path
 import re
 import shutil
@@ -124,8 +125,9 @@ def run_generated(made, groups, attempts):
         (root / "package.blood").write_text('Package { name: "blood_ark_functions", entry: "blood_ark_functions.main" }\n')
         shutil.copyfile(ROOT / "stock-answers/server_functions.blood.in", root / "main.blood")
         (root / "inputs.tsv").write_text("".join(f"{name}\t{given}\n" for name, given, _ in attempts))
-        subprocess.run(["blood", "build", "--dev", "-o", "check"], cwd=root, check=True)
-        return subprocess.check_output(["./check"], cwd=root, text=True).splitlines()
+        exe = "check.exe" if os.name == "nt" else "check"
+        subprocess.run(["blood", "build", "--dev", "-o", exe], cwd=root, check=True)
+        return subprocess.check_output([str(root / exe)], cwd=root, text=True).splitlines()
 
 
 def action_sheet(frames, output, selected):

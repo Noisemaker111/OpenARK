@@ -141,6 +141,8 @@ class Level:
             self.objects[viewport] = "viewport", "UShooterGameViewportClient"
             self.pawn = construct(a, "AShooterCharacter", before=place)
             self.objects[self.pawn] = "pawn", "AShooterCharacter"
+            self.status = construct(a, "UPrimalCharacterStatusComponent")
+            self.objects[self.status] = "status", "UPrimalCharacterStatusComponent"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
@@ -151,6 +153,9 @@ class Level:
             a.set(at, kind, "World", self.world)
         if hasattr(self, "pawn") and (kind == "AShooterWeapon" or (0, "AShooterWeapon") in a.layouts.of(kind)[2]):
             a.set(at, kind, "MyPawn", self.pawn)
+        if hasattr(self, "status") and (kind == "APrimalCharacter" or (0, "APrimalCharacter") in a.layouts.of(kind)[2]):
+            if a.get(at, kind, "MyCharacterStatusComponent") == 0:
+                a.set(at, kind, "MyCharacterStatusComponent", self.status)
 
 
 def actor_components(a, first, actor, kind, level):
