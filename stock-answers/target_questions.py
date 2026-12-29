@@ -133,7 +133,7 @@ def wanted(w, rows, places, moods, hunters=False):
                 angry = a.call("APrimalDinoAIController::GetAggroDesirability", brain, target.who, returns="float")
             scripts.fresh()
             mind = class_package(w.cooked.defaults(package)[("AIControllerClass", 0)]["value"])
-            looks = nullcontext() if hunters else rows.reading(DESIRE, mind, brain, CONTROLLER, marks=BRAIN_MARKS)
+            looks = nullcontext() if hunters else rows.reading(DESIRE, mind, brain, CONTROLLER, marks=BRAIN_MARKS, compared_as=package)
             with rows.reading(DESIRE, package, own.who, DINO, marks=TARGET_MARKS if hunters else HUNTER_MARKS), looks:
                 desire = a.call(DESIRE, brain, target.who, returns="float")
             rows.add(DESIRE, package, [f"by_{name}" if hunters else name, math.dist(hunter.at(), target.at()), float(allow), a.get(hunter.who, DINO, "bIsFlyerDino"), angry, int(weighs), *scripts.number(ASKS), abs(hunter.at()[2] - target.at()[2]) if name != "Asleep" and target.kind == DINO and a.get(target.who, DINO, "bIsFlyerDino") else 0.0, health], [desire])

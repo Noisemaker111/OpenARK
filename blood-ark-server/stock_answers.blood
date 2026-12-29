@@ -148,12 +148,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
         let indexed = false
         let facts = Map.new<str, str>()
         let left_out_counts = Map.new<str, u64>()
-        let left_out_set: Set<str> = Set.new()
+        let skipped: Set<str> = Set.new()
         let left_out_reasons = Vec.new<str>()
         let left_out_total = 0u64
         let blocks_by_fn = Map.new<str, str>()
         let row_slot = Map.new<str, u64>()
         let row_buckets = Vec.new<Vec<u64>>()
+        let checked_links: Set<str> = Set.new()
         let val_slot = Map.new<str, u64>()
         let val_buckets = Vec.new<Vec<u64>>()
         for h in 0..lines.len() {
@@ -201,7 +202,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     if ln.starts_with("! ") {
                         let cells = ln.split("\t")
                         let subject = cells[0].replace("! ", "")
-                        let _ = left_out_set.insert(subject.clone())
+                        let _ = skipped.insert(subject.clone())
                         if cells.len() == 2u64 {
                             left_out_total += 1u64
                             if !left_out_reasons.contains(cells[1]) { left_out_reasons.push(cells[1].clone()) }
@@ -217,8 +218,16 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     }
                     if ln.starts_with("& ") {
                         let cells = ln.split("\t")
-                        if cells.len() == 3u64 && !cells[2].is_empty() {
+                        if (cells.len() == 3u64 || cells.len() == 4u64) && !cells[2].is_empty() {
                             let key = cells[0].replace("& ", "")
+                            if cells.len() == 4u64 && checked_links.insert("${cells[0]}\t${cells[1]}\t${cells[3]}") {
+                                // Only a link that our cooked loader can independently
+                                // establish may carry a comparison to another package.
+                                if key != TARGET_WISH || !loaded_controller(content.roots, cells[3], cells[1]) {
+                                    let _ = skipped.insert(cells[3].clone())
+                                    std.sys.Stdio.eprintln("unverified setting owner ${cells[1]} for ${cells[3]} in $key")
+                                }
+                            }
                             if val_slot.lookup(key) is .Some(idx) {
                                 val_buckets[idx].push(i)
                             } else {
@@ -242,6 +251,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     }
                 }
             }
+            let left_out_set = skipped.clone()
             let asked = 0u64
             // One function may be asked about creatures in one file and about missions in another.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
@@ -255,7 +265,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     let cells = lines[idxs[r]].split("\t")
                     let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
                     let answered = content.answer(function, q, of_mission, of_settings, kinds, facts)
-                    let .Some(ours) = answered else { break }
+                    let .Some(ours) = answered else {
+                        // A partially compared subject cannot prove its settings.
+                        let _ = left_out_set.insert(q.subject.clone())
+                        break
+                    }
                     sheet.compare(q, inputs, ours)
                     asked += 1u64
                 }
@@ -307,15 +321,20 @@ priv fn AnswerSheet.verdict_indexed(s: AnswerSheet, asked: u64, left_out_total: 
     s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
 }
 
-priv fn AnswerSheet.values_indexed(s: AnswerSheet, lines: Vec<str>, indices: Vec<u64>, left_out: Set<str>, mut out: std.bytes.Bytes) {
+/// A read belongs to its property's owner. The fourth cell, when present,
+/// names the subject whose answers exercise that owner. Every distinct subject
+/// must pass, including when several creatures share the same controller.
+fn AnswerSheet.values_indexed(s: AnswerSheet, lines: Vec<str>, indices: Vec<u64>, left_out: Set<str>, mut out: std.bytes.Bytes) {
     let said: Set<str> = Set.new()
     for r in 0..indices.len() {
         let cells = lines[indices[r]].split("\t")
-        let (same, differ) = s.subjects.lookup(cells[1]) ?? (0u64, 0u64)
+        let subject = if cells.len() == 4u64 { cells[3].clone() } else { cells[1].clone() }
+        let (same, differ) = s.subjects.lookup(subject) ?? (0u64, 0u64)
+        let missed = left_out.contains(subject) || left_out.contains(cells[1]) || same + differ == 0u64
         let values = cells[2].split(" ")
         for v in 0..values.len() {
-            if !said.insert("${cells[1]}\t${values[v]}") { continue }
-            out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n")
+            if !said.insert("${cells[1]}\t${values[v]}\t$subject") { continue }
+            out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if missed { 1u64 } else { 0u64 }}\n")
         }
     }
 }
@@ -351,19 +370,14 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
 /// For each value of a thing that ARK's function read while it answered, how those answers compare.
 priv fn AnswerSheet.values(s: AnswerSheet, lines: Vec<str>, mut out: std.bytes.Bytes) {
     let left_out: Set<str> = Set.new()
-    let said: Set<str> = Set.new()
-    for i in 0..lines.len() { if lines[i].starts_with("! ") { let _ = left_out.insert(lines[i].split("\t")[0].replace("! ", "")) } }
+    let reads = Vec.new<u64>()
     for i in 0..lines.len() {
+        if lines[i].starts_with("! ") { let _ = left_out.insert(lines[i].split("\t")[0].replace("! ", "")) }
+        if !lines[i].starts_with("& ") { continue }
         let cells = lines[i].split("\t")
-        if cells.len() != 3u64 || cells[0] != "& ${s.function}" || cells[2].is_empty() { continue }
-        let (same, differ) = s.subjects.lookup(cells[1]) ?? (0u64, 0u64)
-        let values = cells[2].split(" ")
-        for v in 0..values.len() {
-            // Some families say it with every question: once is enough.
-            if !said.insert("${cells[1]}\t${values[v]}") { continue }
-            out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n")
-        }
+        if (cells.len() == 3u64 || cells.len() == 4u64) && cells[0] == "& ${s.function}" && !cells[2].is_empty() { reads.push(i) }
     }
+    s.values_indexed(lines, reads, left_out, mut out)
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {

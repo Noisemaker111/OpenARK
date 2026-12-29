@@ -20,8 +20,12 @@ Without a name it also writes these tables for other programs, next to `answers/
   `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
   difference means exact on what was asked, and not that the function is right.
 - `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
-- `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
-  a thing that ARK's function read while it answered.
+- `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line per property owner,
+  value and comparison subject in each family. A three-column `&` row records a read on the subject itself.
+  For a read on another object the fourth column names the subject of the call. For example, the AI controller
+  owns the targeting settings and the creature is the subject of the comparison. Repeated reads by that creature
+  count once. A second creature using the same controller has to pass independently. A missing comparison, a skipped
+  subject or any difference keeps the setting open.
 
 - `stock-answers/replication-verdicts.tsv` records how each replicated value compared on each server layout, including each element of fixed arrays. A difference on any of them keeps that value open.
 
@@ -178,8 +182,8 @@ hunter, as no water is laid. Whether the attack it settled on may start from whe
 (`IsWithinAttackRangeAndCalculateBestAttack`) is asked of each attack (`in_reach`) and of each creature as the one gone for
 (`reached`); one ARK aims at by a socket of its body (the Quetz) is not answered. Whether a flyer may set down (`CanLand`, `lands`)
 is asked over dry ground only, and whether a buff keeps its wearer down (`HasBuffPreventingFlight`, `kept_down`) of every buff.
-A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
-the server does not run that script.
+The reverse comparison still has differences for some targets. The runtime can call `BPGetTargetingDesirability`, but
+this comparison reads the target’s class settings without running that event.
 
 What a dead creature is harvested as and how much of it there is (`APrimalCharacter::Die`, family `remains`) is asked of every
 one at several sizes, ages and healths; how it falls and what it drops are not told there.

@@ -122,11 +122,12 @@ class Rows:
         self.answers.append(((self.subject, len(self.answers)), line))
 
     @contextmanager
-    def reading(self, function, subject, obj, kind, marks=(), unsaid=(), only=()):
+    def reading(self, function, subject, obj, kind, marks=(), unsaid=(), only=(), *, compared_as=None):
         """Notes which of a thing's own values ARK's code reads in the questions asked inside: `& <function> <subject> <values>`.
         Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests. `unsaid` are those it reads for something
         the question does not compare, which proves nothing of them. `only` names the
         thing's own values where it is read through the object that uses it.
+        When the result belongs to another subject, keep its package in a fourth column.
         A switch is noted with how it stood each time ARK read it: `bNeverAllowXP=1`."""
         read = set()
         fields = self.a.layouts.of(kind)[1]
@@ -149,6 +150,10 @@ class Rows:
                 names.append(name)
         names = sorted((set(names) & decisive_names()) - set(unsaid))
         line = f"& {function}\t{subject}\t{' '.join(names + sorted(stood))}"
+        if compared_as is not None:
+            if not subject or not compared_as or "\t" in compared_as or "\n" in compared_as:
+                raise ValueError("a read needs both its owner and its comparison subject")
+            line += "\t" + compared_as
         if line not in self.noted:
             self.noted.add(line)
             self.answers.append(((self.subject, len(self.answers)), line))
