@@ -83,6 +83,7 @@ class World:
         for kind in ("Float", "Int", "Bool", "String"):
             a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
         a.set_global("GIsOfficialServer", b"\0")
+        a.set_global("GIsGarbageCollecting", b"\0")
         # What the game mode's start reads when no settings line names another.
         a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
         # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
