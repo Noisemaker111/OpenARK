@@ -1569,7 +1569,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 if prevent { return dmg }
             }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
-            if blow.causer is .Some(killer) && killer != victim && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
+            if host.is_a(victim, "PrimalCharacter") && blow.causer is .Some(killer) && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
             if host.is_a(victim, "PrimalDinoCharacter") && host.held_flag(victim, "bUseBPClampMaxHarvestHealth") {

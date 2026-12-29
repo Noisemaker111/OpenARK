@@ -746,7 +746,15 @@ pub fn call_actor_thunk(
             if args.len() > 1 { args[1] = .Int(sy) }
             .None
         }
-        "getcamerarotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
+        // @derived ShooterGameServer.pdb APlayerCameraManager::GetCameraRotation (0x2626050) CameraCache.POV.Rotation
+        "getcamerarotation" => .Some(.Rotator(match target {
+            .Some(id) => {
+                let pov = host.held(id, "CameraCache").get_struct_field("POV")
+                let rot_v = pov.get_struct_field("Rotation")
+                if rot_v is .None { Rotator.zero() } else { rot_v.as_rotator() }
+            }
+            .None => Rotator.zero()
+        }))
         "getlastmovementinputvector" => .Some(.Vector(Vec3.zero()))
         // Asked of a collection of numbers and colours that materials share, or of one material.
         // @derived ShooterGameServer.pdb UKismetMaterialLibrary::GetScalarParameterValue, UMaterialParameterCollectionInstance::GetScalarParameterValue, UMaterialInstance::K2_GetScalarParameterValue

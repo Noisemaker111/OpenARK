@@ -30,7 +30,7 @@ fn Blow.type_value(blow: Blow) -> Value { .Class(if blow.kind.is_empty() { .None
 fn Blow.controller(blow: Blow, host: ArkNativeHost) -> Value {
     match blow.instigator {
         .Some(c) => .Object(.Some(c))
-        .None => .Object(if blow.causer is .Some(by) { host.get_controller_of(by) } else { .None })
+        .None => if host.lists_nobody { .Object(.None) } else { .Object(if blow.causer is .Some(by) { host.get_controller_of(by) } else { .None }) }
     }
 }
 
