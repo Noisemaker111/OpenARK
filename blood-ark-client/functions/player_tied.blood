@@ -274,8 +274,7 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
-            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
-            APrimalCharacter.client_notify_level_up(this, every_a_actor, program, this_controller, this_controller_net_connection, this_controller_net_connection_driver, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            APrimalCharacter.client_notify_level_up(this, every_a_actor, program, this_controller, this_controller_net_connection, this_controller_net_connection_driver, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
             f.give("-")
         }
         "APrimalCharacter::GetOverrideDefaultCharacterParamTexture" => {
@@ -1563,8 +1562,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
-            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
-            AShooterCharacter.server_release_grap_hook_cable(mut this, arg0, every_a_actor, program, this_controller, this_controller_net_connection, this_controller_net_connection_driver, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            AShooterCharacter.server_release_grap_hook_cable(mut this, arg0, every_a_actor, program, this_controller, this_controller_net_connection, this_controller_net_connection_driver, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
             f.put(["this.bReleasingGrapHook"], if this.b_releasing_grap_hook { "T" } else { "F" })
             f.give("-")
         }
@@ -7631,11 +7629,15 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             }
             let every_a_game_state: Map<u64, AShooterGameState> = Map.new()
             for who in f.holders() {
-                every_a_game_state.insert(f.holder(who), AShooterGameState { network_time: f.f64(["$who.NetworkTime"]), b_use_singleplayer_settings: f.bool(["$who.bUseSingleplayerSettings"]) })
+                every_a_game_state.insert(f.holder(who), AShooterGameState { b_use_singleplayer_settings: f.bool(["$who.bUseSingleplayerSettings"]) })
             }
             let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
             for who in f.holders() {
                 every_a_primal_character.insert(f.holder(who), APrimalCharacter { my_character_status_component: f.thing(["$who.MyCharacterStatusComponent"]) })
+            }
+            let every_a_shooter_game_state: Map<u64, AShooterGameState> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_game_state.insert(f.holder(who), AShooterGameState { network_time: f.f64(["$who.NetworkTime"]) })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -7662,7 +7664,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
                 every_u_world.insert(f.holder(who), UWorld { game_state: f.thing(["$who.GameState"]), authority_game_mode: f.thing(["$who.AuthorityGameMode"]) })
             }
             let program = ArkProgram {}
-            let given = UPrimalItem.get_crafting_percent(this, every_a_actor, every_a_game_mode, every_a_game_state, every_a_primal_character, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
+            let given = UPrimalItem.get_crafting_percent(this, every_a_actor, every_a_game_mode, every_a_game_state, every_a_primal_character, every_a_shooter_game_state, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
@@ -7828,13 +7830,13 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
             }
-            let every_a_game_state: Map<u64, AShooterGameState> = Map.new()
-            for who in f.holders() {
-                every_a_game_state.insert(f.holder(who), AShooterGameState { network_time: f.f64(["$who.NetworkTime"]) })
-            }
             let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
             for who in f.holders() {
                 every_a_primal_character.insert(f.holder(who), APrimalCharacter { my_character_status_component: f.thing(["$who.MyCharacterStatusComponent"]) })
+            }
+            let every_a_shooter_game_state: Map<u64, AShooterGameState> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_game_state.insert(f.holder(who), AShooterGameState { network_time: f.f64(["$who.NetworkTime"]) })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -7861,7 +7863,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
                 every_u_world.insert(f.holder(who), UWorld { game_state: f.thing(["$who.GameState"]) })
             }
             let program = ArkProgram {}
-            let given = UPrimalItem.get_repairing_percent(this, every_a_actor, every_a_game_state, every_a_primal_character, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
+            let given = UPrimalItem.get_repairing_percent(this, every_a_actor, every_a_primal_character, every_a_shooter_game_state, every_fu_object_item, every_u_level, every_u_object, every_u_primal_character_status_component, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })

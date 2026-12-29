@@ -9227,7 +9227,7 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bUParticleSystemComponent::StaticClass/+3%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 54))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 56))})")
     }
     if !v3 {
         heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
@@ -13065,13 +13065,13 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
             x2 = 0u32
             loop {
                 let v9 = ((round1 & 0x80000000u64) != 0u64) || !(round1.to_u32().to_i32() < (if v1 { (if v3 { this_outer.player_controller_list_count } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer.player_controller_list_count } else { (if v5 { this_outer.player_controller_list_count } else { this_cached_owner_outer_owning_world.player_controller_list_count }) }) }) } else { this_world.player_controller_list_count }))
-                let v10 = ark_row_TAutoWeakObjectPtr_APlayerController(this_outer.player_controller_list_, x2.to_i32().to_i64().to_u64()).object_serial_number
+                let v10 = ark_row_TAutoWeakObjectPtr_APlayerController(this_outer.player_controller_list__, x2.to_i32().to_i64().to_u64()).object_serial_number
                 let v11 = v10.to_u32() == 0u32
-                let v12 = ark_row_TAutoWeakObjectPtr_APlayerController(this_cached_owner_outer_owning_world.player_controller_list__, x2.to_i32().to_i64().to_u64()).object_serial_number
-                let v13 = ark_row_TAutoWeakObjectPtr_APlayerController(this_world.player_controller_list___, x2.to_i32().to_i64().to_u64()).object_serial_number
-                let v14 = ark_row_TAutoWeakObjectPtr_APlayerController(this_outer.player_controller_list_, x2.to_i32().to_i64().to_u64()).object_index
-                let v15 = ark_row_TAutoWeakObjectPtr_APlayerController(this_cached_owner_outer_owning_world.player_controller_list__, x2.to_i32().to_i64().to_u64()).object_index
-                let v16 = ark_row_TAutoWeakObjectPtr_APlayerController(this_world.player_controller_list___, x2.to_i32().to_i64().to_u64()).object_index
+                let v12 = ark_row_TAutoWeakObjectPtr_APlayerController(this_cached_owner_outer_owning_world.player_controller_list___, x2.to_i32().to_i64().to_u64()).object_serial_number
+                let v13 = ark_row_TAutoWeakObjectPtr_APlayerController(this_world.player_controller_list____, x2.to_i32().to_i64().to_u64()).object_serial_number
+                let v14 = ark_row_TAutoWeakObjectPtr_APlayerController(this_outer.player_controller_list__, x2.to_i32().to_i64().to_u64()).object_index
+                let v15 = ark_row_TAutoWeakObjectPtr_APlayerController(this_cached_owner_outer_owning_world.player_controller_list___, x2.to_i32().to_i64().to_u64()).object_index
+                let v16 = ark_row_TAutoWeakObjectPtr_APlayerController(this_world.player_controller_list____, x2.to_i32().to_i64().to_u64()).object_index
                 let v17 = if v1 { (if v3 { v14.to_u32() } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v14.to_u32() } else { (if v5 { v14.to_u32() } else { v15.to_u32() }) }) }) } else { v16.to_u32() }
                 let v18 = v17.to_i32() < program.gu_object_array_obj_objects_num_elements
                 let v19 = v17.wrapping_add((if (if v1 { (if v3 { ((v14.to_u32() & 0x80000000u32) != 0u32) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { ((v14.to_u32() & 0x80000000u32) != 0u32) } else { (if v5 { ((v14.to_u32() & 0x80000000u32) != 0u32) } else { ((v15.to_u32() & 0x80000000u32) != 0u32) }) }) }) } else { ((v16.to_u32() & 0x80000000u32) != 0u32) }) { -1i16 } else { 0i16 }).to_u16().to_u32())

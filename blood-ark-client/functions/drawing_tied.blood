@@ -13888,6 +13888,13 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = USplineMeshComponent.modify(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UStaticMeshComponent::CanEditSimulatePhysics" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }
+            let this_static_mesh_body_setup = UBodySetup { agg_geom_sphere_elems_count: f.number(["this.StaticMesh.BodySetup.AggGeom.SphereElems#num"]).to_i32(), agg_geom_box_elems_count: f.number(["this.StaticMesh.BodySetup.AggGeom.BoxElems#num"]).to_i32(), agg_geom_sphyl_elems_count: f.number(["this.StaticMesh.BodySetup.AggGeom.SphylElems#num"]).to_i32(), agg_geom_convex_elems_count: f.number(["this.StaticMesh.BodySetup.AggGeom.ConvexElems#num"]).to_i32(), collision_trace_flag: f.number(["this.StaticMesh.BodySetup.CollisionTraceFlag"]).to_u8() }
+            let given = UStaticMeshComponent.can_edit_simulate_physics(this, this_static_mesh, this_static_mesh_body_setup, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UStaticMeshComponent::DoesSocketExist" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let arg0 = f.name(["arg0"])
@@ -13945,6 +13952,13 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
+    match function {
         "UStaticMeshComponent::GetLightMapResolution" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), b_override_light_map_res: f.bool(["this.bOverrideLightMapRes"]), overridden_light_map_res: f.number(["this.OverriddenLightMapRes"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -13957,13 +13971,6 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
-    match function {
         "UStaticMeshComponent::GetLocalBounds" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }

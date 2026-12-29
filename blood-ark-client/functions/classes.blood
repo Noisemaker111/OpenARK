@@ -1607,6 +1607,7 @@ pub struct AShooterHUD {
     pub my_player_active_mission_hud: u64 = 0
     pub my_subtitles_hud: u64 = 0
     pub chat_box_ui: u64 = 0
+    pub pin_entry_ui_template_class: u64 = 0
     pub current_radial_selector: u64 = 0
     pub inventory_radial_selector: u64 = 0
     pub multi_use_radial_selector: u64 = 0
@@ -2390,7 +2391,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000278u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000279u64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2423,7 +2424,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000279u64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000027au64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -6775,7 +6776,9 @@ pub struct FGuid {
 
 /// @derived ShooterGame.pdb FHUDElement
 pub struct FHUDElement {
+    pub type_: u8 = 0
     pub b_is_visible: bool = false
+    pub b_is_editor_only: bool = false
     pub title_data: u64 = 0
     pub title: Vec<u16> = []
     pub title_count: i32 = 0
@@ -20199,6 +20202,12 @@ pub struct TSetElement_TPair_unsigned_int_FWeakWidgetPath {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<TPair<unsigned int,UHUDCustomStatusWidget::FWidgetOwnerData> >
+pub struct TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData {
+    pub value_key: u32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<unsigned short,FName> >
 pub struct TSetElement_TPair_unsigned_short_FName {
     pub value_key: u16 = 0
@@ -20732,6 +20741,7 @@ pub struct UBodySetup {
     pub bone_name: u64 = 0
     pub physics_type: u8 = 0
     pub b_consider_for_bounds: bool = false
+    pub collision_trace_flag: u8 = 0
     pub tri_mesh: u64 = 0
 }
 
@@ -21159,6 +21169,7 @@ pub struct UDataListEntryButton {
     pub b_allow_extra_icon: bool = false
     pub b_toggle_button: bool = false
     pub my_data_list_entry_widget: u64 = 0
+    pub last_button_clicked_time: f64 = 0.0
     pub context_menu_anchor: u64 = 0
 }
 
@@ -21241,7 +21252,11 @@ pub struct UDataListEntryEngramList {
 /// @derived ShooterGame.pdb UDataListEntryWidget
 pub struct UDataListEntryWidget {
     pub internal_index: i32 = 0
+    pub outer: u64 = 0
+    pub slot: u64 = 0
     pub b_use_custom_tooltip: bool = false
+    pub primal_ui_pointer_object_index: i32 = 0
+    pub primal_ui_pointer_object_serial_number: i32 = 0
     pub adjacent_up_object_index: i32 = 0
     pub adjacent_up_object_serial_number: i32 = 0
     pub adjacent_down_object_index: i32 = 0
@@ -21621,7 +21636,16 @@ pub struct UHUDActiveMissionWidget {
 }
 
 /// @derived ShooterGame.pdb UHUDCustomStatusWidget
-pub struct UHUDCustomStatusWidget {}
+pub struct UHUDCustomStatusWidget {
+    pub outer: u64 = 0
+    pub player_context_local_player_object_index: i32 = 0
+    pub player_context_local_player_object_serial_number: i32 = 0
+    pub widget_owners_pairs_elements_data: Vec<TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData> = []
+    pub widget_owners_pairs_hash_inline_data_0: i32 = 0
+    pub widget_owners_pairs_hash_secondary_data_data: u64 = 0
+    pub widget_owners_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub widget_owners_pairs_hash_size: i32 = 0
+}
 
 /// @derived ShooterGame.pdb UHUDElementBarWidget
 pub struct UHUDElementBarWidget {
@@ -21900,6 +21924,7 @@ pub struct ULevel {
     pub actors_items_data_: Vec<u64> = []
     pub actors_items_data__: Vec<u64> = []
     pub actors_items_data___: Vec<u64> = []
+    pub actors_items_data____: Vec<u64> = []
     pub actors_items_data_count: i32 = 0
     pub owning_world: u64 = 0
     pub i_first_net_relevant_actor: i32 = 0
@@ -22665,6 +22690,8 @@ pub struct UPanelSlot {
 /// @derived ShooterGame.pdb UPanelWidget
 pub struct UPanelWidget {
     pub class: u64 = 0
+    pub primal_ui_pointer_object_index: i32 = 0
+    pub primal_ui_pointer_object_serial_number: i32 = 0
     pub visiblity: u8 = 0
     pub my_widget_object: u64 = 0
     pub my_widget_weak_reference_count_reference_controller: u64 = 0
@@ -22672,6 +22699,7 @@ pub struct UPanelWidget {
     pub my_gc_widget_weak_reference_count_reference_controller: u64 = 0
     pub slots_data: u64 = 0
     pub slots: Vec<u64> = []
+    pub slots_: Vec<u64> = []
     pub slots_count: i32 = 0
     pub slots_room: i32 = 0
     pub b_highlight_instead_of_child: bool = false
@@ -23914,6 +23942,7 @@ pub struct UPrimalPlayerData {
 /// @derived ShooterGame.pdb UPrimalSubMenuUI
 pub struct UPrimalSubMenuUI {
     pub internal_index: i32 = 0
+    pub class: u64 = 0
     pub b_is_holding_select_button: bool = false
     pub b_wants_primal_item_notifications: bool = false
     pub b_escape_closes_menu: bool = false
@@ -24476,6 +24505,8 @@ pub struct UShooterCharacterMovement {
 
 /// @derived ShooterGame.pdb UShooterGameInstance
 pub struct UShooterGameInstance {
+    pub world_context: u64 = 0
+    pub pending_state: u64 = 0
     pub b_is_online: bool = false
     pub day_cycle_manager_object_index: i32 = 0
     pub day_cycle_manager_object_serial_number: i32 = 0
@@ -25192,6 +25223,9 @@ pub struct UUI_HostSession {
 
 /// @derived ShooterGame.pdb UUI_Hub
 pub struct UUI_Hub {
+    pub class: u64 = 0
+    pub player_context_local_player_object_index: i32 = 0
+    pub player_context_local_player_object_serial_number: i32 = 0
     pub b_is_holding_select_button: bool = false
     pub current_highlighted_object_index: i32 = 0
     pub current_highlighted_object_serial_number: i32 = 0
@@ -25311,6 +25345,9 @@ pub struct UUI_MapMarkersEntry {
 
 /// @derived ShooterGame.pdb UUI_MissionList
 pub struct UUI_MissionList {
+    pub outer: u64 = 0
+    pub player_context_local_player_object_index: i32 = 0
+    pub player_context_local_player_object_serial_number: i32 = 0
     pub parent_hub_ui: u64 = 0
     pub mission_requirement_entries: Vec<u64> = []
     pub mission_requirement_entries_count: i32 = 0
@@ -25379,6 +25416,10 @@ pub struct UUI_SessionSortArrow {
 
 /// @derived ShooterGame.pdb UUI_Spawn
 pub struct UUI_Spawn {
+    pub class: u64 = 0
+    pub outer: u64 = 0
+    pub player_context_local_player_object_index: i32 = 0
+    pub player_context_local_player_object_serial_number: i32 = 0
     pub saved_preset_widgets: Vec<u64> = []
     pub saved_preset_widgets_count: i32 = 0
     pub multi_spawn_point_widgets: Vec<u64> = []
@@ -25575,6 +25616,7 @@ pub struct UWorld {
     pub player_controller_list_: Vec<TAutoWeakObjectPtr_APlayerController> = []
     pub player_controller_list__: Vec<TAutoWeakObjectPtr_APlayerController> = []
     pub player_controller_list___: Vec<TAutoWeakObjectPtr_APlayerController> = []
+    pub player_controller_list____: Vec<TAutoWeakObjectPtr_APlayerController> = []
     pub player_controller_list_count: i32 = 0
     pub player_controller_list_room: i32 = 0
     pub auto_camera_actor_list_data: u64 = 0
@@ -25623,8 +25665,6 @@ priv fn ark_row_AActor(items: Vec<AActor>, i: u64) -> AActor { items.get_cloned(
 priv fn ark_row_AMatineeActor(items: Vec<AMatineeActor>, i: u64) -> AMatineeActor { items.get_cloned(i) ?? AMatineeActor {} }
 
 priv fn ark_row_AOnlineBeaconHostObject(items: Vec<AOnlineBeaconHostObject>, i: u64) -> AOnlineBeaconHostObject { items.get_cloned(i) ?? AOnlineBeaconHostObject {} }
-
-priv fn ark_row_APlayerController(items: Vec<APlayerController>, i: u64) -> APlayerController { items.get_cloned(i) ?? APlayerController {} }
 
 priv fn ark_row_APrimalBuff(items: Vec<APrimalBuff>, i: u64) -> APrimalBuff { items.get_cloned(i) ?? APrimalBuff {} }
 
@@ -25960,6 +26000,8 @@ priv fn ark_row_TSetElement_TPair_unsigned_int_AActor(items: Vec<TSetElement_TPa
 
 priv fn ark_row_TSetElement_TPair_unsigned_int_FWeakWidgetPath(items: Vec<TSetElement_TPair_unsigned_int_FWeakWidgetPath>, i: u64) -> TSetElement_TPair_unsigned_int_FWeakWidgetPath { items.get_cloned(i) ?? TSetElement_TPair_unsigned_int_FWeakWidgetPath {} }
 
+priv fn ark_row_TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData(items: Vec<TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData>, i: u64) -> TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData { items.get_cloned(i) ?? TSetElement_TPair_unsigned_int_UHUDCustomStatusWidget_FWidgetOwnerData {} }
+
 priv fn ark_row_TSetElement_TPair_unsigned_short_FName(items: Vec<TSetElement_TPair_unsigned_short_FName>, i: u64) -> TSetElement_TPair_unsigned_short_FName { items.get_cloned(i) ?? TSetElement_TPair_unsigned_short_FName {} }
 
 priv fn ark_row_TSetElement_TPair_unsigned_short_unsigned_short(items: Vec<TSetElement_TPair_unsigned_short_unsigned_short>, i: u64) -> TSetElement_TPair_unsigned_short_unsigned_short { items.get_cloned(i) ?? TSetElement_TPair_unsigned_short_unsigned_short {} }
@@ -26060,6 +26102,8 @@ priv fn ark_row_UPrimalLocalProfile(items: Vec<UPrimalLocalProfile>, i: u64) -> 
 
 priv fn ark_row_UPrimalPlayerData(items: Vec<UPrimalPlayerData>, i: u64) -> UPrimalPlayerData { items.get_cloned(i) ?? UPrimalPlayerData {} }
 
+priv fn ark_row_UPrimalSubMenuUI(items: Vec<UPrimalSubMenuUI>, i: u64) -> UPrimalSubMenuUI { items.get_cloned(i) ?? UPrimalSubMenuUI {} }
+
 priv fn ark_row_UPrimalUI(items: Vec<UPrimalUI>, i: u64) -> UPrimalUI { items.get_cloned(i) ?? UPrimalUI {} }
 
 priv fn ark_row_UPrimitiveComponent(items: Vec<UPrimitiveComponent>, i: u64) -> UPrimitiveComponent { items.get_cloned(i) ?? UPrimitiveComponent {} }
@@ -26069,6 +26113,10 @@ priv fn ark_row_USceneComponent(items: Vec<USceneComponent>, i: u64) -> USceneCo
 priv fn ark_row_UShooterGameViewportClient(items: Vec<UShooterGameViewportClient>, i: u64) -> UShooterGameViewportClient { items.get_cloned(i) ?? UShooterGameViewportClient {} }
 
 priv fn ark_row_USkeletalMeshSocket(items: Vec<USkeletalMeshSocket>, i: u64) -> USkeletalMeshSocket { items.get_cloned(i) ?? USkeletalMeshSocket {} }
+
+priv fn ark_row_UUI_Hub(items: Vec<UUI_Hub>, i: u64) -> UUI_Hub { items.get_cloned(i) ?? UUI_Hub {} }
+
+priv fn ark_row_UUI_Spawn(items: Vec<UUI_Spawn>, i: u64) -> UUI_Spawn { items.get_cloned(i) ?? UUI_Spawn {} }
 
 priv fn ark_row_UWidget(items: Vec<UWidget>, i: u64) -> UWidget { items.get_cloned(i) ?? UWidget {} }
 
