@@ -50,7 +50,7 @@
     },
     {
       "name": "OpenARK client",
-      "matched": 4866,
+      "matched": 4867,
       "total": 13178,
       "of": "truth-pack/score.ts: "
     }
@@ -3198,6 +3198,7 @@
     "truth-pack/score.ts: functions.APrimalDinoCharacter::RemoveSaddleAttachment",
     "truth-pack/score.ts: functions.UPrimalInventoryComponent::AllowBlueprintCraftingRequirement",
     "truth-pack/score.ts: functions.FSignedArchiveReader::CalculateChunkSize",
+    "truth-pack/score.ts: functions.USkyLightComponent::SetIntensity",
     "truth-pack/score.ts: functions.URadialSelectorHUD_PlayerAction::GetSelectedAction",
     "truth-pack/score.ts: functions.USkinnedMeshComponent::ShouldUpdateTransform",
     "truth-pack/score.ts: functions.UUI_OptionsMenu::OnGraphicsPresetValueChanged",
@@ -5821,6 +5822,18 @@
       ]
     },
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
       "ids": [
         "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
         "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
@@ -5919,44 +5932,20 @@
         "7d447db382cc5e2d7c5a9a80b438819643e828e9"
       ],
       "deaf": true
-    },
-    {
-      "broken": true,
-      "tracing": true,
-      "from": "e1acc6718322542881c32b1f2a503443548906d6",
-      "to": "60f1ff4ac88509c5aabce37137f7166469f15cc7",
-      "tip": "8fe1d3fe2aad8b6296bd71fd493e4fe0277f6122",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with SIGTERM: SystemError: spawnSync blood ETIMEDOUT"
-      ],
-      "job": "client"
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
-    "client": "e1acc6718322542881c32b1f2a503443548906d6",
+    "client": "6034969c4f6a5c90f9bd2990c27dd7201b6c1261",
     "server": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
     "rust": "f8bc8c5e5d56266f10ba3141f19ace42541fd1fb",
     "game-files": "6034969c4f6a5c90f9bd2990c27dd7201b6c1261"
   },
   "lastFullAt": {
-    "client": 1798526704476,
+    "client": 1798530970652,
     "game-files": 1798530899573,
     "rust": 1798528700590,
     "server": 1798523747528
   },
   "commit": "a113d2cf45073061896e62eec5930e15aeaa5ccd",
-  "at": "2026-12-29T07:54:59.216Z"
+  "at": "2026-12-29T07:56:09.739Z"
 }
