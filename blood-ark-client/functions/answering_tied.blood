@@ -172,6 +172,45 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AHazardTrigger_Slide.can_activate(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AHazardTrigger_Slide::OnCharacterExit" => {
+            let row1: Vec<TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.CharactersInZone") {
+                row1.push(TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.CharactersInZone.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.CharactersInZone.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = AHazardTrigger_Slide { object_flags: f.number(["this.ObjectFlags"]).to_u32(), characters_in_zone: row1, characters_in_zone_data: f.thing(["this.CharactersInZone#data"]), characters_in_zone_count: f.number(["this.CharactersInZone#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            for who in f.holders() {
+                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let arg0_at = APrimalCharacter { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AHazardTrigger_Slide.on_character_exit(mut this, arg0, every_a_primal_character, mut every_fu_object_item, every_u_object_base, arg0_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            for i in 0..this.characters_in_zone.len() {
+                f.put(["this.CharactersInZone.$i.ObjectIndex"], "${this.characters_in_zone[i].object_index}")
+            }
+            for i in 0..this.characters_in_zone.len() {
+                f.put(["this.CharactersInZone.$i.ObjectSerialNumber"], "${this.characters_in_zone[i].object_serial_number}")
+            }
+            f.put(["this.CharactersInZone#num"], "${this.characters_in_zone_count}")
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            f.give("-")
+        }
         "AHexagonVFXActor::BeginMovingDirectlyToActor" => {
             let this = AHexagonVFXActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -648,6 +687,13 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalBotCharacter.can_ride_dino(this, arg0, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalBotCharacter::CurrentlyRiddenDino" => {
             let this = APrimalBotCharacter { dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32() }
             let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
@@ -662,13 +708,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalBotCharacter.currently_ridden_dino(this, every_a_primal_dino_character, every_fu_object_item, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBotCharacter::GetBotAnimSequenceOverride" => {
             let row1: Vec<TSetElement_TPair_UAnimSequence_UAnimSequence> = []
             for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Elements.Data") {
@@ -1289,6 +1328,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructure.bp_get_ammo_box_reload_percent(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::BPStructurePreGetMultiUseEntries" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1299,13 +1345,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStructure.bp_structure_pre_get_multi_use_entries(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::ClearCustomColors" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.OwnedComponents") {
@@ -1843,6 +1882,26 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             AShooterGameMode.on_logout(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterGameState::UpdateFunctionExpense" => {
+            let row1: Vec<TWeakObjectPtr_UObject_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.ExpensiveFunctions.0.ExpensiveFunctionRequestors") {
+                row1.push(TWeakObjectPtr_UObject_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = AShooterGameState { expensive_functions_0_b_expensive_function_ran: f.bool(["this.ExpensiveFunctions.0.bExpensiveFunctionRan"]), expensive_functions_0_expensive_function_requestors: row1, expensive_functions_0_expensive_function_requestors_data: f.thing(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#data"]), expensive_functions_0_expensive_function_requestors_count: f.number(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#num"]).to_i32(), expensive_functions_0_expensive_function_requestors_room: f.number(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            AShooterGameState.update_function_expense(mut this, arg0, mut f.heard)
+            for i in 0..this.expensive_functions_0_expensive_function_requestors.len() {
+                f.put(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors.$i.ObjectIndex"], "${this.expensive_functions_0_expensive_function_requestors[i].object_index}")
+            }
+            for i in 0..this.expensive_functions_0_expensive_function_requestors.len() {
+                f.put(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors.$i.ObjectSerialNumber"], "${this.expensive_functions_0_expensive_function_requestors[i].object_serial_number}")
+            }
+            f.put(["this.ExpensiveFunctions.0.bExpensiveFunctionRan"], if this.expensive_functions_0_b_expensive_function_ran { "T" } else { "F" })
+            f.put(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#data"], f.heard.thing(this.expensive_functions_0_expensive_function_requestors_data))
+            f.put(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#num"], "${this.expensive_functions_0_expensive_function_requestors_count}")
+            f.put(["this.ExpensiveFunctions.0.ExpensiveFunctionRequestors#max"], "${this.expensive_functions_0_expensive_function_requestors_room}")
+            f.give("-")
+        }
         "AShooterPlayerController::Clear3DValuesAreDirty" => {
             let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
             AShooterPlayerController.clear3_d_values_are_dirty(mut this)
@@ -2114,6 +2173,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::Get3DValuesAreDirty" => {
             let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
             let given = AShooterPlayerController.get3_d_values_are_dirty(this)
@@ -2132,13 +2198,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.rpc_stay_alive(this, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::ServerSetVRPlayer" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_is_vr_player: f.bool(["this.bIsVRPlayer"]) }
             let arg0 = f.bool(["arg0"])
@@ -2392,10 +2451,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
             let arg2 = f.f32(["arg2"])
             let arg3 = FRotator { pitch: f.f32(["arg3.Pitch"]), yaw: f.f32(["arg3.Yaw"]), roll: f.f32(["arg3.Roll"]) }
+            let was_0 = arg3.pitch
+            let was_1 = arg3.yaw
+            let was_2 = arg3.roll
             let given = FMath.r_interp_constant_to_2(arg0, arg1, arg2, mut arg3, mut f.heard)
-            f.put(["arg3.Pitch"], f.heard.f32(arg3.pitch))
-            f.put(["arg3.Yaw"], f.heard.f32(arg3.yaw))
-            f.put(["arg3.Roll"], f.heard.f32(arg3.roll))
+            if arg3.pitch.to_bits() != was_0.to_bits() { f.put(["arg3.Pitch"], f.heard.f32(arg3.pitch)) }
+            if arg3.yaw.to_bits() != was_1.to_bits() { f.put(["arg3.Yaw"], f.heard.f32(arg3.yaw)) }
+            if arg3.roll.to_bits() != was_2.to_bits() { f.put(["arg3.Roll"], f.heard.f32(arg3.roll)) }
             f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
         }
         "FMath::UnwindRadians" => {
@@ -2500,13 +2562,19 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let this = FSlideData { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), tangent_x: f.f32(["this.Tangent.X"]), tangent_y: f.f32(["this.Tangent.Y"]), tangent_z: f.f32(["this.Tangent.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let was_0 = arg0.x
+            let was_1 = arg0.y
+            let was_2 = arg0.z
+            let was_3 = arg1.x
+            let was_4 = arg1.y
+            let was_5 = arg1.z
             FSlideData.get_location_and_tangent(this, mut arg0, mut arg1)
-            f.put(["arg0.X"], f.heard.f32(arg0.x))
-            f.put(["arg0.Y"], f.heard.f32(arg0.y))
-            f.put(["arg0.Z"], f.heard.f32(arg0.z))
-            f.put(["arg1.X"], f.heard.f32(arg1.x))
-            f.put(["arg1.Y"], f.heard.f32(arg1.y))
-            f.put(["arg1.Z"], f.heard.f32(arg1.z))
+            if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
+            if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
+            if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
+            if arg1.x.to_bits() != was_3.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
+            if arg1.y.to_bits() != was_4.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
+            if arg1.z.to_bits() != was_5.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
             f.give("-")
         }
         "FSlideData::IsActive" => {
@@ -2748,6 +2816,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = UHUDPingWidget.get_ping_world_location(arg0, arg0_pinged_component, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UHUDPingWidget::HasValidPingData" => {
             let this = UHUDPingWidget { widget_ping_data_ping_id: f.number(["this.WidgetPingData.PingID"]).to_u8(), widget_ping_data_created_by_player_id: f.number(["this.WidgetPingData.CreatedByPlayerID"]).to_u32() }
             let given = UHUDPingWidget.has_valid_ping_data(this, mut f.heard)
@@ -2758,13 +2833,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = UHUDPingWidget.is_ping_valid(arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UHUDPingWidget::OnPingHovered_Implementation" => {
             let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = f.thing(["arg0"])
@@ -3402,6 +3470,12 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let arg12 = f.f32(["arg12"])
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
             if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let was_0 = arg3.x
+            let was_1 = arg3.y
+            let was_2 = arg3.z
+            let was_3 = arg5.x
+            let was_4 = arg5.y
+            let was_5 = arg5.z
             let given = UVictoryCore.trace_projectile_arc(arg0, arg1, mut arg2, mut arg3, mut arg4, mut arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, mut program, mut f.heard)
             if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.put(["arg2.bBlockingHit"], if arg2.b_blocking_hit { "T" } else { "F" })
@@ -3437,13 +3511,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg2.BodyInstance"], f.heard.thing(arg2.body_instance))
             f.put(["arg2.BoneName"], f.heard.name(arg2.bone_name))
             f.put(["arg2.FaceIndex"], "${arg2.face_index}")
-            f.put(["arg3.X"], f.heard.f32(arg3.x))
-            f.put(["arg3.Y"], f.heard.f32(arg3.y))
-            f.put(["arg3.Z"], f.heard.f32(arg3.z))
+            if arg3.x.to_bits() != was_0.to_bits() { f.put(["arg3.X"], f.heard.f32(arg3.x)) }
+            if arg3.y.to_bits() != was_1.to_bits() { f.put(["arg3.Y"], f.heard.f32(arg3.y)) }
+            if arg3.z.to_bits() != was_2.to_bits() { f.put(["arg3.Z"], f.heard.f32(arg3.z)) }
             f.put(["arg4"], f.heard.f32(arg4))
-            f.put(["arg5.X"], f.heard.f32(arg5.x))
-            f.put(["arg5.Y"], f.heard.f32(arg5.y))
-            f.put(["arg5.Z"], f.heard.f32(arg5.z))
+            if arg5.x.to_bits() != was_3.to_bits() { f.put(["arg5.X"], f.heard.f32(arg5.x)) }
+            if arg5.y.to_bits() != was_4.to_bits() { f.put(["arg5.Y"], f.heard.f32(arg5.y)) }
+            if arg5.z.to_bits() != was_5.to_bits() { f.put(["arg5.Z"], f.heard.f32(arg5.z)) }
             f.give(if given { "T" } else { "F" })
         }
         "UWheeledVehicleMovementComponent::SetSteeringInput" => {

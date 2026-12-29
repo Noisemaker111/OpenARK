@@ -111,7 +111,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
     if this.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 49))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
@@ -119,7 +119,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         if this.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 49))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")
@@ -415,108 +415,108 @@ pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32
                 let v32 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 28u64
                 let v33 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 29u64
                 let v34 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 30u64
-                let v35 = if v22 { change_history_18_resend1 } else { (if v23 { change_history_19_resend1 } else { (if v24 { change_history_20_resend1 } else { (if v25 { change_history_21_resend1 } else { (if v26 { change_history_22_resend1 } else { (if v27 { change_history_23_resend1 } else { (if v28 { change_history_24_resend1 } else { (if v29 { change_history_25_resend1 } else { (if v30 { change_history_26_resend1 } else { (if v31 { change_history_27_resend1 } else { (if v32 { change_history_28_resend1 } else { (if v33 { change_history_29_resend1 } else { (if v34 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }) }
-                let v36 = if v9 { change_history_5_resend1 } else { (if v10 { change_history_6_resend1 } else { (if v11 { change_history_7_resend1 } else { (if v12 { change_history_8_resend1 } else { (if v13 { change_history_9_resend1 } else { (if v14 { change_history_10_resend1 } else { (if v15 { change_history_11_resend1 } else { (if v16 { change_history_12_resend1 } else { (if v17 { change_history_13_resend1 } else { (if v18 { change_history_14_resend1 } else { (if v19 { change_history_15_resend1 } else { (if v20 { change_history_16_resend1 } else { (if v21 { change_history_17_resend1 } else { v35 }) }) }) }) }) }) }) }) }) }) }) }) }
-                let v37 = if v4 { change_history_0_resend1 } else { (if v5 { change_history_1_resend1 } else { (if v6 { change_history_2_resend1 } else { (if v7 { change_history_3_resend1 } else { (if v8 { change_history_4_resend1 } else { v36 }) }) }) }) }
+                let v35 = if v23 { !change_history_19_resend1 } else { (if v24 { !change_history_20_resend1 } else { (if v25 { !change_history_21_resend1 } else { (if v26 { !change_history_22_resend1 } else { (if v27 { !change_history_23_resend1 } else { (if v28 { !change_history_24_resend1 } else { (if v29 { !change_history_25_resend1 } else { (if v30 { !change_history_26_resend1 } else { (if v31 { !change_history_27_resend1 } else { (if v32 { !change_history_28_resend1 } else { (if v33 { !change_history_29_resend1 } else { !(if v34 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }
+                let v36 = if v10 { !change_history_6_resend1 } else { (if v11 { !change_history_7_resend1 } else { (if v12 { !change_history_8_resend1 } else { (if v13 { !change_history_9_resend1 } else { (if v14 { !change_history_10_resend1 } else { (if v15 { !change_history_11_resend1 } else { (if v16 { !change_history_12_resend1 } else { (if v17 { !change_history_13_resend1 } else { (if v18 { !change_history_14_resend1 } else { (if v19 { !change_history_15_resend1 } else { (if v20 { !change_history_16_resend1 } else { (if v21 { !change_history_17_resend1 } else { (if v22 { !change_history_18_resend1 } else { v35 }) }) }) }) }) }) }) }) }) }) }) }) }
+                let v37 = if v4 { !change_history_0_resend1 } else { (if v5 { !change_history_1_resend1 } else { (if v6 { !change_history_2_resend1 } else { (if v7 { !change_history_3_resend1 } else { (if v8 { !change_history_4_resend1 } else { (if v9 { !change_history_5_resend1 } else { v36 }) }) }) }) }) }
                 let v38 = (if v4 { arg0_at.change_history_0_out_packet_id_range_first } else { (if v5 { arg0_at.change_history_1_out_packet_id_range_first } else { (if v6 { arg0_at.change_history_2_out_packet_id_range_first } else { (if v7 { arg0_at.change_history_3_out_packet_id_range_first } else { (if v8 { arg0_at.change_history_4_out_packet_id_range_first } else { (if v9 { arg0_at.change_history_5_out_packet_id_range_first } else { (if v10 { arg0_at.change_history_6_out_packet_id_range_first } else { (if v11 { arg0_at.change_history_7_out_packet_id_range_first } else { (if v12 { arg0_at.change_history_8_out_packet_id_range_first } else { (if v13 { arg0_at.change_history_9_out_packet_id_range_first } else { (if v14 { arg0_at.change_history_10_out_packet_id_range_first } else { (if v15 { arg0_at.change_history_11_out_packet_id_range_first } else { (if v16 { arg0_at.change_history_12_out_packet_id_range_first } else { (if v17 { arg0_at.change_history_13_out_packet_id_range_first } else { (if v18 { arg0_at.change_history_14_out_packet_id_range_first } else { (if v19 { arg0_at.change_history_15_out_packet_id_range_first } else { (if v20 { arg0_at.change_history_16_out_packet_id_range_first } else { (if v21 { arg0_at.change_history_17_out_packet_id_range_first } else { (if v22 { arg0_at.change_history_18_out_packet_id_range_first } else { (if v23 { arg0_at.change_history_19_out_packet_id_range_first } else { (if v24 { arg0_at.change_history_20_out_packet_id_range_first } else { (if v25 { arg0_at.change_history_21_out_packet_id_range_first } else { (if v26 { arg0_at.change_history_22_out_packet_id_range_first } else { (if v27 { arg0_at.change_history_23_out_packet_id_range_first } else { (if v28 { arg0_at.change_history_24_out_packet_id_range_first } else { (if v29 { arg0_at.change_history_25_out_packet_id_range_first } else { (if v30 { arg0_at.change_history_26_out_packet_id_range_first } else { (if v31 { arg0_at.change_history_27_out_packet_id_range_first } else { (if v32 { arg0_at.change_history_28_out_packet_id_range_first } else { (if v33 { arg0_at.change_history_29_out_packet_id_range_first } else { (if v34 { arg0_at.change_history_30_out_packet_id_range_first } else { arg0_at.change_history_31_out_packet_id_range_first }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg2
                 let v39 = (if v4 { arg0_at.change_history_0_out_packet_id_range_last } else { (if v5 { arg0_at.change_history_1_out_packet_id_range_last } else { (if v6 { arg0_at.change_history_2_out_packet_id_range_last } else { (if v7 { arg0_at.change_history_3_out_packet_id_range_last } else { (if v8 { arg0_at.change_history_4_out_packet_id_range_last } else { (if v9 { arg0_at.change_history_5_out_packet_id_range_last } else { (if v10 { arg0_at.change_history_6_out_packet_id_range_last } else { (if v11 { arg0_at.change_history_7_out_packet_id_range_last } else { (if v12 { arg0_at.change_history_8_out_packet_id_range_last } else { (if v13 { arg0_at.change_history_9_out_packet_id_range_last } else { (if v14 { arg0_at.change_history_10_out_packet_id_range_last } else { (if v15 { arg0_at.change_history_11_out_packet_id_range_last } else { (if v16 { arg0_at.change_history_12_out_packet_id_range_last } else { (if v17 { arg0_at.change_history_13_out_packet_id_range_last } else { (if v18 { arg0_at.change_history_14_out_packet_id_range_last } else { (if v19 { arg0_at.change_history_15_out_packet_id_range_last } else { (if v20 { arg0_at.change_history_16_out_packet_id_range_last } else { (if v21 { arg0_at.change_history_17_out_packet_id_range_last } else { (if v22 { arg0_at.change_history_18_out_packet_id_range_last } else { (if v23 { arg0_at.change_history_19_out_packet_id_range_last } else { (if v24 { arg0_at.change_history_20_out_packet_id_range_last } else { (if v25 { arg0_at.change_history_21_out_packet_id_range_last } else { (if v26 { arg0_at.change_history_22_out_packet_id_range_last } else { (if v27 { arg0_at.change_history_23_out_packet_id_range_last } else { (if v28 { arg0_at.change_history_24_out_packet_id_range_last } else { (if v29 { arg0_at.change_history_25_out_packet_id_range_last } else { (if v30 { arg0_at.change_history_26_out_packet_id_range_last } else { (if v31 { arg0_at.change_history_27_out_packet_id_range_last } else { (if v32 { arg0_at.change_history_28_out_packet_id_range_last } else { (if v33 { arg0_at.change_history_29_out_packet_id_range_last } else { (if v34 { arg0_at.change_history_30_out_packet_id_range_last } else { arg0_at.change_history_31_out_packet_id_range_last }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg1
                 let v40 = if v39 { change_history_0_resend1 } else { (v4 || change_history_0_resend1) }
                 let v41 = if v38 { v40 } else { change_history_0_resend1 }
-                let v42 = if v37 { change_history_0_resend1 } else { v41 }
+                let v42 = if v37 { v41 } else { change_history_0_resend1 }
                 let v43 = if v39 { change_history_1_resend1 } else { (v5 || change_history_1_resend1) }
                 let v44 = if v38 { v43 } else { change_history_1_resend1 }
-                let v45 = if v37 { change_history_1_resend1 } else { v44 }
+                let v45 = if v37 { v44 } else { change_history_1_resend1 }
                 let v46 = if v39 { change_history_2_resend1 } else { (v6 || change_history_2_resend1) }
                 let v47 = if v38 { v46 } else { change_history_2_resend1 }
-                let v48 = if v37 { change_history_2_resend1 } else { v47 }
+                let v48 = if v37 { v47 } else { change_history_2_resend1 }
                 let v49 = if v39 { change_history_3_resend1 } else { (v7 || change_history_3_resend1) }
                 let v50 = if v38 { v49 } else { change_history_3_resend1 }
-                let v51 = if v37 { change_history_3_resend1 } else { v50 }
+                let v51 = if v37 { v50 } else { change_history_3_resend1 }
                 let v52 = if v39 { change_history_4_resend1 } else { (v8 || change_history_4_resend1) }
                 let v53 = if v38 { v52 } else { change_history_4_resend1 }
-                let v54 = if v37 { change_history_4_resend1 } else { v53 }
+                let v54 = if v37 { v53 } else { change_history_4_resend1 }
                 let v55 = if v39 { change_history_5_resend1 } else { (v9 || change_history_5_resend1) }
                 let v56 = if v38 { v55 } else { change_history_5_resend1 }
-                let v57 = if v37 { change_history_5_resend1 } else { v56 }
+                let v57 = if v37 { v56 } else { change_history_5_resend1 }
                 let v58 = if v39 { change_history_6_resend1 } else { (v10 || change_history_6_resend1) }
                 let v59 = if v38 { v58 } else { change_history_6_resend1 }
-                let v60 = if v37 { change_history_6_resend1 } else { v59 }
+                let v60 = if v37 { v59 } else { change_history_6_resend1 }
                 let v61 = if v39 { change_history_7_resend1 } else { (v11 || change_history_7_resend1) }
                 let v62 = if v38 { v61 } else { change_history_7_resend1 }
-                let v63 = if v37 { change_history_7_resend1 } else { v62 }
+                let v63 = if v37 { v62 } else { change_history_7_resend1 }
                 let v64 = if v39 { change_history_8_resend1 } else { (v12 || change_history_8_resend1) }
                 let v65 = if v38 { v64 } else { change_history_8_resend1 }
-                let v66 = if v37 { change_history_8_resend1 } else { v65 }
+                let v66 = if v37 { v65 } else { change_history_8_resend1 }
                 let v67 = if v39 { change_history_9_resend1 } else { (v13 || change_history_9_resend1) }
                 let v68 = if v38 { v67 } else { change_history_9_resend1 }
-                let v69 = if v37 { change_history_9_resend1 } else { v68 }
+                let v69 = if v37 { v68 } else { change_history_9_resend1 }
                 let v70 = if v39 { change_history_10_resend1 } else { (v14 || change_history_10_resend1) }
                 let v71 = if v38 { v70 } else { change_history_10_resend1 }
-                let v72 = if v37 { change_history_10_resend1 } else { v71 }
+                let v72 = if v37 { v71 } else { change_history_10_resend1 }
                 let v73 = if v39 { change_history_11_resend1 } else { (v15 || change_history_11_resend1) }
                 let v74 = if v38 { v73 } else { change_history_11_resend1 }
-                let v75 = if v37 { change_history_11_resend1 } else { v74 }
+                let v75 = if v37 { v74 } else { change_history_11_resend1 }
                 let v76 = if v39 { change_history_12_resend1 } else { (v16 || change_history_12_resend1) }
                 let v77 = if v38 { v76 } else { change_history_12_resend1 }
-                let v78 = if v37 { change_history_12_resend1 } else { v77 }
+                let v78 = if v37 { v77 } else { change_history_12_resend1 }
                 let v79 = if v39 { change_history_13_resend1 } else { (v17 || change_history_13_resend1) }
                 let v80 = if v38 { v79 } else { change_history_13_resend1 }
-                let v81 = if v37 { change_history_13_resend1 } else { v80 }
+                let v81 = if v37 { v80 } else { change_history_13_resend1 }
                 let v82 = if v39 { change_history_14_resend1 } else { (v18 || change_history_14_resend1) }
                 let v83 = if v38 { v82 } else { change_history_14_resend1 }
-                let v84 = if v37 { change_history_14_resend1 } else { v83 }
+                let v84 = if v37 { v83 } else { change_history_14_resend1 }
                 let v85 = if v39 { change_history_15_resend1 } else { (v19 || change_history_15_resend1) }
                 let v86 = if v38 { v85 } else { change_history_15_resend1 }
-                let v87 = if v37 { change_history_15_resend1 } else { v86 }
+                let v87 = if v37 { v86 } else { change_history_15_resend1 }
                 let v88 = if v39 { change_history_16_resend1 } else { (v20 || change_history_16_resend1) }
                 let v89 = if v38 { v88 } else { change_history_16_resend1 }
-                let v90 = if v37 { change_history_16_resend1 } else { v89 }
+                let v90 = if v37 { v89 } else { change_history_16_resend1 }
                 let v91 = if v39 { change_history_17_resend1 } else { (v21 || change_history_17_resend1) }
                 let v92 = if v38 { v91 } else { change_history_17_resend1 }
-                let v93 = if v37 { change_history_17_resend1 } else { v92 }
+                let v93 = if v37 { v92 } else { change_history_17_resend1 }
                 let v94 = if v39 { change_history_18_resend1 } else { (v22 || change_history_18_resend1) }
                 let v95 = if v38 { v94 } else { change_history_18_resend1 }
-                let v96 = if v37 { change_history_18_resend1 } else { v95 }
+                let v96 = if v37 { v95 } else { change_history_18_resend1 }
                 let v97 = if v39 { change_history_19_resend1 } else { (v23 || change_history_19_resend1) }
                 let v98 = if v38 { v97 } else { change_history_19_resend1 }
-                let v99 = if v37 { change_history_19_resend1 } else { v98 }
+                let v99 = if v37 { v98 } else { change_history_19_resend1 }
                 let v100 = if v39 { change_history_20_resend1 } else { (v24 || change_history_20_resend1) }
                 let v101 = if v38 { v100 } else { change_history_20_resend1 }
-                let v102 = if v37 { change_history_20_resend1 } else { v101 }
+                let v102 = if v37 { v101 } else { change_history_20_resend1 }
                 let v103 = if v39 { change_history_21_resend1 } else { (v25 || change_history_21_resend1) }
                 let v104 = if v38 { v103 } else { change_history_21_resend1 }
-                let v105 = if v37 { change_history_21_resend1 } else { v104 }
+                let v105 = if v37 { v104 } else { change_history_21_resend1 }
                 let v106 = if v39 { change_history_22_resend1 } else { (v26 || change_history_22_resend1) }
                 let v107 = if v38 { v106 } else { change_history_22_resend1 }
-                let v108 = if v37 { change_history_22_resend1 } else { v107 }
+                let v108 = if v37 { v107 } else { change_history_22_resend1 }
                 let v109 = if v39 { change_history_23_resend1 } else { (v27 || change_history_23_resend1) }
                 let v110 = if v38 { v109 } else { change_history_23_resend1 }
-                let v111 = if v37 { change_history_23_resend1 } else { v110 }
+                let v111 = if v37 { v110 } else { change_history_23_resend1 }
                 let v112 = if v39 { change_history_24_resend1 } else { (v28 || change_history_24_resend1) }
                 let v113 = if v38 { v112 } else { change_history_24_resend1 }
-                let v114 = if v37 { change_history_24_resend1 } else { v113 }
+                let v114 = if v37 { v113 } else { change_history_24_resend1 }
                 let v115 = if v39 { change_history_25_resend1 } else { (v29 || change_history_25_resend1) }
                 let v116 = if v38 { v115 } else { change_history_25_resend1 }
-                let v117 = if v37 { change_history_25_resend1 } else { v116 }
+                let v117 = if v37 { v116 } else { change_history_25_resend1 }
                 let v118 = if v39 { change_history_26_resend1 } else { (v30 || change_history_26_resend1) }
                 let v119 = if v38 { v118 } else { change_history_26_resend1 }
-                let v120 = if v37 { change_history_26_resend1 } else { v119 }
+                let v120 = if v37 { v119 } else { change_history_26_resend1 }
                 let v121 = if v39 { change_history_27_resend1 } else { (v31 || change_history_27_resend1) }
                 let v122 = if v38 { v121 } else { change_history_27_resend1 }
-                let v123 = if v37 { change_history_27_resend1 } else { v122 }
+                let v123 = if v37 { v122 } else { change_history_27_resend1 }
                 let v124 = if v39 { change_history_28_resend1 } else { (v32 || change_history_28_resend1) }
                 let v125 = if v38 { v124 } else { change_history_28_resend1 }
-                let v126 = if v37 { change_history_28_resend1 } else { v125 }
+                let v126 = if v37 { v125 } else { change_history_28_resend1 }
                 let v127 = if v39 { change_history_29_resend1 } else { (v33 || change_history_29_resend1) }
                 let v128 = if v38 { v127 } else { change_history_29_resend1 }
-                let v129 = if v37 { change_history_29_resend1 } else { v128 }
+                let v129 = if v37 { v128 } else { change_history_29_resend1 }
                 let v130 = if v39 { change_history_30_resend1 } else { (v34 || change_history_30_resend1) }
                 let v131 = if v38 { v130 } else { change_history_30_resend1 }
-                let v132 = if v37 { change_history_30_resend1 } else { v131 }
+                let v132 = if v37 { v131 } else { change_history_30_resend1 }
                 let v133 = if v39 { change_history_31_resend1 } else { ((((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 31u64) || change_history_31_resend1) }
                 let v134 = if v38 { v133 } else { change_history_31_resend1 }
-                let v135 = if v37 { change_history_31_resend1 } else { v134 }
-                let v136 = if v37 { num_naks1 } else { (if v38 { (if v39 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) } else { num_naks1 }) }
+                let v135 = if v37 { v134 } else { change_history_31_resend1 }
+                let v136 = if v37 { (if v38 { (if v39 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) } else { num_naks1 }) } else { num_naks1 }
                 let v137 = x1.wrapping_add(1u32)
                 if !(v137.to_i32() < arg0_at.history_end) { break }
                 let next_x1 = v137
@@ -622,145 +622,111 @@ pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32
     let v167 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 28u64
     let v168 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 29u64
     let v169 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 30u64
-    let v170 = if v157 { change_history_18_resend1 } else { (if v158 { change_history_19_resend1 } else { (if v159 { change_history_20_resend1 } else { (if v160 { change_history_21_resend1 } else { (if v161 { change_history_22_resend1 } else { (if v162 { change_history_23_resend1 } else { (if v163 { change_history_24_resend1 } else { (if v164 { change_history_25_resend1 } else { (if v165 { change_history_26_resend1 } else { (if v166 { change_history_27_resend1 } else { (if v167 { change_history_28_resend1 } else { (if v168 { change_history_29_resend1 } else { (if v169 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }) }
-    let v171 = if v144 { change_history_5_resend1 } else { (if v145 { change_history_6_resend1 } else { (if v146 { change_history_7_resend1 } else { (if v147 { change_history_8_resend1 } else { (if v148 { change_history_9_resend1 } else { (if v149 { change_history_10_resend1 } else { (if v150 { change_history_11_resend1 } else { (if v151 { change_history_12_resend1 } else { (if v152 { change_history_13_resend1 } else { (if v153 { change_history_14_resend1 } else { (if v154 { change_history_15_resend1 } else { (if v155 { change_history_16_resend1 } else { (if v156 { change_history_17_resend1 } else { v170 }) }) }) }) }) }) }) }) }) }) }) }) }
-    let v172 = if v139 { change_history_0_resend1 } else { (if v140 { change_history_1_resend1 } else { (if v141 { change_history_2_resend1 } else { (if v142 { change_history_3_resend1 } else { (if v143 { change_history_4_resend1 } else { v171 }) }) }) }) }
+    let v170 = if v158 { !change_history_19_resend1 } else { (if v159 { !change_history_20_resend1 } else { (if v160 { !change_history_21_resend1 } else { (if v161 { !change_history_22_resend1 } else { (if v162 { !change_history_23_resend1 } else { (if v163 { !change_history_24_resend1 } else { (if v164 { !change_history_25_resend1 } else { (if v165 { !change_history_26_resend1 } else { (if v166 { !change_history_27_resend1 } else { (if v167 { !change_history_28_resend1 } else { (if v168 { !change_history_29_resend1 } else { !(if v169 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }
+    let v171 = if v145 { !change_history_6_resend1 } else { (if v146 { !change_history_7_resend1 } else { (if v147 { !change_history_8_resend1 } else { (if v148 { !change_history_9_resend1 } else { (if v149 { !change_history_10_resend1 } else { (if v150 { !change_history_11_resend1 } else { (if v151 { !change_history_12_resend1 } else { (if v152 { !change_history_13_resend1 } else { (if v153 { !change_history_14_resend1 } else { (if v154 { !change_history_15_resend1 } else { (if v155 { !change_history_16_resend1 } else { (if v156 { !change_history_17_resend1 } else { (if v157 { !change_history_18_resend1 } else { v170 }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v172 = if v139 { !change_history_0_resend1 } else { (if v140 { !change_history_1_resend1 } else { (if v141 { !change_history_2_resend1 } else { (if v142 { !change_history_3_resend1 } else { (if v143 { !change_history_4_resend1 } else { (if v144 { !change_history_5_resend1 } else { v171 }) }) }) }) }) }
     let v173 = (if v139 { arg0_at.change_history_0_out_packet_id_range_first } else { (if v140 { arg0_at.change_history_1_out_packet_id_range_first } else { (if v141 { arg0_at.change_history_2_out_packet_id_range_first } else { (if v142 { arg0_at.change_history_3_out_packet_id_range_first } else { (if v143 { arg0_at.change_history_4_out_packet_id_range_first } else { (if v144 { arg0_at.change_history_5_out_packet_id_range_first } else { (if v145 { arg0_at.change_history_6_out_packet_id_range_first } else { (if v146 { arg0_at.change_history_7_out_packet_id_range_first } else { (if v147 { arg0_at.change_history_8_out_packet_id_range_first } else { (if v148 { arg0_at.change_history_9_out_packet_id_range_first } else { (if v149 { arg0_at.change_history_10_out_packet_id_range_first } else { (if v150 { arg0_at.change_history_11_out_packet_id_range_first } else { (if v151 { arg0_at.change_history_12_out_packet_id_range_first } else { (if v152 { arg0_at.change_history_13_out_packet_id_range_first } else { (if v153 { arg0_at.change_history_14_out_packet_id_range_first } else { (if v154 { arg0_at.change_history_15_out_packet_id_range_first } else { (if v155 { arg0_at.change_history_16_out_packet_id_range_first } else { (if v156 { arg0_at.change_history_17_out_packet_id_range_first } else { (if v157 { arg0_at.change_history_18_out_packet_id_range_first } else { (if v158 { arg0_at.change_history_19_out_packet_id_range_first } else { (if v159 { arg0_at.change_history_20_out_packet_id_range_first } else { (if v160 { arg0_at.change_history_21_out_packet_id_range_first } else { (if v161 { arg0_at.change_history_22_out_packet_id_range_first } else { (if v162 { arg0_at.change_history_23_out_packet_id_range_first } else { (if v163 { arg0_at.change_history_24_out_packet_id_range_first } else { (if v164 { arg0_at.change_history_25_out_packet_id_range_first } else { (if v165 { arg0_at.change_history_26_out_packet_id_range_first } else { (if v166 { arg0_at.change_history_27_out_packet_id_range_first } else { (if v167 { arg0_at.change_history_28_out_packet_id_range_first } else { (if v168 { arg0_at.change_history_29_out_packet_id_range_first } else { (if v169 { arg0_at.change_history_30_out_packet_id_range_first } else { arg0_at.change_history_31_out_packet_id_range_first }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg2
     let v174 = (if v139 { arg0_at.change_history_0_out_packet_id_range_last } else { (if v140 { arg0_at.change_history_1_out_packet_id_range_last } else { (if v141 { arg0_at.change_history_2_out_packet_id_range_last } else { (if v142 { arg0_at.change_history_3_out_packet_id_range_last } else { (if v143 { arg0_at.change_history_4_out_packet_id_range_last } else { (if v144 { arg0_at.change_history_5_out_packet_id_range_last } else { (if v145 { arg0_at.change_history_6_out_packet_id_range_last } else { (if v146 { arg0_at.change_history_7_out_packet_id_range_last } else { (if v147 { arg0_at.change_history_8_out_packet_id_range_last } else { (if v148 { arg0_at.change_history_9_out_packet_id_range_last } else { (if v149 { arg0_at.change_history_10_out_packet_id_range_last } else { (if v150 { arg0_at.change_history_11_out_packet_id_range_last } else { (if v151 { arg0_at.change_history_12_out_packet_id_range_last } else { (if v152 { arg0_at.change_history_13_out_packet_id_range_last } else { (if v153 { arg0_at.change_history_14_out_packet_id_range_last } else { (if v154 { arg0_at.change_history_15_out_packet_id_range_last } else { (if v155 { arg0_at.change_history_16_out_packet_id_range_last } else { (if v156 { arg0_at.change_history_17_out_packet_id_range_last } else { (if v157 { arg0_at.change_history_18_out_packet_id_range_last } else { (if v158 { arg0_at.change_history_19_out_packet_id_range_last } else { (if v159 { arg0_at.change_history_20_out_packet_id_range_last } else { (if v160 { arg0_at.change_history_21_out_packet_id_range_last } else { (if v161 { arg0_at.change_history_22_out_packet_id_range_last } else { (if v162 { arg0_at.change_history_23_out_packet_id_range_last } else { (if v163 { arg0_at.change_history_24_out_packet_id_range_last } else { (if v164 { arg0_at.change_history_25_out_packet_id_range_last } else { (if v165 { arg0_at.change_history_26_out_packet_id_range_last } else { (if v166 { arg0_at.change_history_27_out_packet_id_range_last } else { (if v167 { arg0_at.change_history_28_out_packet_id_range_last } else { (if v168 { arg0_at.change_history_29_out_packet_id_range_last } else { (if v169 { arg0_at.change_history_30_out_packet_id_range_last } else { arg0_at.change_history_31_out_packet_id_range_last }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg1
     let v175 = if v174 { change_history_0_resend1 } else { (v139 || change_history_0_resend1) }
     let v176 = if v173 { v175 } else { change_history_0_resend1 }
-    let v177 = if v172 { change_history_0_resend1 } else { v176 }
+    let v177 = if v172 { v176 } else { change_history_0_resend1 }
     let v178 = if v174 { change_history_1_resend1 } else { (v140 || change_history_1_resend1) }
     let v179 = if v173 { v178 } else { change_history_1_resend1 }
-    let v180 = if v172 { change_history_1_resend1 } else { v179 }
+    let v180 = if v172 { v179 } else { change_history_1_resend1 }
     let v181 = if v174 { change_history_2_resend1 } else { (v141 || change_history_2_resend1) }
     let v182 = if v173 { v181 } else { change_history_2_resend1 }
-    let v183 = if v172 { change_history_2_resend1 } else { v182 }
+    let v183 = if v172 { v182 } else { change_history_2_resend1 }
     let v184 = if v174 { change_history_3_resend1 } else { (v142 || change_history_3_resend1) }
     let v185 = if v173 { v184 } else { change_history_3_resend1 }
-    let v186 = if v172 { change_history_3_resend1 } else { v185 }
+    let v186 = if v172 { v185 } else { change_history_3_resend1 }
     let v187 = if v174 { change_history_4_resend1 } else { (v143 || change_history_4_resend1) }
     let v188 = if v173 { v187 } else { change_history_4_resend1 }
-    let v189 = if v172 { change_history_4_resend1 } else { v188 }
+    let v189 = if v172 { v188 } else { change_history_4_resend1 }
     let v190 = if v174 { change_history_5_resend1 } else { (v144 || change_history_5_resend1) }
     let v191 = if v173 { v190 } else { change_history_5_resend1 }
-    let v192 = if v172 { change_history_5_resend1 } else { v191 }
+    let v192 = if v172 { v191 } else { change_history_5_resend1 }
     let v193 = if v174 { change_history_6_resend1 } else { (v145 || change_history_6_resend1) }
     let v194 = if v173 { v193 } else { change_history_6_resend1 }
-    let v195 = if v172 { change_history_6_resend1 } else { v194 }
+    let v195 = if v172 { v194 } else { change_history_6_resend1 }
     let v196 = if v174 { change_history_7_resend1 } else { (v146 || change_history_7_resend1) }
     let v197 = if v173 { v196 } else { change_history_7_resend1 }
-    let v198 = if v172 { change_history_7_resend1 } else { v197 }
+    let v198 = if v172 { v197 } else { change_history_7_resend1 }
     let v199 = if v174 { change_history_8_resend1 } else { (v147 || change_history_8_resend1) }
     let v200 = if v173 { v199 } else { change_history_8_resend1 }
-    let v201 = if v172 { change_history_8_resend1 } else { v200 }
+    let v201 = if v172 { v200 } else { change_history_8_resend1 }
     let v202 = if v174 { change_history_9_resend1 } else { (v148 || change_history_9_resend1) }
     let v203 = if v173 { v202 } else { change_history_9_resend1 }
-    let v204 = if v172 { change_history_9_resend1 } else { v203 }
+    let v204 = if v172 { v203 } else { change_history_9_resend1 }
     let v205 = if v174 { change_history_10_resend1 } else { (v149 || change_history_10_resend1) }
     let v206 = if v173 { v205 } else { change_history_10_resend1 }
-    let v207 = if v172 { change_history_10_resend1 } else { v206 }
+    let v207 = if v172 { v206 } else { change_history_10_resend1 }
     let v208 = if v174 { change_history_11_resend1 } else { (v150 || change_history_11_resend1) }
     let v209 = if v173 { v208 } else { change_history_11_resend1 }
-    let v210 = if v172 { change_history_11_resend1 } else { v209 }
+    let v210 = if v172 { v209 } else { change_history_11_resend1 }
     let v211 = if v174 { change_history_12_resend1 } else { (v151 || change_history_12_resend1) }
     let v212 = if v173 { v211 } else { change_history_12_resend1 }
-    let v213 = if v172 { change_history_12_resend1 } else { v212 }
+    let v213 = if v172 { v212 } else { change_history_12_resend1 }
     let v214 = if v174 { change_history_13_resend1 } else { (v152 || change_history_13_resend1) }
     let v215 = if v173 { v214 } else { change_history_13_resend1 }
-    let v216 = if v172 { change_history_13_resend1 } else { v215 }
+    let v216 = if v172 { v215 } else { change_history_13_resend1 }
     let v217 = if v174 { change_history_14_resend1 } else { (v153 || change_history_14_resend1) }
     let v218 = if v173 { v217 } else { change_history_14_resend1 }
-    let v219 = if v172 { change_history_14_resend1 } else { v218 }
+    let v219 = if v172 { v218 } else { change_history_14_resend1 }
     let v220 = if v174 { change_history_15_resend1 } else { (v154 || change_history_15_resend1) }
     let v221 = if v173 { v220 } else { change_history_15_resend1 }
-    let v222 = if v172 { change_history_15_resend1 } else { v221 }
+    let v222 = if v172 { v221 } else { change_history_15_resend1 }
     let v223 = if v174 { change_history_16_resend1 } else { (v155 || change_history_16_resend1) }
     let v224 = if v173 { v223 } else { change_history_16_resend1 }
-    let v225 = if v172 { change_history_16_resend1 } else { v224 }
+    let v225 = if v172 { v224 } else { change_history_16_resend1 }
     let v226 = if v174 { change_history_17_resend1 } else { (v156 || change_history_17_resend1) }
     let v227 = if v173 { v226 } else { change_history_17_resend1 }
-    let v228 = if v172 { change_history_17_resend1 } else { v227 }
+    let v228 = if v172 { v227 } else { change_history_17_resend1 }
     let v229 = if v174 { change_history_18_resend1 } else { (v157 || change_history_18_resend1) }
     let v230 = if v173 { v229 } else { change_history_18_resend1 }
-    let v231 = if v172 { change_history_18_resend1 } else { v230 }
+    let v231 = if v172 { v230 } else { change_history_18_resend1 }
     let v232 = if v174 { change_history_19_resend1 } else { (v158 || change_history_19_resend1) }
     let v233 = if v173 { v232 } else { change_history_19_resend1 }
-    let v234 = if v172 { change_history_19_resend1 } else { v233 }
+    let v234 = if v172 { v233 } else { change_history_19_resend1 }
     let v235 = if v174 { change_history_20_resend1 } else { (v159 || change_history_20_resend1) }
     let v236 = if v173 { v235 } else { change_history_20_resend1 }
-    let v237 = if v172 { change_history_20_resend1 } else { v236 }
+    let v237 = if v172 { v236 } else { change_history_20_resend1 }
     let v238 = if v174 { change_history_21_resend1 } else { (v160 || change_history_21_resend1) }
     let v239 = if v173 { v238 } else { change_history_21_resend1 }
-    let v240 = if v172 { change_history_21_resend1 } else { v239 }
+    let v240 = if v172 { v239 } else { change_history_21_resend1 }
     let v241 = if v174 { change_history_22_resend1 } else { (v161 || change_history_22_resend1) }
     let v242 = if v173 { v241 } else { change_history_22_resend1 }
-    let v243 = if v172 { change_history_22_resend1 } else { v242 }
+    let v243 = if v172 { v242 } else { change_history_22_resend1 }
     let v244 = if v174 { change_history_23_resend1 } else { (v162 || change_history_23_resend1) }
     let v245 = if v173 { v244 } else { change_history_23_resend1 }
-    let v246 = if v172 { change_history_23_resend1 } else { v245 }
+    let v246 = if v172 { v245 } else { change_history_23_resend1 }
     let v247 = if v174 { change_history_24_resend1 } else { (v163 || change_history_24_resend1) }
     let v248 = if v173 { v247 } else { change_history_24_resend1 }
-    let v249 = if v172 { change_history_24_resend1 } else { v248 }
+    let v249 = if v172 { v248 } else { change_history_24_resend1 }
     let v250 = if v174 { change_history_25_resend1 } else { (v164 || change_history_25_resend1) }
     let v251 = if v173 { v250 } else { change_history_25_resend1 }
-    let v252 = if v172 { change_history_25_resend1 } else { v251 }
+    let v252 = if v172 { v251 } else { change_history_25_resend1 }
     let v253 = if v174 { change_history_26_resend1 } else { (v165 || change_history_26_resend1) }
     let v254 = if v173 { v253 } else { change_history_26_resend1 }
-    let v255 = if v172 { change_history_26_resend1 } else { v254 }
+    let v255 = if v172 { v254 } else { change_history_26_resend1 }
     let v256 = if v174 { change_history_27_resend1 } else { (v166 || change_history_27_resend1) }
     let v257 = if v173 { v256 } else { change_history_27_resend1 }
-    let v258 = if v172 { change_history_27_resend1 } else { v257 }
+    let v258 = if v172 { v257 } else { change_history_27_resend1 }
     let v259 = if v174 { change_history_28_resend1 } else { (v167 || change_history_28_resend1) }
     let v260 = if v173 { v259 } else { change_history_28_resend1 }
-    let v261 = if v172 { change_history_28_resend1 } else { v260 }
+    let v261 = if v172 { v260 } else { change_history_28_resend1 }
     let v262 = if v174 { change_history_29_resend1 } else { (v168 || change_history_29_resend1) }
     let v263 = if v173 { v262 } else { change_history_29_resend1 }
-    let v264 = if v172 { change_history_29_resend1 } else { v263 }
+    let v264 = if v172 { v263 } else { change_history_29_resend1 }
     let v265 = if v174 { change_history_30_resend1 } else { (v169 || change_history_30_resend1) }
     let v266 = if v173 { v265 } else { change_history_30_resend1 }
-    let v267 = if v172 { change_history_30_resend1 } else { v266 }
+    let v267 = if v172 { v266 } else { change_history_30_resend1 }
     let v268 = if v174 { change_history_31_resend1 } else { ((((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 31u64) || change_history_31_resend1) }
     let v269 = if v173 { v268 } else { change_history_31_resend1 }
-    let v270 = if v172 { change_history_31_resend1 } else { v269 }
-    let v271 = if v172 { num_naks1 } else { (if v173 { (if v174 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) } else { num_naks1 }) }
+    let v270 = if v172 { v269 } else { change_history_31_resend1 }
+    let v271 = if v172 { (if v173 { (if v174 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) } else { num_naks1 }) } else { num_naks1 }
     if arg0 != 0u64 {
         if v2 {
             if v172 {
-                arg0_at.change_history_0_resend = change_history_0_resend1
-                arg0_at.change_history_1_resend = change_history_1_resend1
-                arg0_at.change_history_2_resend = change_history_2_resend1
-                arg0_at.change_history_3_resend = change_history_3_resend1
-                arg0_at.change_history_4_resend = change_history_4_resend1
-                arg0_at.change_history_5_resend = change_history_5_resend1
-                arg0_at.change_history_6_resend = change_history_6_resend1
-                arg0_at.change_history_7_resend = change_history_7_resend1
-                arg0_at.change_history_8_resend = change_history_8_resend1
-                arg0_at.change_history_9_resend = change_history_9_resend1
-                arg0_at.change_history_10_resend = change_history_10_resend1
-                arg0_at.change_history_11_resend = change_history_11_resend1
-                arg0_at.change_history_12_resend = change_history_12_resend1
-                arg0_at.change_history_13_resend = change_history_13_resend1
-                arg0_at.change_history_14_resend = change_history_14_resend1
-                arg0_at.change_history_15_resend = change_history_15_resend1
-                arg0_at.change_history_16_resend = change_history_16_resend1
-                arg0_at.change_history_17_resend = change_history_17_resend1
-                arg0_at.change_history_18_resend = change_history_18_resend1
-                arg0_at.change_history_19_resend = change_history_19_resend1
-                arg0_at.change_history_20_resend = change_history_20_resend1
-                arg0_at.change_history_21_resend = change_history_21_resend1
-                arg0_at.change_history_22_resend = change_history_22_resend1
-                arg0_at.change_history_23_resend = change_history_23_resend1
-                arg0_at.change_history_24_resend = change_history_24_resend1
-                arg0_at.change_history_25_resend = change_history_25_resend1
-                arg0_at.change_history_26_resend = change_history_26_resend1
-                arg0_at.change_history_27_resend = change_history_27_resend1
-                arg0_at.change_history_28_resend = change_history_28_resend1
-                arg0_at.change_history_29_resend = change_history_29_resend1
-                arg0_at.change_history_30_resend = change_history_30_resend1
-                arg0_at.change_history_31_resend = change_history_31_resend1
-                arg0_at.num_naks = num_naks1.to_i32()
-            } else {
                 if v173 {
                     if v174 {
                         arg0_at.change_history_0_resend = change_history_0_resend1
@@ -866,6 +832,40 @@ pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32
                     arg0_at.change_history_31_resend = change_history_31_resend1
                     arg0_at.num_naks = num_naks1.to_i32()
                 }
+            } else {
+                arg0_at.change_history_0_resend = change_history_0_resend1
+                arg0_at.change_history_1_resend = change_history_1_resend1
+                arg0_at.change_history_2_resend = change_history_2_resend1
+                arg0_at.change_history_3_resend = change_history_3_resend1
+                arg0_at.change_history_4_resend = change_history_4_resend1
+                arg0_at.change_history_5_resend = change_history_5_resend1
+                arg0_at.change_history_6_resend = change_history_6_resend1
+                arg0_at.change_history_7_resend = change_history_7_resend1
+                arg0_at.change_history_8_resend = change_history_8_resend1
+                arg0_at.change_history_9_resend = change_history_9_resend1
+                arg0_at.change_history_10_resend = change_history_10_resend1
+                arg0_at.change_history_11_resend = change_history_11_resend1
+                arg0_at.change_history_12_resend = change_history_12_resend1
+                arg0_at.change_history_13_resend = change_history_13_resend1
+                arg0_at.change_history_14_resend = change_history_14_resend1
+                arg0_at.change_history_15_resend = change_history_15_resend1
+                arg0_at.change_history_16_resend = change_history_16_resend1
+                arg0_at.change_history_17_resend = change_history_17_resend1
+                arg0_at.change_history_18_resend = change_history_18_resend1
+                arg0_at.change_history_19_resend = change_history_19_resend1
+                arg0_at.change_history_20_resend = change_history_20_resend1
+                arg0_at.change_history_21_resend = change_history_21_resend1
+                arg0_at.change_history_22_resend = change_history_22_resend1
+                arg0_at.change_history_23_resend = change_history_23_resend1
+                arg0_at.change_history_24_resend = change_history_24_resend1
+                arg0_at.change_history_25_resend = change_history_25_resend1
+                arg0_at.change_history_26_resend = change_history_26_resend1
+                arg0_at.change_history_27_resend = change_history_27_resend1
+                arg0_at.change_history_28_resend = change_history_28_resend1
+                arg0_at.change_history_29_resend = change_history_29_resend1
+                arg0_at.change_history_30_resend = change_history_30_resend1
+                arg0_at.change_history_31_resend = change_history_31_resend1
+                arg0_at.num_naks = num_naks1.to_i32()
             }
         }
     }
@@ -979,108 +979,108 @@ pub fn FRepLayout.received_nak(this: FRepLayout, arg0: u64, arg1: i32, mut arg0_
                 let v32 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 28u64
                 let v33 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 29u64
                 let v34 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 30u64
-                let v35 = if v22 { change_history_18_resend1 } else { (if v23 { change_history_19_resend1 } else { (if v24 { change_history_20_resend1 } else { (if v25 { change_history_21_resend1 } else { (if v26 { change_history_22_resend1 } else { (if v27 { change_history_23_resend1 } else { (if v28 { change_history_24_resend1 } else { (if v29 { change_history_25_resend1 } else { (if v30 { change_history_26_resend1 } else { (if v31 { change_history_27_resend1 } else { (if v32 { change_history_28_resend1 } else { (if v33 { change_history_29_resend1 } else { (if v34 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }) }
-                let v36 = if v9 { change_history_5_resend1 } else { (if v10 { change_history_6_resend1 } else { (if v11 { change_history_7_resend1 } else { (if v12 { change_history_8_resend1 } else { (if v13 { change_history_9_resend1 } else { (if v14 { change_history_10_resend1 } else { (if v15 { change_history_11_resend1 } else { (if v16 { change_history_12_resend1 } else { (if v17 { change_history_13_resend1 } else { (if v18 { change_history_14_resend1 } else { (if v19 { change_history_15_resend1 } else { (if v20 { change_history_16_resend1 } else { (if v21 { change_history_17_resend1 } else { v35 }) }) }) }) }) }) }) }) }) }) }) }) }
-                let v37 = if v4 { change_history_0_resend1 } else { (if v5 { change_history_1_resend1 } else { (if v6 { change_history_2_resend1 } else { (if v7 { change_history_3_resend1 } else { (if v8 { change_history_4_resend1 } else { v36 }) }) }) }) }
+                let v35 = if v23 { !change_history_19_resend1 } else { (if v24 { !change_history_20_resend1 } else { (if v25 { !change_history_21_resend1 } else { (if v26 { !change_history_22_resend1 } else { (if v27 { !change_history_23_resend1 } else { (if v28 { !change_history_24_resend1 } else { (if v29 { !change_history_25_resend1 } else { (if v30 { !change_history_26_resend1 } else { (if v31 { !change_history_27_resend1 } else { (if v32 { !change_history_28_resend1 } else { (if v33 { !change_history_29_resend1 } else { !(if v34 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }
+                let v36 = if v10 { !change_history_6_resend1 } else { (if v11 { !change_history_7_resend1 } else { (if v12 { !change_history_8_resend1 } else { (if v13 { !change_history_9_resend1 } else { (if v14 { !change_history_10_resend1 } else { (if v15 { !change_history_11_resend1 } else { (if v16 { !change_history_12_resend1 } else { (if v17 { !change_history_13_resend1 } else { (if v18 { !change_history_14_resend1 } else { (if v19 { !change_history_15_resend1 } else { (if v20 { !change_history_16_resend1 } else { (if v21 { !change_history_17_resend1 } else { (if v22 { !change_history_18_resend1 } else { v35 }) }) }) }) }) }) }) }) }) }) }) }) }
+                let v37 = if v4 { !change_history_0_resend1 } else { (if v5 { !change_history_1_resend1 } else { (if v6 { !change_history_2_resend1 } else { (if v7 { !change_history_3_resend1 } else { (if v8 { !change_history_4_resend1 } else { (if v9 { !change_history_5_resend1 } else { v36 }) }) }) }) }) }
                 let v38 = arg1 < (if v4 { arg0_at.change_history_0_out_packet_id_range_first } else { (if v5 { arg0_at.change_history_1_out_packet_id_range_first } else { (if v6 { arg0_at.change_history_2_out_packet_id_range_first } else { (if v7 { arg0_at.change_history_3_out_packet_id_range_first } else { (if v8 { arg0_at.change_history_4_out_packet_id_range_first } else { (if v9 { arg0_at.change_history_5_out_packet_id_range_first } else { (if v10 { arg0_at.change_history_6_out_packet_id_range_first } else { (if v11 { arg0_at.change_history_7_out_packet_id_range_first } else { (if v12 { arg0_at.change_history_8_out_packet_id_range_first } else { (if v13 { arg0_at.change_history_9_out_packet_id_range_first } else { (if v14 { arg0_at.change_history_10_out_packet_id_range_first } else { (if v15 { arg0_at.change_history_11_out_packet_id_range_first } else { (if v16 { arg0_at.change_history_12_out_packet_id_range_first } else { (if v17 { arg0_at.change_history_13_out_packet_id_range_first } else { (if v18 { arg0_at.change_history_14_out_packet_id_range_first } else { (if v19 { arg0_at.change_history_15_out_packet_id_range_first } else { (if v20 { arg0_at.change_history_16_out_packet_id_range_first } else { (if v21 { arg0_at.change_history_17_out_packet_id_range_first } else { (if v22 { arg0_at.change_history_18_out_packet_id_range_first } else { (if v23 { arg0_at.change_history_19_out_packet_id_range_first } else { (if v24 { arg0_at.change_history_20_out_packet_id_range_first } else { (if v25 { arg0_at.change_history_21_out_packet_id_range_first } else { (if v26 { arg0_at.change_history_22_out_packet_id_range_first } else { (if v27 { arg0_at.change_history_23_out_packet_id_range_first } else { (if v28 { arg0_at.change_history_24_out_packet_id_range_first } else { (if v29 { arg0_at.change_history_25_out_packet_id_range_first } else { (if v30 { arg0_at.change_history_26_out_packet_id_range_first } else { (if v31 { arg0_at.change_history_27_out_packet_id_range_first } else { (if v32 { arg0_at.change_history_28_out_packet_id_range_first } else { (if v33 { arg0_at.change_history_29_out_packet_id_range_first } else { (if v34 { arg0_at.change_history_30_out_packet_id_range_first } else { arg0_at.change_history_31_out_packet_id_range_first }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
                 let v39 = (if v4 { arg0_at.change_history_0_out_packet_id_range_last } else { (if v5 { arg0_at.change_history_1_out_packet_id_range_last } else { (if v6 { arg0_at.change_history_2_out_packet_id_range_last } else { (if v7 { arg0_at.change_history_3_out_packet_id_range_last } else { (if v8 { arg0_at.change_history_4_out_packet_id_range_last } else { (if v9 { arg0_at.change_history_5_out_packet_id_range_last } else { (if v10 { arg0_at.change_history_6_out_packet_id_range_last } else { (if v11 { arg0_at.change_history_7_out_packet_id_range_last } else { (if v12 { arg0_at.change_history_8_out_packet_id_range_last } else { (if v13 { arg0_at.change_history_9_out_packet_id_range_last } else { (if v14 { arg0_at.change_history_10_out_packet_id_range_last } else { (if v15 { arg0_at.change_history_11_out_packet_id_range_last } else { (if v16 { arg0_at.change_history_12_out_packet_id_range_last } else { (if v17 { arg0_at.change_history_13_out_packet_id_range_last } else { (if v18 { arg0_at.change_history_14_out_packet_id_range_last } else { (if v19 { arg0_at.change_history_15_out_packet_id_range_last } else { (if v20 { arg0_at.change_history_16_out_packet_id_range_last } else { (if v21 { arg0_at.change_history_17_out_packet_id_range_last } else { (if v22 { arg0_at.change_history_18_out_packet_id_range_last } else { (if v23 { arg0_at.change_history_19_out_packet_id_range_last } else { (if v24 { arg0_at.change_history_20_out_packet_id_range_last } else { (if v25 { arg0_at.change_history_21_out_packet_id_range_last } else { (if v26 { arg0_at.change_history_22_out_packet_id_range_last } else { (if v27 { arg0_at.change_history_23_out_packet_id_range_last } else { (if v28 { arg0_at.change_history_24_out_packet_id_range_last } else { (if v29 { arg0_at.change_history_25_out_packet_id_range_last } else { (if v30 { arg0_at.change_history_26_out_packet_id_range_last } else { (if v31 { arg0_at.change_history_27_out_packet_id_range_last } else { (if v32 { arg0_at.change_history_28_out_packet_id_range_last } else { (if v33 { arg0_at.change_history_29_out_packet_id_range_last } else { (if v34 { arg0_at.change_history_30_out_packet_id_range_last } else { arg0_at.change_history_31_out_packet_id_range_last }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg1
                 let v40 = if v39 { change_history_0_resend1 } else { (v4 || change_history_0_resend1) }
                 let v41 = if v38 { change_history_0_resend1 } else { v40 }
-                let v42 = if v37 { change_history_0_resend1 } else { v41 }
+                let v42 = if v37 { v41 } else { change_history_0_resend1 }
                 let v43 = if v39 { change_history_1_resend1 } else { (v5 || change_history_1_resend1) }
                 let v44 = if v38 { change_history_1_resend1 } else { v43 }
-                let v45 = if v37 { change_history_1_resend1 } else { v44 }
+                let v45 = if v37 { v44 } else { change_history_1_resend1 }
                 let v46 = if v39 { change_history_2_resend1 } else { (v6 || change_history_2_resend1) }
                 let v47 = if v38 { change_history_2_resend1 } else { v46 }
-                let v48 = if v37 { change_history_2_resend1 } else { v47 }
+                let v48 = if v37 { v47 } else { change_history_2_resend1 }
                 let v49 = if v39 { change_history_3_resend1 } else { (v7 || change_history_3_resend1) }
                 let v50 = if v38 { change_history_3_resend1 } else { v49 }
-                let v51 = if v37 { change_history_3_resend1 } else { v50 }
+                let v51 = if v37 { v50 } else { change_history_3_resend1 }
                 let v52 = if v39 { change_history_4_resend1 } else { (v8 || change_history_4_resend1) }
                 let v53 = if v38 { change_history_4_resend1 } else { v52 }
-                let v54 = if v37 { change_history_4_resend1 } else { v53 }
+                let v54 = if v37 { v53 } else { change_history_4_resend1 }
                 let v55 = if v39 { change_history_5_resend1 } else { (v9 || change_history_5_resend1) }
                 let v56 = if v38 { change_history_5_resend1 } else { v55 }
-                let v57 = if v37 { change_history_5_resend1 } else { v56 }
+                let v57 = if v37 { v56 } else { change_history_5_resend1 }
                 let v58 = if v39 { change_history_6_resend1 } else { (v10 || change_history_6_resend1) }
                 let v59 = if v38 { change_history_6_resend1 } else { v58 }
-                let v60 = if v37 { change_history_6_resend1 } else { v59 }
+                let v60 = if v37 { v59 } else { change_history_6_resend1 }
                 let v61 = if v39 { change_history_7_resend1 } else { (v11 || change_history_7_resend1) }
                 let v62 = if v38 { change_history_7_resend1 } else { v61 }
-                let v63 = if v37 { change_history_7_resend1 } else { v62 }
+                let v63 = if v37 { v62 } else { change_history_7_resend1 }
                 let v64 = if v39 { change_history_8_resend1 } else { (v12 || change_history_8_resend1) }
                 let v65 = if v38 { change_history_8_resend1 } else { v64 }
-                let v66 = if v37 { change_history_8_resend1 } else { v65 }
+                let v66 = if v37 { v65 } else { change_history_8_resend1 }
                 let v67 = if v39 { change_history_9_resend1 } else { (v13 || change_history_9_resend1) }
                 let v68 = if v38 { change_history_9_resend1 } else { v67 }
-                let v69 = if v37 { change_history_9_resend1 } else { v68 }
+                let v69 = if v37 { v68 } else { change_history_9_resend1 }
                 let v70 = if v39 { change_history_10_resend1 } else { (v14 || change_history_10_resend1) }
                 let v71 = if v38 { change_history_10_resend1 } else { v70 }
-                let v72 = if v37 { change_history_10_resend1 } else { v71 }
+                let v72 = if v37 { v71 } else { change_history_10_resend1 }
                 let v73 = if v39 { change_history_11_resend1 } else { (v15 || change_history_11_resend1) }
                 let v74 = if v38 { change_history_11_resend1 } else { v73 }
-                let v75 = if v37 { change_history_11_resend1 } else { v74 }
+                let v75 = if v37 { v74 } else { change_history_11_resend1 }
                 let v76 = if v39 { change_history_12_resend1 } else { (v16 || change_history_12_resend1) }
                 let v77 = if v38 { change_history_12_resend1 } else { v76 }
-                let v78 = if v37 { change_history_12_resend1 } else { v77 }
+                let v78 = if v37 { v77 } else { change_history_12_resend1 }
                 let v79 = if v39 { change_history_13_resend1 } else { (v17 || change_history_13_resend1) }
                 let v80 = if v38 { change_history_13_resend1 } else { v79 }
-                let v81 = if v37 { change_history_13_resend1 } else { v80 }
+                let v81 = if v37 { v80 } else { change_history_13_resend1 }
                 let v82 = if v39 { change_history_14_resend1 } else { (v18 || change_history_14_resend1) }
                 let v83 = if v38 { change_history_14_resend1 } else { v82 }
-                let v84 = if v37 { change_history_14_resend1 } else { v83 }
+                let v84 = if v37 { v83 } else { change_history_14_resend1 }
                 let v85 = if v39 { change_history_15_resend1 } else { (v19 || change_history_15_resend1) }
                 let v86 = if v38 { change_history_15_resend1 } else { v85 }
-                let v87 = if v37 { change_history_15_resend1 } else { v86 }
+                let v87 = if v37 { v86 } else { change_history_15_resend1 }
                 let v88 = if v39 { change_history_16_resend1 } else { (v20 || change_history_16_resend1) }
                 let v89 = if v38 { change_history_16_resend1 } else { v88 }
-                let v90 = if v37 { change_history_16_resend1 } else { v89 }
+                let v90 = if v37 { v89 } else { change_history_16_resend1 }
                 let v91 = if v39 { change_history_17_resend1 } else { (v21 || change_history_17_resend1) }
                 let v92 = if v38 { change_history_17_resend1 } else { v91 }
-                let v93 = if v37 { change_history_17_resend1 } else { v92 }
+                let v93 = if v37 { v92 } else { change_history_17_resend1 }
                 let v94 = if v39 { change_history_18_resend1 } else { (v22 || change_history_18_resend1) }
                 let v95 = if v38 { change_history_18_resend1 } else { v94 }
-                let v96 = if v37 { change_history_18_resend1 } else { v95 }
+                let v96 = if v37 { v95 } else { change_history_18_resend1 }
                 let v97 = if v39 { change_history_19_resend1 } else { (v23 || change_history_19_resend1) }
                 let v98 = if v38 { change_history_19_resend1 } else { v97 }
-                let v99 = if v37 { change_history_19_resend1 } else { v98 }
+                let v99 = if v37 { v98 } else { change_history_19_resend1 }
                 let v100 = if v39 { change_history_20_resend1 } else { (v24 || change_history_20_resend1) }
                 let v101 = if v38 { change_history_20_resend1 } else { v100 }
-                let v102 = if v37 { change_history_20_resend1 } else { v101 }
+                let v102 = if v37 { v101 } else { change_history_20_resend1 }
                 let v103 = if v39 { change_history_21_resend1 } else { (v25 || change_history_21_resend1) }
                 let v104 = if v38 { change_history_21_resend1 } else { v103 }
-                let v105 = if v37 { change_history_21_resend1 } else { v104 }
+                let v105 = if v37 { v104 } else { change_history_21_resend1 }
                 let v106 = if v39 { change_history_22_resend1 } else { (v26 || change_history_22_resend1) }
                 let v107 = if v38 { change_history_22_resend1 } else { v106 }
-                let v108 = if v37 { change_history_22_resend1 } else { v107 }
+                let v108 = if v37 { v107 } else { change_history_22_resend1 }
                 let v109 = if v39 { change_history_23_resend1 } else { (v27 || change_history_23_resend1) }
                 let v110 = if v38 { change_history_23_resend1 } else { v109 }
-                let v111 = if v37 { change_history_23_resend1 } else { v110 }
+                let v111 = if v37 { v110 } else { change_history_23_resend1 }
                 let v112 = if v39 { change_history_24_resend1 } else { (v28 || change_history_24_resend1) }
                 let v113 = if v38 { change_history_24_resend1 } else { v112 }
-                let v114 = if v37 { change_history_24_resend1 } else { v113 }
+                let v114 = if v37 { v113 } else { change_history_24_resend1 }
                 let v115 = if v39 { change_history_25_resend1 } else { (v29 || change_history_25_resend1) }
                 let v116 = if v38 { change_history_25_resend1 } else { v115 }
-                let v117 = if v37 { change_history_25_resend1 } else { v116 }
+                let v117 = if v37 { v116 } else { change_history_25_resend1 }
                 let v118 = if v39 { change_history_26_resend1 } else { (v30 || change_history_26_resend1) }
                 let v119 = if v38 { change_history_26_resend1 } else { v118 }
-                let v120 = if v37 { change_history_26_resend1 } else { v119 }
+                let v120 = if v37 { v119 } else { change_history_26_resend1 }
                 let v121 = if v39 { change_history_27_resend1 } else { (v31 || change_history_27_resend1) }
                 let v122 = if v38 { change_history_27_resend1 } else { v121 }
-                let v123 = if v37 { change_history_27_resend1 } else { v122 }
+                let v123 = if v37 { v122 } else { change_history_27_resend1 }
                 let v124 = if v39 { change_history_28_resend1 } else { (v32 || change_history_28_resend1) }
                 let v125 = if v38 { change_history_28_resend1 } else { v124 }
-                let v126 = if v37 { change_history_28_resend1 } else { v125 }
+                let v126 = if v37 { v125 } else { change_history_28_resend1 }
                 let v127 = if v39 { change_history_29_resend1 } else { (v33 || change_history_29_resend1) }
                 let v128 = if v38 { change_history_29_resend1 } else { v127 }
-                let v129 = if v37 { change_history_29_resend1 } else { v128 }
+                let v129 = if v37 { v128 } else { change_history_29_resend1 }
                 let v130 = if v39 { change_history_30_resend1 } else { (v34 || change_history_30_resend1) }
                 let v131 = if v38 { change_history_30_resend1 } else { v130 }
-                let v132 = if v37 { change_history_30_resend1 } else { v131 }
+                let v132 = if v37 { v131 } else { change_history_30_resend1 }
                 let v133 = if v39 { change_history_31_resend1 } else { ((((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 31u64) || change_history_31_resend1) }
                 let v134 = if v38 { change_history_31_resend1 } else { v133 }
-                let v135 = if v37 { change_history_31_resend1 } else { v134 }
-                let v136 = if v37 { num_naks1 } else { (if v38 { num_naks1 } else { (if v39 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) }) }
+                let v135 = if v37 { v134 } else { change_history_31_resend1 }
+                let v136 = if v37 { (if v38 { num_naks1 } else { (if v39 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) }) } else { num_naks1 }
                 let v137 = x1.wrapping_add(1u32)
                 if !(v137.to_i32() < arg0_at.history_end) { break }
                 let next_x1 = v137
@@ -1186,145 +1186,111 @@ pub fn FRepLayout.received_nak(this: FRepLayout, arg0: u64, arg1: i32, mut arg0_
     let v167 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 28u64
     let v168 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 29u64
     let v169 = ((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 30u64
-    let v170 = if v157 { change_history_18_resend1 } else { (if v158 { change_history_19_resend1 } else { (if v159 { change_history_20_resend1 } else { (if v160 { change_history_21_resend1 } else { (if v161 { change_history_22_resend1 } else { (if v162 { change_history_23_resend1 } else { (if v163 { change_history_24_resend1 } else { (if v164 { change_history_25_resend1 } else { (if v165 { change_history_26_resend1 } else { (if v166 { change_history_27_resend1 } else { (if v167 { change_history_28_resend1 } else { (if v168 { change_history_29_resend1 } else { (if v169 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }) }
-    let v171 = if v144 { change_history_5_resend1 } else { (if v145 { change_history_6_resend1 } else { (if v146 { change_history_7_resend1 } else { (if v147 { change_history_8_resend1 } else { (if v148 { change_history_9_resend1 } else { (if v149 { change_history_10_resend1 } else { (if v150 { change_history_11_resend1 } else { (if v151 { change_history_12_resend1 } else { (if v152 { change_history_13_resend1 } else { (if v153 { change_history_14_resend1 } else { (if v154 { change_history_15_resend1 } else { (if v155 { change_history_16_resend1 } else { (if v156 { change_history_17_resend1 } else { v170 }) }) }) }) }) }) }) }) }) }) }) }) }
-    let v172 = if v139 { change_history_0_resend1 } else { (if v140 { change_history_1_resend1 } else { (if v141 { change_history_2_resend1 } else { (if v142 { change_history_3_resend1 } else { (if v143 { change_history_4_resend1 } else { v171 }) }) }) }) }
+    let v170 = if v158 { !change_history_19_resend1 } else { (if v159 { !change_history_20_resend1 } else { (if v160 { !change_history_21_resend1 } else { (if v161 { !change_history_22_resend1 } else { (if v162 { !change_history_23_resend1 } else { (if v163 { !change_history_24_resend1 } else { (if v164 { !change_history_25_resend1 } else { (if v165 { !change_history_26_resend1 } else { (if v166 { !change_history_27_resend1 } else { (if v167 { !change_history_28_resend1 } else { (if v168 { !change_history_29_resend1 } else { !(if v169 { change_history_30_resend1 } else { change_history_31_resend1 }) }) }) }) }) }) }) }) }) }) }) }
+    let v171 = if v145 { !change_history_6_resend1 } else { (if v146 { !change_history_7_resend1 } else { (if v147 { !change_history_8_resend1 } else { (if v148 { !change_history_9_resend1 } else { (if v149 { !change_history_10_resend1 } else { (if v150 { !change_history_11_resend1 } else { (if v151 { !change_history_12_resend1 } else { (if v152 { !change_history_13_resend1 } else { (if v153 { !change_history_14_resend1 } else { (if v154 { !change_history_15_resend1 } else { (if v155 { !change_history_16_resend1 } else { (if v156 { !change_history_17_resend1 } else { (if v157 { !change_history_18_resend1 } else { v170 }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v172 = if v139 { !change_history_0_resend1 } else { (if v140 { !change_history_1_resend1 } else { (if v141 { !change_history_2_resend1 } else { (if v142 { !change_history_3_resend1 } else { (if v143 { !change_history_4_resend1 } else { (if v144 { !change_history_5_resend1 } else { v171 }) }) }) }) }) }
     let v173 = arg1 < (if v139 { arg0_at.change_history_0_out_packet_id_range_first } else { (if v140 { arg0_at.change_history_1_out_packet_id_range_first } else { (if v141 { arg0_at.change_history_2_out_packet_id_range_first } else { (if v142 { arg0_at.change_history_3_out_packet_id_range_first } else { (if v143 { arg0_at.change_history_4_out_packet_id_range_first } else { (if v144 { arg0_at.change_history_5_out_packet_id_range_first } else { (if v145 { arg0_at.change_history_6_out_packet_id_range_first } else { (if v146 { arg0_at.change_history_7_out_packet_id_range_first } else { (if v147 { arg0_at.change_history_8_out_packet_id_range_first } else { (if v148 { arg0_at.change_history_9_out_packet_id_range_first } else { (if v149 { arg0_at.change_history_10_out_packet_id_range_first } else { (if v150 { arg0_at.change_history_11_out_packet_id_range_first } else { (if v151 { arg0_at.change_history_12_out_packet_id_range_first } else { (if v152 { arg0_at.change_history_13_out_packet_id_range_first } else { (if v153 { arg0_at.change_history_14_out_packet_id_range_first } else { (if v154 { arg0_at.change_history_15_out_packet_id_range_first } else { (if v155 { arg0_at.change_history_16_out_packet_id_range_first } else { (if v156 { arg0_at.change_history_17_out_packet_id_range_first } else { (if v157 { arg0_at.change_history_18_out_packet_id_range_first } else { (if v158 { arg0_at.change_history_19_out_packet_id_range_first } else { (if v159 { arg0_at.change_history_20_out_packet_id_range_first } else { (if v160 { arg0_at.change_history_21_out_packet_id_range_first } else { (if v161 { arg0_at.change_history_22_out_packet_id_range_first } else { (if v162 { arg0_at.change_history_23_out_packet_id_range_first } else { (if v163 { arg0_at.change_history_24_out_packet_id_range_first } else { (if v164 { arg0_at.change_history_25_out_packet_id_range_first } else { (if v165 { arg0_at.change_history_26_out_packet_id_range_first } else { (if v166 { arg0_at.change_history_27_out_packet_id_range_first } else { (if v167 { arg0_at.change_history_28_out_packet_id_range_first } else { (if v168 { arg0_at.change_history_29_out_packet_id_range_first } else { (if v169 { arg0_at.change_history_30_out_packet_id_range_first } else { arg0_at.change_history_31_out_packet_id_range_first }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
     let v174 = (if v139 { arg0_at.change_history_0_out_packet_id_range_last } else { (if v140 { arg0_at.change_history_1_out_packet_id_range_last } else { (if v141 { arg0_at.change_history_2_out_packet_id_range_last } else { (if v142 { arg0_at.change_history_3_out_packet_id_range_last } else { (if v143 { arg0_at.change_history_4_out_packet_id_range_last } else { (if v144 { arg0_at.change_history_5_out_packet_id_range_last } else { (if v145 { arg0_at.change_history_6_out_packet_id_range_last } else { (if v146 { arg0_at.change_history_7_out_packet_id_range_last } else { (if v147 { arg0_at.change_history_8_out_packet_id_range_last } else { (if v148 { arg0_at.change_history_9_out_packet_id_range_last } else { (if v149 { arg0_at.change_history_10_out_packet_id_range_last } else { (if v150 { arg0_at.change_history_11_out_packet_id_range_last } else { (if v151 { arg0_at.change_history_12_out_packet_id_range_last } else { (if v152 { arg0_at.change_history_13_out_packet_id_range_last } else { (if v153 { arg0_at.change_history_14_out_packet_id_range_last } else { (if v154 { arg0_at.change_history_15_out_packet_id_range_last } else { (if v155 { arg0_at.change_history_16_out_packet_id_range_last } else { (if v156 { arg0_at.change_history_17_out_packet_id_range_last } else { (if v157 { arg0_at.change_history_18_out_packet_id_range_last } else { (if v158 { arg0_at.change_history_19_out_packet_id_range_last } else { (if v159 { arg0_at.change_history_20_out_packet_id_range_last } else { (if v160 { arg0_at.change_history_21_out_packet_id_range_last } else { (if v161 { arg0_at.change_history_22_out_packet_id_range_last } else { (if v162 { arg0_at.change_history_23_out_packet_id_range_last } else { (if v163 { arg0_at.change_history_24_out_packet_id_range_last } else { (if v164 { arg0_at.change_history_25_out_packet_id_range_last } else { (if v165 { arg0_at.change_history_26_out_packet_id_range_last } else { (if v166 { arg0_at.change_history_27_out_packet_id_range_last } else { (if v167 { arg0_at.change_history_28_out_packet_id_range_last } else { (if v168 { arg0_at.change_history_29_out_packet_id_range_last } else { (if v169 { arg0_at.change_history_30_out_packet_id_range_last } else { arg0_at.change_history_31_out_packet_id_range_last }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) < arg1
     let v175 = if v174 { change_history_0_resend1 } else { (v139 || change_history_0_resend1) }
     let v176 = if v173 { change_history_0_resend1 } else { v175 }
-    let v177 = if v172 { change_history_0_resend1 } else { v176 }
+    let v177 = if v172 { v176 } else { change_history_0_resend1 }
     let v178 = if v174 { change_history_1_resend1 } else { (v140 || change_history_1_resend1) }
     let v179 = if v173 { change_history_1_resend1 } else { v178 }
-    let v180 = if v172 { change_history_1_resend1 } else { v179 }
+    let v180 = if v172 { v179 } else { change_history_1_resend1 }
     let v181 = if v174 { change_history_2_resend1 } else { (v141 || change_history_2_resend1) }
     let v182 = if v173 { change_history_2_resend1 } else { v181 }
-    let v183 = if v172 { change_history_2_resend1 } else { v182 }
+    let v183 = if v172 { v182 } else { change_history_2_resend1 }
     let v184 = if v174 { change_history_3_resend1 } else { (v142 || change_history_3_resend1) }
     let v185 = if v173 { change_history_3_resend1 } else { v184 }
-    let v186 = if v172 { change_history_3_resend1 } else { v185 }
+    let v186 = if v172 { v185 } else { change_history_3_resend1 }
     let v187 = if v174 { change_history_4_resend1 } else { (v143 || change_history_4_resend1) }
     let v188 = if v173 { change_history_4_resend1 } else { v187 }
-    let v189 = if v172 { change_history_4_resend1 } else { v188 }
+    let v189 = if v172 { v188 } else { change_history_4_resend1 }
     let v190 = if v174 { change_history_5_resend1 } else { (v144 || change_history_5_resend1) }
     let v191 = if v173 { change_history_5_resend1 } else { v190 }
-    let v192 = if v172 { change_history_5_resend1 } else { v191 }
+    let v192 = if v172 { v191 } else { change_history_5_resend1 }
     let v193 = if v174 { change_history_6_resend1 } else { (v145 || change_history_6_resend1) }
     let v194 = if v173 { change_history_6_resend1 } else { v193 }
-    let v195 = if v172 { change_history_6_resend1 } else { v194 }
+    let v195 = if v172 { v194 } else { change_history_6_resend1 }
     let v196 = if v174 { change_history_7_resend1 } else { (v146 || change_history_7_resend1) }
     let v197 = if v173 { change_history_7_resend1 } else { v196 }
-    let v198 = if v172 { change_history_7_resend1 } else { v197 }
+    let v198 = if v172 { v197 } else { change_history_7_resend1 }
     let v199 = if v174 { change_history_8_resend1 } else { (v147 || change_history_8_resend1) }
     let v200 = if v173 { change_history_8_resend1 } else { v199 }
-    let v201 = if v172 { change_history_8_resend1 } else { v200 }
+    let v201 = if v172 { v200 } else { change_history_8_resend1 }
     let v202 = if v174 { change_history_9_resend1 } else { (v148 || change_history_9_resend1) }
     let v203 = if v173 { change_history_9_resend1 } else { v202 }
-    let v204 = if v172 { change_history_9_resend1 } else { v203 }
+    let v204 = if v172 { v203 } else { change_history_9_resend1 }
     let v205 = if v174 { change_history_10_resend1 } else { (v149 || change_history_10_resend1) }
     let v206 = if v173 { change_history_10_resend1 } else { v205 }
-    let v207 = if v172 { change_history_10_resend1 } else { v206 }
+    let v207 = if v172 { v206 } else { change_history_10_resend1 }
     let v208 = if v174 { change_history_11_resend1 } else { (v150 || change_history_11_resend1) }
     let v209 = if v173 { change_history_11_resend1 } else { v208 }
-    let v210 = if v172 { change_history_11_resend1 } else { v209 }
+    let v210 = if v172 { v209 } else { change_history_11_resend1 }
     let v211 = if v174 { change_history_12_resend1 } else { (v151 || change_history_12_resend1) }
     let v212 = if v173 { change_history_12_resend1 } else { v211 }
-    let v213 = if v172 { change_history_12_resend1 } else { v212 }
+    let v213 = if v172 { v212 } else { change_history_12_resend1 }
     let v214 = if v174 { change_history_13_resend1 } else { (v152 || change_history_13_resend1) }
     let v215 = if v173 { change_history_13_resend1 } else { v214 }
-    let v216 = if v172 { change_history_13_resend1 } else { v215 }
+    let v216 = if v172 { v215 } else { change_history_13_resend1 }
     let v217 = if v174 { change_history_14_resend1 } else { (v153 || change_history_14_resend1) }
     let v218 = if v173 { change_history_14_resend1 } else { v217 }
-    let v219 = if v172 { change_history_14_resend1 } else { v218 }
+    let v219 = if v172 { v218 } else { change_history_14_resend1 }
     let v220 = if v174 { change_history_15_resend1 } else { (v154 || change_history_15_resend1) }
     let v221 = if v173 { change_history_15_resend1 } else { v220 }
-    let v222 = if v172 { change_history_15_resend1 } else { v221 }
+    let v222 = if v172 { v221 } else { change_history_15_resend1 }
     let v223 = if v174 { change_history_16_resend1 } else { (v155 || change_history_16_resend1) }
     let v224 = if v173 { change_history_16_resend1 } else { v223 }
-    let v225 = if v172 { change_history_16_resend1 } else { v224 }
+    let v225 = if v172 { v224 } else { change_history_16_resend1 }
     let v226 = if v174 { change_history_17_resend1 } else { (v156 || change_history_17_resend1) }
     let v227 = if v173 { change_history_17_resend1 } else { v226 }
-    let v228 = if v172 { change_history_17_resend1 } else { v227 }
+    let v228 = if v172 { v227 } else { change_history_17_resend1 }
     let v229 = if v174 { change_history_18_resend1 } else { (v157 || change_history_18_resend1) }
     let v230 = if v173 { change_history_18_resend1 } else { v229 }
-    let v231 = if v172 { change_history_18_resend1 } else { v230 }
+    let v231 = if v172 { v230 } else { change_history_18_resend1 }
     let v232 = if v174 { change_history_19_resend1 } else { (v158 || change_history_19_resend1) }
     let v233 = if v173 { change_history_19_resend1 } else { v232 }
-    let v234 = if v172 { change_history_19_resend1 } else { v233 }
+    let v234 = if v172 { v233 } else { change_history_19_resend1 }
     let v235 = if v174 { change_history_20_resend1 } else { (v159 || change_history_20_resend1) }
     let v236 = if v173 { change_history_20_resend1 } else { v235 }
-    let v237 = if v172 { change_history_20_resend1 } else { v236 }
+    let v237 = if v172 { v236 } else { change_history_20_resend1 }
     let v238 = if v174 { change_history_21_resend1 } else { (v160 || change_history_21_resend1) }
     let v239 = if v173 { change_history_21_resend1 } else { v238 }
-    let v240 = if v172 { change_history_21_resend1 } else { v239 }
+    let v240 = if v172 { v239 } else { change_history_21_resend1 }
     let v241 = if v174 { change_history_22_resend1 } else { (v161 || change_history_22_resend1) }
     let v242 = if v173 { change_history_22_resend1 } else { v241 }
-    let v243 = if v172 { change_history_22_resend1 } else { v242 }
+    let v243 = if v172 { v242 } else { change_history_22_resend1 }
     let v244 = if v174 { change_history_23_resend1 } else { (v162 || change_history_23_resend1) }
     let v245 = if v173 { change_history_23_resend1 } else { v244 }
-    let v246 = if v172 { change_history_23_resend1 } else { v245 }
+    let v246 = if v172 { v245 } else { change_history_23_resend1 }
     let v247 = if v174 { change_history_24_resend1 } else { (v163 || change_history_24_resend1) }
     let v248 = if v173 { change_history_24_resend1 } else { v247 }
-    let v249 = if v172 { change_history_24_resend1 } else { v248 }
+    let v249 = if v172 { v248 } else { change_history_24_resend1 }
     let v250 = if v174 { change_history_25_resend1 } else { (v164 || change_history_25_resend1) }
     let v251 = if v173 { change_history_25_resend1 } else { v250 }
-    let v252 = if v172 { change_history_25_resend1 } else { v251 }
+    let v252 = if v172 { v251 } else { change_history_25_resend1 }
     let v253 = if v174 { change_history_26_resend1 } else { (v165 || change_history_26_resend1) }
     let v254 = if v173 { change_history_26_resend1 } else { v253 }
-    let v255 = if v172 { change_history_26_resend1 } else { v254 }
+    let v255 = if v172 { v254 } else { change_history_26_resend1 }
     let v256 = if v174 { change_history_27_resend1 } else { (v166 || change_history_27_resend1) }
     let v257 = if v173 { change_history_27_resend1 } else { v256 }
-    let v258 = if v172 { change_history_27_resend1 } else { v257 }
+    let v258 = if v172 { v257 } else { change_history_27_resend1 }
     let v259 = if v174 { change_history_28_resend1 } else { (v167 || change_history_28_resend1) }
     let v260 = if v173 { change_history_28_resend1 } else { v259 }
-    let v261 = if v172 { change_history_28_resend1 } else { v260 }
+    let v261 = if v172 { v260 } else { change_history_28_resend1 }
     let v262 = if v174 { change_history_29_resend1 } else { (v168 || change_history_29_resend1) }
     let v263 = if v173 { change_history_29_resend1 } else { v262 }
-    let v264 = if v172 { change_history_29_resend1 } else { v263 }
+    let v264 = if v172 { v263 } else { change_history_29_resend1 }
     let v265 = if v174 { change_history_30_resend1 } else { (v169 || change_history_30_resend1) }
     let v266 = if v173 { change_history_30_resend1 } else { v265 }
-    let v267 = if v172 { change_history_30_resend1 } else { v266 }
+    let v267 = if v172 { v266 } else { change_history_30_resend1 }
     let v268 = if v174 { change_history_31_resend1 } else { ((((if ((x1 & 0x80000000u32) != 0u32) { (v138.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v138 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v138 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 31u64) || change_history_31_resend1) }
     let v269 = if v173 { change_history_31_resend1 } else { v268 }
-    let v270 = if v172 { change_history_31_resend1 } else { v269 }
-    let v271 = if v172 { num_naks1 } else { (if v173 { num_naks1 } else { (if v174 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) }) }
+    let v270 = if v172 { v269 } else { change_history_31_resend1 }
+    let v271 = if v172 { (if v173 { num_naks1 } else { (if v174 { num_naks1 } else { num_naks1.wrapping_add(1u32) }) }) } else { num_naks1 }
     if arg0 != 0u64 {
         if v2 {
             if v172 {
-                arg0_at.change_history_0_resend = change_history_0_resend1
-                arg0_at.change_history_1_resend = change_history_1_resend1
-                arg0_at.change_history_2_resend = change_history_2_resend1
-                arg0_at.change_history_3_resend = change_history_3_resend1
-                arg0_at.change_history_4_resend = change_history_4_resend1
-                arg0_at.change_history_5_resend = change_history_5_resend1
-                arg0_at.change_history_6_resend = change_history_6_resend1
-                arg0_at.change_history_7_resend = change_history_7_resend1
-                arg0_at.change_history_8_resend = change_history_8_resend1
-                arg0_at.change_history_9_resend = change_history_9_resend1
-                arg0_at.change_history_10_resend = change_history_10_resend1
-                arg0_at.change_history_11_resend = change_history_11_resend1
-                arg0_at.change_history_12_resend = change_history_12_resend1
-                arg0_at.change_history_13_resend = change_history_13_resend1
-                arg0_at.change_history_14_resend = change_history_14_resend1
-                arg0_at.change_history_15_resend = change_history_15_resend1
-                arg0_at.change_history_16_resend = change_history_16_resend1
-                arg0_at.change_history_17_resend = change_history_17_resend1
-                arg0_at.change_history_18_resend = change_history_18_resend1
-                arg0_at.change_history_19_resend = change_history_19_resend1
-                arg0_at.change_history_20_resend = change_history_20_resend1
-                arg0_at.change_history_21_resend = change_history_21_resend1
-                arg0_at.change_history_22_resend = change_history_22_resend1
-                arg0_at.change_history_23_resend = change_history_23_resend1
-                arg0_at.change_history_24_resend = change_history_24_resend1
-                arg0_at.change_history_25_resend = change_history_25_resend1
-                arg0_at.change_history_26_resend = change_history_26_resend1
-                arg0_at.change_history_27_resend = change_history_27_resend1
-                arg0_at.change_history_28_resend = change_history_28_resend1
-                arg0_at.change_history_29_resend = change_history_29_resend1
-                arg0_at.change_history_30_resend = change_history_30_resend1
-                arg0_at.change_history_31_resend = change_history_31_resend1
-                arg0_at.num_naks = num_naks1.to_i32()
-            } else {
                 if v173 {
                     arg0_at.change_history_0_resend = change_history_0_resend1
                     arg0_at.change_history_1_resend = change_history_1_resend1
@@ -1430,6 +1396,40 @@ pub fn FRepLayout.received_nak(this: FRepLayout, arg0: u64, arg1: i32, mut arg0_
                         arg0_at.num_naks = num_naks1.to_i32().wrapping_add(1i32)
                     }
                 }
+            } else {
+                arg0_at.change_history_0_resend = change_history_0_resend1
+                arg0_at.change_history_1_resend = change_history_1_resend1
+                arg0_at.change_history_2_resend = change_history_2_resend1
+                arg0_at.change_history_3_resend = change_history_3_resend1
+                arg0_at.change_history_4_resend = change_history_4_resend1
+                arg0_at.change_history_5_resend = change_history_5_resend1
+                arg0_at.change_history_6_resend = change_history_6_resend1
+                arg0_at.change_history_7_resend = change_history_7_resend1
+                arg0_at.change_history_8_resend = change_history_8_resend1
+                arg0_at.change_history_9_resend = change_history_9_resend1
+                arg0_at.change_history_10_resend = change_history_10_resend1
+                arg0_at.change_history_11_resend = change_history_11_resend1
+                arg0_at.change_history_12_resend = change_history_12_resend1
+                arg0_at.change_history_13_resend = change_history_13_resend1
+                arg0_at.change_history_14_resend = change_history_14_resend1
+                arg0_at.change_history_15_resend = change_history_15_resend1
+                arg0_at.change_history_16_resend = change_history_16_resend1
+                arg0_at.change_history_17_resend = change_history_17_resend1
+                arg0_at.change_history_18_resend = change_history_18_resend1
+                arg0_at.change_history_19_resend = change_history_19_resend1
+                arg0_at.change_history_20_resend = change_history_20_resend1
+                arg0_at.change_history_21_resend = change_history_21_resend1
+                arg0_at.change_history_22_resend = change_history_22_resend1
+                arg0_at.change_history_23_resend = change_history_23_resend1
+                arg0_at.change_history_24_resend = change_history_24_resend1
+                arg0_at.change_history_25_resend = change_history_25_resend1
+                arg0_at.change_history_26_resend = change_history_26_resend1
+                arg0_at.change_history_27_resend = change_history_27_resend1
+                arg0_at.change_history_28_resend = change_history_28_resend1
+                arg0_at.change_history_29_resend = change_history_29_resend1
+                arg0_at.change_history_30_resend = change_history_30_resend1
+                arg0_at.change_history_31_resend = change_history_31_resend1
+                arg0_at.num_naks = num_naks1.to_i32()
             }
         }
     }
@@ -1638,54 +1638,53 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
     let v1 = this_connection.connection_type == 1u32
     let v2 = was_pos.to_u64().wrapping_add(1u64)
     let v3 = arg0.num < v2.to_i64()
-    let v4 = if was_ar_is_error { was_ar_is_error } else { (v3 || was_ar_is_error) }
+    let v4 = was_ar_is_error || v3
     let v5 = if was_ar_is_error { was_pos.to_u64() } else { (if v3 { was_pos.to_u64() } else { v2 }) }
     let v6 = v5.wrapping_add(1u64)
     let v7 = arg0.num < v6.to_i64()
-    let v8 = if v4 { v4 } else { (v7 || v4) }
-    let v9 = if was_ar_is_error { (was_pos.to_u64() >> 3u64).to_u32() } else { (if v3 { (was_pos.to_u64() >> 3u64).to_u32() } else { (v2 >> 3u64).to_u32() }) }
-    let v10 = was_pos.to_u64().to_u32().wrapping_add(1u32)
-    let v11 = if was_ar_is_error { (was_pos.to_u64().to_u8() & 0x7u8) } else { (if v3 { (was_pos.to_u64().to_u8() & 0x7u8) } else { (v10.to_u8() & 0x7u8) }) }
-    let v12 = v4 || (v7 || (((arg0.buffer.get_cloned(v9.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v11.to_u64())) == 0u8))
-    let v13 = if v4 { v5 } else { (if v7 { v5 } else { v6 }) }
-    let v14 = v8 || !(v13.to_i64() < arg0.num)
-    let v15 = this_connection_driver.server_connection == 0u64
-    let v16 = v13.wrapping_add(1u64)
-    let v17 = arg0.num < v16.to_i64()
-    let v18 = if v4 { v9 } else { (if v7 { v9 } else { (v6 >> 3u64).to_u32() }) }
-    let v19 = if was_ar_is_error { was_pos.to_u64().to_u32() } else { (if v3 { was_pos.to_u64().to_u32() } else { v10 }) }
-    let v20 = v19.wrapping_add(1u32)
-    let v21 = if v4 { v11 } else { (if v7 { v11 } else { (v20.to_u8() & 0x7u8) }) }
-    let v22 = v8 || (v17 || (((arg0.buffer.get_cloned(v18.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v21.to_u64())) == 0u8))
-    let v23 = was_ar_is_error || (v3 || (((arg0.buffer.get_cloned((was_pos.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((was_pos.to_u64() & 0x7u64))) == 0u8))
-    let v24 = v4 || !(v5.to_i64() < arg0.num)
-    let v25 = if v8 { v8 } else { (v17 || v8) }
-    let v26 = if v8 { v13 } else { (if v17 { v13 } else { v16 }) }
-    let v27 = v26.wrapping_add(1u64)
-    let v28 = arg0.num < v27.to_i64()
-    let v29 = if v12 { (v8 || (v14 || (v15 || (if v22 { v25 } else { ((v25 || (v28 || (((arg0.buffer.get_cloned((if v8 { v18.to_i32() } else { (if v17 { v18.to_i32() } else { (v16 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v8 { v21 } else { (if v17 { v21 } else { ((if v4 { v19 } else { (if v7 { v19 } else { v20 }) }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8))) || (if v25 { v25 } else { (v28 || v25) })) })))) } else { v8 }
+    let v8 = if was_ar_is_error { was_ar_is_error } else { (v3 || was_ar_is_error) }
+    let v9 = v7 || v8
+    let v10 = if was_ar_is_error { (was_pos.to_u64() >> 3u64).to_u32() } else { (if v3 { (was_pos.to_u64() >> 3u64).to_u32() } else { (v2 >> 3u64).to_u32() }) }
+    let v11 = was_pos.to_u64().to_u32().wrapping_add(1u32)
+    let v12 = if was_ar_is_error { (was_pos.to_u64().to_u8() & 0x7u8) } else { (if v3 { (was_pos.to_u64().to_u8() & 0x7u8) } else { (v11.to_u8() & 0x7u8) }) }
+    let v13 = v7 || (((arg0.buffer.get_cloned(v10.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v12.to_u64())) == 0u8)
+    let v14 = if v7 { v5 } else { v6 }
+    let v15 = v9 || !(v14.to_i64() < arg0.num)
+    let v16 = this_connection_driver.server_connection == 0u64
+    let v17 = v14.wrapping_add(1u64)
+    let v18 = arg0.num < v17.to_i64()
+    let v19 = if v7 { v10 } else { (v6 >> 3u64).to_u32() }
+    let v20 = if was_ar_is_error { was_pos.to_u64().to_u32() } else { (if v3 { was_pos.to_u64().to_u32() } else { v11 }) }
+    let v21 = v20.wrapping_add(1u32)
+    let v22 = if v7 { v12 } else { (v21.to_u8() & 0x7u8) }
+    let v23 = v9 || (v18 || (((arg0.buffer.get_cloned(v19.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v22.to_u64())) == 0u8))
+    let v24 = was_ar_is_error || (v3 || (((arg0.buffer.get_cloned((was_pos.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((was_pos.to_u64() & 0x7u64))) == 0u8))
+    let v25 = v5.to_i64() < arg0.num
+    let v26 = if v9 { v9 } else { (v18 || v9) }
+    let v27 = if v9 { v14 } else { (if v18 { v14 } else { v17 }) }
+    let v28 = v27.wrapping_add(1u64)
+    let v29 = arg0.num < v28.to_i64()
+    let v30 = if v4 { v8 } else { (if v9 { v9 } else { (if v13 { (v9 || (v15 || (v16 || (if v23 { v26 } else { ((v29 || (((arg0.buffer.get_cloned((if v9 { v19.to_i32() } else { (if v18 { v19.to_i32() } else { (v17 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v9 { v22 } else { (if v18 { v22 } else { ((if v7 { v20 } else { v21 }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8)) || (v29 || v26)) })))) } else { v9 }) }) }
     heard.call(">UNetDriver::IsServer(${heard.thing(this_connection.driver)})")
     if this_connection.connection_type != 1u32 {
         heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
         heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
         if !v4 {
-            if v23 {
+            if v24 {
                 heard.call(">one of several functions with the same code()")
-                if !v4 {
-                    heard.call(">FBitReader::AtEnd(${heard.thing(ark_place(16, 0))})")
-                    if !v4 && (v5.to_i64() < arg0.num) {
-                        if this_connection_driver.server_connection != 0u64 {
+                heard.call(">FBitReader::AtEnd(${heard.thing(ark_place(16, 0))})")
+                if v25 {
+                    if this_connection_driver.server_connection != 0u64 {
+                        heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
+                        heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
+                        heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
+                        if v13 {
+                            heard.call(">folded%5bUObject::StaticClass/+3%5d(${"~"})")
+                            heard.call(">one of several functions with the same code()")
+                        } else {
                             heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
                             heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
                             heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
-                            if v12 {
-                                heard.call(">folded%5bUObject::StaticClass/+3%5d(${"~"})")
-                                heard.call(">one of several functions with the same code()")
-                            } else {
-                                heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
-                                heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
-                                heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
-                            }
                         }
                     }
                 }
@@ -1697,17 +1696,17 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
         if !v4 {
             heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
             heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
-            if !v8 {
-                if v12 {
+            if !v9 {
+                if v13 {
                     heard.call(">one of several functions with the same code()")
-                    if !v8 {
+                    if !v9 {
                         heard.call(">FBitReader::AtEnd(${heard.thing(ark_place(16, 0))})")
-                        if !v8 && (v13.to_i64() < arg0.num) {
+                        if !v9 && (v14.to_i64() < arg0.num) {
                             if this_connection_driver.server_connection != 0u64 {
                                 heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
                                 heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
                                 heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
-                                if v22 {
+                                if v23 {
                                     heard.call(">folded%5bUObject::StaticClass/+3%5d(${"~"})")
                                     heard.call(">one of several functions with the same code()")
                                 } else {
@@ -1723,7 +1722,7 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
         }
     }
     if v1 {
-        arg2 = !v23
+        arg2 = !v24
         if v4 {
             arg1 = false
             if !was_ar_is_error {
@@ -1733,239 +1732,23 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
                 }
             }
         } else {
-            if v8 {
+            if v9 {
+                arg0.ar_is_error = v9
                 arg1 = false
-                if v4 {
+                if v7 {
                     if !was_ar_is_error {
-                        arg0.ar_is_error = (v3 || was_ar_is_error)
                         if !v3 {
                             arg0.pos = v2.to_i64()
                         }
                     }
                 } else {
-                    arg0.ar_is_error = (v7 || v4)
-                    if v7 {
-                        if !was_ar_is_error {
-                            if !v3 {
-                                arg0.pos = v2.to_i64()
-                            }
-                        }
-                    } else {
-                        arg0.pos = v6.to_i64()
-                    }
+                    arg0.pos = v6.to_i64()
                 }
             } else {
-                if v12 {
-                    arg0.ar_is_error = (v8 || (v14 || (v15 || (if v22 { v25 } else { ((v25 || (v28 || (((arg0.buffer.get_cloned((if v8 { v18.to_i32() } else { (if v17 { v18.to_i32() } else { (v16 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v8 { v21 } else { (if v17 { v21 } else { ((if v4 { v19 } else { (if v7 { v19 } else { v20 }) }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8))) || (if v25 { v25 } else { (v28 || v25) })) }))))
-                    if v8 {
+                if v13 {
+                    arg0.ar_is_error = (v9 || (v15 || (v16 || (if v23 { v26 } else { ((v29 || (((arg0.buffer.get_cloned((if v9 { v19.to_i32() } else { (if v18 { v19.to_i32() } else { (v17 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v9 { v22 } else { (if v18 { v22 } else { ((if v7 { v20 } else { v21 }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8)) || (v29 || v26)) }))))
+                    if v9 {
                         arg1 = false
-                        if v4 {
-                            if !was_ar_is_error {
-                                if !v3 {
-                                    arg0.pos = v2.to_i64()
-                                }
-                            }
-                        } else {
-                            if v7 {
-                                if !was_ar_is_error {
-                                    if !v3 {
-                                        arg0.pos = v2.to_i64()
-                                    }
-                                }
-                            } else {
-                                arg0.pos = v6.to_i64()
-                            }
-                        }
-                    } else {
-                        if v14 {
-                            arg1 = false
-                            if v4 {
-                                if !was_ar_is_error {
-                                    if !v3 {
-                                        arg0.pos = v2.to_i64()
-                                    }
-                                }
-                            } else {
-                                if v7 {
-                                    if !was_ar_is_error {
-                                        if !v3 {
-                                            arg0.pos = v2.to_i64()
-                                        }
-                                    }
-                                } else {
-                                    arg0.pos = v6.to_i64()
-                                }
-                            }
-                        } else {
-                            if v15 {
-                                arg1 = false
-                                if v4 {
-                                    if !was_ar_is_error {
-                                        if !v3 {
-                                            arg0.pos = v2.to_i64()
-                                        }
-                                    }
-                                } else {
-                                    if v7 {
-                                        if !was_ar_is_error {
-                                            if !v3 {
-                                                arg0.pos = v2.to_i64()
-                                            }
-                                        }
-                                    } else {
-                                        arg0.pos = v6.to_i64()
-                                    }
-                                }
-                            } else {
-                                if v22 {
-                                    arg1 = true
-                                    if v8 {
-                                        if v4 {
-                                            if !was_ar_is_error {
-                                                if !v3 {
-                                                    arg0.pos = v2.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            if v7 {
-                                                if !was_ar_is_error {
-                                                    if !v3 {
-                                                        arg0.pos = v2.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                arg0.pos = v6.to_i64()
-                                            }
-                                        }
-                                    } else {
-                                        if v17 {
-                                            if v4 {
-                                                if !was_ar_is_error {
-                                                    if !v3 {
-                                                        arg0.pos = v2.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                if v7 {
-                                                    if !was_ar_is_error {
-                                                        if !v3 {
-                                                            arg0.pos = v2.to_i64()
-                                                        }
-                                                    }
-                                                } else {
-                                                    arg0.pos = v6.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            arg0.pos = v16.to_i64()
-                                        }
-                                    }
-                                } else {
-                                    arg1 = false
-                                    if v25 {
-                                        if v8 {
-                                            if v4 {
-                                                if !was_ar_is_error {
-                                                    if !v3 {
-                                                        arg0.pos = v2.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                if v7 {
-                                                    if !was_ar_is_error {
-                                                        if !v3 {
-                                                            arg0.pos = v2.to_i64()
-                                                        }
-                                                    }
-                                                } else {
-                                                    arg0.pos = v6.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            if v17 {
-                                                if v4 {
-                                                    if !was_ar_is_error {
-                                                        if !v3 {
-                                                            arg0.pos = v2.to_i64()
-                                                        }
-                                                    }
-                                                } else {
-                                                    if v7 {
-                                                        if !was_ar_is_error {
-                                                            if !v3 {
-                                                                arg0.pos = v2.to_i64()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        arg0.pos = v6.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                arg0.pos = v16.to_i64()
-                                            }
-                                        }
-                                    } else {
-                                        if v28 {
-                                            if v8 {
-                                                if v4 {
-                                                    if !was_ar_is_error {
-                                                        if !v3 {
-                                                            arg0.pos = v2.to_i64()
-                                                        }
-                                                    }
-                                                } else {
-                                                    if v7 {
-                                                        if !was_ar_is_error {
-                                                            if !v3 {
-                                                                arg0.pos = v2.to_i64()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        arg0.pos = v6.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                if v17 {
-                                                    if v4 {
-                                                        if !was_ar_is_error {
-                                                            if !v3 {
-                                                                arg0.pos = v2.to_i64()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        if v7 {
-                                                            if !was_ar_is_error {
-                                                                if !v3 {
-                                                                    arg0.pos = v2.to_i64()
-                                                                }
-                                                            }
-                                                        } else {
-                                                            arg0.pos = v6.to_i64()
-                                                        }
-                                                    }
-                                                } else {
-                                                    arg0.pos = v16.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            arg0.pos = v27.to_i64()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    arg1 = false
-                    if v4 {
-                        if !was_ar_is_error {
-                            arg0.ar_is_error = (v3 || was_ar_is_error)
-                            if !v3 {
-                                arg0.pos = v2.to_i64()
-                            }
-                        }
-                    } else {
-                        arg0.ar_is_error = (v7 || v4)
                         if v7 {
                             if !was_ar_is_error {
                                 if !v3 {
@@ -1975,6 +1758,104 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
                         } else {
                             arg0.pos = v6.to_i64()
                         }
+                    } else {
+                        if v15 {
+                            arg1 = false
+                            if v7 {
+                                if !was_ar_is_error {
+                                    if !v3 {
+                                        arg0.pos = v2.to_i64()
+                                    }
+                                }
+                            } else {
+                                arg0.pos = v6.to_i64()
+                            }
+                        } else {
+                            if v16 {
+                                arg1 = false
+                                if v7 {
+                                    if !was_ar_is_error {
+                                        if !v3 {
+                                            arg0.pos = v2.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    arg0.pos = v6.to_i64()
+                                }
+                            } else {
+                                if v23 {
+                                    arg1 = true
+                                    if v9 {
+                                        if v7 {
+                                            if !was_ar_is_error {
+                                                if !v3 {
+                                                    arg0.pos = v2.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            arg0.pos = v6.to_i64()
+                                        }
+                                    } else {
+                                        if v18 {
+                                            if v7 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                arg0.pos = v6.to_i64()
+                                            }
+                                        } else {
+                                            arg0.pos = v17.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    arg1 = false
+                                    if v29 {
+                                        if v9 {
+                                            if v7 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                arg0.pos = v6.to_i64()
+                                            }
+                                        } else {
+                                            if v18 {
+                                                if v7 {
+                                                    if !was_ar_is_error {
+                                                        if !v3 {
+                                                            arg0.pos = v2.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    arg0.pos = v6.to_i64()
+                                                }
+                                            } else {
+                                                arg0.pos = v17.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        arg0.pos = v28.to_i64()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    arg0.ar_is_error = v9
+                    arg1 = false
+                    if v7 {
+                        if !was_ar_is_error {
+                            if !v3 {
+                                arg0.pos = v2.to_i64()
+                            }
+                        }
+                    } else {
+                        arg0.pos = v6.to_i64()
                     }
                 }
             }
@@ -1989,17 +1870,10 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
                 }
             }
         } else {
-            if v23 {
-                arg0.ar_is_error = (v4 || (v24 || (v15 || (if v12 { v8 } else { (v22 || v25) }))))
-                if v4 {
-                    arg1 = false
-                    if !was_ar_is_error {
-                        if !v3 {
-                            arg0.pos = v2.to_i64()
-                        }
-                    }
-                } else {
-                    if v24 {
+            if v24 {
+                arg0.ar_is_error = (!v25 || (v16 || (if v13 { v9 } else { (v23 || v26) })))
+                if v25 {
+                    if v16 {
                         arg1 = false
                         if !was_ar_is_error {
                             if !v3 {
@@ -2007,23 +1881,31 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
                             }
                         }
                     } else {
-                        if v15 {
-                            arg1 = false
-                            if !was_ar_is_error {
-                                if !v3 {
-                                    arg0.pos = v2.to_i64()
+                        if v13 {
+                            arg1 = true
+                            if v7 {
+                                if !was_ar_is_error {
+                                    if !v3 {
+                                        arg0.pos = v2.to_i64()
+                                    }
                                 }
+                            } else {
+                                arg0.pos = v6.to_i64()
                             }
                         } else {
-                            if v12 {
-                                arg1 = true
-                                if v4 {
+                            arg1 = false
+                            if v9 {
+                                if v7 {
                                     if !was_ar_is_error {
                                         if !v3 {
                                             arg0.pos = v2.to_i64()
                                         }
                                     }
                                 } else {
+                                    arg0.pos = v6.to_i64()
+                                }
+                            } else {
+                                if v18 {
                                     if v7 {
                                         if !was_ar_is_error {
                                             if !v3 {
@@ -2033,51 +1915,17 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
                                     } else {
                                         arg0.pos = v6.to_i64()
                                     }
-                                }
-                            } else {
-                                arg1 = false
-                                if v8 {
-                                    if v4 {
-                                        if !was_ar_is_error {
-                                            if !v3 {
-                                                arg0.pos = v2.to_i64()
-                                            }
-                                        }
-                                    } else {
-                                        if v7 {
-                                            if !was_ar_is_error {
-                                                if !v3 {
-                                                    arg0.pos = v2.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            arg0.pos = v6.to_i64()
-                                        }
-                                    }
                                 } else {
-                                    if v17 {
-                                        if v4 {
-                                            if !was_ar_is_error {
-                                                if !v3 {
-                                                    arg0.pos = v2.to_i64()
-                                                }
-                                            }
-                                        } else {
-                                            if v7 {
-                                                if !was_ar_is_error {
-                                                    if !v3 {
-                                                        arg0.pos = v2.to_i64()
-                                                    }
-                                                }
-                                            } else {
-                                                arg0.pos = v6.to_i64()
-                                            }
-                                        }
-                                    } else {
-                                        arg0.pos = v16.to_i64()
-                                    }
+                                    arg0.pos = v17.to_i64()
                                 }
                             }
+                        }
+                    }
+                } else {
+                    arg1 = false
+                    if !was_ar_is_error {
+                        if !v3 {
+                            arg0.pos = v2.to_i64()
                         }
                     }
                 }
@@ -2092,7 +1940,7 @@ pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FI
             }
         }
     }
-    (if v1 { (if v4 { 0u64 } else { (if v8 { 0u64 } else { (if v12 { 0u64 } else { this.actor }) }) }) } else { (if v4 { 0u64 } else { (if v23 { 0u64 } else { this.actor }) }) })
+    (if v1 { (if v4 { 0u64 } else { (if v9 { 0u64 } else { (if v13 { 0u64 } else { this.actor }) }) }) } else { (if v4 { 0u64 } else { (if v24 { 0u64 } else { this.actor }) }) })
 }
 
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
@@ -2320,32 +2168,31 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             x5 = 0u32
                             loop {
                                 let v7 = (this.client_connections.get_cloned(round1) ?? 0u64) == 0u64
-                                let v8 = (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).player_controller
-                                let v9 = v8 == 0u64
-                                let v10 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).object_flags
-                                let v11 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).object_flags
-                                let v12 = ((v11 & 0x100u32) != 0u32) || ((v11 & 0x8000u32) != 0u32)
-                                let v13 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).owning_world
-                                let v14 = ((v10 & 0x10u32) != 0u32) || (v12 || (v13 == 0u64))
-                                let v15 = this.join_in_progress_standby_wait_time.to_f64() < ((this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).time_seconds - (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).creation_time)
-                                let v16 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).b_pending_kill_pending
-                                let v17 = x1 == 0u64
-                                let v18 = if v7 { x1 } else { (if v9 { x1 } else { (if v14 { x1 } else { (if v15 { (if v16 { x1 } else { (if ((v10 & 0x4000u32) != 0u32) { x1 } else { (if v17 { (if ((v10 & 0x10u32) != 0u32) { 0u64 } else { (if v12 { 0u64 } else { v13 }) }) } else { x1 }) }) }) } else { x1 }) }) }) }
-                                let v19 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
-                                let v20 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
-                                let v21 = if v7 { x2 } else { (if v9 { x2 } else { (if v14 { x2 } else { (if v15 { (if v16 { x2 } else { (if ((v10 & 0x4000u32) != 0u32) { x2 } else { (if v19 { v20.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
-                                let v22 = if v7 { x5 } else { (if v9 { x5 } else { (if v14 { x5 } else { (if v15 { (if v16 { x5 } else { (if ((v10 & 0x4000u32) != 0u32) { x5 } else { (if v19 { (v20 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
-                                let v23 = if v7 { x3 } else { (if v9 { x3 } else { (if v14 { x3 } else { (if v15 { (if v16 { x3 } else { (if ((v10 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
-                                let v24 = if v7 { x4 } else { (if v9 { x4 } else { (if v14 { x4 } else { (if v15 { (if v16 { x4 } else { (if ((v10 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
+                                let v8 = x1 == 0u64
+                                let v9 = (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).player_controller
+                                let v10 = v9 == 0u64
+                                let v11 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).object_flags
+                                let v12 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).object_flags
+                                let v13 = ((v12 & 0x100u32) != 0u32) || ((v12 & 0x8000u32) != 0u32)
+                                let v14 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).owning_world
+                                let v15 = ((v11 & 0x10u32) != 0u32) || (v13 || (v14 == 0u64))
+                                let v16 = this.join_in_progress_standby_wait_time.to_f64() < ((this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).time_seconds - (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).creation_time)
+                                let v17 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).b_pending_kill_pending
+                                let v18 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
+                                let v19 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
+                                let v20 = if v7 { x2 } else { (if v10 { x2 } else { (if v15 { x2 } else { (if v16 { (if v17 { x2 } else { (if ((v11 & 0x4000u32) != 0u32) { x2 } else { (if v18 { v19.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
+                                let v21 = if v7 { x5 } else { (if v10 { x5 } else { (if v15 { x5 } else { (if v16 { (if v17 { x5 } else { (if ((v11 & 0x4000u32) != 0u32) { x5 } else { (if v18 { (v19 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
+                                let v22 = if v7 { x3 } else { (if v10 { x3 } else { (if v15 { x3 } else { (if v16 { (if v17 { x3 } else { (if ((v11 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
+                                let v23 = if v7 { x4 } else { (if v10 { x4 } else { (if v15 { x4 } else { (if v16 { (if v17 { x4 } else { (if ((v11 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                                 if (this.client_connections.get_cloned(round1) ?? 0u64) != 0u64 {
-                                    if v8 != 0u64 {
-                                        heard.call(">AActor::GetWorld(${heard.thing(v8)})")
-                                        if !v14 {
-                                            heard.call(">AActor::GetWorld(${heard.thing(v8)})")
-                                            if v15 {
-                                                if !v16 {
-                                                    if !((v10 & 0x4000u32) != 0u32) {
-                                                        heard.call(">AActor::GetWorld(${heard.thing(v8)})")
+                                    if v9 != 0u64 {
+                                        heard.call(">AActor::GetWorld(${heard.thing(v9)})")
+                                        if !v15 {
+                                            heard.call(">AActor::GetWorld(${heard.thing(v9)})")
+                                            if v16 {
+                                                if !v17 {
+                                                    if !((v11 & 0x4000u32) != 0u32) {
+                                                        heard.call(">AActor::GetWorld(${heard.thing(v9)})")
                                                     }
                                                 }
                                             }
@@ -2354,11 +2201,11 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                 }
                                 if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.client_connections_count) { break }
                                 let next_round1 = round1.wrapping_add(1u64)
-                                let next_x1 = v18
-                                let next_x2 = v21
-                                let next_x3 = v23
-                                let next_x4 = v24
-                                let next_x5 = v22
+                                let next_x1 = if v7 { x1 } else { (if v10 { x1 } else { (if v15 { x1 } else { (if v16 { (if v17 { x1 } else { (if ((v11 & 0x4000u32) != 0u32) { x1 } else { (if v8 { (if ((v11 & 0x10u32) != 0u32) { 0u64 } else { (if v13 { 0u64 } else { v14 }) }) } else { x1 }) }) }) } else { x1 }) }) }) }
+                                let next_x2 = v20
+                                let next_x3 = v22
+                                let next_x4 = v23
+                                let next_x5 = v21
                                 round1 = next_round1
                                 x1 = next_x1
                                 x2 = next_x2
@@ -2366,7 +2213,8 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                 x4 = next_x4
                                 x5 = next_x5
                             }
-                            let v25 = (this.client_connections.get_cloned(round1) ?? 0u64) == 0u64
+                            let v24 = (this.client_connections.get_cloned(round1) ?? 0u64) == 0u64
+                            let v25 = x1 == 0u64
                             let v26 = (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).player_controller
                             let v27 = v26 == 0u64
                             let v28 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).object_flags
@@ -2376,44 +2224,45 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             let v32 = ((v28 & 0x10u32) != 0u32) || (v30 || (v31 == 0u64))
                             let v33 = this.join_in_progress_standby_wait_time.to_f64() < ((this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).time_seconds - (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).creation_time)
                             let v34 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).b_pending_kill_pending
-                            let v35 = x1 == 0u64
-                            let v36 = if v25 { x1 } else { (if v27 { x1 } else { (if v32 { x1 } else { (if v33 { (if v34 { x1 } else { (if ((v28 & 0x4000u32) != 0u32) { x1 } else { (if v35 { (if ((v28 & 0x10u32) != 0u32) { 0u64 } else { (if v30 { 0u64 } else { v31 }) }) } else { x1 }) }) }) } else { x1 }) }) }) }
+                            let v35 = if v24 { v25 } else { (if v27 { v25 } else { (if v32 { v25 } else { (if v33 { (if v34 { v25 } else { (((v28 & 0x4000u32) != 0u32) && v25) }) } else { v25 }) }) }) }
+                            let v36 = (every_u_world.lookup(x1) ?? UWorld {}).network_manager
                             let v37 = v36 == 0u64
-                            let v38 = (every_u_world.lookup(x1) ?? UWorld {}).network_manager
-                            let v39 = if v25 { v38 } else { (if v27 { v38 } else { (if v32 { v38 } else { (if v33 { (if v34 { v38 } else { (if ((v28 & 0x4000u32) != 0u32) { v38 } else { (if v35 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).network_manager } else { v38 }) }) }) } else { v38 }) }) }) }
-                            let v40 = v39 == 0u64
-                            let v41 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
-                            let v42 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
-                            let v43 = if v25 { x2 } else { (if v27 { x2 } else { (if v32 { x2 } else { (if v33 { (if v34 { x2 } else { (if ((v28 & 0x4000u32) != 0u32) { x2 } else { (if v41 { v42.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
-                            let v44 = if v25 { x5 } else { (if v27 { x5 } else { (if v32 { x5 } else { (if v33 { (if v34 { x5 } else { (if ((v28 & 0x4000u32) != 0u32) { x5 } else { (if v41 { (v42 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
-                            let v45 = this.percent_missing_for_rx_standby < ((v43.to_u32() | (v44 << 8u32)).to_i32().to_f32() * v6)
-                            let v46 = if v25 { x3 } else { (if v27 { x3 } else { (if v32 { x3 } else { (if v33 { (if v34 { x3 } else { (if ((v28 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
-                            let v47 = this.percent_for_bad_ping < (v46.to_i32().to_f32() * v6)
-                            let v48 = (every_u_world.lookup(x1) ?? UWorld {}).authority_game_mode
-                            let v49 = if v25 { v48 } else { (if v27 { v48 } else { (if v32 { v48 } else { (if v33 { (if v34 { v48 } else { (if ((v28 & 0x4000u32) != 0u32) { v48 } else { (if v35 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).authority_game_mode } else { v48 }) }) }) } else { v48 }) }) }) }
-                            let v50 = v49 == 0u64
-                            let v51 = (every_a_game_mode.lookup(v48) ?? AGameMode {}).match_state
+                            let v38 = if v25 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).network_manager } else { v36 }
+                            let v39 = if v24 { v37 } else { (if v27 { v37 } else { (if v32 { v37 } else { (if v33 { (if v34 { v37 } else { (if ((v28 & 0x4000u32) != 0u32) { v37 } else { (v38 == 0u64) }) }) } else { v37 }) }) }) }
+                            let v40 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
+                            let v41 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
+                            let v42 = if v24 { x2 } else { (if v27 { x2 } else { (if v32 { x2 } else { (if v33 { (if v34 { x2 } else { (if ((v28 & 0x4000u32) != 0u32) { x2 } else { (if v40 { v41.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
+                            let v43 = if v24 { x5 } else { (if v27 { x5 } else { (if v32 { x5 } else { (if v33 { (if v34 { x5 } else { (if ((v28 & 0x4000u32) != 0u32) { x5 } else { (if v40 { (v41 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
+                            let v44 = this.percent_missing_for_rx_standby < ((v42.to_u32() | (v43 << 8u32)).to_i32().to_f32() * v6)
+                            let v45 = if v24 { x3 } else { (if v27 { x3 } else { (if v32 { x3 } else { (if v33 { (if v34 { x3 } else { (if ((v28 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
+                            let v46 = this.percent_for_bad_ping < (v45.to_i32().to_f32() * v6)
+                            let v47 = (every_u_world.lookup(x1) ?? UWorld {}).authority_game_mode
+                            let v48 = v47 == 0u64
+                            let v49 = if v25 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).authority_game_mode } else { v47 }
+                            let v50 = if v24 { v48 } else { (if v27 { v48 } else { (if v32 { v48 } else { (if v33 { (if v34 { v48 } else { (if ((v28 & 0x4000u32) != 0u32) { v48 } else { (v49 == 0u64) }) }) } else { v48 }) }) }) }
+                            let v51 = (every_a_game_mode.lookup(v47) ?? AGameMode {}).match_state
                             let v52 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000025u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000025u64 >> 32u64).to_u32())
-                            let v54 = if v25 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
+                            let v53 = ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000026u64.to_u32()) || ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000026u64 >> 32u64).to_u32())
+                            let v54 = if v24 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                             let v55 = this.percent_missing_for_tx_standby < (v54.to_i32().to_f32() / v5)
-                            if v36 != 0u64 {
-                                if v39 != 0u64 {
-                                    if !v45 {
-                                        if !v47 {
-                                            if v49 != 0u64 {
-                                                heard.call(">AGameMode::IsMatchInProgress(${heard.thing(v49)})")
-                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000025u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000025u64 >> 32u64).to_u32()) {
+                            let v56 = if v24 { v36 } else { (if v27 { v36 } else { (if v32 { v36 } else { (if v33 { (if v34 { v36 } else { (if ((v28 & 0x4000u32) != 0u32) { v36 } else { v38 }) }) } else { v36 }) }) }) }
+                            if !v35 {
+                                if !v39 {
+                                    if !v44 {
+                                        if !v46 {
+                                            if !v50 {
+                                                heard.call(">AGameMode::IsMatchInProgress(${heard.thing((if v24 { v47 } else { (if v27 { v47 } else { (if v32 { v47 } else { (if v33 { (if v34 { v47 } else { (if ((v28 & 0x4000u32) != 0u32) { v47 } else { v49 }) }) } else { v47 }) }) }) }))})")
+                                                if ((if v24 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v25 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000026u64.to_u32()) && ((if v24 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v25 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000026u64 >> 32u64).to_u32()) {
                                                     if v55 {
-                                                        heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${1u32}"})")
+                                                        heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v56)},${"${1u32}"})")
                                                     }
                                                 }
                                             }
                                         } else {
-                                            heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${2u32}"})")
+                                            heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v56)},${"${2u32}"})")
                                         }
                                     } else {
-                                        heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${0u32}"})")
+                                        heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v56)},${"${0u32}"})")
                                     }
                                 }
                             }
@@ -2423,47 +2272,48 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
             }
         }
     }
-    let v56 = (this.client_connections.get_cloned(round1) ?? 0u64) == 0u64
-    let v57 = (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).player_controller
-    let v58 = v57 == 0u64
-    let v59 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).object_flags
-    let v60 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).object_flags
-    let v61 = ((v60 & 0x100u32) != 0u32) || ((v60 & 0x8000u32) != 0u32)
-    let v62 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).owning_world
-    let v63 = ((v59 & 0x10u32) != 0u32) || (v61 || (v62 == 0u64))
-    let v64 = this.join_in_progress_standby_wait_time.to_f64() < ((this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).time_seconds - (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).creation_time)
-    let v65 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).b_pending_kill_pending
-    let v66 = x1 == 0u64
-    let v67 = if v56 { x1 } else { (if v58 { x1 } else { (if v63 { x1 } else { (if v64 { (if v65 { x1 } else { (if ((v59 & 0x4000u32) != 0u32) { x1 } else { (if v66 { (if ((v59 & 0x10u32) != 0u32) { 0u64 } else { (if v61 { 0u64 } else { v62 }) }) } else { x1 }) }) }) } else { x1 }) }) }) }
-    let v68 = v67 == 0u64
+    let v57 = (this.client_connections.get_cloned(round1) ?? 0u64) == 0u64
+    let v58 = x1 == 0u64
+    let v59 = (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).player_controller
+    let v60 = v59 == 0u64
+    let v61 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).object_flags
+    let v62 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).object_flags
+    let v63 = ((v62 & 0x100u32) != 0u32) || ((v62 & 0x8000u32) != 0u32)
+    let v64 = (this_client_connections_each_at_player_controller_at_outer_at.get_cloned(round1) ?? ULevel {}).owning_world
+    let v65 = ((v61 & 0x10u32) != 0u32) || (v63 || (v64 == 0u64))
+    let v66 = this.join_in_progress_standby_wait_time.to_f64() < ((this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).time_seconds - (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).creation_time)
+    let v67 = (this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).b_pending_kill_pending
+    let v68 = if v57 { v58 } else { (if v60 { v58 } else { (if v65 { v58 } else { (if v66 { (if v67 { v58 } else { (((v61 & 0x4000u32) != 0u32) && v58) }) } else { v58 }) }) }) }
     let v69 = (every_u_world.lookup(x1) ?? UWorld {}).network_manager
-    let v70 = if v56 { v69 } else { (if v58 { v69 } else { (if v63 { v69 } else { (if v64 { (if v65 { v69 } else { (if ((v59 & 0x4000u32) != 0u32) { v69 } else { (if v66 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).network_manager } else { v69 }) }) }) } else { v69 }) }) }) }
-    let v71 = v70 == 0u64
-    let v72 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
-    let v73 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
-    let v74 = if v56 { x2 } else { (if v58 { x2 } else { (if v63 { x2 } else { (if v64 { (if v65 { x2 } else { (if ((v59 & 0x4000u32) != 0u32) { x2 } else { (if v72 { v73.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
-    let v75 = if v56 { x5 } else { (if v58 { x5 } else { (if v63 { x5 } else { (if v64 { (if v65 { x5 } else { (if ((v59 & 0x4000u32) != 0u32) { x5 } else { (if v72 { (v73 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
-    let v76 = this.percent_missing_for_rx_standby < ((v74.to_u32() | (v75 << 8u32)).to_i32().to_f32() * v6)
-    let v77 = if v56 { x3 } else { (if v58 { x3 } else { (if v63 { x3 } else { (if v64 { (if v65 { x3 } else { (if ((v59 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
-    let v78 = this.percent_for_bad_ping < (v77.to_i32().to_f32() * v6)
-    let v79 = (every_u_world.lookup(x1) ?? UWorld {}).authority_game_mode
-    let v80 = if v56 { v79 } else { (if v58 { v79 } else { (if v63 { v79 } else { (if v64 { (if v65 { v79 } else { (if ((v59 & 0x4000u32) != 0u32) { v79 } else { (if v66 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).authority_game_mode } else { v79 }) }) }) } else { v79 }) }) }) }
+    let v70 = v69 == 0u64
+    let v71 = if v58 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).network_manager } else { v69 }
+    let v72 = if v57 { v70 } else { (if v60 { v70 } else { (if v65 { v70 } else { (if v66 { (if v67 { v70 } else { (if ((v61 & 0x4000u32) != 0u32) { v70 } else { (v71 == 0u64) }) }) } else { v70 }) }) }) }
+    let v73 = this.standby_rx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_receive_time)
+    let v74 = (x2.to_u32() | (x5 << 8u32)).wrapping_add(1u32)
+    let v75 = if v57 { x2 } else { (if v60 { x2 } else { (if v65 { x2 } else { (if v66 { (if v67 { x2 } else { (if ((v61 & 0x4000u32) != 0u32) { x2 } else { (if v73 { v74.to_u8() } else { x2 }) }) }) } else { x2 }) }) }) }
+    let v76 = if v57 { x5 } else { (if v60 { x5 } else { (if v65 { x5 } else { (if v66 { (if v67 { x5 } else { (if ((v61 & 0x4000u32) != 0u32) { x5 } else { (if v73 { (v74 >> 8u32) } else { x5 }) }) }) } else { x5 }) }) }) }
+    let v77 = this.percent_missing_for_rx_standby < ((v75.to_u32() | (v76 << 8u32)).to_i32().to_f32() * v6)
+    let v78 = if v57 { x3 } else { (if v60 { x3 } else { (if v65 { x3 } else { (if v66 { (if v67 { x3 } else { (if ((v61 & 0x4000u32) != 0u32) { x3 } else { (if ((this_client_connections_each_at_player_controller_at.get_cloned(round1) ?? APlayerController {}).player_state == 0u64) { x3 } else { (if (this.bad_ping_threshold < ((this_client_connections_each_at_player_controller_at_player_state_at.get_cloned(round1) ?? APlayerState {}).ping.to_u32() << 2u32).to_i32()) { x3.wrapping_add(1u32) } else { x3 }) }) }) }) } else { x3 }) }) }) }
+    let v79 = this.percent_for_bad_ping < (v78.to_i32().to_f32() * v6)
+    let v80 = (every_u_world.lookup(x1) ?? UWorld {}).authority_game_mode
     let v81 = v80 == 0u64
-    let v82 = (every_a_game_mode.lookup(v79) ?? AGameMode {}).match_state
-    let v83 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x80000025u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x80000025u64 >> 32u64).to_u32())
-    let v85 = if v56 { x4 } else { (if v58 { x4 } else { (if v63 { x4 } else { (if v64 { (if v65 { x4 } else { (if ((v59 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
-    let v86 = this.percent_missing_for_tx_standby < (v85.to_i32().to_f32() / v5)
-    let v87 = if this.b_has_standby_cheat_triggered { this.b_has_standby_cheat_triggered } else { (if v3 { (if v4 { this.b_has_standby_cheat_triggered } else { (if v68 { this.b_has_standby_cheat_triggered } else { (if v71 { this.b_has_standby_cheat_triggered } else { (v76 || (v78 || (if v81 { this.b_has_standby_cheat_triggered } else { (if v84 { this.b_has_standby_cheat_triggered } else { (v86 || this.b_has_standby_cheat_triggered) }) }))) }) }) }) } else { this.b_has_standby_cheat_triggered }) }
+    let v82 = if v58 { (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.get_cloned(round1) ?? UWorld {}).authority_game_mode } else { v80 }
+    let v83 = if v57 { v81 } else { (if v60 { v81 } else { (if v65 { v81 } else { (if v66 { (if v67 { v81 } else { (if ((v61 & 0x4000u32) != 0u32) { v81 } else { (v82 == 0u64) }) }) } else { v81 }) }) }) }
+    let v84 = (every_a_game_mode.lookup(v80) ?? AGameMode {}).match_state
+    let v85 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
+    let v86 = ((if v57 { v84.to_u32() } else { (if v60 { v84.to_u32() } else { (if v65 { v84.to_u32() } else { (if v66 { (if v67 { v84.to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { v84.to_u32() } else { (if v58 { v85.to_u32() } else { v84.to_u32() }) }) }) } else { v84.to_u32() }) }) }) }) != 0x80000026u64.to_u32()) || ((if v57 { (v84 >> 32u64).to_u32() } else { (if v60 { (v84 >> 32u64).to_u32() } else { (if v65 { (v84 >> 32u64).to_u32() } else { (if v66 { (if v67 { (v84 >> 32u64).to_u32() } else { (if ((v61 & 0x4000u32) != 0u32) { (v84 >> 32u64).to_u32() } else { (if v58 { (v85 >> 32u64).to_u32() } else { (v84 >> 32u64).to_u32() }) }) }) } else { (v84 >> 32u64).to_u32() }) }) }) }) != (0x80000026u64 >> 32u64).to_u32())
+    let v87 = if v57 { x4 } else { (if v60 { x4 } else { (if v65 { x4 } else { (if v66 { (if v67 { x4 } else { (if ((v61 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
+    let v88 = this.percent_missing_for_tx_standby < (v87.to_i32().to_f32() / v5)
+    let v89 = if this.b_has_standby_cheat_triggered { this.b_has_standby_cheat_triggered } else { (if v3 { (if v4 { this.b_has_standby_cheat_triggered } else { (if v68 { this.b_has_standby_cheat_triggered } else { (if v72 { this.b_has_standby_cheat_triggered } else { (v77 || (v79 || (if v83 { this.b_has_standby_cheat_triggered } else { (if v86 { this.b_has_standby_cheat_triggered } else { (v88 || this.b_has_standby_cheat_triggered) }) }))) }) }) }) } else { this.b_has_standby_cheat_triggered }) }
     if v1 {
         if this.client_connections_count != 0i32 {
             if this.b_is_standby_checking_enabled {
                 if !this.b_has_standby_cheat_triggered {
                     if v3 {
                         if !v4 {
-                            if v67 != 0u64 {
-                                if v70 != 0u64 {
-                                    this.b_has_standby_cheat_triggered = (v76 || (v78 || (if v81 { this.b_has_standby_cheat_triggered } else { (if v84 { this.b_has_standby_cheat_triggered } else { (v86 || this.b_has_standby_cheat_triggered) }) })))
+                            if !v68 {
+                                if !v72 {
+                                    this.b_has_standby_cheat_triggered = (v77 || (v79 || (if v83 { this.b_has_standby_cheat_triggered } else { (if v86 { this.b_has_standby_cheat_triggered } else { (v88 || this.b_has_standby_cheat_triggered) }) })))
                                 }
                             }
                         }
@@ -2518,7 +2368,7 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
                         heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
                         if x1 != 0u64 {
                             heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 66))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 67))})")
                         }
                         way1 = if !v7 { 1u8 } else if v7 && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
@@ -2560,7 +2410,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
     if arg3_at.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 49))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
@@ -2568,7 +2418,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         if arg3_at.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 49))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")

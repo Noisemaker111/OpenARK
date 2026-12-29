@@ -299,11 +299,13 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.bool(["arg2"])
             let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]), connection_type: f.number(["this.Connection.ConnectionType"]).to_u32() }
             let this_connection_driver = UNetDriver { server_connection: f.thing(["this.Connection.Driver.ServerConnection"]) }
+            let was_0 = arg1
+            let was_1 = arg2
             let given = UActorChannel.read_content_block_header(this, mut arg0, mut arg1, mut arg2, this_connection, this_connection_driver, mut f.heard)
             f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
             f.put(["arg0.Pos"], "${arg0.pos}")
-            f.put(["arg1"], if arg1 { "T" } else { "F" })
-            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            if arg1 != was_0 { f.put(["arg1"], if arg1 { "T" } else { "F" }) }
+            if arg2 != was_1 { f.put(["arg2"], if arg2 { "T" } else { "F" }) }
             f.give(f.heard.thing(given))
         }
         "UActorChannel::ReadyForDormancy" => {

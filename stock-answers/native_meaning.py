@@ -626,9 +626,9 @@ def same(a, b):
             if "stack" in (a.a[0], b.a[0]):
                 return ZERO
         for x, y in ((a, b), (b, a)):
-            if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
+            if x.op == "ptr" and (x.a[0] == "stack" and x.a[1] < 0 or x.a[0].startswith("heap")) and (
                     y.op == "const" or y.op in REGISTERED
-                    or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
+                    or points(y) and not any(p.op == "ptr" and p.a[0] == x.a[0] for p in linear(y)[0])):
                 return ZERO
     if a.op == "add" and a.a[1].op == "const" and b.op == "const":
         return same(a.a[0], const(b.a[0] - a.a[1].a[0], a.w))
@@ -3724,7 +3724,7 @@ class Reader:
                 return
             if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
                 pt = pointee(base_p)
-                written_same = pt and any(self.kinds.get(b[0] if isinstance(b, tuple) else b) == pt for b, _ in s.mem)
+                written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
                     self.write_at(add(base_p.a[1], more), given_facts(v, s1.facts), s1, both(guard, base_p.a[0]))

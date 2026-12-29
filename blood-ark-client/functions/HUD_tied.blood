@@ -242,6 +242,49 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             APrimalStructure.blueprint_draw_hud(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalWeaponGPS::DrawHUD" => {
+            let this = APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), b_is_equipped: f.bool(["this.bIsEquipped"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure_seating.insert(f.holder(who), APrimalStructureSeating { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                row1.push(f.thing(["this.MyPawn.Buffs.$i"]))
+            }
+            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let this_my_pawn_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.MyPawn.Buffs.$i*.ObjectFlags"]).to_u32(), b_use_bp_prevent_first_person: f.bool(["this.MyPawn.Buffs.$i*.bUseBPPreventFirstPerson"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at.push(ULevel { object_flags: f.number(["this.MyPawn.Buffs.$i*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at_owning_world_at.push(UWorld { persistent_level: f.thing(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.bActorsInitialized"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at: Vec<ULevel> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at.push(ULevel { actors_items_data_count: f.number(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel*.Actors.Items.Data#num"]).to_i32() })
+            }
+            let this_my_pawn_controller = AController { object_flags: f.number(["this.MyPawn.Controller.ObjectFlags"]).to_u32(), remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let this_my_pawn_controller_outer = ULevel { object_flags: f.number(["this.MyPawn.Controller.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Controller.Outer.OwningWorld"]) }
+            let this_my_pawn_controller_outer_owning_world = UWorld { net_driver: f.thing(["this.MyPawn.Controller.Outer.OwningWorld.NetDriver"]) }
+            let this_my_pawn_controller_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.MyPawn.Controller.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_my_pawn_outer = ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let this_my_pawn_outer_owning_world = UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_my_pawn_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponGPS.draw_hud(this, arg0, every_a_primal_structure_seating, every_fu_object_item, program, this_my_pawn, this_my_pawn_buffs_each_at, this_my_pawn_buffs_each_at_outer_at, this_my_pawn_buffs_each_at_outer_at_owning_world_at, this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_my_pawn_controller, this_my_pawn_controller_outer, this_my_pawn_controller_outer_owning_world, this_my_pawn_controller_outer_owning_world_net_driver, this_my_pawn_outer, this_my_pawn_outer_owning_world, this_my_pawn_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AShooterCharacter::ForceCrosshair" => {
             let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
             let this_buffs_each_at: Vec<APrimalBuff> = []
@@ -408,6 +451,27 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterHUD.is_chat_box_visible(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterHUD::IsMissionAlertVisible" => {
+            let this = AShooterHUD { my_player_active_mission_hud: f.thing(["this.MyPlayerActiveMissionHUD"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_my_player_active_mission_hud = UHUDActiveMissionWidget { top_mission_alert_flyout_container: f.thing(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer"]), mission_alert_flyout_container: f.thing(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer"]) }
+            let this_my_player_active_mission_hud_mission_alert_flyout_container = UWidget { visiblity: f.number(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_object = SWidget { visibility_value_value: f.number(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyGCWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_object = SWidget { visibility_value_value: f.number(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_player_active_mission_hud_top_mission_alert_flyout_container = UWidget { visiblity: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_object = SWidget { visibility_value_value: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyGCWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_object = SWidget { visibility_value_value: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let was_0 = this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
+            let was_1 = this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
+            let given = AShooterHUD.is_mission_alert_visible(this, arg0, this_my_player_active_mission_hud, this_my_player_active_mission_hud_mission_alert_flyout_container, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            if this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_0 { f.put(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
+            if this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_1 { f.put(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
+            f.give(if given { "T" } else { "F" })
+        }
         "AShooterHUD::IsUsingAnyPlayerActionRadialSelector" => {
             let this = AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
             let this_current_radial_selector = URadialSelectorHUD { class: f.thing(["this.CurrentRadialSelector.Class"]) }
@@ -570,6 +634,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FColor::WithAlpha" => {
             let this = FColor { b: f.number(["this.B"]).to_u8(), g: f.number(["this.G"]).to_u8(), r: f.number(["this.R"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -586,13 +657,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
             let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
             let arg0 = f.thing(["arg0"])
@@ -613,6 +677,11 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.f32(["arg0"])
             FHUDRichTextOverlayData.set_hud_rich_text_overlay_scale(mut this, arg0)
             f.put(["this.Scale"], f.heard.f32(this.scale))
+            f.give("-")
+        }
+        "FSlateFontCache::UpdateCache" => {
+            let this = FSlateFontCache {  }
+            FSlateFontCache.update_cache(this)
             f.give("-")
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>" => {
@@ -777,13 +846,19 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
             let this_scene_view = FSceneView { unscaled_view_rect_min_x: f.number(["this.SceneView.UnscaledViewRect.Min.X"]).to_i32(), unscaled_view_rect_min_y: f.number(["this.SceneView.UnscaledViewRect.Min.Y"]).to_i32(), unscaled_view_rect_max_x: f.number(["this.SceneView.UnscaledViewRect.Max.X"]).to_i32(), unscaled_view_rect_max_y: f.number(["this.SceneView.UnscaledViewRect.Max.Y"]).to_i32(), view_matrices_proj_matrix_m_0: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.0"]), view_matrices_proj_matrix_m_1: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.1"]), view_matrices_proj_matrix_m_2: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.2"]), view_matrices_proj_matrix_m_3: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.3"]), view_matrices_proj_matrix_m_4: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.4"]), view_matrices_proj_matrix_m_5: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.5"]), view_matrices_proj_matrix_m_6: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.6"]), view_matrices_proj_matrix_m_7: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.7"]), view_matrices_proj_matrix_m_8: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.8"]), view_matrices_proj_matrix_m_9: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.9"]), view_matrices_proj_matrix_m_10: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.10"]), view_matrices_proj_matrix_m_11: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.11"]), view_matrices_proj_matrix_m_12: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.12"]), view_matrices_proj_matrix_m_13: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.13"]), view_matrices_proj_matrix_m_14: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.14"]), view_matrices_proj_matrix_m_15: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.15"]), view_matrices_view_matrix_m_0: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.0"]), view_matrices_view_matrix_m_1: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.1"]), view_matrices_view_matrix_m_2: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.2"]), view_matrices_view_matrix_m_3: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.3"]), view_matrices_view_matrix_m_4: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.4"]), view_matrices_view_matrix_m_5: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.5"]), view_matrices_view_matrix_m_6: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.6"]), view_matrices_view_matrix_m_7: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.7"]), view_matrices_view_matrix_m_8: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.8"]), view_matrices_view_matrix_m_9: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.9"]), view_matrices_view_matrix_m_10: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.10"]), view_matrices_view_matrix_m_11: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.11"]), view_matrices_view_matrix_m_12: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.12"]), view_matrices_view_matrix_m_13: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.13"]), view_matrices_view_matrix_m_14: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.14"]), view_matrices_view_matrix_m_15: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.15"]) }
+            let was_0 = arg1.x
+            let was_1 = arg1.y
+            let was_2 = arg1.z
+            let was_3 = arg2.x
+            let was_4 = arg2.y
+            let was_5 = arg2.z
             UCanvas.deproject(this, arg0, mut arg1, mut arg2, this_scene_view, mut f.heard)
-            f.put(["arg1.X"], f.heard.f32(arg1.x))
-            f.put(["arg1.Y"], f.heard.f32(arg1.y))
-            f.put(["arg1.Z"], f.heard.f32(arg1.z))
-            f.put(["arg2.X"], f.heard.f32(arg2.x))
-            f.put(["arg2.Y"], f.heard.f32(arg2.y))
-            f.put(["arg2.Z"], f.heard.f32(arg2.z))
+            if arg1.x.to_bits() != was_0.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
+            if arg1.y.to_bits() != was_1.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
+            if arg1.z.to_bits() != was_2.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
+            if arg2.x.to_bits() != was_3.to_bits() { f.put(["arg2.X"], f.heard.f32(arg2.x)) }
+            if arg2.y.to_bits() != was_4.to_bits() { f.put(["arg2.Y"], f.heard.f32(arg2.y)) }
+            if arg2.z.to_bits() != was_5.to_bits() { f.put(["arg2.Z"], f.heard.f32(arg2.z)) }
             f.give("-")
         }
         "UCanvas::DrawIcon" => {
@@ -884,6 +959,26 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let this = UHUDActiveMissionWidget { active_mission: f.thing(["this.ActiveMission"]) }
             let this_active_mission = AMissionType { mission_state: f.number(["this.ActiveMission.MissionState"]).to_u8() }
             let given = UHUDActiveMissionWidget.have_active_mission(this, this_active_mission)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDActiveMissionWidget::IsMissionAlertVisible" => {
+            let this = UHUDActiveMissionWidget { top_mission_alert_flyout_container: f.thing(["this.TopMissionAlertFlyoutContainer"]), mission_alert_flyout_container: f.thing(["this.MissionAlertFlyoutContainer"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_mission_alert_flyout_container = UWidget { visiblity: f.number(["this.MissionAlertFlyoutContainer.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MissionAlertFlyoutContainer.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MissionAlertFlyoutContainer.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_mission_alert_flyout_container_my_gc_widget_object = SWidget { visibility_value_value: f.number(["this.MissionAlertFlyoutContainer.MyGCWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_mission_alert_flyout_container_my_widget_object = SWidget { visibility_value_value: f.number(["this.MissionAlertFlyoutContainer.MyWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_top_mission_alert_flyout_container = UWidget { visiblity: f.number(["this.TopMissionAlertFlyoutContainer.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.TopMissionAlertFlyoutContainer.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.TopMissionAlertFlyoutContainer.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.TopMissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_top_mission_alert_flyout_container_my_gc_widget_object = SWidget { visibility_value_value: f.number(["this.TopMissionAlertFlyoutContainer.MyGCWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TopMissionAlertFlyoutContainer.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_top_mission_alert_flyout_container_my_widget_object = SWidget { visibility_value_value: f.number(["this.TopMissionAlertFlyoutContainer.MyWidget.Object.Visibility.Value.Value"]).to_u32() }
+            let this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let was_0 = this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
+            let was_1 = this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
+            let given = UHUDActiveMissionWidget.is_mission_alert_visible(this, arg0, this_mission_alert_flyout_container, this_mission_alert_flyout_container_my_gc_widget_object, this_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_mission_alert_flyout_container_my_widget_object, mut this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container, this_top_mission_alert_flyout_container_my_gc_widget_object, this_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container_my_widget_object, mut this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            if this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_0 { f.put(["this.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
+            if this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_1 { f.put(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             f.give(if given { "T" } else { "F" })
         }
         "UHUDCustomStatusWidget::GetHUDElementRootWidget" => {
@@ -1200,6 +1295,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             UScriptStruct_TCppStructOps_FBoneModifierSlider.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FCharacterPreset>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FCharacterPreset {  }
             let arg0 = f.thing(["arg0"])
@@ -1259,13 +1361,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.bUseCenterTextColorOverride"], if arg0_at.b_use_center_text_color_override { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
             let this_game_state = AShooterGameState { class: f.thing(["this.GameState.Class"]) }

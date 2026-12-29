@@ -101,9 +101,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.number(["arg1"]).to_i32()
             let this_search_settings_object = FShooterOnlineSearchSettings { search_results_count: f.number(["this.SearchSettings.Object.SearchResults#num"]).to_i32(), search_state: f.number(["this.SearchSettings.Object.SearchState"]).to_u32() }
+            let was_0 = arg0
+            let was_1 = arg1
             let given = AShooterGameSession.get_search_result_status(this, mut arg0, mut arg1, this_search_settings_object)
-            f.put(["arg0"], "${arg0}")
-            f.put(["arg1"], "${arg1}")
+            if arg0 != was_0 { f.put(["arg0"], "${arg0}") }
+            if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
             f.give("${given}")
         }
         "AShooterGameSession::OnFoundSessionEvent" => {
@@ -339,13 +341,19 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
             let arg4 = FVector { x: f.f32(["arg4.X"]), y: f.f32(["arg4.Y"]), z: f.f32(["arg4.Z"]) }
             let arg5 = FVector { x: f.f32(["arg5.X"]), y: f.f32(["arg5.Y"]), z: f.f32(["arg5.Z"]) }
+            let was_0 = arg4.x
+            let was_1 = arg4.y
+            let was_2 = arg4.z
+            let was_3 = arg5.x
+            let was_4 = arg5.y
+            let was_5 = arg5.z
             FMath.segment_dist_to_segment(arg0, arg1, arg2, arg3, mut arg4, mut arg5)
-            f.put(["arg4.X"], f.heard.f32(arg4.x))
-            f.put(["arg4.Y"], f.heard.f32(arg4.y))
-            f.put(["arg4.Z"], f.heard.f32(arg4.z))
-            f.put(["arg5.X"], f.heard.f32(arg5.x))
-            f.put(["arg5.Y"], f.heard.f32(arg5.y))
-            f.put(["arg5.Z"], f.heard.f32(arg5.z))
+            if arg4.x.to_bits() != was_0.to_bits() { f.put(["arg4.X"], f.heard.f32(arg4.x)) }
+            if arg4.y.to_bits() != was_1.to_bits() { f.put(["arg4.Y"], f.heard.f32(arg4.y)) }
+            if arg4.z.to_bits() != was_2.to_bits() { f.put(["arg4.Z"], f.heard.f32(arg4.z)) }
+            if arg5.x.to_bits() != was_3.to_bits() { f.put(["arg5.X"], f.heard.f32(arg5.x)) }
+            if arg5.y.to_bits() != was_4.to_bits() { f.put(["arg5.Y"], f.heard.f32(arg5.y)) }
+            if arg5.z.to_bits() != was_5.to_bits() { f.put(["arg5.Z"], f.heard.f32(arg5.z)) }
             f.give("-")
         }
         "FMath::SegmentPlaneIntersection" => {
@@ -749,9 +757,11 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let this = UDataListEntryButton_ListSession { button: f.thing(["this.Button"]), parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
             let arg0 = f.thing(["arg0"])
             let this_button = UCustomButtonWidget { parent_scroll_box: f.thing(["this.Button.ParentScrollBox"]) }
+            let was_0 = this.parent_scroll_box
+            let was_1 = this_button.parent_scroll_box
             UDataListEntryButton_ListSession.set_parent_scroll_box(mut this, arg0, mut this_button, mut f.heard)
-            f.put(["this.ParentScrollBox"], f.heard.thing(this.parent_scroll_box))
-            f.put(["this.Button.ParentScrollBox"], f.heard.thing(this_button.parent_scroll_box))
+            if this.parent_scroll_box != was_0 { f.put(["this.ParentScrollBox"], f.heard.thing(this.parent_scroll_box)) }
+            if this_button.parent_scroll_box != was_1 { f.put(["this.Button.ParentScrollBox"], f.heard.thing(this_button.parent_scroll_box)) }
             f.give("-")
         }
         "UDataListEntryButton_ListSession::SetSelected" => {
@@ -1239,6 +1249,40 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UDataListEntryWidget::SetEnabled" => {
+            let this = UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]), traditional_button: f.thing(["this.TraditionalButton"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { enabled_state_value: f.bool(["$who.EnabledState.Value"]), enabled_state_getter_delegate_instance: f.thing(["$who.EnabledState.Getter.DelegateInstance"]), enabled_state_b_is_set: f.bool(["$who.EnabledState.bIsSet"]) })
+            }
+            let this_my_data_list_button = UDataListEntryButton { b_enabled: f.bool(["this.MyDataListButton.bEnabled"]) }
+            let this_traditional_button = UButton { b_is_enabled: f.bool(["this.TraditionalButton.bIsEnabled"]), my_widget_object: f.thing(["this.TraditionalButton.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.TraditionalButton.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.TraditionalButton.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.TraditionalButton.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_traditional_button_my_gc_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.TraditionalButton.MyGCWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_traditional_button_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TraditionalButton.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_traditional_button_my_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.TraditionalButton.MyWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_traditional_button_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TraditionalButton.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UDataListEntryWidget.set_enabled(this, arg0, mut every_s_widget, mut this_my_data_list_button, mut this_traditional_button, this_traditional_button_my_gc_widget_object, this_traditional_button_my_gc_widget_weak_reference_count_reference_controller, this_traditional_button_my_widget_object, mut this_traditional_button_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Value"], if left.enabled_state_value { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Getter.DelegateInstance"], f.heard.thing(left.enabled_state_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.bIsSet"], if left.enabled_state_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyDataListButton.bEnabled"], if this_my_data_list_button.b_enabled { "T" } else { "F" })
+            f.put(["this.TraditionalButton.bIsEnabled"], if this_traditional_button.b_is_enabled { "T" } else { "F" })
+            f.put(["this.TraditionalButton.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_traditional_button_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UDataListEntryWidget::UseCustomToolTip" => {
             let this = UDataListEntryWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]), my_data_list_button: f.thing(["this.MyDataListButton"]), my_data_list_entry_object_object_index: f.number(["this.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["this.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.bool(["arg0"])
@@ -1433,6 +1477,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UDataListPanel.get_widget_for_object(this, arg0, every_fu_object_item, every_u_object, program, this_entry_widgets_each_at, this_entry_widgets_each_at_my_data_list_button_at, this_entry_widgets_each_at_my_data_list_button_at_my_data_list_entry_widget_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UDataListPanel::InitializeMe" => {
             let this = UDataListPanel { my_scene_object_index: f.number(["this.MyScene.ObjectIndex"]).to_i32(), my_scene_object_serial_number: f.number(["this.MyScene.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1452,13 +1503,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UDataListPanel::InternalMinimalRefresh" => {
             let this = UDataListPanel { my_data_list_provider_object_object_index: f.number(["this.MyDataListProviderObject.ObjectIndex"]).to_i32(), my_data_list_provider_object_object_serial_number: f.number(["this.MyDataListProviderObject.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1685,6 +1729,17 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
+        }
+        "UDyeRegionButtonWidget::IsEnabled" => {
+            let this = UDyeRegionButtonWidget { button: f.thing(["this.Button"]) }
+            let this_button = UCustomButtonWidget { b_is_enabled: f.bool(["this.Button.bIsEnabled"]), my_widget_object: f.thing(["this.Button.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.Button.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.Button.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.Button.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_button_my_gc_widget_object = SWidget { enabled_state_value: f.bool(["this.Button.MyGCWidget.Object.EnabledState.Value"]) }
+            let this_button_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_button_my_widget_object = SWidget { enabled_state_value: f.bool(["this.Button.MyWidget.Object.EnabledState.Value"]) }
+            let this_button_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = UDyeRegionButtonWidget.is_enabled(this, this_button, this_button_my_gc_widget_object, this_button_my_gc_widget_weak_reference_count_reference_controller, this_button_my_widget_object, mut this_button_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_button_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give(if given { "T" } else { "F" })
         }
         "UGameUserSettings::GetScreenResolution" => {
             let this = UGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
@@ -2280,6 +2335,38 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.DistanceToDispatcher"], f.heard.f32(this.distance_to_dispatcher))
             f.give("-")
         }
+        "UMissionListEntryWidget::SetIsEnabled" => {
+            let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { enabled_state_value: f.bool(["$who.EnabledState.Value"]), enabled_state_getter_delegate_instance: f.thing(["$who.EnabledState.Getter.DelegateInstance"]), enabled_state_b_is_set: f.bool(["$who.EnabledState.bIsSet"]) })
+            }
+            let this_button = UCustomButtonWidget { b_is_enabled: f.bool(["this.Button.bIsEnabled"]), my_widget_object: f.thing(["this.Button.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.Button.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.Button.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.Button.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_button_my_gc_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.Button.MyGCWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_button_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_button_my_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.Button.MyWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_button_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UMissionListEntryWidget.set_is_enabled(this, arg0, mut every_s_widget, mut this_button, this_button_my_gc_widget_object, this_button_my_gc_widget_weak_reference_count_reference_controller, this_button_my_widget_object, mut this_button_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Value"], if left.enabled_state_value { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Getter.DelegateInstance"], f.heard.thing(left.enabled_state_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.bIsSet"], if left.enabled_state_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.Button.bIsEnabled"], if this_button.b_is_enabled { "T" } else { "F" })
+            f.put(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_button_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UMissionListEntryWidget::SetSelected" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let arg0 = f.bool(["arg0"])
@@ -2344,6 +2431,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalSubMenuUI.get_parent_hub(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalUI::AddedToViewport" => {
             let this = UPrimalUI {  }
             UPrimalUI.added_to_viewport(this, mut f.heard)
@@ -2377,13 +2471,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalUI::CanControlScene" => {
             let this = UPrimalUI { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]) }
             let arg0 = FControllerEvent { user_index: f.number(["arg0.UserIndex"]).to_u32() }
@@ -2775,9 +2862,11 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let this = UScrollBox { desired_scroll_offset: f.f32(["this.DesiredScrollOffset"]), my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]) }
             let arg0 = f.f32(["arg0"])
             let this_my_scroll_box_object = SScrollBox { desired_scroll_offset: f.f32(["this.MyScrollBox.Object.DesiredScrollOffset"]) }
+            let was_0 = this.desired_scroll_offset
+            let was_1 = this_my_scroll_box_object.desired_scroll_offset
             UScrollBox.set_scroll_offset(mut this, arg0, mut this_my_scroll_box_object)
-            f.put(["this.DesiredScrollOffset"], f.heard.f32(this.desired_scroll_offset))
-            f.put(["this.MyScrollBox.Object.DesiredScrollOffset"], f.heard.f32(this_my_scroll_box_object.desired_scroll_offset))
+            if this.desired_scroll_offset.to_bits() != was_0.to_bits() { f.put(["this.DesiredScrollOffset"], f.heard.f32(this.desired_scroll_offset)) }
+            if this_my_scroll_box_object.desired_scroll_offset.to_bits() != was_1.to_bits() { f.put(["this.MyScrollBox.Object.DesiredScrollOffset"], f.heard.f32(this_my_scroll_box_object.desired_scroll_offset)) }
             f.give("-")
         }
         "UShooterGameUserSettings::BPGetScreenResolution" => {
@@ -2924,6 +3013,68 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.AdjacentLeft.ObjectSerialNumber"], "${arg0_at.adjacent_left_object_serial_number}")
             f.give("-")
         }
+        "UStatsPanelWidget_Obelisk::DisableRefreshArkButton" => {
+            let this = UStatsPanelWidget_Obelisk { refresh_ark: f.thing(["this.RefreshArk"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { enabled_state_value: f.bool(["$who.EnabledState.Value"]), enabled_state_getter_delegate_instance: f.thing(["$who.EnabledState.Getter.DelegateInstance"]), enabled_state_b_is_set: f.bool(["$who.EnabledState.bIsSet"]) })
+            }
+            let this_refresh_ark = UButton { b_is_enabled: f.bool(["this.RefreshArk.bIsEnabled"]), my_widget_object: f.thing(["this.RefreshArk.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.RefreshArk.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_refresh_ark_my_gc_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.RefreshArk.MyGCWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_refresh_ark_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_refresh_ark_my_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.RefreshArk.MyWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_refresh_ark_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UStatsPanelWidget_Obelisk.disable_refresh_ark_button(this, mut every_s_widget, mut this_refresh_ark, this_refresh_ark_my_gc_widget_object, this_refresh_ark_my_gc_widget_weak_reference_count_reference_controller, this_refresh_ark_my_widget_object, mut this_refresh_ark_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Value"], if left.enabled_state_value { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Getter.DelegateInstance"], f.heard.thing(left.enabled_state_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.bIsSet"], if left.enabled_state_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.RefreshArk.bIsEnabled"], if this_refresh_ark.b_is_enabled { "T" } else { "F" })
+            f.put(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_refresh_ark_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UStatsPanelWidget_Obelisk::EnableRefreshArkButton" => {
+            let this = UStatsPanelWidget_Obelisk { refresh_ark: f.thing(["this.RefreshArk"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { enabled_state_value: f.bool(["$who.EnabledState.Value"]), enabled_state_getter_delegate_instance: f.thing(["$who.EnabledState.Getter.DelegateInstance"]), enabled_state_b_is_set: f.bool(["$who.EnabledState.bIsSet"]) })
+            }
+            let this_refresh_ark = UButton { b_is_enabled: f.bool(["this.RefreshArk.bIsEnabled"]), my_widget_object: f.thing(["this.RefreshArk.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.RefreshArk.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_refresh_ark_my_gc_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.RefreshArk.MyGCWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_refresh_ark_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_refresh_ark_my_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.RefreshArk.MyWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_refresh_ark_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UStatsPanelWidget_Obelisk.enable_refresh_ark_button(this, mut every_s_widget, mut this_refresh_ark, this_refresh_ark_my_gc_widget_object, this_refresh_ark_my_gc_widget_weak_reference_count_reference_controller, this_refresh_ark_my_widget_object, mut this_refresh_ark_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Value"], if left.enabled_state_value { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Getter.DelegateInstance"], f.heard.thing(left.enabled_state_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.bIsSet"], if left.enabled_state_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.RefreshArk.bIsEnabled"], if this_refresh_ark.b_is_enabled { "T" } else { "F" })
+            f.put(["this.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_refresh_ark_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UStatsPanelWidget_Structure::GetEquipmentDataList" => {
             let this = UStatsPanelWidget_Structure { equipment_data_list_panel: f.thing(["this.EquipmentDataListPanel"]) }
             let given = UStatsPanelWidget_Structure.get_equipment_data_list(this)
@@ -3018,6 +3169,13 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UTribeMemberButtonWidget::GetIndex" => {
             let this = UTribeMemberButtonWidget { index: f.number(["this.Index"]).to_i32() }
             let given = UTribeMemberButtonWidget.get_index(this)
@@ -3057,13 +3215,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUI_AdminMangment.get_selected_slot_button_index_connected_players(this, this_entry_widgets_connedted_players_each_at_my_data_list_button_at)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_AdminMangment::GetSelectedSlotButtonIndexWhiteListedPlayers" => {
             let this = UUI_AdminMangment { entry_widgets_white_listed_players_count: f.number(["this.EntryWidgetsWhiteListedPlayers#num"]).to_i32() }
             let this_entry_widgets_white_listed_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -3586,7 +3737,7 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.give(if given { "T" } else { "F" })
         }
         "UUI_DyeItem::IsUsingThickStroke" => {
-            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_thick_stroke: f.bool(["this.Gamepad_IsThickStroke"]), gamepad_is_painting: f.bool(["this.Gamepad_IsPainting"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]) }
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_thick_stroke: f.bool(["this.Gamepad_IsThickStroke"]) }
             let this_preview_widget = UUI_PreviewWidget { b_left_mouse_button_down: f.bool(["this.PreviewWidget.bLeftMouseButtonDown"]), b_right_mouse_button_down: f.bool(["this.PreviewWidget.bRightMouseButtonDown"]), b_left_shift_down: f.bool(["this.PreviewWidget.bLeftShiftDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
             let given = UUI_DyeItem.is_using_thick_stroke(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -3733,6 +3884,159 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             }
             let given = UUI_HexagonConversion.get_widget_index_of_associated_item_index(this, arg0, this_available_items_widgets_each_at)
             f.give("${given}")
+        }
+        "UUI_HexagonConversion::UpdateItemWidgetOffset" => {
+            let this = UUI_HexagonConversion { item_row: f.number(["this.ItemRow"]).to_i32(), item_column: f.number(["this.ItemColumn"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { render_transform_value_b_is_set: f.bool(["$who.RenderTransform.Value.bIsSet"]), render_transform_value_value_padding_pad_0: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.0"]).to_u8(), render_transform_value_value_padding_pad_1: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.1"]).to_u8(), render_transform_value_value_padding_pad_2: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.2"]).to_u8(), render_transform_value_value_padding_pad_3: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.3"]).to_u8(), render_transform_value_value_padding_pad_4: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.4"]).to_u8(), render_transform_value_value_padding_pad_5: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.5"]).to_u8(), render_transform_value_value_padding_pad_6: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.6"]).to_u8(), render_transform_value_value_padding_pad_7: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.7"]).to_u8(), render_transform_value_value_padding_pad_8: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.8"]).to_u8(), render_transform_value_value_padding_pad_9: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.9"]).to_u8(), render_transform_value_value_padding_pad_10: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.10"]).to_u8(), render_transform_value_value_padding_pad_11: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.11"]).to_u8(), render_transform_value_value_padding_pad_12: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.12"]).to_u8(), render_transform_value_value_padding_pad_13: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.13"]).to_u8(), render_transform_value_value_padding_pad_14: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.14"]).to_u8(), render_transform_value_value_padding_pad_15: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.15"]).to_u8(), render_transform_value_value_padding_pad_16: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.16"]).to_u8(), render_transform_value_value_padding_pad_17: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.17"]).to_u8(), render_transform_value_value_padding_pad_18: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.18"]).to_u8(), render_transform_value_value_padding_pad_19: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.19"]).to_u8(), render_transform_value_value_padding_pad_20: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.20"]).to_u8(), render_transform_value_value_padding_pad_21: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.21"]).to_u8(), render_transform_value_value_padding_pad_22: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.22"]).to_u8(), render_transform_value_value_padding_pad_23: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.23"]).to_u8(), render_transform_getter_delegate_instance: f.thing(["$who.RenderTransform.Getter.DelegateInstance"]), render_transform_b_is_set: f.bool(["$who.RenderTransform.bIsSet"]) })
+            }
+            let arg0_at = UWidget { render_transform_translation_x: f.f32(["arg0*.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["arg0*.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["arg0*.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["arg0*.RenderTransform.Scale.Y"]), render_transform_shear_x: f.f32(["arg0*.RenderTransform.Shear.X"]), render_transform_shear_y: f.f32(["arg0*.RenderTransform.Shear.Y"]), render_transform_angle: f.f32(["arg0*.RenderTransform.Angle"]), my_widget_object: f.thing(["arg0*.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["arg0*.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["arg0*.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["arg0*.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let arg0_at_my_gc_widget_object = SWidget { render_transform_value_b_is_set: f.bool(["arg0*.MyGCWidget.Object.RenderTransform.Value.bIsSet"]), render_transform_getter_delegate_instance: f.thing(["arg0*.MyGCWidget.Object.RenderTransform.Getter.DelegateInstance"]) }
+            let arg0_at_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["arg0*.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let arg0_at_my_widget_object = SWidget { render_transform_value_b_is_set: f.bool(["arg0*.MyWidget.Object.RenderTransform.Value.bIsSet"]), render_transform_getter_delegate_instance: f.thing(["arg0*.MyWidget.Object.RenderTransform.Getter.DelegateInstance"]) }
+            let arg0_at_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["arg0*.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_HexagonConversion.update_item_widget_offset(this, arg0, mut every_s_widget, mut arg0_at, arg0_at_my_gc_widget_object, arg0_at_my_gc_widget_weak_reference_count_reference_controller, arg0_at_my_widget_object, mut arg0_at_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.0"], "${left.render_transform_value_value_padding_pad_0}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.1"], "${left.render_transform_value_value_padding_pad_1}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.2"], "${left.render_transform_value_value_padding_pad_2}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.3"], "${left.render_transform_value_value_padding_pad_3}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.4"], "${left.render_transform_value_value_padding_pad_4}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.5"], "${left.render_transform_value_value_padding_pad_5}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.6"], "${left.render_transform_value_value_padding_pad_6}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.7"], "${left.render_transform_value_value_padding_pad_7}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.8"], "${left.render_transform_value_value_padding_pad_8}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.9"], "${left.render_transform_value_value_padding_pad_9}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.10"], "${left.render_transform_value_value_padding_pad_10}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.11"], "${left.render_transform_value_value_padding_pad_11}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.12"], "${left.render_transform_value_value_padding_pad_12}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.13"], "${left.render_transform_value_value_padding_pad_13}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.14"], "${left.render_transform_value_value_padding_pad_14}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.15"], "${left.render_transform_value_value_padding_pad_15}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.16"], "${left.render_transform_value_value_padding_pad_16}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.17"], "${left.render_transform_value_value_padding_pad_17}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.18"], "${left.render_transform_value_value_padding_pad_18}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.19"], "${left.render_transform_value_value_padding_pad_19}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.20"], "${left.render_transform_value_value_padding_pad_20}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.21"], "${left.render_transform_value_value_padding_pad_21}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.22"], "${left.render_transform_value_value_padding_pad_22}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.23"], "${left.render_transform_value_value_padding_pad_23}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.bIsSet"], if left.render_transform_value_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Getter.DelegateInstance"], f.heard.thing(left.render_transform_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.bIsSet"], if left.render_transform_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["arg0*.RenderTransform.Translation.X"], f.heard.f32(arg0_at.render_transform_translation_x))
+            f.put(["arg0*.RenderTransform.Translation.Y"], f.heard.f32(arg0_at.render_transform_translation_y))
+            f.put(["arg0*.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${arg0_at_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
         }
         "UUI_HostSession::EngramDoubleClicked" => {
             let this = UUI_HostSession {  }
@@ -3917,9 +4221,11 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
         "UUI_Hub::OnHoldSelectButton" => {
             let this = UUI_Hub { b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let this_active_sub_menu = UPrimalSubMenuUI { b_is_holding_select_button: f.bool(["this.ActiveSubMenu.bIsHoldingSelectButton"]) }
+            let was_0 = this.b_is_holding_select_button
+            let was_1 = this_active_sub_menu.b_is_holding_select_button
             UUI_Hub.on_hold_select_button(mut this, mut this_active_sub_menu, mut f.heard)
-            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
-            f.put(["this.ActiveSubMenu.bIsHoldingSelectButton"], if this_active_sub_menu.b_is_holding_select_button { "T" } else { "F" })
+            if this.b_is_holding_select_button != was_0 { f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" }) }
+            if this_active_sub_menu.b_is_holding_select_button != was_1 { f.put(["this.ActiveSubMenu.bIsHoldingSelectButton"], if this_active_sub_menu.b_is_holding_select_button { "T" } else { "F" }) }
             f.give("-")
         }
         "UUI_Hub::SetupSpecialWidgetAdjacents" => {
@@ -4030,6 +4336,46 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = UUI_Inventory.can_split_item(this, arg0, every_fu_object_item, every_u_object, every_u_primal_item, arg0_at, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
+        "UUI_Inventory::EnableRefreshButton" => {
+            let this = UUI_Inventory { stats_panel: f.thing(["this.StatsPanel"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { enabled_state_value: f.bool(["$who.EnabledState.Value"]), enabled_state_getter_delegate_instance: f.thing(["$who.EnabledState.Getter.DelegateInstance"]), enabled_state_b_is_set: f.bool(["$who.EnabledState.bIsSet"]) })
+            }
+            let this_stats_panel = UInventoryStatsPanel { remote_stats_panel: f.thing(["this.StatsPanel.RemoteStatsPanel"]) }
+            let this_stats_panel_remote_stats_panel = UStatsPanelWidget_Obelisk { class: f.thing(["this.StatsPanel.RemoteStatsPanel.Class"]), refresh_ark: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk"]) }
+            let this_stats_panel_remote_stats_panel_refresh_ark = UButton { b_is_enabled: f.bool(["this.StatsPanel.RemoteStatsPanel.RefreshArk.bIsEnabled"]), my_widget_object: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_stats_panel_remote_stats_panel_refresh_ark_my_gc_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyGCWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_stats_panel_remote_stats_panel_refresh_ark_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_stats_panel_remote_stats_panel_refresh_ark_my_widget_object = SWidget { enabled_state_getter_delegate_instance: f.thing(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyWidget.Object.EnabledState.Getter.DelegateInstance"]) }
+            let this_stats_panel_remote_stats_panel_refresh_ark_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UUI_Inventory.enable_refresh_button(this, mut every_s_widget, this_stats_panel, this_stats_panel_remote_stats_panel, mut this_stats_panel_remote_stats_panel_refresh_ark, this_stats_panel_remote_stats_panel_refresh_ark_my_gc_widget_object, this_stats_panel_remote_stats_panel_refresh_ark_my_gc_widget_weak_reference_count_reference_controller, this_stats_panel_remote_stats_panel_refresh_ark_my_widget_object, mut this_stats_panel_remote_stats_panel_refresh_ark_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Value"], if left.enabled_state_value { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.Getter.DelegateInstance"], f.heard.thing(left.enabled_state_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.EnabledState.bIsSet"], if left.enabled_state_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.StatsPanel.RemoteStatsPanel.RefreshArk.bIsEnabled"], if this_stats_panel_remote_stats_panel_refresh_ark.b_is_enabled { "T" } else { "F" })
+            f.put(["this.StatsPanel.RemoteStatsPanel.RefreshArk.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_stats_panel_remote_stats_panel_refresh_ark_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
         }
         "UUI_Inventory::EquipAllInFolder" => {
             let this = UUI_Inventory {  }
@@ -4188,13 +4534,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Inventory::GetSelectedRemoteItem" => {
             let this = UUI_Inventory { remote_inventory_panel: f.thing(["this.RemoteInventoryPanel"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -4761,9 +5100,11 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let arg3 = f.bool(["arg3"])
             let arg0_at = AMissionType { b_list_entry_only: f.bool(["arg0*.bListEntryOnly"]) }
             let arg1_at = AMissionType { b_list_entry_only: f.bool(["arg1*.bListEntryOnly"]) }
+            let was_0 = arg2
+            let was_1 = arg3
             UUI_MissionList.get_list_only_info(this, arg0, arg1, mut arg2, mut arg3, arg0_at, arg1_at)
-            f.put(["arg2"], if arg2 { "T" } else { "F" })
-            f.put(["arg3"], if arg3 { "T" } else { "F" })
+            if arg2 != was_0 { f.put(["arg2"], if arg2 { "T" } else { "F" }) }
+            if arg3 != was_1 { f.put(["arg3"], if arg3 { "T" } else { "F" }) }
             f.give("-")
         }
         "UUI_MissionList::GetMissionIndexAtSortOrder" => {
@@ -4842,9 +5183,11 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg0_at = USkeletalMeshComponent { class: f.thing(["arg0*.Class"]), forced_lod_model: f.number(["arg0*.ForcedLodModel"]).to_i32() }
             let arg0_at_u_static_mesh_component = UStaticMeshComponent { forced_lod_model: f.number(["arg0*~UStaticMeshComponent.ForcedLodModel"]).to_i32() }
+            let was_0 = arg0_at.forced_lod_model
+            let was_1 = arg0_at_u_static_mesh_component.forced_lod_model
             UUI_PreviewWidget.force_lod0(this, arg0, mut arg0_at, mut arg0_at_u_static_mesh_component, mut f.heard)
-            f.put(["arg0*.ForcedLodModel"], "${arg0_at.forced_lod_model}")
-            f.put(["arg0*~UStaticMeshComponent.ForcedLodModel"], "${arg0_at_u_static_mesh_component.forced_lod_model}")
+            if arg0_at.forced_lod_model != was_0 { f.put(["arg0*.ForcedLodModel"], "${arg0_at.forced_lod_model}") }
+            if arg0_at_u_static_mesh_component.forced_lod_model != was_1 { f.put(["arg0*~UStaticMeshComponent.ForcedLodModel"], "${arg0_at_u_static_mesh_component.forced_lod_model}") }
             f.give("-")
         }
         "UUI_PreviewWidget::GetCaptureComponent" => {
@@ -5057,6 +5400,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_data_list_type_for_panel(this, arg0, this_entry_data_map_pairs_elements_data_each_value_value_button_widget_at, this_entry_data_map_pairs_elements_data_each_value_value_button_widget_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_SurvivorProfile::GetNumPanels" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
             let given = UUI_SurvivorProfile.get_num_panels(this)
@@ -5200,13 +5550,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_SurvivorProfile::SetFirstFitDisplay" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
