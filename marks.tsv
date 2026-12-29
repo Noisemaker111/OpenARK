@@ -330,7 +330,7 @@ exact	animation	UAnimInstance::StopAllMontages
 exact	animation	UAnimInstance::StopAllMontagesByGroupName
 there	animation	UAnimInstance::TriggerAnimNotifies
 exact	animation	UAnimInstance::UpdateAnimation
-there	animation	UAnimInstance::UpdateMontageEvaluationData
+exact	animation	UAnimInstance::UpdateMontageEvaluationData
 exact	animation	UAnimInstance::UpdateSlotNodeWeight
 there	animation	UAnimMontage::FindFirstBranchingPoint
 exact	animation	UAnimMontage::GetAnimCompositeSectionIndexFromPos
@@ -376,6 +376,7 @@ exact	animation	UBlendSpaceBase::InterpolateWeightOfSampleData
 exact	animation	UBlendSpaceBase::IsTooCloseToExistingSamplePoint
 exact	animation	UBlendSpaceBase::NormalizeSampleDataWeight
 exact	animation	UBlendSpaceBase::TickAssetPlayerInstance
+exact	animation	UPhysicsAsset::UpdateBoundsBodiesArray
 exact	animation	UScriptStruct::TCppStructOps<FAnimMontageInstance>::Destruct
 exact	animation	UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct
 exact	animation	UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Destruct
@@ -407,6 +408,7 @@ exact	answering	AActor::ClientMultiUse
 there	answering	AActor::Destroyed
 exact	answering	AActor::ForceDestroy
 exact	answering	AActor::GetActorScale3D
+exact	answering	AActor::GetComponents<UMovementComponent>
 exact	answering	AActor::GetInstigatorController
 there	answering	AActor::GetMultiUseEntries
 there	answering	AActor::OnRep_ReplicatedMovement
@@ -534,6 +536,7 @@ exact	answering	APrimalShip::OnRep_CurrentGear
 exact	answering	APrimalStructure::BPGetAmmoBoxReloadPercent
 exact	answering	APrimalStructure::BPStructurePreGetMultiUseEntries
 exact	answering	APrimalStructure::ClearCustomColors
+exact	answering	APrimalStructure::ClientUpdateLinkedStructures_Implementation
 exact	answering	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation
 exact	answering	APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
 there	answering	APrimalStructure::OnRep_StructureColors
@@ -552,6 +555,7 @@ exact	answering	APrimalStructureItemContainer::NetUpdateBoxName_Implementation
 there	answering	APrimalStructureItemContainer::TryMultiUse
 exact	answering	APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals
 exact	answering	APrimalStructurePortableLadder::BuildLadder
+exact	answering	APrimalStructureTripwire::HideWireComponent
 exact	answering	APrimalStructureTripwire::NetUpdateBoxName_Implementation
 exact	answering	APrimalStructureTurret::BPCopyCustomSettingsFromTurret
 exact	answering	APrimalStructureTurret::BPTurretPreventsTargeting
@@ -630,6 +634,7 @@ exact	answering	FJsonValue::TryGetNumber
 exact	answering	FMath::CInterpTo
 exact	answering	FMath::RInterpConstantTo
 exact	answering	FMath::UnwindRadians
+exact	answering	FNiagaraSimulation::MergeScriptConstants
 exact	answering	FProjectileArc::GetGravityZ
 exact	answering	FProjectileArc::GetStartDirection
 exact	answering	FPropertyModificationsTracker::Decrement
@@ -637,6 +642,7 @@ exact	answering	FPropertyWrapper::SetDoubleValue
 exact	answering	FPropertyWrapper::SetEnumValue
 exact	answering	FPropertyWrapper::SetFloatValue
 exact	answering	FSlideData::ForceComplete
+exact	answering	FSlideData::GetInitialPosition
 exact	answering	FSlideData::GetLocation
 exact	answering	FSlideData::GetLocationAndTangent
 exact	answering	FSlideData::IsActive
@@ -666,6 +672,7 @@ exact	answering	UHUDPingWidget::OnPingUnhovered_Implementation
 exact	answering	UHUDPingWidget::OnPingWidgetCreated
 exact	answering	UInstancedStaticMeshComponent::MulticastHideInstance_Implementation
 exact	answering	UInstancedStaticMeshComponent::MulticastShowInstance_Implementation
+exact	answering	UKismetSystemLibrary::GetActorListFromComponentList
 exact	answering	ULevel::IsPersistentLevel
 exact	answering	UNavMovementComponent::UpdateNavAgent
 exact	answering	UNavigationSystem::OnActorRegistered
@@ -692,6 +699,7 @@ exact	answering	UPrimalGameData::GetDinoGestationSetup
 exact	answering	UPrimalGameData::TickedWorld
 exact	answering	UPrimalInventoryComponent::ClientItemMessageNotification_Implementation
 exact	answering	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+exact	answering	URCONServer::Tick
 exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct
 exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Destruct
 exact	answering	UScriptStruct::TCppStructOps<FPartyReservation>::Construct
@@ -881,7 +889,7 @@ partly	call it answers	APrimalShip::Multicast_SpawnVFX
 partly	call it answers	APrimalShip::Multicast_StopAllAudioWithCrossfade
 partly	call it answers	APrimalStructure::BPNetRefreshStructureColors
 exact	call it answers	APrimalStructure::ClearCustomColors
-partly	call it answers	APrimalStructure::ClientUpdateLinkedStructures
+exact	call it answers	APrimalStructure::ClientUpdateLinkedStructures
 partly	call it answers	APrimalStructure::MultiAddStructuresPlacedOnFloor
 partly	call it answers	APrimalStructure::MultiRefreshVariantSettings
 partly	call it answers	APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime
@@ -1481,6 +1489,7 @@ exact	call it sends	UPrimalShipAbilityComponent::Server_RequestUpdateAbilityStat
 exact	call it sends	UPrimalShipAbilityComponent::Server_SetDefaultAbility
 exact	call it sends	UWheeledVehicleMovementComponent::ServerUpdateState
 exact	camera	AAIController::GetPlayerViewPoint
+exact	camera	AActor::GetComponents<UCameraComponent>
 exact	camera	AController::GetPlayerViewPoint
 there	camera	APlayerCameraManager::UpdateViewTarget
 exact	camera	APlayerController::CalcCamera
@@ -1686,6 +1695,7 @@ exact	drawing	FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced
 exact	drawing	FLandscapeComponentSceneProxy::CanBeOccluded
 there	drawing	FLandscapeComponentSceneProxy::DrawStaticElements
 there	drawing	FLandscapeComponentSceneProxy::GetDynamicMeshElements
+exact	drawing	FLandscapeComponentSceneProxy::GetHeightfieldRepresentation
 exact	drawing	FLandscapeComponentSceneProxy::GetLandscapeWorldToUV
 exact	drawing	FLandscapeComponentSceneProxy::GetMemoryFootprint
 there	drawing	FLandscapeComponentSceneProxy::OnTransformChanged
@@ -1806,6 +1816,7 @@ exact	drawing	FRenderTargetPool::FindIndex
 exact	drawing	FRenderTargetPool::FreeUnusedResource
 exact	drawing	FRenderTargetPool::FreeUnusedResources
 exact	drawing	FRendererModule::GetFilterVertexDeclaration
+exact	drawing	FRenderingCompositionGraph::Free
 exact	drawing	FRenderingCompositionGraph::ResetDependencies
 exact	drawing	FRuntimeMeshSceneProxy::CanBeOccluded
 exact	drawing	FRuntimeMeshSceneProxy::DrawStaticElements
@@ -1818,6 +1829,7 @@ exact	drawing	FScene::GetAtmosphericFogSceneInfo
 exact	drawing	FScene::GetDefaultSpeedTreeUniformBuffer
 exact	drawing	FScene::GetDirectionalWindParameters
 exact	drawing	FScene::GetFeatureLevel
+exact	drawing	FScene::GetRelevantLights_RenderThread
 exact	drawing	FScene::GetSpeedTreeUniformBuffer
 exact	drawing	FScene::GetWindParameters
 exact	drawing	FScene::GetWindSources_RenderThread
@@ -2465,6 +2477,8 @@ exact	drawing	UMaterial::GetExpressionParameterName
 exact	drawing	UMaterial::GetMaterialResource
 exact	drawing	UMaterial::GetOpacityMaskClipValue_Internal
 exact	drawing	UMaterial::GetPhysicalMaterial
+exact	drawing	UMaterial::GetReferencedFunctionIds
+exact	drawing	UMaterial::GetReferencedParameterCollectionIds
 exact	drawing	UMaterial::GetRefractionSettings
 exact	drawing	UMaterial::GetRenderProxy
 there	drawing	UMaterial::GetScalarParameterValue
@@ -2490,6 +2504,7 @@ exact	drawing	UMaterialExpressionComment::Modify
 exact	drawing	UMaterialExpressionFeatureLevelSwitch::GetInput
 exact	drawing	UMaterialExpressionFontSample::GetReferencedTexture
 exact	drawing	UMaterialExpressionFontSampleParameter::GetParameterExpressionId
+exact	drawing	UMaterialExpressionLandscapeLayerBlend::GetAllParameterNames
 exact	drawing	UMaterialExpressionLandscapeLayerBlend::GetInput
 exact	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
 exact	drawing	UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId
@@ -2548,6 +2563,7 @@ exact	drawing	UMeshComponent::GetMaterialRelevance
 exact	drawing	UMeshComponent::GetUsedMaterials
 exact	drawing	UMeshComponent::SetTextureForceResidentFlag
 exact	drawing	UPhysicsAsset::FindBodyIndex
+exact	drawing	UPhysicsAsset::GetBodyIndicesBelow
 exact	drawing	UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius
 exact	drawing	UPlaneReflectionCaptureComponent::UpdatePreviewShape
 exact	drawing	UReflectionCaptureComponent::CalcAmbientShadowCaptureProjMatrix
@@ -2564,6 +2580,7 @@ exact	drawing	USceneComponent::GetCollisionResponseToChannels
 exact	drawing	USceneComponent::GetComponentVelocity
 exact	drawing	USceneComponent::GetCurrentScopedMovement
 exact	drawing	USceneComponent::GetMeshScaleMultiplier
+exact	drawing	USceneComponent::GetParentComponents
 exact	drawing	USceneComponent::GetPhysicsVolume
 exact	drawing	USceneComponent::GetPlacementExtent
 exact	drawing	USceneComponent::GetRelativeTransform
@@ -2587,15 +2604,18 @@ exact	drawing	UScriptStruct::TCppStructOps<FLayerBlendInput>::Construct
 exact	drawing	UScriptStruct::TCppStructOps<FLayerBlendInput>::Destruct
 exact	drawing	UScriptStruct::TCppStructOps<FSplineMeshParams>::Construct
 exact	drawing	USkeletalMeshComponent::AllocateTransformData
+exact	drawing	USkeletalMeshComponent::BPSetBoneModifiers
 there	drawing	USkeletalMeshComponent::CalcBounds
 exact	drawing	USkeletalMeshComponent::CanEditSimulatePhysics
 exact	drawing	USkeletalMeshComponent::DeallocateTransformData
 exact	drawing	USkeletalMeshComponent::DecrementIKLegMute
+exact	drawing	USkeletalMeshComponent::FillSpaceBases
 exact	drawing	USkeletalMeshComponent::GetAnimInstance
 exact	drawing	USkeletalMeshComponent::GetBodyInstance
 exact	drawing	USkeletalMeshComponent::GetFirstBoneWithChildren
 exact	drawing	USkeletalMeshComponent::GetMeshScaleMultiplier
 exact	drawing	USkeletalMeshComponent::GetTrueBasedPawns
+exact	drawing	USkeletalMeshComponent::HandleExistingParallelEvaluationTask
 exact	drawing	USkeletalMeshComponent::IgnoreStaggeredUpdatesOnNextTick
 exact	drawing	USkeletalMeshComponent::IncrementIKLegMute
 there	drawing	USkeletalMeshComponent::InitAnim
@@ -2634,9 +2654,12 @@ exact	drawing	USkinnedMeshComponent::GetSkeletalMeshResource
 exact	drawing	USkinnedMeshComponent::GetSocketByName
 there	drawing	USkinnedMeshComponent::GetSocketTransform
 exact	drawing	USkinnedMeshComponent::GetStreamingTextureInfo
+exact	drawing	USkinnedMeshComponent::GetUsedMaterials
 exact	drawing	USkinnedMeshComponent::HasAnySockets
 exact	drawing	USkinnedMeshComponent::HideBone
 exact	drawing	USkinnedMeshComponent::HideBoneByName
+exact	drawing	USkinnedMeshComponent::InitLODInfos
+exact	drawing	USkinnedMeshComponent::QuerySupportedSockets
 exact	drawing	USkinnedMeshComponent::SetPhysicsAsset
 exact	drawing	USkinnedMeshComponent::SetSkeletalMesh
 exact	drawing	USkinnedMeshComponent::ShouldTickPose
@@ -2661,9 +2684,11 @@ exact	drawing	UStaticMeshComponent::GetShadowIndirectOnly
 exact	drawing	UStaticMeshComponent::GetSocketByName
 exact	drawing	UStaticMeshComponent::GetSocketTransform
 exact	drawing	UStaticMeshComponent::GetStaticLightingType
+exact	drawing	UStaticMeshComponent::GetUsedMaterials
 exact	drawing	UStaticMeshComponent::HasAnySockets
 exact	drawing	UStaticMeshComponent::HasLightmapTextureCoordinates
 exact	drawing	UStaticMeshComponent::HasValidSettingsForStaticLighting
+exact	drawing	UStaticMeshComponent::QuerySupportedSockets
 exact	drawing	UStaticMeshComponent::SetStaticMesh
 exact	drawing	UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform
 exact	drawing	UStaticMeshComponent::UsesTextureLightmaps
@@ -2829,7 +2854,7 @@ exact	network	UScriptStruct::TCppStructOps<FVector>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantizeNormal>::NetSerialize
 exact	network	UWorld::GetNetRelevantActorCount
 exact	particles	FComposableDistribution::BuildVector4
-there	particles	FComposableDistribution::QuantizeVector4
+exact	particles	FComposableDistribution::QuantizeVector4
 exact	particles	FComposableFloatDistribution::Initialize
 exact	particles	FComposableFloatDistribution::Normalize
 there	particles	FComposableFloatDistribution::Resample
@@ -2843,6 +2868,7 @@ there	particles	FDistributionLookupTable::GetRange
 there	particles	FDynamicBeam2EmitterData::GetDynamicMeshElementsEmitter
 exact	particles	FDynamicBeam2EmitterData::GetDynamicVertexStride
 exact	particles	FDynamicBeam2EmitterData::GetSource
+exact	particles	FDynamicEmitterReplayDataBase::Serialize
 exact	particles	FDynamicIndexBuffer::GetFriendlyName
 there	particles	FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
 exact	particles	FDynamicMeshEmitterData::GetDynamicVertexStride
@@ -2850,17 +2876,22 @@ exact	particles	FDynamicMeshEmitterData::GetInstanceData
 exact	particles	FDynamicMeshEmitterData::GetParticleTransform
 there	particles	FDynamicMeshEmitterData::Init
 exact	particles	FDynamicMeshEmitterData::UpdateRenderThreadResourcesEmitter
+exact	particles	FDynamicMeshEmitterReplayData::Serialize
 there	particles	FDynamicRibbonEmitterData::FillVertexData
 exact	particles	FDynamicRibbonEmitterData::GetSourceData
 exact	particles	FDynamicRibbonEmitterData::ShouldUsePrerenderView
+exact	particles	FDynamicRibbonEmitterReplayData::Serialize
 exact	particles	FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter
 exact	particles	FDynamicSpriteEmitterData::GetDynamicVertexStride
 there	particles	FDynamicSpriteEmitterData::GetVertexAndIndexData
 there	particles	FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter
 exact	particles	FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy
 there	particles	FDynamicSpriteEmitterDataBase::SortSpriteParticles
+exact	particles	FDynamicSpriteEmitterReplayData::Serialize
+exact	particles	FDynamicSpriteEmitterReplayDataBase::Serialize
 there	particles	FDynamicTrailsEmitterData::FillIndexData
 there	particles	FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter
+exact	particles	FDynamicTrailsEmitterReplayData::Serialize
 exact	particles	FDynamicVertexBuffer::GetFriendlyName
 exact	particles	FInterpCurve<FTwoVectors>::CalcBounds
 exact	particles	FInterpCurve<FTwoVectors>::Eval
@@ -3189,6 +3220,7 @@ exact	particles	UParticleSystemComponent::GetVectorParameter
 there	particles	UParticleSystemComponent::HasCompleted
 there	particles	UParticleSystemComponent::InitParticles
 there	particles	UParticleSystemComponent::InitializeSystem
+exact	particles	UParticleSystemComponent::KillParticlesForced
 exact	particles	UParticleSystemComponent::SetBeamEndPoint
 exact	particles	UParticleSystemComponent::SetBeamSourcePoint
 exact	particles	UParticleSystemComponent::SetBeamSourceStrength
@@ -3199,6 +3231,7 @@ exact	particles	UParticleSystemComponent::SetBeamTargetTangent
 exact	particles	UParticleSystemComponent::SetColorParameter
 exact	particles	UParticleSystemComponent::SetEmitterEnable
 there	particles	UParticleSystemComponent::SetLODLevel
+exact	particles	UParticleSystemComponent::SetMaterial
 exact	particles	UParticleSystemComponent::SetTrailSourceData
 exact	particles	UParticleSystemComponent::ShouldActivate
 exact	particles	UParticleSystemComponent::ShouldComputeLODFromGameThread
@@ -4063,20 +4096,32 @@ exact	reading	FReflectionApplyPS<1,1,1>::Serialize
 exact	reading	FReflectionCaptureSpecularBouncePS::Serialize
 exact	reading	FReflectionEnvironmentTiledDeferredCS::Serialize
 exact	reading	FRichCurveKey::Serialize
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetVertexType
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<2,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetVertexType
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<4,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetVertexType
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<6,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetVertexType
+exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetAllVertexPositions
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetVertexType
 exact	reading	FRuntimeMeshSection<FRuntimeMeshVertex<8,1,1>_>::GetVertexType
 exact	reading	FRuntimeMeshSectionInternal<1,0>::GetInternalVertexComponents
@@ -5239,6 +5284,11 @@ exact	shared	AActor::GetActorForwardVector
 exact	shared	AActor::GetActorRightVector
 exact	shared	AActor::GetActorUpVector
 exact	shared	AActor::GetComponentByCustomTag
+exact	shared	AActor::GetComponents
+exact	shared	AActor::GetComponents<UInstancedStaticMeshComponent>
+exact	shared	AActor::GetComponents<UPrimitiveComponent>
+exact	shared	AActor::GetComponents<USceneComponent>
+exact	shared	AActor::GetComponents<USkeletalMeshComponent>
 exact	shared	AActor::GetGameInstance
 exact	shared	AActor::GetInputAxisValue
 exact	shared	AActor::GetNetDriver
@@ -5433,6 +5483,7 @@ exact	shared	APrimalDinoCharacter::ResetCurrentAttackIndex
 there	shared	APrimalDinoCharacter::ServerRequestAttack
 exact	shared	APrimalDinoCharacter::SetBabyAge
 exact	shared	APrimalDinoCharacter::UpdateAttackTargets
+exact	shared	APrimalRift::IsCurrentWaveCleared
 exact	shared	APrimalRift::RefreshActiveTime
 exact	shared	APrimalShip::BPHandleDeathSink
 exact	shared	APrimalShip::GetCurrentFuelInterval
@@ -5847,6 +5898,7 @@ exact	shared	FStasisGrid::GetCellIndexForPosition
 exact	shared	FStaticLODModel::HasApexClothData
 exact	shared	FStaticMeshLODResources::GetNumTriangles
 exact	shared	FStaticMeshVertexBuffer::GetFriendlyName
+exact	shared	FString::IsNumeric
 exact	shared	FString::RemoveFromEnd
 exact	shared	FString::TrimToNullTerminator
 exact	shared	FStringAssetReference::GetCurrentTag
@@ -5925,6 +5977,7 @@ there	shared	SEditableTextBox::Construct
 exact	shared	SEditableTextBox::GetBorderImage
 exact	shared	SEditableTextBox::SetStyle
 exact	shared	SGridPanel::InsertSlot
+exact	shared	SHorizontalBox::Construct
 exact	shared	SHorizontalBox::FSlot::AutoWidth
 exact	shared	SHorizontalBox::FSlot::HAlign
 exact	shared	SHorizontalBox::FSlot::VAlign
@@ -5937,6 +5990,7 @@ exact	shared	SMultiLineEditableText::RemoveCursorHighlight
 exact	shared	SMultiLineEditableText::SetEditableText
 exact	shared	SMultiLineEditableText::UpdateCursorHighlight
 exact	shared	SMultiLineEditableTextBox::GetBorderImage
+exact	shared	SOverlay::Construct
 there	shared	SProgressBar::SetFillColorAndOpacity
 exact	shared	SRichTextBlock::FArguments::DecoratorStyleSet
 there	shared	SScrollBar::Construct
@@ -5987,14 +6041,15 @@ exact	shared	UActorComponent::RecreatePhysicsState
 exact	shared	UActorComponent::RecreateRenderState_Concurrent
 exact	shared	UActorComponent::SetIsReplicated
 exact	shared	UActorComponent::SetTickGroup
-there	shared	UAnimSequenceBase::GetAnimNotifies
-there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
+exact	shared	UAnimSequenceBase::GetAnimNotifies
+exact	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
 exact	shared	UArrayProperty::AddCppProperty
 exact	shared	UArrayProperty::GetCPPType
 exact	shared	UArrayProperty::Identical
 exact	shared	UBTCompositeNode::GetChildIndex
 exact	shared	UBTDecorator_KeepInCone::GetInstanceMemorySize
 exact	shared	UBTService_DefaultFocus::GetInstanceMemorySize
+exact	shared	UBlueprintGeneratedClass::GetGeneratedClassesHierarchy
 exact	shared	UBorder::SetBrushColor
 exact	shared	UBorder::SetBrushFromMaterial
 exact	shared	UBorderSlot::BuildSlot
@@ -6014,6 +6069,7 @@ exact	shared	UCanvasPanelSlot::SetZOrder
 there	shared	UClass::GetDefaultObject
 exact	shared	UClass::GetSuperClass
 there	shared	UClass::Link
+exact	shared	UClass::SetSuperStruct
 exact	shared	UCollisionProfile::ReturnChannelNameFromContainerIndex
 exact	shared	UContentWidget::GetContentSlot
 exact	shared	UContextMenuItem::OnActiveMenuItemChanged
@@ -6074,6 +6130,7 @@ there	shared	UObject::SerializeScriptProperties
 exact	shared	UObjectBase::DoesObjectWantToLoadFromSaveGame
 exact	shared	UObjectBase::GetFName
 exact	shared	UObjectBase::IsValidLowLevel
+exact	shared	UObjectBase::LowLevelRename
 exact	shared	UObjectBaseUtility::GetLinker
 exact	shared	UObjectBaseUtility::GetLinkerIndex
 exact	shared	UObjectBaseUtility::GetTypedOuter<AActor>
@@ -6096,6 +6153,7 @@ exact	shared	UPrimalEngramEntry::GetEngramBitFlag
 exact	shared	UPrimalEngramEntry::GetRequiredEngramPoints
 exact	shared	UPrimalEngramEntry::GetRequiredLevel
 exact	shared	UPrimalEngramEntry::UseEngramRequirementSets
+exact	shared	UPrimalGameData::AddPartBoneModifiers
 exact	shared	UPrimalGameData::GetDefinitionIndexForColorName
 exact	shared	UPrimalGameData::GetDinoBabySetup
 there	shared	UPrimalGameData::GetDinoEntry
@@ -6121,6 +6179,8 @@ exact	shared	UPrimalSubMenuUI::InitializeSubMenu
 exact	shared	UPrimalSubMenuUI::OnHide
 exact	shared	UPrimalSubMenuUI::StoreHighlightedState
 exact	shared	UPrimitiveComponent::GetDiffuseBoost
+exact	shared	UPrimitiveComponent::GetOverlappingActors
+exact	shared	UPrimitiveComponent::GetOverlappingComponents
 exact	shared	UPrimitiveComponent::GetOverrideWalkableZ
 exact	shared	UPrimitiveComponent::SetOnlyOwnerSee
 exact	shared	UPrimitiveComponent::SetRenderCustomDepth
@@ -37602,5 +37662,5 @@ there	script	/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_SweetVeggie
 30 partly	cooked screen	partly proven of the content
 1603 partly	mesh	partly proven of the content
 343 partly	moving picture	partly proven of the content
-1063 partly	particle system	partly proven of the content
+1065 partly	particle system	partly proven of the content
 868 partly	sound	partly proven of the content
