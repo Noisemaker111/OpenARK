@@ -41,8 +41,8 @@ def compatible(a, kind, base):
             return cls
 
 
-def targets(fn, kind, setting, props, layouts, a=None):
-    """Only vary a numeric leaf that is both used in Blood and set by this cooked class."""
+def targets(fn, kind, setting, props, layouts, a=None, identity=None):
+    """Only vary a leaf that is both used in Blood and set by this cooked class."""
     owner, _, field = setting.partition("::")
     if owner != fn.m.kind and (0, owner) not in layouts.of(fn.m.kind)[2]:
         raise image.Unanswered("setting is not on the receiver")
@@ -53,6 +53,28 @@ def targets(fn, kind, setting, props, layouts, a=None):
         if ("this", leaf) not in fn.m.reads:
             continue
         for path in leaf.paths:
+            if identity in ("asset", "name", "class") and path == "." + field + (".Class" if identity == "class" else ""):
+                at, size, _, _, decl = layouts.field(kind, field)
+                value = props[field, 0]["value"]
+                if size != 8 or leaf.width != 64 or leaf.at != at * 8:
+                    raise image.Unanswered("identity does not match symbols")
+                if identity == "asset" and value is None:
+                    paths[path] = (0, kind, field, leaf, 0)
+                    continue
+                if not isinstance(value, str):
+                    raise image.Unanswered("identity does not match symbols")
+                if not value or value == "None":
+                    raise image.Unanswered("empty reference or name")
+                if identity == "name":
+                    value = int.from_bytes(engine_calls.name_bytes(a, value), "little")
+                elif identity == "class":
+                    value = a.blueprint_class(cooked.class_package(value) or value)
+                else:
+                    if not cooked.class_package(value):
+                        raise image.Unanswered("asset has no package identity")
+                    value = cooked.asset(a, value)
+                paths[path] = (0, kind, field, leaf, value)
+                continue
             if path == "." + field + "#num" and leaf.kind == "i32":
                 at, size, _, _, decl = layouts.field(kind, field)
                 value = props[field, 0]["value"]
@@ -103,10 +125,10 @@ def receiver(ask, objects, kind):
 
 
 def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None,
-            backed=False, scalar=None):
+            backed=False, scalar=None, identity=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
-    paths = targets(fn, kind, setting, props, a.layouts, a)
+    paths = targets(fn, kind, setting, props, a.layouts, a, identity)
     if selected is not None:
         paths = {selected: paths[selected]}
     obj, restore = receiver(ask, objects, kind)
@@ -136,6 +158,16 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                     cooked.put(a, ask.obj, kind, name, index, prop["value"])
                 except (cooked.KeepPart, TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
+        if identity:
+            # The caller sees an asset's package and export, never an emulator
+            # address. An indirect read of its contents still needs its own data.
+            from script_questions import quoted
+            for (field, index), prop in props.items():
+                if index or field not in inputs or not isinstance(prop["value"], str):
+                    continue
+                ref = prop["value"]
+                if (addr := a.assets.get(ref)) and cooked.class_package(ref) and a.get(ask.obj, kind, field) == addr:
+                    ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
             if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):
@@ -173,6 +205,12 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                     if not before and not alternate:
                         raise image.Unanswered("no populated class array to compare")
                     cooked.put(a, obj, base, name, 0, alternate if not before else [])
+                elif identity == "asset" and not before:
+                    if not alternate or not cooked.class_package(alternate):
+                        raise image.Unanswered("no populated asset on another class")
+                    addr = cooked.asset(a, alternate)
+                    ask.roots[addr] = "asset " + quoted(alternate.split("'")[1])
+                    a.set(obj, base, name, addr)
                 else:
                     a.set(obj, base, name, int(not before))
                 changed = ask.run(args)[:2]

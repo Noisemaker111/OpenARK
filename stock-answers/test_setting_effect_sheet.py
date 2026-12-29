@@ -5,9 +5,16 @@ import unittest
 
 class SettingEffects(unittest.TestCase):
     def test_effect_rows(self):
-        path = Path(__file__).with_name("answers") / "setting_effects.tsv"
+        self.audit("setting_effects.tsv", ("bool", "f32", "u8", "u16", "u32", "i32"))
+
+    def test_link_rows(self):
+        self.audit("setting_links.tsv", ("class", "asset", "name", "count"))
+
+    def audit(self, sheet, kinds):
+        path = Path(__file__).with_name("answers") / sheet
         label, pending = None, None
         seen = set()
+        tested = set()
         starts = {}
         branches = set()
         for line in path.read_text().splitlines():
@@ -28,8 +35,14 @@ class SettingEffects(unittest.TestCase):
             self.assertEqual(name, label)
             part, cls, field, kind, change, first, second, third, *control = args.split(" ")
             self.assertEqual(name.rsplit(".", 1)[1], field)
-            self.assertIn(change, ("0", "1"))
-            self.assertIn(kind, ("bool", "f32", "u8", "u16", "u32", "i32"))
+            self.assertIn(kind, kinds)
+            tested.add(kind)
+            if sheet == "setting_links.tsv":
+                if change != "0":
+                    self.assertEqual(kind, "asset")
+                    self.assertRegex(change, r"^/Game/[^.]+\.[^./]+$")
+            else:
+                self.assertIn(change, ("0", "1"))
             self.assertNotEqual(first, "=")
             arguments = None
             for frame in (first, second, third):
@@ -41,7 +54,8 @@ class SettingEffects(unittest.TestCase):
                 if arguments is None:
                     arguments = given
                 self.assertEqual(given, arguments)
-                self.assertFalse(any(s.startswith("." + field + "=") for s in fields))
+                forbidden = tuple("." + field + suffix for suffix in ("=", ".Class=", "#num="))
+                self.assertFalse(any(s.startswith(forbidden) for s in fields))
             default, cooked, changed = effects.split(" ")
             self.assertTrue(default and cooked and changed)
             # A guard trial must keep the native constructor and arguments.
@@ -64,7 +78,10 @@ class SettingEffects(unittest.TestCase):
                 seen.add(label)
         self.assertIsNone(pending)
         self.assertTrue(seen)
-        self.assertTrue(branches)
+        if sheet == "setting_links.tsv":
+            self.assertEqual(tested, set(kinds))
+        else:
+            self.assertTrue(branches)
 
 
 if __name__ == "__main__":
