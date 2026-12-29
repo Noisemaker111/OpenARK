@@ -130,7 +130,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: srv.player_state_id(pi) })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
+    let _ = srv.layout_ps.set_by_handle(mut ps_vals, HANDLE_PS_UNIQUE_ID, .UniqueNetId { v: .Some("$sid") })
     if !awaiting_creation {
         let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
         let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })

@@ -120,6 +120,20 @@ pub fn RepLayout.set_by_name(l: RepLayout, mut values: Vec<RepPropValue>, name: 
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.set_by_handle(l: RepLayout, mut values: Vec<RepPropValue>, handle: u16, move val: RepPropValue) -> bool {
+    for i in 0..l.properties.len() {
+        if l.properties[i].handle == handle {
+            if i < values.len() {
+                values[i] = move val
+                return true
+            }
+            return false
+        }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.get_by_name(l: RepLayout, values: Vec<RepPropValue>, name: str) -> Option<RepPropValue> {
     let .Some(idx) = l.property_index(name) else { return .None }
     if idx < values.len() {
