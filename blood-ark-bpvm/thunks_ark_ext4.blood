@@ -1509,9 +1509,36 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Int(m))
         }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetBestScoreForMission (0xe9ca40)
         "getbestscoreformission" => {
-            let s = match target { .Some(id) => host.held_num(id, "BestMissionScore"), .None => 0.0f32 }
-            .Some(.Float(s))
+            let tag = arg_at(args, 0).as_str_value()
+            if target is .Some(pc) {
+                if host.held(pc, "PlayerState").as_object() is .Some(ps) {
+                    if host.held(ps, "MyPlayerData").as_object() is .Some(pd) {
+                        if host.held(pd, "LatestMissionScores") is .Array(scores) {
+                            for i in 0..scores.len() {
+                                let best = scores[i].get_struct_field("BestScore")
+                                if eq_ignore_ascii_case(best.get_struct_field("MissionTag").as_str_value(), tag) {
+                                    return .Some(.Some(best))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Struct {
+                type_name: "LeaderboardRow",
+                fields: [
+                    StructFieldEntry { name: "MissionTag", val: .Name("None") },
+                    StructFieldEntry { name: "PlayerNetId", val: .Str("") },
+                    StructFieldEntry { name: "TribeId", val: .Int(0i32) },
+                    StructFieldEntry { name: "TimestampUtc", val: .Double(0.0f64) },
+                    StructFieldEntry { name: "FloatValue", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "IntValue", val: .Int(0i32) },
+                    StructFieldEntry { name: "NameValue", val: .Name("None") },
+                    StructFieldEntry { name: "StringValue", val: .Str("") },
+                ],
+            })
         }
         "playslotanimation" => {
             let dur = match arg_at(args, 0).as_object() { .Some(a) => host.held_num(a, "SequenceLength"), .None => 0.0f32 }
