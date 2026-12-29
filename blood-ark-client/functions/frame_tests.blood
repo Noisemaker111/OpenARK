@@ -95,3 +95,16 @@ test "every generated function resolves to its binding group" {
     assert tied_group("") == .None
     assert tied_group("~not a native function") == .None
 }
+
+test "shortening a list via #num drops trailing elements and keeps the prefix" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let pieces: Vec<Piece> = []
+    let _ = f.read("[10,20,30]", 0u64, "this.Items", mut pieces)
+    f.parts.push(Part { label: ".Items=", pieces: move pieces, was: ".Items=[10,20,30]" })
+    f.put(["this.Items.0"], "20")
+    f.put(["this.Items.1"], "30")
+    f.put(["this.Items#num"], "2")
+    assert !f.odd && f.parts[0].written() == ".Items=[20,30]"
+    f.put(["this.Items#num"], "0")
+    assert !f.odd && f.parts[0].written() == ".Items=[]"
+}

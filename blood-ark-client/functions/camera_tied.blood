@@ -77,10 +77,7 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalBuff.bp_override_camera_view_target(this, arg0, arg1, arg2, arg3, mut arg4, arg5, mut arg6, arg7, mut arg8, arg9, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.put(["arg4"], if arg4 { "T" } else { "F" })
-            f.put(["arg6"], if arg6 { "T" } else { "F" })
-            f.put(["arg8"], if arg8 { "T" } else { "F" })
+            APrimalBuff.bp_override_camera_view_target(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "APrimalBuff::GetBuffPostprocessIntensity" => {

@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000195u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000195u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000196u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000196u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000196u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x80000196u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000197u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x80000197u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -5123,7 +5123,7 @@ pub fn FMaterialResource.is_used_with_apex_cloth(this: FMaterialResource, this_m
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithBeamTrails
 pub fn FMaterialResource.is_used_with_beam_trails(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_beam_trails } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_beam_trails } else { this_material.b_used_with_beam_trails }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_beam_trails } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_beam_trails } else { this_material.b_used_with_beam_trails }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithDeferredDecal
@@ -5133,22 +5133,22 @@ pub fn FMaterialResource.is_used_with_deferred_decal(this: FMaterialResource, th
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithGroundClutter
 pub fn FMaterialResource.is_used_with_ground_clutter(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_ground_clutter } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_ground_clutter } else { this_material.b_used_with_ground_clutter }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_ground_clutter } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_ground_clutter } else { this_material.b_used_with_ground_clutter }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithInstancedStaticMeshes
 pub fn FMaterialResource.is_used_with_instanced_static_meshes(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_instanced_static_meshes } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_instanced_static_meshes } else { this_material.b_used_with_instanced_static_meshes }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_instanced_static_meshes } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_instanced_static_meshes } else { this_material.b_used_with_instanced_static_meshes }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithLandscape
 pub fn FMaterialResource.is_used_with_landscape(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_landscape } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_landscape } else { this_material.b_used_with_landscape }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_landscape } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_landscape } else { this_material.b_used_with_landscape }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithMeshParticles
 pub fn FMaterialResource.is_used_with_mesh_particles(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_mesh_particles } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_mesh_particles } else { this_material.b_used_with_mesh_particles }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_mesh_particles } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_mesh_particles } else { this_material.b_used_with_mesh_particles }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithMorphTargets
@@ -5158,24 +5158,24 @@ pub fn FMaterialResource.is_used_with_morph_targets(this: FMaterialResource, thi
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithParticleSprites
 pub fn FMaterialResource.is_used_with_particle_sprites(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_particle_sprites } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_particle_sprites } else { this_material.b_used_with_particle_sprites }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_particle_sprites } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_particle_sprites } else { this_material.b_used_with_particle_sprites }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithParticleSystem
 /// Holds where a `FMaterialResource` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FMaterialResource.is_used_with_particle_system(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance, mut heard: Heard) -> bool {
     let v1 = this.material_instance == 0u64
-    let v2 = if v1 { this_material.b_used_with_particle_sprites } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_particle_sprites } else { this_material.b_used_with_particle_sprites }) }
+    let v2 = if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_beam_trails } else { this_material.b_used_with_beam_trails }
     heard.call(">FMaterialResource::IsUsedWithParticleSprites(${heard.thing(ark_place(1, 0))})")
-    if !v2 {
+    if if v1 { !this_material.b_used_with_particle_sprites } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_particle_sprites } else { this_material.b_used_with_particle_sprites }) } {
         heard.call(">FMaterialResource::IsUsedWithBeamTrails(${heard.thing(ark_place(1, 0))})")
     }
-    (v2 || (if v1 { this_material.b_used_with_beam_trails } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_beam_trails } else { this_material.b_used_with_beam_trails }) }))
+    !((if v1 { !this_material.b_used_with_particle_sprites } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_particle_sprites } else { this_material.b_used_with_particle_sprites }) }) && ((if v1 { !this_material.b_used_with_beam_trails } else { !v2 }) && !(if v1 { this_material.b_used_with_beam_trails } else { v2 })))
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithSkeletalMesh
 pub fn FMaterialResource.is_used_with_skeletal_mesh(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_skeletal_mesh } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_skeletal_mesh } else { this_material.b_used_with_skeletal_mesh }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_skeletal_mesh } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_skeletal_mesh } else { this_material.b_used_with_skeletal_mesh }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithSplineMeshes
@@ -5190,7 +5190,7 @@ pub fn FMaterialResource.is_used_with_static_lighting(this: FMaterialResource, t
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithStaticMeshes
 pub fn FMaterialResource.is_used_with_static_meshes(this: FMaterialResource, this_material: UMaterial, this_material_instance: UMaterialInstance) -> bool {
-    (if (this.material_instance == 0u64) { this_material.b_used_with_static_mesh } else { (if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_static_mesh } else { this_material.b_used_with_static_mesh }) })
+    !(if (this.material_instance == 0u64) { !this_material.b_used_with_static_mesh } else { !(if this_material_instance.b_override_used_with_flags { this_material_instance.used_with_overrides_b_used_with_static_mesh } else { this_material.b_used_with_static_mesh }) })
 }
 
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithUI
@@ -16998,6 +16998,108 @@ pub fn FStreamingManagerCollection.notify_primitive_updated(this: FStreamingMana
 /// Holds where a `IStreamingManager` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FStreamingManagerCollection.remove_level(this: FStreamingManagerCollection, arg0: u64) {}
 
+/// @derived ShooterGame.exe FStreamingManagerCollection::RemoveStreamingManager
+pub fn FStreamingManagerCollection.remove_streaming_manager(mut this: FStreamingManagerCollection, arg0: u64, mut heard: Heard) {
+    let x1: u64 = 0
+    let x2: bool = false
+    let x3: u32 = 0
+    let x4: bool = false
+    let x5: u32 = 0
+    let x6: bool = false
+    let x7: u64 = 0
+    let round1: u64 = 0
+    let x8: u32 = 0
+    let v1 = this.streaming_managers_count == 0i32
+    let v2 = this.streaming_managers.get_cloned(0u64) ?? 0u64
+    heard.call(">TArray<IStreamingManager *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_337dd0ce987b29e2ca98edf86aa4acc2%3e %3e(${heard.thing(ark_place(1, 16))},${"@stack65528;"})")
+    if this.streaming_managers_count != 0i32 {
+        x1 = 0u64
+        x2 = false
+        x3 = 0u32
+        x4 = false
+        x5 = 0u32
+        x6 = v2 != arg0
+        loop {
+            let v3 = x1.wrapping_add(1u64)
+            let v4 = v3.to_i64() < this.streaming_managers_count.to_i64()
+            let v5 = ((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)).wrapping_add(1u32)
+            if v4 {
+                x7 = v3
+                round1 = 0u64
+                x8 = v5
+                loop {
+                    let v6 = x6 != ((this.streaming_managers.get_cloned(round1.wrapping_add(v3)) ?? 0u64) != arg0)
+                    let v7 = x8.wrapping_add(1u32)
+                    let v8 = x7.wrapping_add(1u64)
+                    if v6 || !(v8.to_i64() < this.streaming_managers_count.to_i64()) { break }
+                    let next_x7 = v8
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x8 = v7
+                    x7 = next_x7
+                    round1 = next_round1
+                    x8 = next_x8
+                }
+            }
+            let v9 = this.streaming_managers.get_cloned(round1.wrapping_add(v3)) ?? 0u64
+            let v10 = x6 != (v9 != arg0)
+            let v11 = x8.wrapping_add(1u32)
+            let v12 = (if v4 { (if v10 { x8 } else { v11 }) } else { v5 }).wrapping_sub(((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)))
+            let v13 = ((if x4 { 1u8 } else { 0u8 }).to_u32() | (x5 << 1u32)).wrapping_add(v12)
+            let v14 = if x6 { ((v13 & 0x1u32) != 0u32) } else { x4 }
+            let v15 = if x6 { (v13 >> 1u32) } else { x5 }
+            let v16 = x7.wrapping_add(1u64)
+            let v17 = if v4 { (if v10 { x7 } else { v16 }) } else { v3 }
+            if x6 {
+                if (x2 != x4) || (x5 != x3) {
+                    heard.call(">MSVCR120%21memmove(${heard.thing(this.streaming_managers_data.wrapping_add((((if x4 { 1u8 } else { 0u8 }).to_u32() | (x5 << 1u32)).to_i32().to_i64().to_u64() << 3u64)))},${heard.thing(this.streaming_managers_data.wrapping_add((((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)).to_i32().to_i64().to_u64() << 3u64)))},${"${(v12.to_i32().to_i64().to_u64() << 3u64)}"})")
+                    let mm_dst_1 = ((if x4 { 1u8 } else { 0u8 }).to_u32() | (x5 << 1u32)).to_i32().to_i64().to_u64()
+                    let mm_src_1 = ((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)).to_i32().to_i64().to_u64()
+                    let mm_n_1 = v12.to_i32().to_i64().to_u64()
+                    if mm_dst_1 <= mm_src_1 {
+                        let mm_i_1 = 0u64
+                        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this.streaming_managers.len() && mm_dst_1 + mm_i_1 < this.streaming_managers.len() {
+                            this.streaming_managers[mm_dst_1 + mm_i_1] = this.streaming_managers[mm_src_1 + mm_i_1]
+                            mm_i_1 += 1u64
+                        }
+                    } else {
+                        let mm_i_1 = mm_n_1
+                        while mm_i_1 > 0u64 {
+                            mm_i_1 -= 1u64
+                            if mm_src_1 + mm_i_1 < this.streaming_managers.len() && mm_dst_1 + mm_i_1 < this.streaming_managers.len() {
+                                this.streaming_managers[mm_dst_1 + mm_i_1] = this.streaming_managers[mm_src_1 + mm_i_1]
+                            }
+                        }
+                    }
+                }
+            }
+            if !(v17.to_i64() < this.streaming_managers_count.to_i64()) { break }
+            let next_x1 = v17
+            let next_x2 = if v4 { (if v10 { ((x8 & 0x1u32) != 0u32) } else { ((v11 & 0x1u32) != 0u32) }) } else { ((v5 & 0x1u32) != 0u32) }
+            let next_x3 = if v4 { (if v10 { (x8 >> 1u32) } else { (v11 >> 1u32) }) } else { (v5 >> 1u32) }
+            let next_x4 = v14
+            let next_x5 = v15
+            let next_x6 = !x6
+            x1 = next_x1
+            x2 = next_x2
+            x3 = next_x3
+            x4 = next_x4
+            x5 = next_x5
+            x6 = next_x6
+        }
+    }
+    let v18 = x1.wrapping_add(1u64)
+    let v19 = v18.to_i64() < this.streaming_managers_count.to_i64()
+    let v20 = this.streaming_managers.get_cloned(round1.wrapping_add(v18)) ?? 0u64
+    let v21 = x6 != (v20 != arg0)
+    let v22 = x8.wrapping_add(1u32)
+    let v23 = ((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)).wrapping_add(1u32)
+    let v24 = (if v19 { (if v21 { x8 } else { v22 }) } else { v23 }).wrapping_sub(((if x2 { 1u8 } else { 0u8 }).to_u32() | (x3 << 1u32)))
+    let v25 = ((if x4 { 1u8 } else { 0u8 }).to_u32() | (x5 << 1u32)).wrapping_add(v24)
+    let v26 = if x6 { ((v25 & 0x1u32) != 0u32) } else { x4 }
+    let v27 = if x6 { (v25 >> 1u32) } else { x5 }
+    this.streaming_managers_count = ((if ((this.streaming_managers_count != 0i32) && v26) { 1u8 } else { 0u8 }).to_u32() | ((if v1 { 0u32 } else { v27 }) << 1u32)).to_i32()
+}
+
 /// @derived ShooterGame.exe FStreamingManagerCollection::SetDisregardWorldResourcesForFrames
 /// Holds where a `IStreamingManager` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FStreamingManagerCollection.set_disregard_world_resources_for_frames(this: FStreamingManagerCollection, arg0: i32) {}
@@ -17015,7 +17117,7 @@ pub fn FStreamingTexture.is_streaming_lightmap(arg0: u64, arg0_at: UShadowMapTex
     let v1 = arg0 == 0u64
     let v2 = arg0_at.class == 0u64
     let v3 = if (v1 || (v2 || (!heard.is_a(arg0_at.class, "UShadowMapTexture2D") || v1))) { 0u8 } else { (if ((arg0_at.shadowmap_flags & 0x1u8) != 0u8) { 1u8 } else { 0u8 }) }
-    ((if (v1 || (v2 || (!heard.is_a(arg0_at.class, "ULightMapTexture2D") || v1))) { v3 } else { (if ((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) { 1u8 } else { v3 }) }) != 0u8)
+    !(if (v1 || (v2 || (!heard.is_a(arg0_at.class, "ULightMapTexture2D") || v1))) { ((v1 || (v2 || (!heard.is_a(arg0_at.class, "UShadowMapTexture2D") || v1))) || !((arg0_at.shadowmap_flags & 0x1u8) != 0u8)) } else { (!((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) && ((v1 || (v2 || (!heard.is_a(arg0_at.class, "UShadowMapTexture2D") || v1))) || !((arg0_at.shadowmap_flags & 0x1u8) != 0u8))) })
 }
 
 /// @derived ShooterGame.exe FTextHistory_Base::Serialize
@@ -18121,7 +18223,7 @@ pub fn ULinkerLoad.is_time_limit_exceeded(mut this: ULinkerLoad, arg0: u64, arg1
             this.b_time_limit_exceeded = (this.time_limit.to_f64() < (((10000000000i64.to_f64() * program.f_generic_platform_time_seconds_per_cycle) + 16777216.0f64) - this.tick_start_time))
         }
     }
-    (if this.b_use_time_limit { (if v1 { (this.time_limit.to_f64() < (((10000000000i64.to_f64() * program.f_generic_platform_time_seconds_per_cycle) + 16777216.0f64) - this.tick_start_time)) } else { was_b_time_limit_exceeded }) } else { was_b_time_limit_exceeded })
+    !(if this.b_use_time_limit { !(if v1 { (this.time_limit.to_f64() < (((10000000000i64.to_f64() * program.f_generic_platform_time_seconds_per_cycle) + 16777216.0f64) - this.tick_start_time)) } else { was_b_time_limit_exceeded }) } else { !was_b_time_limit_exceeded })
 }
 
 /// @derived ShooterGame.exe UObjectBaseUtility::GetTypedOuter<UClass>
@@ -18133,17 +18235,21 @@ pub fn UObjectBaseUtility.get_typed_outer_u_class(this: UObjectBaseUtility, ever
     loop {
         let v1 = x1 == 0u64
         let v2 = (every_u_object.lookup(x1) ?? UObject {}).class
-        let v3 = if (v2 == 0u64) { x2 } else { (if heard.is_a(v2, "UClass") { x1 } else { x2 }) }
-        if v1 || (v3 != 0u64) { break }
+        let v3 = v2 == 0u64
+        let v4 = if heard.is_a(v2, "UClass") { x1 } else { x2 }
+        let v5 = if v3 { x2 } else { v4 }
+        if v1 || !(if v3 { (x2 == 0u64) } else { (v4 == 0u64) }) { break }
         let next_x1 = (every_u_object.lookup(x1) ?? UObject {}).outer
-        let next_x2 = v3
+        let next_x2 = v5
         x1 = next_x1
         x2 = next_x2
     }
-    let v4 = x1 == 0u64
-    let v5 = (every_u_object.lookup(x1) ?? UObject {}).class
-    let v6 = if (v5 == 0u64) { x2 } else { (if heard.is_a(v5, "UClass") { x1 } else { x2 }) }
-    (if v4 { x2 } else { v6 })
+    let v6 = x1 == 0u64
+    let v7 = (every_u_object.lookup(x1) ?? UObject {}).class
+    let v8 = v7 == 0u64
+    let v9 = if heard.is_a(v7, "UClass") { x1 } else { x2 }
+    let v10 = if v8 { x2 } else { v9 }
+    (if v6 { x2 } else { v10 })
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FDateTime>::Serialize
@@ -18190,27 +18296,27 @@ pub fn UScriptStruct_TCppStructOps_FIndexedCurve.destruct(this: UScriptStruct_TC
         }
     }
     heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(v8)})")
-    if v6 != 0u64 {
+    if v4 && (arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v6)})")
     }
     heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e/+38%5d(${heard.thing(v7)})")
     heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+78%5d(${heard.thing(v7)},${"${0i32}"})")
-    if v3 != 0u64 {
+    if v1 && (arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v3)})")
     }
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count = 0i32
+    arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits = 0i32
+    arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index = (-1i32)
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size = 0i32
     if was_key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room != 0i32 {
-        arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room = 0i32
         if arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data != 0u64 {
             arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data = 0u64
         }
     }
     if was_key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits != 0i32 {
-        arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
         if arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64 {
             arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data = 0u64
         }
@@ -18257,27 +18363,27 @@ pub fn UScriptStruct_TCppStructOps_FIntegralCurve.destruct(this: UScriptStruct_T
         }
     }
     heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(v8)})")
-    if v6 != 0u64 {
+    if v4 && (arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v6)})")
     }
     heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<16%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::~TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<16%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v7)})")
     heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+78%5d(${heard.thing(v7)},${"${0i32}"})")
-    if v3 != 0u64 {
+    if v1 && (arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v3)})")
     }
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_count = 0i32
+    arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_num_bits = 0i32
+    arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_first_free_index = (-1i32)
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_num_free_indices = 0i32
     arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_hash_size = 0i32
     if was_key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room != 0i32 {
-        arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_room = 0i32
         if arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data != 0u64 {
             arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_data_data = 0u64
         }
     }
     if was_key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits != 0i32 {
-        arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
         if arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64 {
             arg0_at.key_handles_to_indices_key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data = 0u64
         }
@@ -18319,27 +18425,27 @@ pub fn UScriptStruct_TCppStructOps_FKeyHandleMap.destruct(this: UScriptStruct_TC
         }
     }
     heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(v7)})")
-    if v6 != 0u64 {
+    if v4 && (arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v6)})")
     }
     heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e/+38%5d(${heard.thing(arg0)})")
     heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+78%5d(${heard.thing(arg0)},${"${0i32}"})")
-    if v3 != 0u64 {
+    if v1 && (arg0_at.key_handles_to_indices_pairs_elements_data_data != 0u64) {
         heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v3)})")
     }
     arg0_at.key_handles_to_indices_pairs_elements_data_count = 0i32
+    arg0_at.key_handles_to_indices_pairs_elements_data_room = 0i32
     arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_num_bits = 0i32
+    arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
     arg0_at.key_handles_to_indices_pairs_elements_first_free_index = (-1i32)
     arg0_at.key_handles_to_indices_pairs_elements_num_free_indices = 0i32
     arg0_at.key_handles_to_indices_pairs_hash_size = 0i32
     if was_key_handles_to_indices_pairs_elements_data_room != 0i32 {
-        arg0_at.key_handles_to_indices_pairs_elements_data_room = 0i32
         if arg0_at.key_handles_to_indices_pairs_elements_data_data != 0u64 {
             arg0_at.key_handles_to_indices_pairs_elements_data_data = 0u64
         }
     }
     if was_key_handles_to_indices_pairs_elements_allocation_flags_max_bits != 0i32 {
-        arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_max_bits = 0i32
         if arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data != 0u64 {
             arg0_at.key_handles_to_indices_pairs_elements_allocation_flags_secondary_data_data = 0u64
         }

@@ -135,18 +135,16 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
         return i + 1u64
     }
     if c == '[' {
-        pieces.push(Piece { path: "", text: "[" })
+        pieces.push(Piece { path: "$path[", text: "[" })
         i += 1u64
         let n = 0u64
         while i < text.len() && text.byte(i) != ']' {
+            if n > 0u64 { pieces.push(Piece { path: "$path.$n,", text: "," }) }
             i = f.read(text, i, "$path.$n", mut pieces)
             n += 1u64
-            if i < text.len() && text.byte(i) == ',' {
-                pieces.push(Piece { path: "", text: "," })
-                i += 1u64
-            }
+            if i < text.len() && text.byte(i) == ',' { i += 1u64 }
         }
-        pieces.push(Piece { path: "", text: "]" })
+        pieces.push(Piece { path: "$path]", text: "]" })
         f.held(path, n)
         return i + 1u64
     }
@@ -335,6 +333,44 @@ fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
         }
     }
     if there { return }
+    for k in 0..resolved.len() {
+        if resolved[k].ends_with("#max") || resolved[k].ends_with("#data") {
+            return
+        }
+        if resolved[k].ends_with("#num") {
+            let list = resolved[k][0u64..resolved[k].len() - 4u64].clone()
+            let had = f.count(list)
+            let want = std.num.parse_u64(text) catch { _ => { f.odd = true; return } }
+            if want == had { return }
+            if want < had {
+                let open = "$list["
+                let close = "$list]"
+                let sep = "$list.$want,"
+                for p in 0..f.parts.len() {
+                    let open_at = f.parts[p].pieces.len()
+                    let close_at = f.parts[p].pieces.len()
+                    let cut_at = f.parts[p].pieces.len()
+                    for i in 0..f.parts[p].pieces.len() {
+                        if f.parts[p].pieces[i].path == open { open_at = i }
+                        if f.parts[p].pieces[i].path == close { close_at = i }
+                        if want > 0u64 && f.parts[p].pieces[i].path == sep { cut_at = i }
+                    }
+                    if open_at < close_at && close_at < f.parts[p].pieces.len() {
+                        let start_drop = if want == 0u64 { open_at + 1u64 } else { cut_at }
+                        if start_drop <= close_at {
+                            let kept: Vec<Piece> = []
+                            for i in 0..f.parts[p].pieces.len() {
+                                if i < start_drop || i >= close_at { kept.push(f.parts[p].pieces[i].clone()) }
+                            }
+                            f.parts[p].pieces = move kept
+                            f.values.insert(resolved[k].clone(), "$want")
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
     let was = f.find(paths) ?? ""
     let nothing = text == "F" || text == "0" || text == "f00000000" || text == "d0000000000000000" || text == "@;" || text == "nNone;"
     if text != was && !(was.is_empty() && nothing) { f.odd = true }
@@ -347,7 +383,7 @@ fn Frame.empty(mut f: Frame, count: i32, text: str) -> str {
 
 fn Frame.give(mut f: Frame, text: str) { f.given = text.clone() }
 
-priv fn Part.written(p: Part) -> str {
+fn Part.written(p: Part) -> str {
     let out = p.label.clone()
     for i in 0..p.pieces.len() { out.push(p.pieces[i].text) }
     out

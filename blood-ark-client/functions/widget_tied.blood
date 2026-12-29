@@ -270,9 +270,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             }
             let given = FSlateApplication.get_keyboard_focused_widget(this, mut this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at, mut f.heard)
             for i in 0..this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at.len() {
-                f.put(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"], "${this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at[i].weak_reference_count}")
-            }
-            for i in 0..this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at.len() {
                 f.put(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at[i].shared_reference_count}")
             }
             f.give("${f.heard.thing(given.object)}")
@@ -415,6 +412,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ScissorRect.Value.Padding.Pad.7"], "${this.scissor_rect_value_padding_pad_7}")
             f.give("-")
         }
+        "FSlateElementIndexBuffer::GetFriendlyName" => {
+            let this = FSlateElementIndexBuffer {  }
+            let given = FSlateElementIndexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sSlateElementIndices;")
+        }
         "FSlateFontAtlasRHI::GetEngineTexture" => {
             let this = FSlateFontAtlasRHI { font_texture_ptr: f.thing(["this.FontTexture.Ptr"]) }
             let given = FSlateFontAtlasRHI.get_engine_texture(this)
@@ -433,6 +435,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this = FSlateFontInfo { font_object: f.thing(["this.FontObject"]) }
             let given = FSlateFontInfo.get_font_provider(this, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "FSlateFontTextureRHIResource::GetFriendlyName" => {
+            let this = FSlateFontTextureRHIResource {  }
+            let given = FSlateFontTextureRHIResource.get_friendly_name(this, mut f.heard)
+            f.give("sFSlateFontTextureRHIResource;")
         }
         "FSlateHyperlinkRun::GetChildren" => {
             let this = FSlateHyperlinkRun {  }
@@ -560,6 +567,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlateRect::GetTopLeft" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
             let given = FSlateRect.get_top_left(this)
@@ -571,13 +585,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateRect.inset_by(this, arg0)
             f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlateRect::IntersectionWith" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
             let arg0 = FSlateRect { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -1021,6 +1028,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
             f.give("(Margin Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SCustomCanvasWidget::OnDragOver" => {
             let this = SCustomCanvasWidget {  }
             let arg0 = FGeometry {  }
@@ -1035,13 +1049,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomCanvasWidget.on_drop(this, arg0, arg1, mut f.heard)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SCustomCanvasWidget::Tick" => {
             let this = SCustomCanvasWidget { custom_canvas_widget: f.thing(["this.CustomCanvasWidget"]) }
             let arg0 = FGeometry {  }
@@ -1521,6 +1528,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1547,13 +1561,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1875,9 +1882,11 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let this = UMenuAnchor { ignore_clicks_outside: f.bool(["this.IgnoreClicksOutside"]), my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]) }
             let arg0 = f.bool(["arg0"])
             let this_my_menu_anchor_object = SMenuAnchor { ignore_clicks_outside: f.bool(["this.MyMenuAnchor.Object.IgnoreClicksOutside"]) }
+            let was_0 = this.ignore_clicks_outside
+            let was_1 = this_my_menu_anchor_object.ignore_clicks_outside
             UMenuAnchor.set_ignore_clicks_outside(mut this, arg0, mut this_my_menu_anchor_object)
-            f.put(["this.IgnoreClicksOutside"], if this.ignore_clicks_outside { "T" } else { "F" })
-            f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" })
+            if this.ignore_clicks_outside != was_0 { f.put(["this.IgnoreClicksOutside"], if this.ignore_clicks_outside { "T" } else { "F" }) }
+            if this_my_menu_anchor_object.ignore_clicks_outside != was_1 { f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" }) }
             f.give("-")
         }
         "UObjectBaseUtility::IsA<UMaterialInterface>" => {
@@ -2206,6 +2215,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UUserWidget::GetOwningPlayerPawn" => {
             let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let every_a_player_controller: Map<u64, APlayerController> = Map.new()
@@ -2233,13 +2249,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_player_context(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUserWidget::GetRootWidgetComponent" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Components") {
@@ -2334,6 +2343,14 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Getter.DelegateInstance"], f.heard.thing(arg0.getter_delegate_instance))
             f.give("(EVisibility Value=${given.value})")
         }
+        "UWidget::ForceLayoutPrepass" => {
+            let this = UWidget { my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UWidget.force_layout_prepass(this, mut this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UWidget::GetCustomToolTipBlueprintOverride" => {
             let this = UWidget { custom_tool_tip_blueprint_override_class: f.thing(["this.CustomToolTipBlueprintOverride.Class"]) }
             let given = UWidget.get_custom_tool_tip_blueprint_override(this)
@@ -2350,11 +2367,217 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let given = UWidget.is_design_time(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UWidget::IsHighlighted" => {
+            let this = UWidget { my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_my_gc_widget_object = SWidget { is_highlighted: f.bool(["this.MyGCWidget.Object.IsHighlighted"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { is_highlighted: f.bool(["this.MyWidget.Object.IsHighlighted"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = UWidget.is_highlighted(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::IsHovered" => {
+            let this = UWidget { my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_my_gc_widget_object = SWidget { b_is_hovered: f.bool(["this.MyGCWidget.Object.bIsHovered"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { b_is_hovered: f.bool(["this.MyWidget.Object.bIsHovered"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = UWidget.is_hovered(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give(if given { "T" } else { "F" })
+        }
         "UWidget::SetIsDesignTime" => {
             let this = UWidget { b_design_time: f.bool(["this.bDesignTime"]) }
             let arg0 = f.bool(["arg0"])
             UWidget.set_is_design_time(mut this, arg0)
             f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
+            f.give("-")
+        }
+        "UWidget::SetRenderTransformPivot" => {
+            let this = UWidget { render_transform_pivot_x: f.f32(["this.RenderTransformPivot.X"]), render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { render_transform_pivot_value_x: f.f32(["$who.RenderTransformPivot.Value.X"]), render_transform_pivot_value_y: f.f32(["$who.RenderTransformPivot.Value.Y"]), render_transform_pivot_getter_delegate_instance: f.thing(["$who.RenderTransformPivot.Getter.DelegateInstance"]), render_transform_pivot_b_is_set: f.bool(["$who.RenderTransformPivot.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { render_transform_pivot_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.RenderTransformPivot.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { render_transform_pivot_getter_delegate_instance: f.thing(["this.MyWidget.Object.RenderTransformPivot.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UWidget.set_render_transform_pivot(mut this, arg0, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.RenderTransformPivot.X"], f.heard.f32(this.render_transform_pivot_x))
+            f.put(["this.RenderTransformPivot.Y"], f.heard.f32(this.render_transform_pivot_y))
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransformPivot.Value.X"], f.heard.f32(left.render_transform_pivot_value_x))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransformPivot.Value.Y"], f.heard.f32(left.render_transform_pivot_value_y))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransformPivot.Getter.DelegateInstance"], f.heard.thing(left.render_transform_pivot_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransformPivot.bIsSet"], if left.render_transform_pivot_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UWidget::UpdateRenderTransform" => {
+            let this = UWidget { render_transform_translation_x: f.f32(["this.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), render_transform_shear_x: f.f32(["this.RenderTransform.Shear.X"]), render_transform_shear_y: f.f32(["this.RenderTransform.Shear.Y"]), render_transform_angle: f.f32(["this.RenderTransform.Angle"]), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { render_transform_value_b_is_set: f.bool(["$who.RenderTransform.Value.bIsSet"]), render_transform_value_value_padding_pad_0: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.0"]).to_u8(), render_transform_value_value_padding_pad_1: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.1"]).to_u8(), render_transform_value_value_padding_pad_2: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.2"]).to_u8(), render_transform_value_value_padding_pad_3: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.3"]).to_u8(), render_transform_value_value_padding_pad_4: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.4"]).to_u8(), render_transform_value_value_padding_pad_5: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.5"]).to_u8(), render_transform_value_value_padding_pad_6: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.6"]).to_u8(), render_transform_value_value_padding_pad_7: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.7"]).to_u8(), render_transform_value_value_padding_pad_8: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.8"]).to_u8(), render_transform_value_value_padding_pad_9: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.9"]).to_u8(), render_transform_value_value_padding_pad_10: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.10"]).to_u8(), render_transform_value_value_padding_pad_11: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.11"]).to_u8(), render_transform_value_value_padding_pad_12: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.12"]).to_u8(), render_transform_value_value_padding_pad_13: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.13"]).to_u8(), render_transform_value_value_padding_pad_14: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.14"]).to_u8(), render_transform_value_value_padding_pad_15: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.15"]).to_u8(), render_transform_value_value_padding_pad_16: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.16"]).to_u8(), render_transform_value_value_padding_pad_17: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.17"]).to_u8(), render_transform_value_value_padding_pad_18: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.18"]).to_u8(), render_transform_value_value_padding_pad_19: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.19"]).to_u8(), render_transform_value_value_padding_pad_20: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.20"]).to_u8(), render_transform_value_value_padding_pad_21: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.21"]).to_u8(), render_transform_value_value_padding_pad_22: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.22"]).to_u8(), render_transform_value_value_padding_pad_23: f.number(["$who.RenderTransform.Value.Value.Padding.Pad.23"]).to_u8(), render_transform_getter_delegate_instance: f.thing(["$who.RenderTransform.Getter.DelegateInstance"]), render_transform_b_is_set: f.bool(["$who.RenderTransform.bIsSet"]) })
+            }
+            let this_my_gc_widget_object = SWidget { render_transform_value_b_is_set: f.bool(["this.MyGCWidget.Object.RenderTransform.Value.bIsSet"]), render_transform_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.RenderTransform.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { render_transform_value_b_is_set: f.bool(["this.MyWidget.Object.RenderTransform.Value.bIsSet"]), render_transform_getter_delegate_instance: f.thing(["this.MyWidget.Object.RenderTransform.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UWidget.update_render_transform(this, mut every_s_widget, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.0"], "${left.render_transform_value_value_padding_pad_0}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.1"], "${left.render_transform_value_value_padding_pad_1}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.2"], "${left.render_transform_value_value_padding_pad_2}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.3"], "${left.render_transform_value_value_padding_pad_3}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.4"], "${left.render_transform_value_value_padding_pad_4}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.5"], "${left.render_transform_value_value_padding_pad_5}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.6"], "${left.render_transform_value_value_padding_pad_6}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.7"], "${left.render_transform_value_value_padding_pad_7}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.8"], "${left.render_transform_value_value_padding_pad_8}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.9"], "${left.render_transform_value_value_padding_pad_9}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.10"], "${left.render_transform_value_value_padding_pad_10}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.11"], "${left.render_transform_value_value_padding_pad_11}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.12"], "${left.render_transform_value_value_padding_pad_12}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.13"], "${left.render_transform_value_value_padding_pad_13}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.14"], "${left.render_transform_value_value_padding_pad_14}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.15"], "${left.render_transform_value_value_padding_pad_15}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.16"], "${left.render_transform_value_value_padding_pad_16}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.17"], "${left.render_transform_value_value_padding_pad_17}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.18"], "${left.render_transform_value_value_padding_pad_18}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.19"], "${left.render_transform_value_value_padding_pad_19}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.20"], "${left.render_transform_value_value_padding_pad_20}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.21"], "${left.render_transform_value_value_padding_pad_21}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.22"], "${left.render_transform_value_value_padding_pad_22}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.Value.Padding.Pad.23"], "${left.render_transform_value_value_padding_pad_23}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Value.bIsSet"], if left.render_transform_value_b_is_set { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.Getter.DelegateInstance"], f.heard.thing(left.render_transform_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.RenderTransform.bIsSet"], if left.render_transform_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
         "UWidget::UseCustomToolTip" => {

@@ -244,6 +244,8 @@ def ite(c, a, b):
         return b
     if c.op == "not":
         return ite(c.a[0], b, a)
+    if c.op == "eq" and c.a[1].op == "const" and a is c.a[0] and a.w <= 32:
+        a = c.a[1]
     if a.op == "unk" or b.op == "unk" or c.op == "unk":
         # What one side leaves undefined nobody may read.
         return node("unk", a.w)
@@ -306,6 +308,21 @@ def both(a, b):
         return b
     if is_const(b, 1):
         return a
+    if a.op == "ite" and b.op == "ite" and a.a[0] is b.a[0]:
+        return ite(a.a[0], both(a.a[1], b.a[1]), both(a.a[2], b.a[2]))
+    for x, y in ((a, b), (b, a)):
+        if x.op == "ite" and (y is x.a[0] or y is no(x.a[0])) and not y.hole:
+            return both(y, x.a[1] if y is x.a[0] else x.a[2])
+        if x.op == "eq" and is_const(x.a[1], 0) and y.op == "eq" and is_const(y.a[1], 0) and y.a[0].op == "ext" and y.a[0].a[0] is x.a[0]:
+            return x
+        if x.op == "eq" and x.a[1].op == "const" and y.op in ("slt", "ult") and y.a[0].op == "const" and y.a[1] is x.a[0] and not x.hole:
+            xv, yv = x.a[1].a[0], y.a[0].a[0]
+            if y.op == "ult" and xv <= yv:
+                return ZERO
+            if y.op == "slt":
+                s = 1 << (x.a[0].w - 1)
+                if ((xv + s) % (2 * s) - s) <= ((yv + s) % (2 * s) - s):
+                    return ZERO
     return node("both", 1, a, b)
 
 
@@ -316,7 +333,149 @@ def either(a, b):
         return b
     if is_const(b, 0):
         return a
+    if a.op == "not" and b.op == "not" and is_const(both(a.a[0], b.a[0]), 0):
+        return ONE
     return node("either", 1, a, b)
+
+
+def write_guard(v, init, depth=0):
+    """Condition under which `v` may differ from `init`."""
+    if v is init:
+        return ZERO
+    if v.op == "ite" and depth < 8:
+        if v.a[2] is init:
+            return both(v.a[0], write_guard(v.a[1], init, depth + 1))
+        if v.a[1] is init:
+            return both(no(v.a[0]), write_guard(v.a[2], init, depth + 1))
+        a = write_guard(v.a[1], init, depth + 1)
+        b = write_guard(v.a[2], init, depth + 1)
+        if a is ZERO:
+            return both(no(v.a[0]), b)
+        if b is ZERO:
+            return both(v.a[0], a)
+    return ONE
+
+
+def disjoint(g, og):
+    """True when `g && og` is unsatisfiable."""
+    if is_const(both(g, og), 0):
+        return True
+    fg, fog = add_fact(frozenset(), g), add_fact(frozenset(), og)
+    if ZERO in fg or ZERO in fog or any(no(x) in fg for x in fog):
+        return True
+    return any(is_const(given_facts(x, fg), 0) for x in fog) or any(is_const(given_facts(x, fog), 0) for x in fg)
+
+
+def same_as(v, init, facts=frozenset(), depth=0, budget=None):
+    """True when `v == init` holds on every reachable path under `facts`."""
+    if v is init or ZERO in facts:
+        return True
+    if depth > 10:
+        return False
+    if budget is None:
+        budget = [512]
+    if budget[0] <= 0:
+        return False
+    budget[0] -= 1
+    if v.op == "ite":
+        c = given_facts(v.a[0], facts, None, 0, False, budget)
+        if is_const(c, 1):
+            return same_as(v.a[1], init, facts, depth + 1, budget)
+        if is_const(c, 0):
+            return same_as(v.a[2], init, facts, depth + 1, budget)
+        f1, f2 = add_fact(facts, c), add_fact(facts, no(c))
+        for x in tuple(f for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite")):
+            f1 = add_fact(f1, given_facts(x, f1 - {x}, None, 0, False, budget))
+            f2 = add_fact(f2, given_facts(x, f2 - {x}, None, 0, False, budget))
+        return same_as(v.a[1], init, f1, depth + 1, budget) and same_as(v.a[2], init, f2, depth + 1, budget)
+    return is_const(given_facts(same(v, init), facts, None, 0, False, budget), 1)
+
+
+def add_fact(facts, f):
+    """Expand conjunctive path facts so branch conditions can cancel unreachable arms."""
+    if f in facts:
+        return facts
+    out, stack = set(facts), [f]
+    while stack:
+        x = stack.pop()
+        if x in out:
+            continue
+        out.add(x)
+        if x.op == "both":
+            stack.extend(x.a)
+        elif x.op == "not" and x.a[0].op == "either":
+            stack.extend(no(y) for y in x.a[0].a)
+    return frozenset(out)
+
+
+def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
+    """Simplify `n` under known path `facts` within a bounded step budget."""
+    if (not facts and not root) or depth > 8:
+        return n
+    if budget is None:
+        budget = [512]
+    if budget[0] <= 0:
+        return n
+    budget[0] -= 1
+    if n.w == 1:
+        if n in facts:
+            return ONE
+        if no(n) in facts:
+            return ZERO
+        if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("eq", "slt", "ult")) and not n.hole:
+            nn = no(n)
+            for f in facts:
+                if f.op in ("eq", "slt", "ult") and not f.hole:
+                    if is_const(both(n, f), 0):
+                        return ZERO
+                    if is_const(both(nn, f), 0):
+                        return ONE
+    seen = {} if seen is None else seen
+    if n in seen:
+        return seen[n]
+    if n.op == "ite":
+        c = given_facts(n.a[0], facts, seen, depth + 1, False, budget)
+        if is_const(c, 1):
+            res = given_facts(n.a[1], facts, seen, depth + 1, False, budget)
+        elif is_const(c, 0):
+            res = given_facts(n.a[2], facts, seen, depth + 1, False, budget)
+        else:
+            f1 = add_fact(facts, c)
+            f2 = add_fact(facts, no(c))
+            n1 = frozenset(given_facts(f, f1 - {f}, None, depth + 1, False, budget) for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite"))
+            n2 = frozenset(given_facts(f, f2 - {f}, None, depth + 1, False, budget) for f in facts if f.op in ("ite", "either") or f.op == "not" and f.a[0].op in ("both", "ite"))
+            if ZERO in n1:
+                res = given_facts(n.a[2], f2, None, depth + 1, False, budget)
+            elif ZERO in n2:
+                res = given_facts(n.a[1], f1, None, depth + 1, False, budget)
+            else:
+                for x in n1:
+                    f1 = add_fact(f1, x)
+                for x in n2:
+                    f2 = add_fact(f2, x)
+                res = ite(c, given_facts(n.a[1], f1, None, depth + 1, False, budget), given_facts(n.a[2], f2, None, depth + 1, False, budget))
+    elif n.op == "not":
+        res = no(given_facts(n.a[0], facts, seen, depth + 1, False, budget))
+    elif n.op == "both":
+        a = given_facts(n.a[0], facts, seen, depth + 1, False, budget)
+        b = given_facts(n.a[1], add_fact(facts, a), None, depth + 1, False, budget) if a is not ZERO else ZERO
+        res = both(a, b)
+    elif n.op == "either":
+        a = given_facts(n.a[0], facts, seen, depth + 1, False, budget)
+        b = given_facts(n.a[1], add_fact(facts, no(a)), None, depth + 1, False, budget) if a is not ONE else ONE
+        res = either(a, b)
+    elif n.op == "eq":
+        res = same(given_facts(n.a[0], facts, seen, depth + 1, False, budget), given_facts(n.a[1], facts, seen, depth + 1, False, budget))
+    elif n.op in ("ult", "slt"):
+        res = less(n.op, given_facts(n.a[0], facts, seen, depth + 1, False, budget), given_facts(n.a[1], facts, seen, depth + 1, False, budget))
+    elif n.op == "add":
+        res = add(given_facts(n.a[0], facts, seen, depth + 1, False, budget), given_facts(n.a[1], facts, seen, depth + 1, False, budget))
+    elif n.op == "sub":
+        res = sub(given_facts(n.a[0], facts, seen, depth + 1, False, budget), given_facts(n.a[1], facts, seen, depth + 1, False, budget))
+    else:
+        res = n
+    seen[n] = res
+    return res
 
 
 def bitwise(op, a, b):
@@ -467,11 +626,13 @@ def same(a, b):
             if "stack" in (a.a[0], b.a[0]):
                 return ZERO
         for x, y in ((a, b), (b, a)):
-            if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
+            if x.op == "ptr" and (x.a[0] == "stack" and x.a[1] < 0 or x.a[0].startswith("heap")) and (
                     y.op == "const" or y.op in REGISTERED
-                    or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
+                    or points(y) and not any(p.op == "ptr" and p.a[0] == x.a[0] for p in linear(y)[0])):
                 return ZERO
-    if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr") or a.a[2].op in ("const", "ptr")):
+    if a.op == "add" and a.a[1].op == "const" and b.op == "const":
+        return same(a.a[0], const(b.a[0] - a.a[1].a[0], a.w))
+    if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr", "ite") or a.a[2].op in ("const", "ptr", "ite")):
         return ite(a.a[0], same(a.a[1], b), same(a.a[2], b))
     if a.w == 1:
         if b.op == "const":
@@ -594,7 +755,7 @@ class Places:
 
     def rows(self, t, at=0, depth=0):
         """The rows of a known length inside a type, outer ones first: `(where, how far apart, how many)`."""
-        if t in ("FString", "FName") or t in NUMBERS or t.endswith(("*", "&")) or t.startswith(("TArray<", "TEnumAsByte<", "enum ")) or depth > 12:
+        if t in ("FString", "FName") or t in NUMBERS or t.endswith(("*", "&")) or t.startswith(("TEnumAsByte<", "enum ")) or (t.startswith("TArray<") and self.size(t) == 16) or depth > 12:
             return
         try:
             _, fields, _ = self.layouts.of(t)
@@ -645,7 +806,7 @@ class Places:
         if t.endswith("*") or t == "std::nullptr_t":
             yield Leaf(at, 64, "obj", (path,), "void" if t == "std::nullptr_t" else t[:-1].strip())
         elif t.endswith("&"):
-            yield Leaf(at, 64, "obj", (path,), "")
+            yield Leaf(at, 64, "obj", (path,), t[:-1].strip())
         elif t in NUMBERS:
             yield Leaf(at, 8 * SIZES[t], NUMBERS[t], (path,), "")
         elif t == "FName":
@@ -934,6 +1095,8 @@ class Ways:
 def has_put(told, base, idx, leaf):
     """Whether any loop-body list write in `told` may write `(base, idx, leaf)`."""
     for c in told:
+        if len(c) == 5 and c[0] == "move" and c[1] == base:
+            return True
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
                 return True
@@ -948,6 +1111,8 @@ def latest_put(told, base, idx, leaf, fallback=None):
     """Value of `(base, idx, leaf)` after `told` if every path wrote it at `idx` without a later aliasing write; else `None`."""
     for i in range(len(told) - 1, -1, -1):
         c = told[i]
+        if len(c) == 5 and c[0] == "move" and c[1] == base:
+            return None
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
@@ -1149,17 +1314,19 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
         # objects. Each path owns its byte map, including which bytes it wrote.
         self.heap = {}
+        self.freed = frozenset()
 
     def copy(self):
         s = State()
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
         s.heap = {key: data.copy() for key, data in self.heap.items()}
+        s.freed = self.freed
         s.facts = self.facts
         return s
 
@@ -1378,14 +1545,50 @@ class Reader:
         elif result != "void":
             n = self.places.size(result)
             gives = ext(s.regs["xmm0" if result in ("float", "double") else "rax"], 0, 8 * n)
-        writes = {}
+        writes, guards = {}, {}
         for (base, leaf), v in s.mem.items():
-            if v is not self.initial(base, leaf):
+            init = self.initial(base, leaf)
+            if v is not init and v.op == "ite" and same_as(v, init):
+                v = init
+            if v is not init:
+                g = write_guard(v, init)
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.
                     if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
-                        raise NotPlain("may write one thing under two names")
+                        if isinstance(base, tuple) or isinstance(other, tuple) or not disjoint(g, guards[other, of]):
+                            raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
+                guards[base, leaf] = g
+        if stored:
+            def heap_text(v, n, depth=0):
+                if depth > 24:
+                    return None
+                if is_const(v, 0) and is_const(n, 0):
+                    return node("text", 64, "")
+                if v.op == "ptr" and v.a[0] in s.heap and v.a[1] == 0 and n.op == "const" and 1 <= n.a[0] <= 4096:
+                    block = s.heap[v.a[0]]
+                    if all(i in block and block[i].op == "const" for i in range(2 * n.a[0])):
+                        raw = bytes(block[i].a[0] for i in range(2 * n.a[0]))
+                        if raw[-2:] == b"\0\0":
+                            try:
+                                return node("text", 64, raw[:-2].decode("utf-16-le"))
+                            except UnicodeDecodeError:
+                                return None
+                if v.op == "ite":
+                    c = v.a[0]
+                    n1 = n.a[1] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), c))
+                    n2 = n.a[2] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), no(c)))
+                    a = heap_text(v.a[1], n1, depth + 1)
+                    b = heap_text(v.a[2], n2, depth + 1)
+                    if a is not None and b is not None:
+                        return ite(c, a, b)
+                return None
+            by_path = {leaf.paths[0]: (leaf, v) for (base, leaf), v in writes.items() if base == "result"}
+            for path, (leaf, v) in list(by_path.items()):
+                if path.endswith("#data") and leaf.to == "wchar_t":
+                    num_entry = by_path.get(path[:-5] + "#num")
+                    if num_entry and (tv := heap_text(v, num_entry[1])) is not None:
+                        writes["result", leaf] = tv
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
         return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), dict(self.lists), name + (variant and "#" + variant))
@@ -1602,6 +1805,14 @@ class Reader:
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
 
+    def shrinking_realloc(self, ptr, count):
+        """When shrinking an existing `TArray` buffer, `Realloc` keeps the prefix intact (or returns null if zero)."""
+        if ptr.op == "leaf" and ptr.a[-1].kind == "data" and any(
+                any(k in self.p.names[r][0] for k in ("ResizeShrink", "::Shrink", "::RemoveAt", "::RemoveSwap", "::RemoveAll", "::Pop"))
+                for r in self.inside):
+            return ite(same(count, const(0, 64)), const(0, 64), ptr)
+        return None
+
     def allocator(self, s, op, label, member=False):
         """Interpret the same heap operations as engine_calls, retaining the actual ABI arguments."""
         regs = iter(("rcx", "rdx", "r8", "r9"))
@@ -1633,7 +1844,11 @@ class Reader:
             if old.a[1] or old.a[0] not in s.heap:
                 raise NotPlain("invalid temporary allocation base")
             prior = s.heap.pop(old.a[0])
+            s.freed = s.freed | {old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
+            if (shrunk := self.shrinking_realloc(old, size)) is not None:
+                s.regs["rax"] = shrunk
+                return s
             raise NotPlain("resizes caller-owned storage")
         if op == "Free":
             return s
@@ -1677,6 +1892,38 @@ class Reader:
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         if count.op != "const" or count.a[0] > 4096:
+            if name in ("MSVCR120!memmove", "MSVCR120!memcpy"):
+                s_to, o_to = linear(to)
+                s_wh, o_wh = linear(what)
+                h_to = [x for x, k in s_to.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
+                h_wh = [x for x, k in s_wh.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
+                if len(h_to) == 1 and len(h_wh) == 1 and h_to[0] is h_wh[0]:
+                    holder = h_to[0]
+                    leaf = holder.a[-1]
+                    to_type = self.to_level(holder, leaf.to)
+                    at = holder.a[0] + leaf.paths[0].replace("#data", "[]")
+                    if to_type and to_type != "void" and at.count("[]") == 1 and not any(isinstance(b, tuple) and b[0] == at for b, _ in s.mem):
+                        size = self.places.size(to_type)
+                        s_cnt, o_cnt = linear(count)
+                        if (size > 0 and o_to % size == 0 and o_wh % size == 0 and o_cnt % size == 0
+                                and all(k % size == 0 for x, k in s_to.items() if x is not holder)
+                                and all(k % size == 0 for x, k in s_wh.items() if x is not holder)
+                                and all(k % size == 0 for k in s_cnt.values())):
+                            def idx_of(terms, off, skip=None):
+                                out = const(off // size, 64)
+                                for x, k in sorted(terms.items(), key=lambda t: t[0].n):
+                                    if x is not skip:
+                                        out = add(out, x if k == size else mul(x, const(k // size, 64)))
+                                return out
+                            self.kinds[at] = to_type
+                            self.lists[at] = holder.a[0], leaf
+                            s.calls += (
+                                (">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))),
+                                ("move", at, idx_of(s_to, o_to, holder), idx_of(s_wh, o_wh, holder), idx_of(s_cnt, o_cnt)),
+                            )
+                            self.forget(s)
+                            s.regs["rax"] = to
+                            return s
             raise NotPlain(f"{name} of a size it works out")
         n, filled = count.a[0], name.endswith("memset")
         s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)) if filled else ("void *", what), ("unsigned __int64", count))),)
@@ -2574,13 +2821,15 @@ class Reader:
                 self.set_up(fn, asks, other, yes, s, inside)
                 at = yes
                 continue
+            if s.facts and (c.op == "ite" or c.op == "not" and c.a[0].op == "ite"):
+                c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
             if c.op == "unk":
                 raise NotPlain("a jump on something undefined in " + self.p.names[self.inside[-1]][0])
             other = s.copy()
-            other.facts, s.facts = s.facts | {c}, s.facts | {no(c)}
+            other.facts, s.facts = add_fact(s.facts, c), add_fact(s.facts, no(c))
             one, two = self.run(fn, after[0], other, until, inside), self.run(fn, after[1], s, until, inside)
             out = self.merge(c, one, two)
             if meet is None or meet in stops or meet not in out:
@@ -2856,9 +3105,16 @@ class Reader:
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
+        s.freed = a.freed | b.freed
         for key in a.heap.keys() & b.heap.keys():
             left, right = a.heap[key], b.heap[key]
             s.heap[key] = {i: ite(c, left[i], right[i]) for i in left.keys() & right.keys()}
+        for key in a.heap.keys() - b.heap.keys():
+            if key not in b.freed:
+                s.heap[key] = a.heap[key].copy()
+        for key in b.heap.keys() - a.heap.keys():
+            if key not in a.freed:
+                s.heap[key] = b.heap[key].copy()
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -2924,16 +3180,19 @@ class Reader:
         return self.lines[kind]
 
     def addr_of(self, base):
-        if isinstance(base, tuple):
-            return base[1] if base[0][0] == "*" else None
+        if isinstance(base, tuple) and base[0][0] == "*":
+            return base[1]
         return self.addrs.get(base)
 
     def resolve_aliases(self, s, base, leaf, orig):
-        """Fold at most one statically-comparable aliasing write into `orig`, or raise if unresolvable."""
+        """Fold statically-comparable aliasing writes into `orig` in write order, or raise if unresolvable."""
         aliases = []
         a1 = self.addr_of(base)
         for (other, written), wval in s.mem.items():
             if other != base and written.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                init = self.initial(other, written)
+                if wval.op == "ite" and same_as(wval, init):
+                    continue
                 if written != leaf:
                     raise NotPlain("may read what it has just written through another name")
                 if isinstance(base, tuple) and isinstance(other, tuple) and base[0] == other[0] and base[1].op != "pair" and other[1].op != "pair":
@@ -2943,7 +3202,7 @@ class Reader:
                 else:
                     raise NotPlain("may read what it has just written through another name")
                 if not is_const(eq, 0):
-                    aliases.append((eq, wval))
+                    aliases.append((eq, wval, init))
         if len(aliases) > 1:
             raise NotPlain("may read what it has just written through another name")
         return ite(aliases[0][0], aliases[0][1], orig) if aliases else orig
@@ -3078,9 +3337,15 @@ class Reader:
                         and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
                     continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
-            was = s.mem.get((base, leaf)) or self.initial(base, leaf)
-            s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
+            init = self.initial(base, leaf)
+            was = s.mem.get((base, leaf)) or init
+            full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
                 if hi - lo < leaf.width else piece
+            if base != "result" and full is init:
+                s.mem.pop((base, leaf), None)
+            else:
+                s.mem.pop((base, leaf), None)
+                s.mem[base, leaf] = full
 
     def push(self, s, off, v):
         self.store(s, "stack", off, v)
@@ -3362,7 +3627,9 @@ class Reader:
             size = self.places.size(leaf.to)
             return ("*" + leaf.to, add(place, const(off // size * size, 64))), off % size
         if leaf.kind == "obj" and p.op == "elem":
-            return self.is_of((at, index), self.really(p, leaf.to, held, s), p), off
+            res = self.is_of((at, index), self.really(p, leaf.to, held, s), p)
+            self.addrs[res] = p
+            return res, off
         self.kinds[at] = leaf.to
         self.lists[at] = base, leaf
         size = self.places.size(leaf.to)
@@ -3407,7 +3674,7 @@ class Reader:
     def where(s, fact):
         """The same moment, where a condition is known to hold."""
         out = copy.copy(s)
-        out.facts = s.facts | {fact}
+        out.facts = add_fact(s.facts, fact)
         return out
 
     @staticmethod
@@ -3557,13 +3824,17 @@ class Reader:
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
             if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
-                if not pointee(base_p):
-                    self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
-                    self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                pt = pointee(base_p)
+                written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
+                if not pt or written_same:
+                    s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
+                    self.write_at(add(base_p.a[1], more), given_facts(v, s1.facts), s1, both(guard, base_p.a[0]))
+                    self.write_at(add(base_p.a[2], more), given_facts(v, s2.facts), s2, both(guard, no(base_p.a[0])))
                     return
             if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
                 live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
-                self.write_at(add(live, more), v, self.where(s, fact), guard)
+                s1 = self.where(s, fact)
+                self.write_at(add(live, more), given_facts(v, s1.facts), s1, guard)
                 return
         for c, one in self.picks(at, n, s) or [(ONE, at)]:
             cond = both(guard, c)

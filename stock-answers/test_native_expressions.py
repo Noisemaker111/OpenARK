@@ -155,3 +155,35 @@ class CallBranches(TestCase):
         for test, seq in [(nm.node("unk", 1), ((">same", ()),)), (a, side_effect), (a, ((a, side_effect, ()),))]:
             branch = ((test, seq, seq),)
             self.assertEqual(compact_calls(branch), branch)
+
+
+class Wave6Simplifications(TestCase):
+    def test_heap_pointer_disjoint_and_branch_local_join(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {}
+            caller = nm.node("leaf", 64, "this", nm.Leaf(0, 64, "obj", (".Head",), "FLink"))
+            heap_ptr = nm.node("ptr", 64, "heap0", 0)
+            self.assertIs(nm.same(caller, heap_ptr), nm.ZERO)
+            c = nm.node("named", 1, "c")
+            a, b = nm.State(), nm.State()
+            for st in (a, b):
+                st.regs, st.mem, st.stack, st.flags, st.calls, st.facts = {}, {}, {}, None, (), frozenset()
+            # Branch-local allocation in `a` survives join; allocation freed in `b` does not.
+            a.heap["heap0"] = {0: nm.const(42, 8)}
+            a.heap["heap1"] = {0: nm.const(7, 8)}
+            b.freed = frozenset({"heap1"})
+            joined = r.join(c, a, b)
+            self.assertIn("heap0", joined.heap)
+            self.assertNotIn("heap1", joined.heap)
+
+    def test_same_as_and_disjoint_write_guards(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            cnt = nm.node("named", 32, "cnt")
+            pos = nm.less("slt", nm.const(0, 32), cnt)
+            inc_dec = nm.ite(pos, nm.add(nm.add(cnt, nm.const(1, 32)), nm.const(-1, 32)), cnt)
+            self.assertTrue(nm.same_as(inc_dec, cnt))
+            self.assertIs(nm.both(nm.same(cnt, nm.const(0, 32)), pos), nm.ZERO)
+            w1 = nm.ite(pos, nm.const(1, 32), cnt)
+            w2 = nm.ite(nm.no(pos), nm.const(2, 32), cnt)
+            self.assertTrue(nm.disjoint(nm.write_guard(w1, cnt), nm.write_guard(w2, cnt)))
