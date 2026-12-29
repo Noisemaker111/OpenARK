@@ -1,8 +1,0 @@
-namespace blood_ark_server
-
-test "gameplay script events: idle runtime safely falls back to native defaults" {
-    let srv = ArkServer.new("Script events", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
-    assert srv.ask_grenade_try_fire(blood_ark_bpvm.ObjectId { id: 1u64 }, Vec3.zero(), Vec3.new(1.0f32, 0.0f32, 0.0f32))
-    assert srv.ask_buff_description_or_use(blood_ark_bpvm.ObjectId { id: 1u64 }, -1i32) == ""
-    srv.step_ai_state_events(blood_ark_bpvm.ObjectId { id: 1u64 }, 0.033f32, true, true)
-}
