@@ -62,6 +62,33 @@ pub struct StructurePlacementRules {
     pub attachment_changed_inc: i32
     pub particle_seconds_inactive: f32
     pub anim_mode: i32
+    /// Container locking, PIN, custom-name and destruction rules.
+    pub supports_locking: bool
+    pub supports_pin_locking: bool
+    pub supports_pin_activation: bool
+    pub force_no_pin_locking: bool
+    pub allow_custom_name: bool
+    pub only_allow_team_activation: bool
+    pub drop_inventory_on_destruction: bool
+    pub destroy_when_all_items_removed: bool
+    /// Additional placement, trace, floor/wall and door rules.
+    pub per_instance_snap_points: bool
+    pub requires_structure_floors: bool
+    pub disable_pickup_on_multi_use: bool
+    pub use_second_door: bool
+    pub placement_max_z_delta: f32
+    pub trace_ignore_type_flags: i32
+    pub snap_alt_trace_scale: f32
+    pub is_fence_foundation: bool
+    pub placement_trace_ignore_pawns: bool
+    pub requires_placing_on_wall: bool
+    pub force_block_stationary_traces: bool
+    pub take_anything_as_ground: bool
+    pub use_bp_died: bool
+    pub destroyed_mesh_use_skel: bool
+    pub pause_anims: bool
+    pub timeline_loop: bool
+    pub text_horizontal_align: i32
 }
 
 /// Native defaults from `APrimalStructure` and subclasses.
@@ -119,6 +146,31 @@ pub fn StructurePlacementRules.native() -> StructurePlacementRules {
         attachment_changed_inc: 0i32,
         particle_seconds_inactive: 0.0f32,
         anim_mode: 0i32,
+        supports_locking: false,
+        supports_pin_locking: false,
+        supports_pin_activation: false,
+        force_no_pin_locking: false,
+        allow_custom_name: false,
+        only_allow_team_activation: false,
+        drop_inventory_on_destruction: true,
+        destroy_when_all_items_removed: false,
+        per_instance_snap_points: false,
+        requires_structure_floors: false,
+        disable_pickup_on_multi_use: false,
+        use_second_door: false,
+        placement_max_z_delta: 0.0f32,
+        trace_ignore_type_flags: 0i32,
+        snap_alt_trace_scale: 1.0f32,
+        is_fence_foundation: false,
+        placement_trace_ignore_pawns: false,
+        requires_placing_on_wall: false,
+        force_block_stationary_traces: false,
+        take_anything_as_ground: false,
+        use_bp_died: false,
+        destroyed_mesh_use_skel: false,
+        pause_anims: false,
+        timeline_loop: false,
+        text_horizontal_align: 0i32,
     }
 }
 
@@ -136,6 +188,10 @@ pub struct StructureAssetRefs {
     pub portholes_closed_count: u64
     pub has_anim_data: bool
     pub input_action_bindings_count: u64
+    pub prevent_placing_on_floors: Vec<str>
+    pub demolish_inventory_deposit_class: str
+    pub has_placement_trace_rot: bool
+    pub has_preview_camera_rot: bool
 }
 
 /// Loads `StructurePlacementRules` from a cooked structure class chain.
@@ -195,6 +251,31 @@ pub fn read_structure_placement_rules(chain: Vec<ChainLink>) -> StructurePlaceme
         attachment_changed_inc: chain_count(chain, "AttachmentChangedIncrementer", n.attachment_changed_inc),
         particle_seconds_inactive: chain_f32(chain, "SecondsBeforeInactive", 0i32, n.particle_seconds_inactive),
         anim_mode: chain_count(chain, "AnimationMode", n.anim_mode),
+        supports_locking: chain_mark(chain, "bSupportsLocking", n.supports_locking),
+        supports_pin_locking: chain_mark(chain, "bSupportsPinLocking", n.supports_pin_locking),
+        supports_pin_activation: chain_mark(chain, "bSupportsPinActivation", n.supports_pin_activation),
+        force_no_pin_locking: chain_mark(chain, "bForceNoPinLocking", n.force_no_pin_locking),
+        allow_custom_name: chain_mark(chain, "bAllowCustomName", n.allow_custom_name),
+        only_allow_team_activation: chain_mark(chain, "bOnlyAllowTeamActivation", n.only_allow_team_activation),
+        drop_inventory_on_destruction: chain_mark(chain, "bDropInventoryOnDestruction", n.drop_inventory_on_destruction),
+        destroy_when_all_items_removed: chain_mark(chain, "bDestroyWhenAllItemsRemoved", n.destroy_when_all_items_removed),
+        per_instance_snap_points: chain_mark(chain, "bPerInstanceSnapPoints", n.per_instance_snap_points),
+        requires_structure_floors: chain_mark(chain, "bRequiresPlacementOnStructureFloors", n.requires_structure_floors),
+        disable_pickup_on_multi_use: chain_mark(chain, "bDisablePickingUpStructureAfterPlacementOnTryMultiUse", n.disable_pickup_on_multi_use),
+        use_second_door: chain_mark(chain, "bUseSecondDoor", n.use_second_door),
+        placement_max_z_delta: chain_f32(chain, "PlacementMaxZDelta", 0i32, n.placement_max_z_delta),
+        trace_ignore_type_flags: chain_count(chain, "TraceIgnoreStructuresWithTypeFlags", n.trace_ignore_type_flags),
+        snap_alt_trace_scale: chain_f32(chain, "SnapAlternatePlacementTraceScale", 0i32, n.snap_alt_trace_scale),
+        is_fence_foundation: chain_mark(chain, "bIsFenceFoundation", n.is_fence_foundation),
+        placement_trace_ignore_pawns: chain_mark(chain, "bPlacementTraceIgnorePawns", n.placement_trace_ignore_pawns),
+        requires_placing_on_wall: chain_mark(chain, "bRequiresPlacingOnWall", n.requires_placing_on_wall),
+        force_block_stationary_traces: chain_mark(chain, "bForceBlockStationaryTraces", n.force_block_stationary_traces),
+        take_anything_as_ground: chain_mark(chain, "bTakeAnythingAsGround", n.take_anything_as_ground),
+        use_bp_died: chain_mark(chain, "bUseBPDied", n.use_bp_died),
+        destroyed_mesh_use_skel: chain_mark(chain, "bDestroyedMeshUseSkeletalMeshComponent", n.destroyed_mesh_use_skel),
+        pause_anims: chain_mark(chain, "bPauseAnims", n.pause_anims),
+        timeline_loop: chain_mark(chain, "bLoop", n.timeline_loop),
+        text_horizontal_align: chain_count(chain, "HorizontalAlignment", n.text_horizontal_align),
     }
 }
 
@@ -214,6 +295,10 @@ pub fn read_structure_asset_refs(chain: Vec<ChainLink>) -> StructureAssetRefs {
         portholes_closed_count: portholes,
         has_anim_data: chain_value(chain, "AnimationData", 0i32).is_some(),
         input_action_bindings_count: bindings,
+        prevent_placing_on_floors: chain_packages(chain, "PreventPlacingOnFloorClasses"),
+        demolish_inventory_deposit_class: chain_object(chain, "DemolishInventoryDepositClass"),
+        has_placement_trace_rot: chain_value(chain, "PlacementTraceRotOffset", 0i32).is_some(),
+        has_preview_camera_rot: chain_value(chain, "PreviewCameraRotation", 0i32).is_some(),
     }
 }
 

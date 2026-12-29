@@ -43,6 +43,28 @@ pub struct WeaponRules {
     pub fpv_exit_targeting_interp: f32
     pub global_fire_shake_scale: f32
     pub global_fire_shake_scale_targeting: f32
+    /// Bow arrow speed multipliers, boomerang/melee break chances, spread and firing movement.
+    pub damage_factor_slow_arrows: f32
+    pub damage_factor_fast_arrows: f32
+    pub melee_hit_break_chance: f32
+    pub boomerang_break_chance: f32
+    pub exec_spread: bool
+    pub server_fire_update_aim_actors: bool
+    pub allow_running_while_firing: bool
+    pub target_untarget_with_click: bool
+    pub direct_targeting_to_secondary: bool
+    pub force_targeting_on_dino: bool
+    pub force_simulated_tick: bool
+    pub use_tpv_melee_sockets: bool
+    pub use_post_update_fpv_particles: bool
+    pub hide_fpv_mesh: bool
+    pub use_targeting_fire_anim: bool
+    pub toggle_accessory_alt_fire_sound: bool
+    pub tpv_force_play_anim: bool
+    pub fire_shake_spread_mult: f32
+    pub fire_shake_spread_exp: f32
+    pub fire_shake_spread_mult_lt: f32
+    pub fire_shake_spread_exp_lt: f32
 }
 
 /// Native defaults for `AShooterWeapon` and subclasses.
@@ -80,6 +102,27 @@ pub fn WeaponRules.native() -> WeaponRules {
         fpv_exit_targeting_interp: 0.0f32,
         global_fire_shake_scale: 1.0f32,
         global_fire_shake_scale_targeting: 1.0f32,
+        damage_factor_slow_arrows: 1.0f32,
+        damage_factor_fast_arrows: 1.0f32,
+        melee_hit_break_chance: 0.0f32,
+        boomerang_break_chance: 0.0f32,
+        exec_spread: false,
+        server_fire_update_aim_actors: false,
+        allow_running_while_firing: false,
+        target_untarget_with_click: false,
+        direct_targeting_to_secondary: false,
+        force_targeting_on_dino: false,
+        force_simulated_tick: false,
+        use_tpv_melee_sockets: false,
+        use_post_update_fpv_particles: false,
+        hide_fpv_mesh: false,
+        use_targeting_fire_anim: false,
+        toggle_accessory_alt_fire_sound: false,
+        tpv_force_play_anim: false,
+        fire_shake_spread_mult: 1.0f32,
+        fire_shake_spread_exp: 1.0f32,
+        fire_shake_spread_mult_lt: 1.0f32,
+        fire_shake_spread_exp_lt: 1.0f32,
     }
 }
 
@@ -107,6 +150,14 @@ pub struct WeaponAssetRefs {
     pub has_fpv_rotation_targeting: bool
     pub has_fpv_look_at_max: bool
     pub has_fpv_look_at_max_targeting: bool
+    pub override_jump_anim: str
+    pub targeting_reload_anim: str
+    pub harvest_anim: str
+    pub override_tpv_shield_anim: str
+    pub targeting_tooltip_widget: str
+    pub max_pull_camera_shake: str
+    pub trail_target_param: str
+    pub has_fpv_immobilized_rot: bool
 }
 
 /// Loads `WeaponRules` from a cooked `AShooterWeapon` class chain.
@@ -146,6 +197,27 @@ pub fn read_weapon_rules(chain: Vec<ChainLink>) -> WeaponRules {
         fpv_exit_targeting_interp: chain_f32(chain, "FPVExitTargetingInterpSpeed", 0i32, n.fpv_exit_targeting_interp),
         global_fire_shake_scale: chain_f32(chain, "GlobalFireCameraShakeScale", 0i32, n.global_fire_shake_scale),
         global_fire_shake_scale_targeting: chain_f32(chain, "GlobalFireCameraShakeScaleTargeting", 0i32, n.global_fire_shake_scale_targeting),
+        damage_factor_slow_arrows: chain_f32(chain, "DamageFactorForSlowArrows", 0i32, n.damage_factor_slow_arrows),
+        damage_factor_fast_arrows: chain_f32(chain, "DamageFactorForFastArrows", 0i32, n.damage_factor_fast_arrows),
+        melee_hit_break_chance: chain_f32(chain, "MeleeHitRandomChanceToDestroyItem", 0i32, n.melee_hit_break_chance),
+        boomerang_break_chance: chain_f32(chain, "chanceToBreak", 0i32, n.boomerang_break_chance),
+        exec_spread: chain_mark(chain, "bExecSpread", n.exec_spread),
+        server_fire_update_aim_actors: chain_mark(chain, "bServerFireProjectileForceUpdateAimActors", n.server_fire_update_aim_actors),
+        allow_running_while_firing: chain_mark(chain, "bAllowRunningWhileFiring", n.allow_running_while_firing),
+        target_untarget_with_click: chain_mark(chain, "bTargetUnTargetWithClick", n.target_untarget_with_click),
+        direct_targeting_to_secondary: chain_mark(chain, "bDirectTargetingToSecondaryAction", n.direct_targeting_to_secondary),
+        force_targeting_on_dino: chain_mark(chain, "bForceTargetingOnDino", n.force_targeting_on_dino),
+        force_simulated_tick: chain_mark(chain, "bFoceSimulatedTick", n.force_simulated_tick),
+        use_tpv_melee_sockets: chain_mark(chain, "bUseTPVWeaponMeshMeleeSockets", n.use_tpv_melee_sockets),
+        use_post_update_fpv_particles: chain_mark(chain, "bUsePostUpdateTickForFPVParticles", n.use_post_update_fpv_particles),
+        hide_fpv_mesh: chain_mark(chain, "bHideFPVMesh", n.hide_fpv_mesh),
+        use_targeting_fire_anim: chain_mark(chain, "bUseTargetingFireAnim", n.use_targeting_fire_anim),
+        toggle_accessory_alt_fire_sound: chain_mark(chain, "bToggleAccessoryUseAltFireSound", n.toggle_accessory_alt_fire_sound),
+        tpv_force_play_anim: chain_mark(chain, "TPVForcePlayAnim", n.tpv_force_play_anim),
+        fire_shake_spread_mult: chain_f32(chain, "FireCameraShakeSpreadScaleMultiplier", 0i32, n.fire_shake_spread_mult),
+        fire_shake_spread_exp: chain_f32(chain, "FireCameraShakeSpreadScaleExponent", 0i32, n.fire_shake_spread_exp),
+        fire_shake_spread_mult_lt: chain_f32(chain, "FireCameraShakeSpreadScaleMultiplierLessThan", 0i32, n.fire_shake_spread_mult_lt),
+        fire_shake_spread_exp_lt: chain_f32(chain, "FireCameraShakeSpreadScaleExponentLessThan", 0i32, n.fire_shake_spread_exp_lt),
     }
 }
 
@@ -174,6 +246,14 @@ pub fn read_weapon_asset_refs(chain: Vec<ChainLink>) -> WeaponAssetRefs {
         has_fpv_rotation_targeting: chain_value(chain, "FPVRelativeRotation_Targeting", 0i32).is_some(),
         has_fpv_look_at_max: chain_value(chain, "FPVLookAtMaximumOffset", 0i32).is_some(),
         has_fpv_look_at_max_targeting: chain_value(chain, "FPVLookAtMaximumOffset_Targeting", 0i32).is_some(),
+        override_jump_anim: chain_object(chain, "OverrideJumpAnim"),
+        targeting_reload_anim: chain_object(chain, "TargetingReloadAnim"),
+        harvest_anim: chain_object(chain, "HarvestAnim"),
+        override_tpv_shield_anim: chain_object(chain, "OverrideTPVShieldAnimation"),
+        targeting_tooltip_widget: chain_object(chain, "TargetingInfoToolTipWidget"),
+        max_pull_camera_shake: chain_object(chain, "MaxPullCameraShake"),
+        trail_target_param: match chain_value(chain, "TrailTargetParam", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        has_fpv_immobilized_rot: chain_value(chain, "FPVImmobilizedRotationOffset", 0i32).is_some(),
     }
 }
 
