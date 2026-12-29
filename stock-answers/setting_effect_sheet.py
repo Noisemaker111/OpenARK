@@ -8,15 +8,12 @@ import struct
 from pathlib import Path
 
 import cooked
-import engine_calls
 from class_query_sheet import packages
 from native_blood import ROOT, Made, Program, Reader, Unread, image
-from native_questions import Ask, FAULTS, values
-from native_registry import Functions
-from registry import text_functions
+from native_questions import FAULTS, values
 from server_blood import targets as actions
 from server_class_methods import bound_inputs, inputs, method_inputs
-from setting_questions import ask_one, compatible, subjects, targets
+from setting_questions import ask_one, compatible, setting_asker, subjects, targets
 from setting_readers import touched
 from setting_sites import direct
 
@@ -290,44 +287,51 @@ def retain_unselected(sheet, lines):
     return packages
 
 
-def record(linked=False, members=False):
+def questions_for(fn, bound, keys, members, prior):
+    """Select whole method/field pairs before loading any of their packages."""
+    for key in keys:
+        root = key.partition("::")[2]
+        for field in member_paths(bound, root) if members else [root]:
+            label = f"class.effect.{fn.m.name}.{field}"
+            if label not in prior:
+                yield key, root, field, label
+
+
+def record(linked=False, members=False, new=False):
+    sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
+    base = Path(__file__).parent
+    prior = set()
+    if new:
+        with (base / f"answers/{sheet}.tsv").open() as old:
+            prior = {row.partition("\t")[0][2:] for row in old if row.startswith("# ")}
     pairs = packages()
     a = image.Ark()
-    methods = list(bindings(Program(a), pairs, linked, members))
+    methods = []
+    for fn, bound, keys, variants in bindings(Program(a), pairs, linked, members):
+        questions = list(questions_for(fn, bound, keys, members, prior))
+        if questions:
+            methods.append((fn, bound, questions, variants))
     print(len(methods), "methods", flush=True)
+    if new and not methods:
+        return
     content = cooked.Cooked()
-    content.read(sorted({p for _, _, keys, _ in methods for key in keys for p in pairs[key]}))
-    dependencies = set(content.packages)
-    text_functions(a)
+    content.read(sorted({p for _, _, questions, _ in methods for key, *_ in questions for p in pairs[key]}))
     if linked:
-        from setting_links import LinkedAsk, LinkedClasses, alternate_asset, check_registration
-        a.native_registry = LinkedClasses(a, content)
-    else:
-        a.native_registry = Functions(a)
-    engine_calls.name_index(a, "None")
-    ask = LinkedAsk(Program(a)) if linked else Ask(Program(a))
-    if linked:
-        a.blueprint_class = a.native_registry.link
+        from setting_links import alternate_asset, check_registration
+    ask = setting_asker(a, content)
     objects, lines, counts = {}, [], Counter()
     alternatives = {}
-    for fn, bound, keys, variants in methods:
+    for fn, bound, questions, variants in methods:
         name = fn.m.name
-        if linked:
-            ask.counts = ()
-            print(name, dict(counts), flush=True)
+        ask.counts = ()
+        print(name, dict(counts), flush=True)
         try:
             ask.ask(name)
         except FAULTS as e:
             print(name, str(e)[:140])
             counts["unavailable"] += 1
             continue
-        questions = []
-        for key in keys:
-            root = key.partition("::")[2]
-            for field in member_paths(bound, root) if members else [root]:
-                questions.append((key, root, field))
-        for key, root, field in questions:
-            label = f"class.effect.{name}.{field}"
+        for key, root, field, label in questions:
             lines.append(f"# {label}\tpart native field type change frames...\tdefault cooked changed")
             for path in sorted(pairs[key]):
                 try:
@@ -352,33 +356,39 @@ def record(linked=False, members=False):
                             if effects[1] != effects[2]:
                                 lines.append(f"& {label}\t{path}\t{root}")
                                 counts["changed"] += 1
-                                dependencies.discard(path)
                     if not found:
                         raise image.Unanswered("no matching receiver")
                 except FAULTS as e:
                     lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                     counts["open"] += 1
-    if not counts["changed"]:
-        raise ValueError("no setting effects")
     print(dict(counts))
-    if linked:
-        dependencies.update(set(content.packages) - {l.split("\t")[1] for l in lines if l.startswith("& ")})
+    if new and not counts["asked"]:
+        print("No new trials. Keeping the existing sheet.")
+        for reason, count in Counter(row.partition("\t")[2] for row in lines if row.startswith("! ")).most_common():
+            print(count, reason)
+        return
+    if not new and not counts["changed"]:
+        raise ValueError("no setting effects")
+    dependencies = set(content.packages) - {l.split("\t")[1] for l in lines if l.startswith("& ")}
     files = {str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
              for p in dependencies if content.packages[p] is not None and
              not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS)}
-    publish(Path(__file__).parent, lines, files, "setting_members" if members else "setting_links" if linked else "setting_effects")
+    publish(base, lines, files, sheet, new)
 
 
-def publish(base, lines, files, sheet):
-    if retain_unselected(base / f"answers/{sheet}.tsv", lines):
+def publish(base, lines, files, sheet, new=False):
+    path = base / f"answers/{sheet}.tsv"
+    if new:
+        lines[:0] = path.read_text().splitlines()
+    if new or retain_unselected(path, lines):
         # Keep possible parent dependencies too. A path attributed in a new
         # trial is already fetched directly by the stock answer runner.
         attributed = {line.split("\t")[1] for line in lines if line.startswith("& ")}
-        for path in (base / f"files/{sheet}.txt").read_text().splitlines():
-            if path.removesuffix(".uasset").replace("ShooterGame/Content/", "/Game/") not in attributed:
-                files.add(path)
+        for dependency in (base / f"files/{sheet}.txt").read_text().splitlines():
+            if dependency.removesuffix(".uasset").replace("ShooterGame/Content/", "/Game/") not in attributed:
+                files.add(dependency)
     (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)))
-    (base / f"answers/{sheet}.tsv").write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":
@@ -386,5 +396,6 @@ if __name__ == "__main__":
     sheets = parser.add_mutually_exclusive_group()
     sheets.add_argument("--members", action="store_true", help="ask fields inside registered structs")
     sheets.add_argument("--links", action="store_true", help="ask references, names and array counts")
+    parser.add_argument("--new", action="store_true", help="append newly discovered method/field batches only")
     args = parser.parse_args()
-    record(args.links, args.members)
+    record(args.links, args.members, args.new)

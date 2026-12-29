@@ -124,6 +124,25 @@ class IndirectObject(Unanswered):
     """Retry with the same object named before the first pointer to it is recorded."""
 
 
+def secondary_table(a, kind, base, at, size, written):
+    """A read of a secondary vptr observes the receiver type, not a property.
+
+    Validate the constructor's pointer independently against the dedicated
+    table symbol and the actual base offset. No part may have been written.
+    """
+    offset = at - base
+    if size != 8 or offset <= 0 or not a.layouts.known(kind):
+        return False
+    if any(start < at + size and at < start + n for start, n in written):
+        return False
+    bases = a.layouts.of(kind)[2]
+    names = {f"??_7{kind}@@6B{name}@@@" for pos, name in bases if pos == offset
+             and all(p == pos for p, other in bases if other == name)}
+    symbols = a.by_name.get(kind + "::`vftable'", ())
+    locations = {BASE + rva for rva, _, tag, name in symbols if tag == "data" and name in names}
+    return len(locations) == 1 and a.u64(at) in locations
+
+
 class Ask:
     def __init__(self, p, skeleton=None):
         self.p, self.a = p, p.a
@@ -906,6 +925,8 @@ class Ask:
                     if not fields:
                         if at == p and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
                             continue
+                        if secondary_table(a, kind, p, at, size, written):
+                            continue
                         raise Unanswered(f"no field at argument {arg} {kind}+{at-p:#x}")
                     members[arg].update(fields)
                 continue
@@ -917,12 +938,14 @@ class Ask:
                         fields = list(self.fields(kind, at-p, size))
                         if not fields and at == p and size == 8 and (at, size) not in written:
                             continue
+                        if not fields:
+                            if secondary_table(a, kind, p, at, size, written):
+                                continue
+                            raise Unanswered(f"no field at {kind}+{at-p:#x}")
                         if label.startswith(("indirect", "peer")) and any(
                                 not any(offset <= i < offset+n for _, offset, n, *_ in fields)
                                 for i in range(at-p, at-p+size)):
                             raise Unanswered(f"unnamed bytes at {kind}+{at-p:#x}")
-                        if not fields:
-                            raise Unanswered(f"no field at {kind}+{at-p:#x}")
                         surrounding.update((label, p, field) for field in fields)
                         continue
                     if self.linked and (obj := existing_object(self, at, size)):
@@ -933,6 +956,8 @@ class Ask:
             fields = list(self.fields(self.kind, at-self.obj, size))
             if not fields:
                 if at == self.obj and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
+                    continue
+                if secondary_table(a, self.kind, self.obj, at, size, written):
                     continue
                 raise Unanswered(f"no field at {self.kind}+{at-self.obj:#x}")
             touched.update(fields)

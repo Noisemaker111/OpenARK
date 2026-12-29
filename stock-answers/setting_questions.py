@@ -2,14 +2,14 @@
 import argparse
 from collections import Counter
 import csv
+import re
 import struct
 from pathlib import Path
 
 import cooked
 import engine_calls
 from native_blood import Made, Reader, Program, image
-from native_questions import Ask, FAULTS
-from native_registry import Functions
+from native_questions import FAULTS
 from registry import text_functions
 from server_blood import run_generated
 from setting_readers import inputs
@@ -139,6 +139,33 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
+def retained_component(a, obj, kind, name, index, value):
+    """Check that the export names this exact constructor-owned component."""
+    match = re.fullmatch(r"(\S+) \((\w+)\)", value) if isinstance(value, str) else None
+    offset, size, *_, decl = a.layouts.field(kind, name)
+    if not match or index or size != 8 or not ("*" in decl or decl.startswith("TSubobjectPtr<")):
+        return False
+    ptr = a.u64(obj + offset)
+    actual = next((cls for start, _, cls, _ in reversed(a.objects) if start == ptr), None)
+    if not actual or actual != "U" + match[2] or not a.classes.get(actual):
+        return False
+    return (a.get(ptr, actual, "Outer") == obj and a.get(ptr, actual, "Class") == a.classes[actual]
+            and engine_calls.name_said(a, ptr + a.layouts.field(actual, "Name")[0]) == match[1])
+
+
+def setting_asker(a, content):
+    """Trace pre-existing object fields and resolve cooked parent classes for every trial."""
+    from setting_links import LinkedAsk, LinkedClasses
+    text_functions(a)
+    a.native_registry = LinkedClasses(a, content)
+    a.blueprint_class = a.native_registry.link
+    engine_calls.name_index(a, "None")
+    # Build the program after the registry has installed its entry points.
+    ask = LinkedAsk(Program(a))
+    ask.linked = True
+    return ask
+
+
 def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None,
             backed=False, scalar=None, identity=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
@@ -171,7 +198,10 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
             if name in inputs:
                 try:
                     cooked.put(a, ask.obj, kind, name, index, prop["value"])
-                except (cooked.KeepPart, TypeError, AttributeError) as e:
+                except cooked.KeepPart:
+                    if not retained_component(a, ask.obj, kind, name, index, prop["value"]):
+                        raise image.Unanswered(f"unverified constructor component {kind}.{name}")
+                except (TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
         if identity:
             # The caller sees an asset's package and export, never an emulator
@@ -272,11 +302,7 @@ def compare(table, rank, report):
     program = Program(a)
     made = Made(Reader(program))
     by_name = {name: made.add(name) for name in wanted}
-    text_functions(a)
-    a.native_registry = Functions(a)
-    engine_calls.name_index(a, "None")
-    # The registry installs hooks. Exclude those entry points from native questions.
-    ask = Ask(Program(a))
+    ask = setting_asker(a, content)
     objects = {}
     attempts, cases, stops = [], [], []
     for key, settings in wanted.items():
