@@ -7,6 +7,7 @@ pub enum WireKind { Bit, Choice, I8, I16, U16, I32, U32, I64, U64, F32, F64, Tex
 
 /// What a word on the wire is.
 pub struct WireType {
+    pub class_ref: bool = false
     pub kind: WireKind
     /// A `Choice`: how many names ARK knows for it, nothing for any byte.
     pub names: u32
@@ -101,6 +102,11 @@ fn wire_count(digits: str) -> u32 {
 }
 
 pub fn wire_type(word: str) -> WireType {
+    if word == "c" {
+        let t = wire_plain(.Object)
+        t.class_ref = true
+        return t
+    }
     if word.starts_with("[") {
         let t = wire_plain(.List)
         t.parts.push(WirePart { name: "", ty: wire_type(word[1u64..word.len() - 1u64].clone()), place: 0u32, which: 0u32, told: false })
@@ -132,6 +138,7 @@ pub fn wire_type(word: str) -> WireType {
 
 fn wire_group_type(name: str) -> WireType {
     let words = wire_struct_words(name)
+    if words.is_empty() { words = script_struct_words(name) }
     let t = wire_plain(.Group)
     t.group = name.clone()
     t.own = words.starts_with("+")
@@ -948,6 +955,7 @@ fn ClientBitReader.read_item_data(mut r: ClientBitReader, buf: [u8], t: WireType
 // ---- calls and values ----------------------------------------------------------------------------------------------------
 
 pub struct WireCall {
+    pub script: bool = false
     pub name: str
     pub to_server: bool
     /// Its number among everything its class sends.

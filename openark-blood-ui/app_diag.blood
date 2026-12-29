@@ -256,24 +256,26 @@ pub fn draw_game_status(s: AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_join_strip(snap: JoinSnapshot, dismiss: bool, mut v: ui.View<Msg>) {
     let bad = snap.stage == "failed" || snap.stage == "crashed" || snap.stuck.is_some()
-    let accent = if bad { c_bad() } else if snap.stage == "in_world" { c_good() } else { c_ink() }
-    let bg = v.style(ui.Style { bg: .Some(c_panel()), pad: ui.Insets { left: 24.0, top: 0.0, right: 10.0, bottom: 0.0 } })
+    let accent = if bad { c_bad() } else if snap.stage == "in_world" { c_good() } else { c_cyan() }
+    let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x1C1C20u32, 1.0)) })
     v.col("game_status", ui.Box { w: .Fill, h: .Hug, style: bg }) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 14.0, align: .Center }) { mut v =>
-            v.text("msg", join_line(snap), st_body(mut v, 13.0, ui.FACE_MEDIUM, accent))
+        v.row("line", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 22.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
+            v.rect("jdot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { bg: .Some(accent), radius: 3.5 }) })
+            v.text("msg", trunc_label(join_line(snap), 64u64), st_body(mut v, 13.0, ui.FACE_MEDIUM, if bad { c_bad() } else if snap.stage == "in_world" { c_good() } else { c_ink() }))
             v.space()
             if join_step(snap) is .Some(step) {
                 for i in 0..5u64 {
-                    v.text("step_${i}", JOIN_STEPS[i], st_body(mut v, 12.0, ui.FACE_REGULAR, if i == step { accent } else if i < step { c_ink2() } else { c_ink3() }))
+                    v.text("step_${i}", JOIN_STEPS[i], st_body(mut v, 12.0, if i == step { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if i == step { accent } else if i < step { c_ink2() } else { c_ink3() }))
                 }
             }
             if dismiss { draw_icon_btn(mut v, "game_dismiss", "Dismiss", .Close, c_ink2(), .DismissGameStatus) }
         }
         if snap.stage != "in_world" && join_percent(snap) is .Some(pct) {
-            v.row("bar", ui.Box { w: .Fixed(400.0), h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(c_line()) }) }) { mut v =>
-                v.rect("fill", ui.Box { w: .Fixed(pct.to_f32() * 4.0), h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(accent) }) })
+            v.row("bar", ui.Box { w: .Fill, h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(c_line()) }) }) { mut v =>
+                v.rect("fill", ui.Box { w: .Fixed(pct.to_f32() * 9.5), h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(accent) }) })
             }
         }
+        v.rect("jdiv", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
     }
 }
 

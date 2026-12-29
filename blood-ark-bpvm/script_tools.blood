@@ -19,7 +19,7 @@ fn has_script_tool(lower_name: str) -> bool {
         | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
         | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
         | "setcapsuleradius" | "setcapsulehalfheight" | "getscaledboxextent" | "unregistercomponentbp" | "reregisterallcomponents"
-        | "issplitscreen" | "isconsolebuild" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
+        | "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "getobjectfname" | "multicastdrawdebugarrow" | "getfirstplayercontroller" | "enablebptimernondedicated" | "isjumpinputpressed" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
         _ => false
     }
 }
@@ -545,10 +545,23 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             .Some(.Vector(plus(at, n, -n.dot(minus(at, on)))))
         }
         // --- What a server with no screen says ---
-        // @derived ShooterGameServer.pdb UVictoryCore::IsSplitscreen, IsConsoleBuild, HasPlayerSeenGen2Intro: no local player
-        "issplitscreen" | "isconsolebuild" | "hasplayerseengen2intro" => .Some(.Bool(false))
-        // @derived ShooterGameServer.pdb UVictoryCore::MarkGen2IntroAsSeen, ForceScreenColorFade: only a local player's game; InlineLoadLevels: never on a dedicated server
-        "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::IsSplitscreen, IsConsoleBuild, IsXboxOneBuild, HasPlayerSeenGen2Intro: no local player
+        "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "hasplayerseengen2intro" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb UVictoryCore::GetObjectFName (0x129f290)
+        "getobjectfname" => {
+            let name = match first.as_object() {
+                .Some(obj) => host.memory.get_object_name(obj) ?? "None"
+                .None => "None"
+            }
+            .Some(.Name(name))
+        }
+        // @derived ShooterGameServer.pdb UGameplayStatics::GetFirstPlayerController
+        "getfirstplayercontroller" => {
+            let pcs = host.find_actors_by_class("PlayerController")
+            .Some(.Object(if host.lists_nobody || pcs.is_empty() { .None } else { .Some(pcs[0u64]) }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::MarkGen2IntroAsSeen, ForceScreenColorFade, MulticastDrawDebugArrow: only a local player's game; InlineLoadLevels: never on a dedicated server
+        "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "multicastdrawdebugarrow" => .None
         _ => return .None
     })
 }
@@ -610,6 +623,10 @@ priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_nam
         "setcapsuleradius" => { host.keep(id, "CapsuleRadius", .Float(first.as_f32())); .None }
         "setcapsulehalfheight" => { host.keep(id, "CapsuleHalfHeight", .Float(first.as_f32())); .None }
         "getscaledboxextent" => { let (own, by) = (host.held(id, "BoxExtent").as_vector(), host.get_actor_transform(id).scale3d); .Some(.Vector(Vec3.new(own.x * by.x, own.y * by.y, own.z * by.z))) }
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsJumpInputPressed bPressedJump
+        "isjumpinputpressed" => .Some(.Bool(host.held_flag(id, "bPressedJump")))
+        // @derived ShooterGameServer.pdb APrimalCharacter::EnableBPTimerNonDedicated (0x541a40)
+        "enablebptimernondedicated" => .None
         // Order of work within a frame, which one server thread already keeps.
         _ => .None
     }

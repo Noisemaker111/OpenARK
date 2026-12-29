@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import time
+from functools import cached_property
 from pathlib import Path
 
 import unicorn as U
@@ -171,10 +172,34 @@ class Layouts:
     def _read(self, name):
         return [type_from(self.text[at:end]) for at, end in self.places.get(name, ())]
 
+    @staticmethod
+    def template_key(name):
+        # Keep qualifiers and spaces between identifiers. Only template punctuation
+        # changes spacing between CodeView and the public symbol demangler.
+        return re.sub(r"\s*([<>,*&])\s*", r"\1", name)
+
+    @cached_property
+    def template_names(self):
+        aliases = {}
+        for name in self.places:
+            if "<" not in name:
+                continue
+            # The list encodes spaces in a method's receiver as underscores.
+            keys = [self.template_key(name), self.template_key(name.replace(" ", "_"))]
+            for key in keys:
+                if aliases.setdefault(key, name) != name:
+                    aliases[key] = None
+        return aliases
+
     def of(self, name):
         if name not in self.types:
-            found = next((t for t in self._read(name) if t[1] and t[0] != "enum"), None)
-            self.types[name] = found[1:4] if found else None
+            source = name
+            if "<" in name and name not in self.places:
+                source = self.template_names.get(self.template_key(name)) or name
+            matches = [t[1:4] for t in self._read(source) if t[1] and t[0] != "enum"]
+            if source != name and any(t != matches[0] for t in matches[1:]):
+                raise Unanswered(f"conflicting layouts for {name}")
+            self.types[name] = matches[0] if matches else None
         if self.types[name] is None:
             raise Unanswered(f"the symbol file has no layout for {name}")
         return self.types[name]
@@ -760,8 +785,8 @@ class Ark:
     def label(self, address):
         for start, size, kind, note in reversed(self.lasting + self.objects):
             if start <= address < start + size:
-                field = self.layouts.at(kind, address - start) if kind in self.layouts.types else hex(address - start)
-                return f"{note or kind}.{field}"
+                field = self.layouts.at(kind, address - start) if self.layouts.types.get(kind) else hex(address - start)
+                return f"{note or kind or 'allocation'}.{field}"
         return hex(address)
 
     # ---- memory ------------------------------------------------------------------------------------------------------
@@ -833,7 +858,12 @@ class Ark:
             at = address - self.data_from
             self.set_globals[at:at + len(data)] = b"\1" * len(data)
 
+    # Service calls read through this method, outside Unicorn's CPU hooks.
+    stack_probe = None
+
     def read(self, address, size):
+        if self.stack_probe is not None and STACK <= address < STACK + STACK_SIZE:
+            self.stack_probe.check_read(address, size)
         return bytes(self.uc.mem_read(address, size))
 
     def u64(self, address):

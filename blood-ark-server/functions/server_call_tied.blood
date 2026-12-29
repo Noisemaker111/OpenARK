@@ -22,6 +22,21 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             AActor.actor_play_sound_implementation(this, arg0, arg1, arg2, arg3, mut f.heard)
             f.give("-")
         }
+        "AActor::MulticastDrawDebugArrow" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = FLinearColor { r: f.f32(["arg3.R"]), g: f.f32(["arg3.G"]), b: f.f32(["arg3.B"]), a: f.f32(["arg3.A"]) }
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AActor.multicast_draw_debug_arrow(this, arg0, arg1, arg2, arg3, arg4, arg5, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AActor::MulticastDrawDebugArrow_Implementation" => {
             let this = AActor {  }
             let arg0 = FVector {  }
@@ -31,6 +46,22 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             let arg4 = f.f32(["arg4"])
             let arg5 = f.bool(["arg5"])
             AActor.multicast_draw_debug_arrow_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugCapsuleWithExtents" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = FLinearColor { r: f.f32(["arg3.R"]), g: f.f32(["arg3.G"]), b: f.f32(["arg3.B"]), a: f.f32(["arg3.A"]) }
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let arg6 = f.bool(["arg6"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AActor.multicast_draw_debug_capsule_with_extents(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugCapsuleWithExtents_Implementation" => {
@@ -57,6 +88,21 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             AActor.multicast_draw_debug_capsule_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
             f.give("-")
         }
+        "AActor::MulticastDrawDebugCoordinateSystem" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AActor.multicast_draw_debug_coordinate_system(this, arg0, arg1, arg2, arg3, arg4, arg5, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AActor::MulticastDrawDebugCoordinateSystem_Implementation" => {
             let this = AActor {  }
             let arg0 = FVector {  }
@@ -66,6 +112,21 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             let arg4 = f.f32(["arg4"])
             let arg5 = f.bool(["arg5"])
             AActor.multicast_draw_debug_coordinate_system_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugLine" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FLinearColor { r: f.f32(["arg2.R"]), g: f.f32(["arg2.G"]), b: f.f32(["arg2.B"]), a: f.f32(["arg2.A"]) }
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AActor.multicast_draw_debug_line(this, arg0, arg1, arg2, arg3, arg4, arg5, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugLineTraceHitResult_Implementation" => {
@@ -142,16 +203,47 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             ADroppedItemEgg.net_spawn_dino_emitter_implementation(this, mut f.heard)
             f.give("-")
         }
+        "AHazardTrigger::ClientActivation" => {
+            let this = AHazardTrigger { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AHazardTrigger.client_activation(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AHazardTrigger::ClientActivation_Implementation" => {
             let this = AHazardTrigger {  }
             let arg0 = f.bool(["arg0"])
             AHazardTrigger.client_activation_implementation(this, arg0)
             f.give("-")
         }
+        "AMissionDispatcher::MultiSetParticleSystemActive" => {
+            let this = AMissionDispatcher { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AMissionDispatcher.multi_set_particle_system_active(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AMissionDispatcher::MultiSetParticleSystemActive_Implementation" => {
             let this = AMissionDispatcher {  }
             let arg0 = f.bool(["arg0"])
             AMissionDispatcher.multi_set_particle_system_active_implementation(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::MultiMissionPhaseEnded" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AMissionType.multi_mission_phase_ended(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AMissionType::MultiMissionPhaseEnded_Implementation" => {
@@ -161,6 +253,17 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             AMissionType.multi_mission_phase_ended_implementation(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        "AMissionType::MultiMissionPhaseStarted" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AMissionType.multi_mission_phase_started(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AMissionType::MultiMissionPhaseStarted_Implementation" => {
             let this = AMissionType {  }
             let arg0 = f.name(["arg0"])
@@ -168,11 +271,51 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             AMissionType.multi_mission_phase_started_implementation(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        "AMissionType::SetMissionMusic" => {
+            let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), current_mission_music: f.thing(["this.CurrentMissionMusic"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AMissionType.set_mission_music(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentMissionMusic"], f.heard.thing(this.current_mission_music))
+            f.give("-")
+        }
         "AMissionType::SetMissionMusic_Implementation" => {
             let this = AMissionType { current_mission_music: f.thing(["this.CurrentMissionMusic"]) }
             let arg0 = f.thing(["arg0"])
             AMissionType.set_mission_music_implementation(mut this, arg0)
             f.put(["this.CurrentMissionMusic"], f.heard.thing(this.current_mission_music))
+            f.give("-")
+        }
+        "AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic_Implementation" => {
+            let this = AMissionType_ModularMissionBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FTransform { rotation_x: f.f32(["arg2.Rotation.X"]), rotation_y: f.f32(["arg2.Rotation.Y"]), rotation_z: f.f32(["arg2.Rotation.Z"]), rotation_w: f.f32(["arg2.Rotation.W"]), translation_x: f.f32(["arg2.Translation.X"]), translation_y: f.f32(["arg2.Translation.Y"]), translation_z: f.f32(["arg2.Translation.Z"]), scale3_d_x: f.f32(["arg2.Scale3D.X"]), scale3_d_y: f.f32(["arg2.Scale3D.Y"]), scale3_d_z: f.f32(["arg2.Scale3D.Z"]) }
+            let arg3 = f.f32(["arg3"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AMissionType_ModularMissionBase.multi_mission_spawn_cosmetic_implementation(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "APartyBeaconClient::ClientReservationResponse" => {
+            let this = APartyBeaconClient { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), beacon_connection: f.thing(["this.BeaconConnection"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_beacon_connection = UNetConnection { driver: f.thing(["this.BeaconConnection.Driver"]) }
+            let this_beacon_connection_driver = UNetDriver { world: f.thing(["this.BeaconConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APartyBeaconClient.client_reservation_response(this, arg0, every_a_actor, program, this_beacon_connection, this_beacon_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "APartyBeaconClient::ClientReservationResponse_Implementation" => {
@@ -233,6 +376,19 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             let arg3 = f.thing(["arg3"])
             let arg4 = f.thing(["arg4"])
             APlayerController.client_receive_localized_message_implementation(this, arg0, arg1, arg2, arg3, arg4)
+            f.give("-")
+        }
+        "APlayerController::ClientRepObjRef" => {
+            let this = APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            APlayerController.client_rep_obj_ref(this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientRepObjRef_Implementation" => {
@@ -308,6 +464,17 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.MuteList.bHasVoiceHandshakeCompleted"], if this.mute_list_b_has_voice_handshake_completed { "T" } else { "F" })
             f.give("-")
         }
+        "APrimalBuff::Multi_SyncBuffLifetime" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), b_deactivated: f.bool(["this.bDeactivated"]), deactivate_after_time: f.f32(["this.DeactivateAfterTime"]) }
+            let arg0 = f.f32(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalBuff.multi_sync_buff_lifetime(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.DeactivateAfterTime"], f.heard.f32(this.deactivate_after_time))
+            f.give("-")
+        }
         "APrimalBuff::Multi_SyncBuffLifetime_Implementation" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), b_deactivated: f.bool(["this.bDeactivated"]), deactivate_after_time: f.f32(["this.DeactivateAfterTime"]) }
             let arg0 = f.f32(["arg0"])
@@ -360,11 +527,44 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.DebugBypassVRTeleportRestrictions"], if this.debug_bypass_vr_teleport_restrictions { "T" } else { "F" })
             f.give("-")
         }
+        "APrimalBuff_Companion::ClientToggleForceMonologue" => {
+            let this = APrimalBuff_Companion { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
+            APrimalBuff_Companion.client_toggle_force_monologue(mut this, arg0, every_a_actor, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
+            f.put(["this.ForcedMonologueCheat"], if this.forced_monologue_cheat { "T" } else { "F" })
+            f.give("-")
+        }
         "APrimalBuff_Companion::ClientToggleForceMonologue_Implementation" => {
             let this = APrimalBuff_Companion { forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]) }
             let arg0 = f.bool(["arg0"])
             APrimalBuff_Companion.client_toggle_force_monologue_implementation(mut this, arg0)
             f.put(["this.ForcedMonologueCheat"], if this.forced_monologue_cheat { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientSpawnEmitter" => {
+            let this = APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8() }
+            let arg0 = TSubclassOf_APrimalEmitterSpawnable { class: f.thing(["arg0.Class"]) }
+            let arg1 = FTransform { rotation_x: f.f32(["arg1.Rotation.X"]), rotation_y: f.f32(["arg1.Rotation.Y"]), rotation_z: f.f32(["arg1.Rotation.Z"]), rotation_w: f.f32(["arg1.Rotation.W"]), translation_x: f.f32(["arg1.Translation.X"]), translation_y: f.f32(["arg1.Translation.Y"]), translation_z: f.f32(["arg1.Translation.Z"]), scale3_d_x: f.f32(["arg1.Scale3D.X"]), scale3_d_y: f.f32(["arg1.Scale3D.Y"]), scale3_d_z: f.f32(["arg1.Scale3D.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
+            APrimalBuff_MissionData.client_spawn_emitter(this, arg0, arg1, arg2, every_a_actor, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
             f.give("-")
         }
         "APrimalBuff_MissionData::ClientSpawnEmitter_Implementation" => {
@@ -373,6 +573,21 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             let arg1 = FTransform {  }
             let arg2 = f.f32(["arg2"])
             APrimalBuff_MissionData.client_spawn_emitter_implementation(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::MultiClearParticleIndicator" => {
+            let this = APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8() }
+            let arg0 = f.f32(["arg0"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
+            APrimalBuff_MissionData.multi_clear_particle_indicator(this, arg0, every_a_actor, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
             f.give("-")
         }
         "APrimalBuff_MissionData::MultiClearParticleIndicator_Implementation" => {
@@ -420,6 +635,13 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             APrimalCharacter.client_failed_poop(this, every_a_actor, program, this_controller, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::ClientFailedPoop_Implementation" => {
             let this = APrimalCharacter { controller: f.thing(["this.Controller"]) }
             APrimalCharacter.client_failed_poop_implementation(this, mut f.heard)
@@ -461,12 +683,33 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             APrimalCharacter.net_did_land_implementation(this, mut f.heard)
             f.give("-")
         }
+        "APrimalCharacter::NetPlaySoundOnCharacter" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalCharacter.net_play_sound_on_character(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "APrimalCharacter::NetPlaySoundOnCharacter_Implementation" => {
             let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.bool(["arg1"])
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             APrimalCharacter.net_play_sound_on_character_implementation(this, arg0, arg1, this_outer, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::AddedImprintingQuality" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.f32(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.added_imprinting_quality(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::AddedImprintingQuality_Implementation" => {
@@ -501,6 +744,43 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CharacterMovement.Object.MovementMode"], "${this_character_movement_object.movement_mode}")
             f.give("-")
         }
+        "APrimalDinoCharacter::FedWakingTameDino" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), last_waking_tame_fed_time: f.f64(["this.LastWakingTameFedTime"]), b_use_bp_fed_waking_tame_event: f.bool(["this.bUseBPFedWakingTameEvent"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.fed_waking_tame_dino(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.LastWakingTameFedTime"], f.heard.f64(this.last_waking_tame_fed_time))
+            f.give("-")
+        }
+        "APrimalDinoCharacter::FedWakingTameDino_Implementation" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_waking_tame_fed_time: f.f64(["this.LastWakingTameFedTime"]), b_use_bp_fed_waking_tame_event: f.bool(["this.bUseBPFedWakingTameEvent"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.fed_waking_tame_dino_implementation(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.LastWakingTameFedTime"], f.heard.f64(this.last_waking_tame_fed_time))
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ForceUpdateColorSets" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_use_colorization: f.bool(["this.bUseColorization"]), prevent_colorization_regions_0: f.number(["this.PreventColorizationRegions.0"]).to_u8(), prevent_colorization_regions_1: f.number(["this.PreventColorizationRegions.1"]).to_u8(), prevent_colorization_regions_2: f.number(["this.PreventColorizationRegions.2"]).to_u8(), prevent_colorization_regions_3: f.number(["this.PreventColorizationRegions.3"]).to_u8(), prevent_colorization_regions_4: f.number(["this.PreventColorizationRegions.4"]).to_u8(), prevent_colorization_regions_5: f.number(["this.PreventColorizationRegions.5"]).to_u8(), color_set_indices_0: f.number(["this.ColorSetIndices.0"]).to_u8(), color_set_indices_1: f.number(["this.ColorSetIndices.1"]).to_u8(), color_set_indices_2: f.number(["this.ColorSetIndices.2"]).to_u8(), color_set_indices_3: f.number(["this.ColorSetIndices.3"]).to_u8(), color_set_indices_4: f.number(["this.ColorSetIndices.4"]).to_u8(), color_set_indices_5: f.number(["this.ColorSetIndices.5"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.force_update_color_sets(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.ColorSetIndices.0"], "${this.color_set_indices_0}")
+            f.put(["this.ColorSetIndices.1"], "${this.color_set_indices_1}")
+            f.put(["this.ColorSetIndices.2"], "${this.color_set_indices_2}")
+            f.put(["this.ColorSetIndices.3"], "${this.color_set_indices_3}")
+            f.put(["this.ColorSetIndices.4"], "${this.color_set_indices_4}")
+            f.put(["this.ColorSetIndices.5"], "${this.color_set_indices_5}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::ForceUpdateColorSets_Implementation" => {
             let this = APrimalDinoCharacter { b_use_colorization: f.bool(["this.bUseColorization"]), prevent_colorization_regions_0: f.number(["this.PreventColorizationRegions.0"]).to_u8(), prevent_colorization_regions_1: f.number(["this.PreventColorizationRegions.1"]).to_u8(), prevent_colorization_regions_2: f.number(["this.PreventColorizationRegions.2"]).to_u8(), prevent_colorization_regions_3: f.number(["this.PreventColorizationRegions.3"]).to_u8(), prevent_colorization_regions_4: f.number(["this.PreventColorizationRegions.4"]).to_u8(), prevent_colorization_regions_5: f.number(["this.PreventColorizationRegions.5"]).to_u8(), color_set_indices_0: f.number(["this.ColorSetIndices.0"]).to_u8(), color_set_indices_1: f.number(["this.ColorSetIndices.1"]).to_u8(), color_set_indices_2: f.number(["this.ColorSetIndices.2"]).to_u8(), color_set_indices_3: f.number(["this.ColorSetIndices.3"]).to_u8(), color_set_indices_4: f.number(["this.ColorSetIndices.4"]).to_u8(), color_set_indices_5: f.number(["this.ColorSetIndices.5"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -514,6 +794,20 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ColorSetIndices.5"], "${this.color_set_indices_5}")
             f.give("-")
         }
+        "APrimalDinoCharacter::MulticastSetMovementSpeedVariables" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), running_speed_modifier: f.f32(["this.RunningSpeedModifier"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let program = ArkProgram {}
+            let this_character_movement_object = UCharacterMovementComponent { max_walk_speed: f.f32(["this.CharacterMovement.Object.MaxWalkSpeed"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.multicast_set_movement_speed_variables(mut this, arg0, arg1, program, mut this_character_movement_object, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.RunningSpeedModifier"], f.heard.f32(this.running_speed_modifier))
+            f.put(["this.CharacterMovement.Object.MaxWalkSpeed"], f.heard.f32(this_character_movement_object.max_walk_speed))
+            f.give("-")
+        }
         "APrimalDinoCharacter::MulticastSetMovementSpeedVariables_Implementation" => {
             let this = APrimalDinoCharacter { character_movement_object: f.thing(["this.CharacterMovement.Object"]), running_speed_modifier: f.f32(["this.RunningSpeedModifier"]) }
             let arg0 = f.f32(["arg0"])
@@ -522,6 +816,50 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.multicast_set_movement_speed_variables_implementation(mut this, arg0, arg1, mut this_character_movement_object)
             f.put(["this.RunningSpeedModifier"], f.heard.f32(this.running_speed_modifier))
             f.put(["this.CharacterMovement.Object.MaxWalkSpeed"], f.heard.f32(this_character_movement_object.max_walk_speed))
+            f.give("-")
+        }
+        "APrimalDinoCharacter::NotifyClientsEmbryoTerminated" => {
+            let row1: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("this.NextBabyDinoAncestors") {
+                row1.push(FDinoAncestorsEntry { male_name_data: f.thing(["this.NextBabyDinoAncestors.$i.MaleName#data"]), female_name_data: f.thing(["this.NextBabyDinoAncestors.$i.FemaleName#data"]) })
+            }
+            let row2: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("this.NextBabyDinoAncestorsMale") {
+                row2.push(FDinoAncestorsEntry { male_name_data: f.thing(["this.NextBabyDinoAncestorsMale.$i.MaleName#data"]), female_name_data: f.thing(["this.NextBabyDinoAncestorsMale.$i.FemaleName#data"]) })
+            }
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), next_baby_dino_ancestors: row1, next_baby_dino_ancestors_data: f.thing(["this.NextBabyDinoAncestors#data"]), next_baby_dino_ancestors_count: f.number(["this.NextBabyDinoAncestors#num"]).to_i32(), next_baby_dino_ancestors_room: f.number(["this.NextBabyDinoAncestors#max"]).to_i32(), next_baby_dino_ancestors_male: row2, next_baby_dino_ancestors_male_data: f.thing(["this.NextBabyDinoAncestorsMale#data"]), next_baby_dino_ancestors_male_count: f.number(["this.NextBabyDinoAncestorsMale#num"]).to_i32(), next_baby_dino_ancestors_male_room: f.number(["this.NextBabyDinoAncestorsMale#max"]).to_i32(), gestation_gender_override: f.number(["this.GestationGenderOverride"]).to_u8() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.notify_clients_embryo_terminated(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.NextBabyDinoAncestors#data"], f.heard.thing(this.next_baby_dino_ancestors_data))
+            f.put(["this.NextBabyDinoAncestors#num"], "${this.next_baby_dino_ancestors_count}")
+            f.put(["this.NextBabyDinoAncestors#max"], "${this.next_baby_dino_ancestors_room}")
+            f.put(["this.NextBabyDinoAncestorsMale#data"], f.heard.thing(this.next_baby_dino_ancestors_male_data))
+            f.put(["this.NextBabyDinoAncestorsMale#num"], "${this.next_baby_dino_ancestors_male_count}")
+            f.put(["this.NextBabyDinoAncestorsMale#max"], "${this.next_baby_dino_ancestors_male_room}")
+            f.put(["this.GestationGenderOverride"], "${this.gestation_gender_override}")
+            f.give("-")
+        }
+        "APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation" => {
+            let row1: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("this.NextBabyDinoAncestors") {
+                row1.push(FDinoAncestorsEntry { male_name_data: f.thing(["this.NextBabyDinoAncestors.$i.MaleName#data"]), female_name_data: f.thing(["this.NextBabyDinoAncestors.$i.FemaleName#data"]) })
+            }
+            let row2: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("this.NextBabyDinoAncestorsMale") {
+                row2.push(FDinoAncestorsEntry { male_name_data: f.thing(["this.NextBabyDinoAncestorsMale.$i.MaleName#data"]), female_name_data: f.thing(["this.NextBabyDinoAncestorsMale.$i.FemaleName#data"]) })
+            }
+            let this = APrimalDinoCharacter { role: f.number(["this.Role"]).to_u8(), next_baby_dino_ancestors: row1, next_baby_dino_ancestors_data: f.thing(["this.NextBabyDinoAncestors#data"]), next_baby_dino_ancestors_count: f.number(["this.NextBabyDinoAncestors#num"]).to_i32(), next_baby_dino_ancestors_room: f.number(["this.NextBabyDinoAncestors#max"]).to_i32(), next_baby_dino_ancestors_male: row2, next_baby_dino_ancestors_male_data: f.thing(["this.NextBabyDinoAncestorsMale#data"]), next_baby_dino_ancestors_male_count: f.number(["this.NextBabyDinoAncestorsMale#num"]).to_i32(), next_baby_dino_ancestors_male_room: f.number(["this.NextBabyDinoAncestorsMale#max"]).to_i32(), gestation_gender_override: f.number(["this.GestationGenderOverride"]).to_u8() }
+            APrimalDinoCharacter.notify_clients_embryo_terminated_implementation(mut this, mut f.heard)
+            f.put(["this.NextBabyDinoAncestors#data"], f.heard.thing(this.next_baby_dino_ancestors_data))
+            f.put(["this.NextBabyDinoAncestors#num"], "${this.next_baby_dino_ancestors_count}")
+            f.put(["this.NextBabyDinoAncestors#max"], "${this.next_baby_dino_ancestors_room}")
+            f.put(["this.NextBabyDinoAncestorsMale#data"], f.heard.thing(this.next_baby_dino_ancestors_male_data))
+            f.put(["this.NextBabyDinoAncestorsMale#num"], "${this.next_baby_dino_ancestors_male_count}")
+            f.put(["this.NextBabyDinoAncestorsMale#max"], "${this.next_baby_dino_ancestors_male_room}")
+            f.put(["this.GestationGenderOverride"], "${this.gestation_gender_override}")
             f.give("-")
         }
         "APrimalDinoCharacter::PlayHardEndChargingShake" => {
@@ -544,6 +882,57 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
         "APrimalDinoCharacter::PlayHardEndChargingShake_Implementation" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
             APrimalDinoCharacter.play_hard_end_charging_shake_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateImprintingQuality" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
+            let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { status_value_definitions_0_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.0.bDisplayAsPercent"]), status_value_definitions_1_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.1.bDisplayAsPercent"]), status_value_definitions_2_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.2.bDisplayAsPercent"]), status_value_definitions_3_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.3.bDisplayAsPercent"]), status_value_definitions_4_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.4.bDisplayAsPercent"]), status_value_definitions_5_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.5.bDisplayAsPercent"]), status_value_definitions_6_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.6.bDisplayAsPercent"]), status_value_definitions_7_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.7.bDisplayAsPercent"]), status_value_definitions_8_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.8.bDisplayAsPercent"]), status_value_definitions_9_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.9.bDisplayAsPercent"]), status_value_definitions_10_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.10.bDisplayAsPercent"]), status_value_definitions_11_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameData.StatusValueDefinitions.11.bDisplayAsPercent"]) }
+            let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { status_value_definitions_0_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.0.bDisplayAsPercent"]), status_value_definitions_1_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.1.bDisplayAsPercent"]), status_value_definitions_2_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.2.bDisplayAsPercent"]), status_value_definitions_3_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.3.bDisplayAsPercent"]), status_value_definitions_4_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.4.bDisplayAsPercent"]), status_value_definitions_5_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.5.bDisplayAsPercent"]), status_value_definitions_6_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.6.bDisplayAsPercent"]), status_value_definitions_7_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.7.bDisplayAsPercent"]), status_value_definitions_8_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.8.bDisplayAsPercent"]), status_value_definitions_9_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.9.bDisplayAsPercent"]), status_value_definitions_10_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.10.bDisplayAsPercent"]), status_value_definitions_11_b_display_as_percent: f.bool(["program.GEngine.GameSingleton.PrimalGameDataOverride.StatusValueDefinitions.11.bDisplayAsPercent"]) }
+            let this_my_character_status_component = UPrimalCharacterStatusComponent { outer: f.thing(["this.MyCharacterStatusComponent.Outer"]), b_has_cached_owner: f.bool(["this.MyCharacterStatusComponent.bHasCachedOwner"]), cached_owner: f.thing(["this.MyCharacterStatusComponent.CachedOwner"]), world: f.thing(["this.MyCharacterStatusComponent.World"]), max_status_values_0: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.11"]), base_level_max_status_values_0: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.0"]), base_level_max_status_values_1: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.1"]), base_level_max_status_values_2: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.2"]), base_level_max_status_values_3: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.3"]), base_level_max_status_values_4: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.4"]), base_level_max_status_values_5: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.5"]), base_level_max_status_values_6: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.6"]), base_level_max_status_values_7: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.7"]), base_level_max_status_values_8: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.8"]), base_level_max_status_values_9: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.9"]), base_level_max_status_values_10: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.10"]), base_level_max_status_values_11: f.f32(["this.MyCharacterStatusComponent.BaseLevelMaxStatusValues.11"]), number_of_level_up_points_applied_0: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.MyCharacterStatusComponent.NumberOfLevelUpPointsApplied.11"]).to_u8(), amount_max_gained_per_level_up_value_0: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.0"]), amount_max_gained_per_level_up_value_1: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.1"]), amount_max_gained_per_level_up_value_2: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.2"]), amount_max_gained_per_level_up_value_3: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.3"]), amount_max_gained_per_level_up_value_4: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.4"]), amount_max_gained_per_level_up_value_5: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.5"]), amount_max_gained_per_level_up_value_6: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.6"]), amount_max_gained_per_level_up_value_7: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.7"]), amount_max_gained_per_level_up_value_8: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.8"]), amount_max_gained_per_level_up_value_9: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.9"]), amount_max_gained_per_level_up_value_10: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.10"]), amount_max_gained_per_level_up_value_11: f.f32(["this.MyCharacterStatusComponent.AmountMaxGainedPerLevelUpValue.11"]), max_gained_per_level_up_value_is_percent_0: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.0"]).to_u8(), max_gained_per_level_up_value_is_percent_1: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.1"]).to_u8(), max_gained_per_level_up_value_is_percent_2: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.2"]).to_u8(), max_gained_per_level_up_value_is_percent_3: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.3"]).to_u8(), max_gained_per_level_up_value_is_percent_4: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.4"]).to_u8(), max_gained_per_level_up_value_is_percent_5: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.5"]).to_u8(), max_gained_per_level_up_value_is_percent_6: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.6"]).to_u8(), max_gained_per_level_up_value_is_percent_7: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.7"]).to_u8(), max_gained_per_level_up_value_is_percent_8: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.8"]).to_u8(), max_gained_per_level_up_value_is_percent_9: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.9"]).to_u8(), max_gained_per_level_up_value_is_percent_10: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.10"]).to_u8(), max_gained_per_level_up_value_is_percent_11: f.number(["this.MyCharacterStatusComponent.MaxGainedPerLevelUpValueIsPercent.11"]).to_u8(), current_status_values_0: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.6"]), current_status_values_8: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.11"]), dino_imprinting_quality: f.f32(["this.MyCharacterStatusComponent.DinoImprintingQuality"]) }
+            let this_my_character_status_component_cached_owner = AActor { object_flags: f.number(["this.MyCharacterStatusComponent.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_my_character_status_component_cached_owner_outer = ULevel { object_flags: f.number(["this.MyCharacterStatusComponent.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld"]) }
+            let this_my_character_status_component_cached_owner_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode"]) }
+            let this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode = AShooterGameMode { per_level_stats_multiplier_player_0: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.0"]), per_level_stats_multiplier_player_1: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.1"]), per_level_stats_multiplier_player_2: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.2"]), per_level_stats_multiplier_player_3: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.3"]), per_level_stats_multiplier_player_4: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.4"]), per_level_stats_multiplier_player_5: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.5"]), per_level_stats_multiplier_player_6: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.6"]), per_level_stats_multiplier_player_7: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.7"]), per_level_stats_multiplier_player_8: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.8"]), per_level_stats_multiplier_player_9: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.9"]), per_level_stats_multiplier_player_10: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.10"]), per_level_stats_multiplier_player_11: f.f32(["this.MyCharacterStatusComponent.CachedOwner.Outer.OwningWorld.AuthorityGameMode.PerLevelStatsMultiplier_Player.11"]) }
+            let this_my_character_status_component_outer = UWorld { authority_game_mode: f.thing(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode"]) }
+            let this_my_character_status_component_outer_authority_game_mode = AShooterGameMode { per_level_stats_multiplier_player_0: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.0"]), per_level_stats_multiplier_player_1: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.1"]), per_level_stats_multiplier_player_2: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.2"]), per_level_stats_multiplier_player_3: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.3"]), per_level_stats_multiplier_player_4: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.4"]), per_level_stats_multiplier_player_5: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.5"]), per_level_stats_multiplier_player_6: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.6"]), per_level_stats_multiplier_player_7: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.7"]), per_level_stats_multiplier_player_8: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.8"]), per_level_stats_multiplier_player_9: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.9"]), per_level_stats_multiplier_player_10: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.10"]), per_level_stats_multiplier_player_11: f.f32(["this.MyCharacterStatusComponent.Outer.AuthorityGameMode.PerLevelStatsMultiplier_Player.11"]) }
+            let this_my_character_status_component_world = UWorld { authority_game_mode: f.thing(["this.MyCharacterStatusComponent.World.AuthorityGameMode"]) }
+            let this_my_character_status_component_world_authority_game_mode = AShooterGameMode { per_level_stats_multiplier_player_0: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.0"]), per_level_stats_multiplier_player_1: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.1"]), per_level_stats_multiplier_player_2: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.2"]), per_level_stats_multiplier_player_3: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.3"]), per_level_stats_multiplier_player_4: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.4"]), per_level_stats_multiplier_player_5: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.5"]), per_level_stats_multiplier_player_6: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.6"]), per_level_stats_multiplier_player_7: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.7"]), per_level_stats_multiplier_player_8: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.8"]), per_level_stats_multiplier_player_9: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.9"]), per_level_stats_multiplier_player_10: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.10"]), per_level_stats_multiplier_player_11: f.f32(["this.MyCharacterStatusComponent.World.AuthorityGameMode.PerLevelStatsMultiplier_Player.11"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.update_imprinting_quality(this, arg0, every_u_object, program, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, mut this_my_character_status_component, this_my_character_status_component_cached_owner, this_my_character_status_component_cached_owner_outer, this_my_character_status_component_cached_owner_outer_owning_world, this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode, this_my_character_status_component_outer, this_my_character_status_component_outer_authority_game_mode, this_my_character_status_component_world, this_my_character_status_component_world_authority_game_mode, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.MyCharacterStatusComponent.bHasCachedOwner"], if this_my_character_status_component.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.0"], f.heard.f32(this_my_character_status_component.max_status_values_0))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.1"], f.heard.f32(this_my_character_status_component.max_status_values_1))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.2"], f.heard.f32(this_my_character_status_component.max_status_values_2))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.3"], f.heard.f32(this_my_character_status_component.max_status_values_3))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.4"], f.heard.f32(this_my_character_status_component.max_status_values_4))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.5"], f.heard.f32(this_my_character_status_component.max_status_values_5))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.6"], f.heard.f32(this_my_character_status_component.max_status_values_6))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.7"], f.heard.f32(this_my_character_status_component.max_status_values_7))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.8"], f.heard.f32(this_my_character_status_component.max_status_values_8))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.9"], f.heard.f32(this_my_character_status_component.max_status_values_9))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.10"], f.heard.f32(this_my_character_status_component.max_status_values_10))
+            f.put(["this.MyCharacterStatusComponent.MaxStatusValues.11"], f.heard.f32(this_my_character_status_component.max_status_values_11))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.0"], f.heard.f32(this_my_character_status_component.current_status_values_0))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.1"], f.heard.f32(this_my_character_status_component.current_status_values_1))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.2"], f.heard.f32(this_my_character_status_component.current_status_values_2))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.3"], f.heard.f32(this_my_character_status_component.current_status_values_3))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.4"], f.heard.f32(this_my_character_status_component.current_status_values_4))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.5"], f.heard.f32(this_my_character_status_component.current_status_values_5))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.6"], f.heard.f32(this_my_character_status_component.current_status_values_6))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.8"], f.heard.f32(this_my_character_status_component.current_status_values_8))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.9"], f.heard.f32(this_my_character_status_component.current_status_values_9))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.10"], f.heard.f32(this_my_character_status_component.current_status_values_10))
+            f.put(["this.MyCharacterStatusComponent.CurrentStatusValues.11"], f.heard.f32(this_my_character_status_component.current_status_values_11))
+            f.put(["this.MyCharacterStatusComponent.DinoImprintingQuality"], f.heard.f32(this_my_character_status_component.dino_imprinting_quality))
             f.give("-")
         }
         "APrimalDinoCharacter::UpdateImprintingQuality_Implementation" => {
@@ -593,6 +982,19 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.MyCharacterStatusComponent.DinoImprintingQuality"], f.heard.f32(this_my_character_status_component.dino_imprinting_quality))
             f.give("-")
         }
+        "APrimalDinoCharacter::UpdateTribeGroupRanks" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), tribe_group_pet_ordering_rank: f.number(["this.TribeGroupPetOrderingRank"]).to_u8(), tribe_group_pet_riding_rank: f.number(["this.TribeGroupPetRidingRank"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let arg1 = f.number(["arg1"]).to_u8()
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalDinoCharacter.update_tribe_group_ranks(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.TribeGroupPetOrderingRank"], "${this.tribe_group_pet_ordering_rank}")
+            f.put(["this.TribeGroupPetRidingRank"], "${this.tribe_group_pet_riding_rank}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::UpdateTribeGroupRanks_Implementation" => {
             let this = APrimalDinoCharacter { tribe_group_pet_ordering_rank: f.number(["this.TribeGroupPetOrderingRank"]).to_u8(), tribe_group_pet_riding_rank: f.number(["this.TribeGroupPetRidingRank"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -600,6 +1002,24 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.update_tribe_group_ranks_implementation(mut this, arg0, arg1)
             f.put(["this.TribeGroupPetOrderingRank"], "${this.tribe_group_pet_ordering_rank}")
             f.put(["this.TribeGroupPetRidingRank"], "${this.tribe_group_pet_riding_rank}")
+            f.give("-")
+        }
+        "APrimalShip::Multicast_SpawnVFX" => {
+            let this = APrimalShip { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FRotator { pitch: f.f32(["arg2.Pitch"]), yaw: f.f32(["arg2.Yaw"]), roll: f.f32(["arg2.Roll"]) }
+            let arg3 = f.bool(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            let arg5 = f.f32(["arg5"])
+            let arg6 = f.bool(["arg6"])
+            let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalShip.multicast_spawn_vfx(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
         "APrimalShip::Multicast_SpawnVFX_Implementation" => {
@@ -612,17 +1032,12 @@ priv fn server_call_tied_1(function: str, mut f: Frame) -> bool {
             let arg5 = f.f32(["arg5"])
             let arg6 = f.bool(["arg6"])
             let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             APrimalShip.multicast_spawn_vfx_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut program, this_outer, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::ClearCustomColors" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]), b_using_structure_colors: f.bool(["this.bUsingStructureColors"]), structure_colors_0: f.number(["this.StructureColors.0"]).to_i16(), structure_colors_1: f.number(["this.StructureColors.1"]).to_i16(), structure_colors_2: f.number(["this.StructureColors.2"]).to_i16(), structure_colors_3: f.number(["this.StructureColors.3"]).to_i16(), structure_colors_4: f.number(["this.StructureColors.4"]).to_i16(), structure_colors_5: f.number(["this.StructureColors.5"]).to_i16() }
             let program = ArkProgram {}
@@ -655,10 +1070,30 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.StructureColors.5"], "${this.structure_colors_5}")
             f.give("-")
         }
+        "APrimalStructure::MultiAddStructuresPlacedOnFloor" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructure.multi_add_structures_placed_on_floor(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "APrimalStructure::MultiAddStructuresPlacedOnFloor_Implementation" => {
             let this = APrimalStructure {  }
             let arg0 = f.thing(["arg0"])
             APrimalStructure.multi_add_structures_placed_on_floor_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalStructure::MultiRefreshVariantSettings" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructure.multi_refresh_variant_settings(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "APrimalStructure::MultiRefreshVariantSettings_Implementation" => {
@@ -666,6 +1101,18 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             APrimalStructure.multi_refresh_variant_settings_implementation(this, arg0, this_outer, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_allow_picking_up_structure_after_placement: f.bool(["this.bAllowPickingUpStructureAfterPlacement"]), pickup_allowed_before_network_time: f.f64(["this.PickupAllowedBeforeNetworkTime"]) }
+            let arg0 = f.f64(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructure.multi_set_pickup_allowed_before_network_time(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.bAllowPickingUpStructureAfterPlacement"], if this.b_allow_picking_up_structure_after_placement { "T" } else { "F" })
+            f.put(["this.PickupAllowedBeforeNetworkTime"], f.heard.f64(this.pickup_allowed_before_network_time))
             f.give("-")
         }
         "APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime_Implementation" => {
@@ -696,11 +1143,33 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bClientReceivedStructuresPlacedOnFloor"], if this.b_client_received_structures_placed_on_floor { "T" } else { "F" })
             f.give("-")
         }
+        "APrimalStructure::NetSetIgnoreDestructionEffects" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]) }
+            let arg0 = f.bool(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructure.net_set_ignore_destruction_effects(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.bIgnoreDestructionEffects"], if this.b_ignore_destruction_effects { "T" } else { "F" })
+            f.give("-")
+        }
         "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation" => {
             let this = APrimalStructure { b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]) }
             let arg0 = f.bool(["arg0"])
             APrimalStructure.net_set_ignore_destruction_effects_implementation(mut this, arg0)
             f.put(["this.bIgnoreDestructionEffects"], if this.b_ignore_destruction_effects { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::UpdateTribeGroupStructureRank" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), tribe_group_structure_rank: f.number(["this.TribeGroupStructureRank"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructure.update_tribe_group_structure_rank(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.TribeGroupStructureRank"], "${this.tribe_group_structure_rank}")
             f.give("-")
         }
         "APrimalStructure::UpdateTribeGroupStructureRank_Implementation" => {
@@ -752,12 +1221,50 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStructureItemContainer.net_set_fuel_emitter_implementation(this, this_outer, mut f.heard)
             f.give("-")
         }
+        "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank" => {
+            let this = APrimalStructureItemContainer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let program = ArkProgram {}
+            let this_my_inventory_component = UPrimalInventoryComponent { tribe_group_inventory_rank: f.number(["this.MyInventoryComponent.TribeGroupInventoryRank"]).to_u8() }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalStructureItemContainer.update_tribe_group_inventory_rank(this, arg0, program, mut this_my_inventory_component, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.MyInventoryComponent.TribeGroupInventoryRank"], "${this_my_inventory_component.tribe_group_inventory_rank}")
+            f.give("-")
+        }
         "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank_Implementation" => {
             let this = APrimalStructureItemContainer { my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
             let arg0 = f.number(["arg0"]).to_u8()
             let this_my_inventory_component = UPrimalInventoryComponent { tribe_group_inventory_rank: f.number(["this.MyInventoryComponent.TribeGroupInventoryRank"]).to_u8() }
             APrimalStructureItemContainer.update_tribe_group_inventory_rank_implementation(this, arg0, mut this_my_inventory_component)
             f.put(["this.MyInventoryComponent.TribeGroupInventoryRank"], "${this_my_inventory_component.tribe_group_inventory_rank}")
+            f.give("-")
+        }
+        "APrimalStructureUnderwaterBase::SetPortholeLocked" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let row2: Vec<bool> = []
+            for i in 0..f.count("this.PortholeLocked") {
+                row2.push(f.bool(["this.PortholeLocked.$i"]))
+            }
+            let this = APrimalStructureUnderwaterBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), porthole_locked: row2, portholes_count: f.number(["this.Portholes#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owned_components_each_at: Vec<UMeshComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UMeshComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            APrimalStructureUnderwaterBase.set_porthole_locked(mut this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owned_components_each_at, mut f.heard)
+            for i in 0..this.porthole_locked.len() {
+                f.put(["this.PortholeLocked.$i"], if this.porthole_locked[i] { "T" } else { "F" })
+            }
             f.give("-")
         }
         "APrimalStructureUnderwaterBase::SetPortholeLocked_Implementation" => {
@@ -806,12 +1313,52 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
             f.give("-")
         }
+        "AShooterCharacter::ClientReceiveNextWeaponID" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), pre_inventory_weapon_item_net_id_item_id1: f.number(["this.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]), player: f.thing(["this.Controller.Player"]) }
+            let this_controller_player = UPlayer { class: f.thing(["this.Controller.Player.Class"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
+            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
+            AShooterCharacter.client_receive_next_weapon_id(mut this, arg0, every_a_actor, program, this_controller, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            f.put(["this.PreInventoryWeaponItemNetID.ItemID1"], "${this.pre_inventory_weapon_item_net_id_item_id1}")
+            f.put(["this.PreInventoryWeaponItemNetID.ItemID2"], "${this.pre_inventory_weapon_item_net_id_item_id2}")
+            f.give("-")
+        }
         "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => {
             let this = AShooterCharacter { pre_inventory_weapon_item_net_id_item_id1: f.number(["this.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             AShooterCharacter.client_receive_next_weapon_id_implementation(mut this, arg0)
             f.put(["this.PreInventoryWeaponItemNetID.ItemID1"], "${this.pre_inventory_weapon_item_net_id_item_id1}")
             f.put(["this.PreInventoryWeaponItemNetID.ItemID2"], "${this.pre_inventory_weapon_item_net_id_item_id2}")
+            f.give("-")
+        }
+        "AShooterCharacter::ClientSetExpectedBase" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), expected_base_id: f.number(["this.ExpectedBaseID"]).to_u32(), last_expected_base_time: f.f64(["this.LastExpectedBaseTime"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]), player: f.thing(["this.Controller.Player"]) }
+            let this_controller_player = UPlayer { class: f.thing(["this.Controller.Player.Class"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
+            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
+            AShooterCharacter.client_set_expected_base(mut this, arg0, every_a_actor, program, this_controller, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            f.put(["this.ExpectedBaseID"], "${this.expected_base_id}")
+            f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
             f.give("-")
         }
         "AShooterCharacter::ClientSetExpectedBase_Implementation" => {
@@ -821,6 +1368,20 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterCharacter.client_set_expected_base_implementation(mut this, arg0, this_outer_owning_world, mut f.heard)
             f.put(["this.ExpectedBaseID"], "${this.expected_base_id}")
             f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ClientsSpawnHexagonVFX" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = f.number(["arg3"]).to_i32()
+            let arg4 = f.bool(["arg4"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterCharacter.clients_spawn_hexagon_vfx(this, arg0, arg1, arg2, arg3, arg4, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClientsSpawnHexagonVFX_Implementation" => {
@@ -834,13 +1395,30 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterCharacter.clients_spawn_hexagon_vfx_implementation(this, arg0, arg1, arg2, arg3, arg4, this_outer, mut f.heard)
             f.give("-")
         }
+        "AShooterCharacter::GameStateHandleEvent" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterCharacter.game_state_handle_event(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterCharacter::GameStateHandleEvent_Implementation" => {
             let this = AShooterCharacter {  }
             let arg0 = f.name(["arg0"])
             let arg1 = FVector {  }
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
-            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
-            AShooterCharacter.game_state_handle_event_implementation(this, arg0, arg1, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            AShooterCharacter.game_state_handle_event_implementation(this, arg0, arg1, this_outer_owning_world, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::NetSetOverrideFacialHairColor_Implementation" => {
@@ -875,11 +1453,45 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.PlayerState.MyPlayerData.MyData.MyPlayerCharacterConfig.OverrideHeadHairColor.A"], f.heard.f32(this_player_state_my_player_data.my_data_my_player_character_config_override_head_hair_color_a))
             f.give("-")
         }
+        "AShooterCharacter::SyncGrapHookDistance" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), grap_hook_pulled_rope_distance: f.f32(["this.GrapHookPulledRopeDistance"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]), player: f.thing(["this.Controller.Player"]) }
+            let this_controller_player = UPlayer { class: f.thing(["this.Controller.Player.Class"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
+            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
+            AShooterCharacter.sync_grap_hook_distance(mut this, arg0, every_a_actor, program, this_controller, this_controller_player, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            f.put(["this.GrapHookPulledRopeDistance"], f.heard.f32(this.grap_hook_pulled_rope_distance))
+            f.give("-")
+        }
         "AShooterCharacter::SyncGrapHookDistance_Implementation" => {
             let this = AShooterCharacter { grap_hook_pulled_rope_distance: f.f32(["this.GrapHookPulledRopeDistance"]) }
             let arg0 = f.f32(["arg0"])
             AShooterCharacter.sync_grap_hook_distance_implementation(mut this, arg0)
             f.put(["this.GrapHookPulledRopeDistance"], f.heard.f32(this.grap_hook_pulled_rope_distance))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientAddFloatingDamageText" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = FVector_NetQuantize { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_i32()
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_add_floating_damage_text(this, arg0, arg1, arg2, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientAddFloatingDamageText_Implementation" => {
@@ -900,6 +1512,25 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.client_add_folder_to_inventory_component_implementation(this, arg0, arg1, arg2, program, mut f.heard)
             f.give("-")
         }
+        "AShooterPlayerController::ClientDoMultiUse" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg0_at = UActorComponent { class: f.thing(["arg0*.Class"]) }
+            let arg0_at_a_actor = AActor { object_flags: f.number(["arg0*~AActor.ObjectFlags"]).to_u32(), b_blueprint_multi_use_entries: f.bool(["arg0*~AActor.bBlueprintMultiUseEntries"]) }
+            let arg0_at_a_actor_outer = ULevel { object_flags: f.number(["arg0*~AActor.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*~AActor.Outer.OwningWorld"]) }
+            let arg0_at_a_actor_outer_owning_world = UWorld { persistent_level: f.thing(["arg0*~AActor.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["arg0*~AActor.Outer.OwningWorld.bActorsInitialized"]) }
+            let arg0_at_a_actor_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["arg0*~AActor.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_do_multi_use(this, arg0, arg1, arg0_at, arg0_at_a_actor, arg0_at_a_actor_outer, arg0_at_a_actor_outer_owning_world, arg0_at_a_actor_outer_owning_world_persistent_level, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.give("-")
+        }
         "AShooterPlayerController::ClientDoMultiUse_Implementation" => {
             let this = AShooterPlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -913,10 +1544,38 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.client_do_multi_use_implementation(this, arg0, arg1, arg0_at, arg0_at_a_actor, arg0_at_a_actor_outer, arg0_at_a_actor_outer_owning_world, arg0_at_a_actor_outer_owning_world_persistent_level, program, mut f.heard)
             f.give("-")
         }
+        "AShooterPlayerController::ClientDrawUndermeshSphere" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_draw_undermesh_sphere(this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.give("-")
+        }
         "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation" => {
             let this = AShooterPlayerController {  }
             let arg0 = f.number(["arg0"]).to_i32()
             AShooterPlayerController.client_draw_undermesh_sphere_implementation(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientFinishedLoadArkItems" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UPrimalInventoryComponent { b_receiving_ark_inventory_items: f.bool(["arg0*.bReceivingArkInventoryItems"]) }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_finished_load_ark_items(this, arg0, mut arg0_at, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["arg0*.bReceivingArkInventoryItems"], if arg0_at.b_receiving_ark_inventory_items { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation" => {
@@ -944,6 +1603,21 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]) }
             AShooterPlayerController.client_notify_admin_implementation(mut this)
             f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPaintFinished" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_server_is_painting: f.bool(["this.bServerIsPainting"]), b_server_painting_success: f.bool(["this.bServerPaintingSuccess"]) }
+            let arg0 = f.bool(["arg0"])
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_notify_paint_finished(mut this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.bServerIsPainting"], if this.b_server_is_painting { "T" } else { "F" })
+            f.put(["this.bServerPaintingSuccess"], if this.b_server_painting_success { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyPaintFinished_Implementation" => {
@@ -976,6 +1650,31 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.MyHUD.LastTorpidityIncreaseTime"], f.heard.f64(this_my_hud.last_torpidity_increase_time))
             f.give("-")
         }
+        "AShooterPlayerController::ClientPlayLocalSound" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8(), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let this_pawn_root_component = USceneComponent { outer: f.thing(["this.Pawn.RootComponent.Outer"]), b_has_cached_owner: f.bool(["this.Pawn.RootComponent.bHasCachedOwner"]), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), world: f.thing(["this.Pawn.RootComponent.World"]), b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
+            let this_pawn_root_component_cached_owner = AActor { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_pawn_root_component_cached_owner_outer = ULevel { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Pawn.RootComponent.CachedOwner.Outer.OwningWorld"]) }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_play_local_sound(this, arg0, arg1, every_u_object, mut program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_pawn, mut this_pawn_root_component, this_pawn_root_component_cached_owner, this_pawn_root_component_cached_owner_outer, this_player, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.put(["this.Pawn.RootComponent.bHasCachedOwner"], if this_pawn_root_component.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterPlayerController::ClientPlayLocalSound_Implementation" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pawn: f.thing(["this.Pawn"]) }
             let arg0 = f.thing(["arg0"])
@@ -985,6 +1684,7 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
             let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
@@ -992,6 +1692,7 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let this_pawn_root_component_cached_owner = AActor { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.ObjectFlags"]).to_u32() }
             let this_pawn_root_component_cached_owner_outer = ULevel { object_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Pawn.RootComponent.CachedOwner.Outer.OwningWorld"]) }
             AShooterPlayerController.client_play_local_sound_implementation(this, arg0, arg1, every_u_object, mut program, this_outer, this_outer_owning_world, this_pawn, mut this_pawn_root_component, this_pawn_root_component_cached_owner, this_pawn_root_component_cached_owner_outer, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.put(["this.Pawn.RootComponent.bHasCachedOwner"], if this_pawn_root_component.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
@@ -1010,7 +1711,7 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             let arg2 = TArray_float_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg2#num"]).to_i32() }
             let arg0_at = APrimalDinoCharacter { my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]) }
             let arg0_at_my_character_status_component = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"]), max_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"]), max_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"]), max_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.3"]), max_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.4"]), max_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.5"]), max_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.6"]), max_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.7"]), max_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.8"]), max_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.9"]), max_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.10"]), max_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.11"]), current_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.0"]), current_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.1"]), current_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.2"]), current_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.3"]), current_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.4"]), current_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.5"]), current_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.6"]), current_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.7"]), current_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.8"]), current_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.9"]), current_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.10"]), current_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"]) }
-            AShooterPlayerController.client_receive_dino_char_stats_implementation(this, arg0, arg1, arg2, arg0_at, mut arg0_at_my_character_status_component, mut f.heard)
+            AShooterPlayerController.client_receive_dino_char_stats_implementation(this, arg0, arg1, arg2, arg0_at, mut arg0_at_my_character_status_component)
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_0))
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_1))
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_2))
@@ -1037,6 +1738,33 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_11))
             f.give("-")
         }
+        "AShooterPlayerController::ClientResetRespawningFlag" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_is_respawning: f.bool(["this.bIsRespawning"]) }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { first_spawn_not_targetable_for_time: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.FirstSpawnNotTargetableForTime"]) })
+            }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_reset_respawning_flag(mut this, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_outer_owning_world_persistent_level_actors_items_data_each_at, this_player, mut f.heard)
+            f.put(["this.bIsRespawning"], if this.b_is_respawning { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientResetRespawningFlag_Implementation" => {
+            let this = AShooterPlayerController { b_is_respawning: f.bool(["this.bIsRespawning"]) }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { first_spawn_not_targetable_for_time: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.FirstSpawnNotTargetableForTime"]) })
+            }
+            AShooterPlayerController.client_reset_respawning_flag_implementation(mut this, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.put(["this.bIsRespawning"], if this.b_is_respawning { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterPlayerController::ClientSendFolderData_Implementation" => {
             let this = AShooterPlayerController { player: f.thing(["this.Player"]) }
             let arg0 = f.thing(["arg0"])
@@ -1045,11 +1773,139 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.client_send_folder_data_implementation(this, arg0, arg1, program, mut f.heard)
             f.give("-")
         }
+        "AShooterPlayerController::ClientSetPersonalDinoTameCount" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), personal_dino_tame_count: f.number(["this.PersonalDinoTameCount"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_set_personal_dino_tame_count(mut this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.PersonalDinoTameCount"], "${this.personal_dino_tame_count}")
+            f.give("-")
+        }
         "AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation" => {
             let this = AShooterPlayerController { personal_dino_tame_count: f.number(["this.PersonalDinoTameCount"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             AShooterPlayerController.client_set_personal_dino_tame_count_implementation(mut this, arg0)
             f.put(["this.PersonalDinoTameCount"], "${this.personal_dino_tame_count}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingTribeLog" => {
+            let row1: Vec<FString> = []
+            for i in 0..f.count("this.CurrentTribeLog") {
+                row1.push(FString { data: f.thing(["this.CurrentTribeLog.$i#data"]) })
+            }
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_client_received_tribe_log: f.bool(["this.bClientReceivedTribeLog"]), current_tribe_log: row1, current_tribe_log_data: f.thing(["this.CurrentTribeLog#data"]), current_tribe_log_count: f.number(["this.CurrentTribeLog#num"]).to_i32(), current_tribe_log_room: f.number(["this.CurrentTribeLog#max"]).to_i32() }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_start_receiving_tribe_log(mut this, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.bClientReceivedTribeLog"], if this.b_client_received_tribe_log { "T" } else { "F" })
+            f.put(["this.CurrentTribeLog#data"], f.heard.thing(this.current_tribe_log_data))
+            f.put(["this.CurrentTribeLog#num"], "${this.current_tribe_log_count}")
+            f.put(["this.CurrentTribeLog#max"], "${this.current_tribe_log_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingTribeLog_Implementation" => {
+            let row1: Vec<FString> = []
+            for i in 0..f.count("this.CurrentTribeLog") {
+                row1.push(FString { data: f.thing(["this.CurrentTribeLog.$i#data"]) })
+            }
+            let this = AShooterPlayerController { b_client_received_tribe_log: f.bool(["this.bClientReceivedTribeLog"]), current_tribe_log: row1, current_tribe_log_data: f.thing(["this.CurrentTribeLog#data"]), current_tribe_log_count: f.number(["this.CurrentTribeLog#num"]).to_i32(), current_tribe_log_room: f.number(["this.CurrentTribeLog#max"]).to_i32() }
+            AShooterPlayerController.client_start_receiving_tribe_log_implementation(mut this, mut f.heard)
+            f.put(["this.bClientReceivedTribeLog"], if this.b_client_received_tribe_log { "T" } else { "F" })
+            f.put(["this.CurrentTribeLog#data"], f.heard.thing(this.current_tribe_log_data))
+            f.put(["this.CurrentTribeLog#num"], "${this.current_tribe_log_count}")
+            f.put(["this.CurrentTribeLog#max"], "${this.current_tribe_log_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStopLocalSound" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { audio_device: f.thing(["program.GEngine.AudioDevice"]) }
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                row1.push(f.thing(["this.Pawn.OwnedComponents.$i"]))
+            }
+            let this_pawn = APawn { owned_components: row1, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let this_pawn_owned_components_each_at: Vec<UAudioComponent> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                this_pawn_owned_components_each_at.push(UAudioComponent { class: f.thing(["this.Pawn.OwnedComponents.$i*.Class"]), b_is_active: f.bool(["this.Pawn.OwnedComponents.$i*.bIsActive"]), sound: f.thing(["this.Pawn.OwnedComponents.$i*.Sound"]) })
+            }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_stop_local_sound(this, arg0, program, program_g_engine, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_pawn, this_pawn_owned_components_each_at, this_player, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStopLocalSound_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { audio_device: f.thing(["program.GEngine.AudioDevice"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                row1.push(f.thing(["this.Pawn.OwnedComponents.$i"]))
+            }
+            let this_pawn = APawn { owned_components: row1, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let this_pawn_owned_components_each_at: Vec<UAudioComponent> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                this_pawn_owned_components_each_at.push(UAudioComponent { class: f.thing(["this.Pawn.OwnedComponents.$i*.Class"]), b_is_active: f.bool(["this.Pawn.OwnedComponents.$i*.bIsActive"]), sound: f.thing(["this.Pawn.OwnedComponents.$i*.Sound"]) })
+            }
+            AShooterPlayerController.client_stop_local_sound_implementation(this, arg0, program, program_g_engine, this_pawn, this_pawn_owned_components_each_at, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemDurability" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FItemNetID { item_id1: f.number(["arg1.ItemID1"]).to_u32(), item_id2: f.number(["arg1.ItemID2"]).to_u32() }
+            let arg2 = f.f32(["arg2"])
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            for who in f.holders() {
+                every_u_primal_item.insert(f.holder(who), UPrimalItem { item_durability: f.f32(["$who.ItemDurability"]) })
+            }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                row1.push(f.thing(["arg0*.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                row2.push(f.thing(["arg0*.EquippedItems.$i"]))
+            }
+            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let arg0_at_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                arg0_at_inventory_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_update_item_durability(this, arg0, arg1, arg2, mut every_u_primal_item, arg0_at, arg0_at_equipped_items_each_at, arg0_at_inventory_items_each_at, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.ItemDurability"], f.heard.f32(left.item_durability))
+                }
+            }
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemDurability_Implementation" => {
@@ -1085,6 +1941,120 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
                     f.put(["$who.ItemDurability"], f.heard.f32(left.item_durability))
                 }
             }
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FItemNetID { item_id1: f.number(["arg1.ItemID1"]).to_u32(), item_id2: f.number(["arg1.ItemID2"]).to_u32() }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            for who in f.holders() {
+                every_u_primal_item.insert(f.holder(who), UPrimalItem { weapon_clip_ammo: f.number(["$who.WeaponClipAmmo"]).to_u32(), upload_earliest_valid_time: f.f64(["$who.UploadEarliestValidTime"]) })
+            }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                row1.push(f.thing(["arg0*.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                row2.push(f.thing(["arg0*.EquippedItems.$i"]))
+            }
+            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let arg0_at_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                arg0_at_inventory_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_update_item_weapon_clip_ammo(this, arg0, arg1, arg2, mut every_u_primal_item, arg0_at, arg0_at_equipped_items_each_at, arg0_at_inventory_items_each_at, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.WeaponClipAmmo"], "${left.weapon_clip_ammo}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.UploadEarliestValidTime"], f.heard.f64(left.upload_earliest_valid_time))
+                }
+            }
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FItemNetID { item_id1: f.number(["arg1.ItemID1"]).to_u32(), item_id2: f.number(["arg1.ItemID2"]).to_u32() }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            for who in f.holders() {
+                every_u_primal_item.insert(f.holder(who), UPrimalItem { weapon_clip_ammo: f.number(["$who.WeaponClipAmmo"]).to_u32(), upload_earliest_valid_time: f.f64(["$who.UploadEarliestValidTime"]) })
+            }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                row1.push(f.thing(["arg0*.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                row2.push(f.thing(["arg0*.EquippedItems.$i"]))
+            }
+            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let arg0_at_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                arg0_at_inventory_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            AShooterPlayerController.client_update_item_weapon_clip_ammo_implementation(this, arg0, arg1, arg2, mut every_u_primal_item, arg0_at, arg0_at_equipped_items_each_at, arg0_at_inventory_items_each_at, program, this_outer_owning_world, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.WeaponClipAmmo"], "${left.weapon_clip_ammo}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.UploadEarliestValidTime"], f.heard.f64(left.upload_earliest_valid_time))
+                }
+            }
+            f.give("-")
+        }
+        "AShooterPlayerController::Client_ReceivePing" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = FReplicatePingData { rep_ping_id: f.number(["arg0.Rep_PingID"]).to_u8(), rep_pinged_location_x: f.f32(["arg0.Rep_PingedLocation.X"]), rep_pinged_location_y: f.f32(["arg0.Rep_PingedLocation.Y"]), rep_pinged_location_z: f.f32(["arg0.Rep_PingedLocation.Z"]), rep_pinged_component: f.thing(["arg0.Rep_PingedComponent"]), rep_pinged_by_player_id: f.number(["arg0.Rep_PingedByPlayerID"]).to_u32(), rep_pinged_by_player_char: f.thing(["arg0.Rep_PingedByPlayerChar"]) }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_receive_ping(this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Client_ReceivePingResponse" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = FReplicatePingData { rep_ping_id: f.number(["arg0.Rep_PingID"]).to_u8(), rep_pinged_location_x: f.f32(["arg0.Rep_PingedLocation.X"]), rep_pinged_location_y: f.f32(["arg0.Rep_PingedLocation.Y"]), rep_pinged_location_z: f.f32(["arg0.Rep_PingedLocation.Z"]), rep_pinged_component: f.thing(["arg0.Rep_PingedComponent"]), rep_pinged_by_player_id: f.number(["arg0.Rep_PingedByPlayerID"]).to_u32(), rep_pinged_by_player_char: f.thing(["arg0.Rep_PingedByPlayerChar"]) }
+            let arg1 = f.thing(["arg1"])
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_receive_ping_response(this, arg0, arg1, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::Client_ReceivePingResponse_Implementation" => {
@@ -1127,6 +2097,34 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.try_to_force_upload_character_implementation(this, program, mut f.heard)
             f.give("-")
         }
+        "AShooterPlayerState::BroadcastDeath" => {
+            let this = AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { player: f.thing(["$who.Player"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let row1: Vec<TAutoWeakObjectPtr_APlayerController> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PlayerControllerList") {
+                row1.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), player_controller_list: row1, player_controller_list_data: f.thing(["this.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterPlayerState.broadcast_death(this, arg0, arg1, arg2, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AShooterPlayerState::BroadcastDeath_Implementation" => {
             let this = AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1160,6 +2158,26 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             AShooterProjectile.client_net_impact_fx_implementation(this, arg0, mut f.heard)
             f.give("-")
         }
+        "AShooterWeapon::ClientSetClipAmmo" => {
+            let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_associated_primal_item = UPrimalItem { weapon_clip_ammo: f.number(["this.AssociatedPrimalItem.WeaponClipAmmo"]).to_u32(), upload_earliest_valid_time: f.f64(["this.AssociatedPrimalItem.UploadEarliestValidTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
+            AShooterWeapon.client_set_clip_ammo(mut this, arg0, arg1, every_a_actor, program, mut this_associated_primal_item, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
+            f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
+            f.put(["this.AssociatedPrimalItem.WeaponClipAmmo"], "${this_associated_primal_item.weapon_clip_ammo}")
+            f.put(["this.AssociatedPrimalItem.UploadEarliestValidTime"], f.heard.f64(this_associated_primal_item.upload_earliest_valid_time))
+            f.give("-")
+        }
         "AShooterWeapon::ClientSetClipAmmo_Implementation" => {
             let this = AShooterWeapon { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -1170,6 +2188,17 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
             f.put(["this.AssociatedPrimalItem.WeaponClipAmmo"], "${this_associated_primal_item.weapon_clip_ammo}")
             f.put(["this.AssociatedPrimalItem.UploadEarliestValidTime"], f.heard.f64(this_associated_primal_item.upload_earliest_valid_time))
+            f.give("-")
+        }
+        "AShooterWeapon::ClientSpawnMeleeEffects" => {
+            let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon.client_spawn_melee_effects(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon::ClientSpawnMeleeEffects_Implementation" => {
@@ -1289,7 +2318,7 @@ priv fn server_call_tied_2(function: str, mut f: Frame) -> bool {
     true
 }
 
-priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
+priv fn server_call_tied_4(function: str, mut f: Frame) -> bool {
     match function {
         "AShooterWeapon_PlacerTransGPS::ClientShowTransponders" => {
             let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
@@ -1332,6 +2361,31 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
         "ATestBeaconClient::ClientPing_Implementation" => {
             let this = ATestBeaconClient {  }
             ATestBeaconClient.client_ping_implementation(this)
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastShowInstance" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InstanceAttachedComponents.Array") {
+                row1.push(f.thing(["this.InstanceAttachedComponents.Array.$i"]))
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.InstancesVisibility") {
+                row2.push(f.number(["this.InstancesVisibility.$i"]).to_u32())
+            }
+            let this = UInstancedStaticMeshComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.CachedOwner.bForceAllowNetMulticast"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            UInstancedStaticMeshComponent.multicast_show_instance(mut this, arg0, every_u_object, program, this_cached_owner, this_cached_owner_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            for i in 0..this.instances_visibility.len() {
+                f.put(["this.InstancesVisibility.$i"], "${this.instances_visibility[i]}")
+            }
             f.give("-")
         }
         "UInstancedStaticMeshComponent::MulticastShowInstance_Implementation" => {
@@ -1489,6 +2543,44 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.ReplicatedBaseLevelMaxStatusValues.11"], f.heard.f32(this.replicated_base_level_max_status_values_11))
             f.give("-")
         }
+        "UPrimalInventoryComponent::ClientItemMessageNotification" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InventoryItems") {
+                row1.push(f.thing(["this.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.EquippedItems") {
+                row2.push(f.thing(["this.EquippedItems.$i"]))
+            }
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            let arg1 = f.number(["arg1"]).to_u32()
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = APrimalCharacter { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.CachedOwner.Class"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), owner: f.thing(["this.CachedOwner.Owner"]), role: f.number(["this.CachedOwner.Role"]).to_u8(), creation_time: f.f64(["this.CachedOwner.CreationTime"]), controller: f.thing(["this.CachedOwner.Controller"]) }
+            let this_cached_owner_controller = AShooterPlayerController { class: f.thing(["this.CachedOwner.Controller.Class"]), player: f.thing(["this.CachedOwner.Controller.Player"]) }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { time_seconds: f.f64(["this.CachedOwner.Outer.OwningWorld.TimeSeconds"]) }
+            let this_cached_owner_owner = AActor { owner: f.thing(["this.CachedOwner.Owner.Owner"]) }
+            let this_equipped_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.EquippedItems") {
+                this_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["this.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let this_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.InventoryItems") {
+                this_inventory_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["this.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["this.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            UPrimalInventoryComponent.client_item_message_notification(mut this, arg0, arg1, every_a_actor, every_u_object, program, this_cached_owner, this_cached_owner_controller, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_owner, this_equipped_items_each_at, this_inventory_items_each_at, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
         "UPrimalInventoryComponent::ClientItemMessageNotification_Implementation" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
@@ -1521,11 +2613,52 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
+        "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), owner: f.thing(["this.CachedOwner.Owner"]), role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_owner = AActor { owner: f.thing(["this.CachedOwner.Owner.Owner"]) }
+            UPrimalInventoryComponent.client_update_free_crafting_mode(mut this, arg0, every_a_actor, every_u_object, program, this_cached_owner, this_cached_owner_outer, this_cached_owner_owner, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
+            f.give("-")
+        }
         "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation" => {
             let this = UPrimalInventoryComponent { b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]) }
             let arg0 = f.bool(["arg0"])
             UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this, arg0)
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::SetNextItemConsumptionID" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), next_item_consumption_id_item_id1: f.number(["this.NextItemConsumptionID.ItemID1"]).to_u32(), next_item_consumption_id_item_id2: f.number(["this.NextItemConsumptionID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), owner: f.thing(["this.CachedOwner.Owner"]), role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_owner = AActor { owner: f.thing(["this.CachedOwner.Owner.Owner"]) }
+            UPrimalInventoryComponent.set_next_item_consumption_id(mut this, arg0, every_a_actor, every_u_object, program, this_cached_owner, this_cached_owner_outer, this_cached_owner_owner, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.NextItemConsumptionID.ItemID1"], "${this.next_item_consumption_id_item_id1}")
+            f.put(["this.NextItemConsumptionID.ItemID2"], "${this.next_item_consumption_id_item_id2}")
             f.give("-")
         }
         "UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation" => {
@@ -1536,12 +2669,48 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.NextItemConsumptionID.ItemID2"], "${this.next_item_consumption_id_item_id2}")
             f.give("-")
         }
+        "UPrimalInventoryComponent::SetNextItemSpoilingID" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), next_item_spoiling_id_item_id1: f.number(["this.NextItemSpoilingID.ItemID1"]).to_u32(), next_item_spoiling_id_item_id2: f.number(["this.NextItemSpoilingID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), owner: f.thing(["this.CachedOwner.Owner"]), role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_owner = AActor { owner: f.thing(["this.CachedOwner.Owner.Owner"]) }
+            UPrimalInventoryComponent.set_next_item_spoiling_id(mut this, arg0, every_a_actor, every_u_object, program, this_cached_owner, this_cached_owner_outer, this_cached_owner_owner, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.NextItemSpoilingID.ItemID1"], "${this.next_item_spoiling_id_item_id1}")
+            f.put(["this.NextItemSpoilingID.ItemID2"], "${this.next_item_spoiling_id_item_id2}")
+            f.give("-")
+        }
         "UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation" => {
             let this = UPrimalInventoryComponent { next_item_spoiling_id_item_id1: f.number(["this.NextItemSpoilingID.ItemID1"]).to_u32(), next_item_spoiling_id_item_id2: f.number(["this.NextItemSpoilingID.ItemID2"]).to_u32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut this, arg0)
             f.put(["this.NextItemSpoilingID.ItemID1"], "${this.next_item_spoiling_id_item_id1}")
             f.put(["this.NextItemSpoilingID.ItemID2"], "${this.next_item_spoiling_id_item_id2}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::UpdateTribeGroupInventoryRank" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), tribe_group_inventory_rank: f.number(["this.TribeGroupInventoryRank"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.CachedOwner.bForceAllowNetMulticast"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this, arg0, every_u_object, program, this_cached_owner, this_cached_owner_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.TribeGroupInventoryRank"], "${this.tribe_group_inventory_rank}")
             f.give("-")
         }
         "UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation" => {
@@ -1554,6 +2723,28 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementation(mut this, arg0, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.put(["this.TribeGroupInventoryRank"], "${this.tribe_group_inventory_rank}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState" => {
+            let row1: Vec<FAbilityData> = []
+            for i in 0..f.count("this.CachedAbilityInfo") {
+                row1.push(FAbilityData { ability_state: f.number(["this.CachedAbilityInfo.$i.AbilityState"]).to_u8() })
+            }
+            let this = UPrimalShipAbilityComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), cached_ability_info: row1 }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.CachedOwner.bForceAllowNetMulticast"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            UPrimalShipAbilityComponent.multicast_update_ability_state(mut this, arg0, arg1, every_u_object, program, this_cached_owner, this_cached_owner_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            for i in 0..this.cached_ability_info.len() {
+                f.put(["this.CachedAbilityInfo.$i.AbilityState"], "${this.cached_ability_info[i].ability_state}")
+            }
             f.give("-")
         }
         "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation" => {

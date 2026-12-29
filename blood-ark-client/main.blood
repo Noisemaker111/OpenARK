@@ -723,8 +723,7 @@ fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -> u8 
             if sess.first_replicated_dino_guid() is .Some(dg) {
                 mount_dino_guid = dg
                 let _ = sess.send_mount_dino_rpc(dg)
-                let _ = sess.send_dismount_dino_rpc(dg)
-                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                if sess.send_dismount_dino_rpc(dg) { let _ = sess.send_clear_rider_rpc(dg, 1i32) }
             }
             sent_rpcs = true
         }
@@ -934,8 +933,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
                 if sess.first_replicated_dino_guid() is .Some(dg) {
                     mount_dino_guid = dg
                     let _ = sess.send_mount_dino_rpc(dg)
-                    let _ = sess.send_dismount_dino_rpc(dg)
-                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                    if sess.send_dismount_dino_rpc(dg) { let _ = sess.send_clear_rider_rpc(dg, 1i32) }
                 }
                 let (pt_eng, pt_plc, pt_cnt, pt_whs) = run_extended_playtest_rpcs(mut sess); write_line("playtest_ext: spawn_aligned=${sess.player_status.has_spawn_pos} engram=$pt_eng place=$pt_plc container=$pt_cnt whistle=$pt_whs")
                 sent_mount_chat = true
@@ -1598,8 +1596,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                             let _ = sess.send_chat_message_rpc("OpenARK live sync check!", CHAT_MODE_GLOBAL)
                             if sess.first_replicated_dino_guid() is .Some(dg) {
                                 let _ = sess.send_mount_dino_rpc(dg)
-                                let _ = sess.send_dismount_dino_rpc(dg)
-                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                                if sess.send_dismount_dino_rpc(dg) { let _ = sess.send_clear_rider_rpc(dg, 1i32) }
                             }
                             sent_live_chat = true
                         }
@@ -1894,7 +1891,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 inv_ui_dirty = true
             }
             handle_hotbar_and_fire(
-                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, mut sounds,
+                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, live_chat.open || pause_menu.open, mut sounds,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
@@ -1995,7 +1992,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     sess.learn_class(dirs.content_root)
                     sess.screen_frame(umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst)
                     sess.step_scripts(dirs.content_root, dt)
-                    sess.send_script_input(pst, inv_ui_on || live_chat.open || pause_menu.open)
                     if updated > 0u64 {
                         if sess.rpc_events.items_received != prev_inv_count {
                             prev_inv_count = sess.rpc_events.items_received
@@ -2372,6 +2368,7 @@ pub fn main() -> u8 {
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
         if cmd == "script-widgets" { return cmd_script_widgets(args) }
         if cmd == "script-inputs" { return cmd_script_inputs(args) }
+        if cmd == "script-calls" { return cmd_script_calls(args) }
         if cmd == "script-fields" { return cmd_script_fields(args) }
         if cmd == "script-actor-events" { return cmd_script_actor_events(args) }
         if cmd == "script-meshes" { return cmd_script_meshes(args) }

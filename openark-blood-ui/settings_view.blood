@@ -26,8 +26,8 @@ priv fn setting(mut v: ui.View<Msg>, key: str, title: str, now: str, now_col: ui
 }
 
 priv fn switch_row(mut v: ui.View<Msg>, i: u64, title: str, detail: str, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { hover_bg: .Some(c_veil(0.03)), pad: ui.Insets.xy(16.0, 0.0) })
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 12.0, align: .Center, style: st }) { mut v =>
+    let st = v.style(ui.Style { hover_bg: .Some(c_veil(0.06)), pressed_bg: .Some(c_veil(0.03)), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(54.0), gap: 12.0, align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             v.text("t", title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
@@ -131,6 +131,24 @@ priv fn draw_app_settings(s: AppState, mut v: ui.View<Msg>) {
     divider(mut v, "ad1")
     switch_row(mut v, 9u64, "Live updates", "A running ARK takes new OpenARK releases by itself.", s.live_updates, .ToggleLiveUpdates)
     divider(mut v, "ad2")
+    let pw_cnt = s.remembered_password_count()
+    let pw_line = if s.forget_all_passwords_armed {
+        "Removes all ${pw_cnt} saved server ${if pw_cnt == 1u64 { "password" } else { "passwords" }} from this PC."
+    } else if pw_cnt == 0u64 {
+        "Passwords you enter when joining are encrypted and remembered automatically."
+    } else {
+        "${pw_cnt} server ${if pw_cnt == 1u64 { "password" } else { "passwords" }} saved on this PC (Windows DPAPI)."
+    }
+    setting(mut v, "pc_pws", "Saved server passwords", pw_line, if s.forget_all_passwords_armed { c_warn() } else { c_ink3() }) { mut v =>
+        if pw_cnt > 0u64 {
+            if s.forget_all_passwords_armed {
+                draw_small_btn(mut v, "btn_pws_confirm", "Clear all", false, true, .ForgetAllPasswords)
+            } else {
+                draw_small_btn(mut v, "btn_pws_clear", "Clear all…", false, false, .ForgetAllPasswords)
+            }
+        }
+    }
+    divider(mut v, "ad_pw")
     if !s.server_tool.found {
         setting(mut v, "pc_host", "Your own server", "Host one, or send admin commands to one you run.", c_ink3()) { mut v =>
             draw_small_btn(mut v, "btn_host", "Open", false, false, .OpenPage(.Host))

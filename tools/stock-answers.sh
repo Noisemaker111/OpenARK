@@ -82,20 +82,17 @@ if [ "${1:-}" = --cached ]; then
   out=${TMPDIR:-/var/tmp}/stock-answers-lists
   mkdir -p "$out" "$cache_dir/files"
   python3 tools/answer-cache.py plan server "$cache_dir" "$prev" "$(nproc)" "$all"
-  need_steam=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["need_steam"]))' "$cache_dir/plan.json")
   shard_count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["shards"]))' "$cache_dir/plan.json")
-  fetch_pid=""
-  if [ -n "$need_steam" ]; then
-    content & fetch_pid=$!
-  fi
   if [ "$shard_count" -gt 0 ] || [ ! -s "$cache_dir/replication-verdicts.tsv" ]; then
+    # Replication reads cooked structures and their mod.info mappings too.
+    content & fetch_pid=$!
     (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    wait "$fetch_pid"
     (cd stock-answers && "$out/compare" replication)
     cp stock-answers/replication-verdicts.tsv "$cache_dir/replication-verdicts.tsv"
   else
     cp "$cache_dir/replication-verdicts.tsv" stock-answers/replication-verdicts.tsv
   fi
-  if [ -n "$fetch_pid" ]; then wait "$fetch_pid"; fi
   if [ "$shard_count" -gt 0 ]; then
     pids=()
     for idx in $(seq 0 $((shard_count - 1))); do
@@ -116,6 +113,7 @@ if [ "${1:-}" = --cached ]; then
 fi
 out=${TMPDIR:-/var/tmp}/stock-answers-lists
 mkdir -p "$out"
+if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then content; fi
 cd stock-answers
 blood pkg fetch >/dev/null 2>&1 || true
 blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }

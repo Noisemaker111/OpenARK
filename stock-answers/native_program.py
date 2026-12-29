@@ -1,4 +1,5 @@
 """The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
@@ -67,6 +68,11 @@ def layout_key(name):
 
 
 def signature(text):
+    # llvm-undname includes the entire enclosing procedure in the name of a
+    # local type. Only its qualified name is part of the type. Leave other
+    # parentheses (e.g. a function pointer) for CodeView to resolve.
+    if "`" in text:
+        text = re.sub(r"`[^`'()]+ __cdecl ([^ ()`']+)\([^()`']*\)(?: const)?'::", r"`\1'::", text)
     # A constructor or destructor has no return type. Do not parse its access
     # specifier as a type, or put a hidden result pointer before its arguments.
     text = re.sub(r"^((?:public|private|protected): (?:virtual )?)__cdecl ", r"\1void __cdecl ", text)
@@ -131,6 +137,11 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
+        # Some public records have the decorated spelling in the name
+        # column alone. Let LLVM read it just like a separate mangled field.
+        self.signatures.update(image.cached("native-decorated-names", lambda: demangle(
+            sorted({k for k, items in ark.by_name.items() if k.startswith("?")
+                    and any(kind == "func" and size and not m for _, size, kind, m in items)}))))
         self.private = image.cached("native-codeview-member-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
@@ -227,8 +238,37 @@ class Program:
         return return_tables(self)
 
     @cached_property
+    def variables(self):
+        return image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+
+    @cached_property
+    def variable_starts(self):
+        return sorted(self.variables)
+
+    def variable_at(self, address, size, sizeof):
+        """A local static's public name may be absent or duplicated. Use the
+        private data record, bounded by both its type and the next record."""
+        r = address - BASE
+        i = bisect_right(self.variable_starts, r)
+        if not i or size <= 0 or address < self.a.data_from or address+size > self.a.unset_to:
+            return None
+        start = self.variable_starts[i-1]
+        entry = self.variables[start]
+        if not entry:
+            return None
+        _, kind = entry
+        try:
+            end = start + sizeof(kind)
+        except Unanswered:
+            return None
+        if r+size > end or BASE+end > self.a.unset_to or (
+                i < len(self.variable_starts) and end > self.variable_starts[i]):
+            return None
+        return i, r-start, kind
+
+    @cached_property
     def scalars(self):
-        data = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        data = self.variables
         counts = Counter(v[0] for v in data.values() if v)
         return {BASE+r: v for r, v in data.items() if v and counts[v[0]] == 1
                 and re.fullmatch(r"[a-zA-Z]\w*(?:::\w+)*", v[0])}
@@ -394,7 +434,7 @@ class Program:
         if len({shape(s) for s in sigs}) != 1:
             return None
         # Prefer a decorated name, which can be read without a private name key.
-        symbol = next((m for k, m in candidates if m in self.signatures), None)
+        symbol = next((m or k for k, m in candidates if (m or k) in self.signatures), None)
         if not symbol:
             return None
         return self.folded_name(r), symbol
@@ -436,7 +476,7 @@ class Program:
         if isinstance(symbol, Signature):
             return symbol
         try:
-            return signature(self.signatures.get(symbol, ""))
+            return signature(self.signatures.get(symbol or name, ""))
         except Unanswered:
             private = self.private.get((r, name.replace(" ", "_")))
             if private is None and "<const " in name:

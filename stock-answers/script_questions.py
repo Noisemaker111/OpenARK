@@ -456,6 +456,7 @@ class Asker:
         self.a.set(engine, "UEngine", "GameUserSettings", settings)
         # The one world this engine runs.
         around = self.a.alloc(self.a.layouts.size("FWorldContext"), "FWorldContext")
+        self.world_context = around
         for field, value in (("WorldType", 1), ("OwningGameInstance", self.a.get(self.w.world, "UWorld", "OwningGameInstance")), ("RunAsDedicated", 1), ("ThisCurrentWorld", self.w.world)):
             self.a.set(around, "FWorldContext", field, value)
         worlds = self.a.alloc(8, note="the worlds of the engine")
@@ -526,7 +527,11 @@ class Asker:
                 native = self.b.native_class(exports[said]["class"])
                 apply(a, at, native, {(p["name"], p["index"]): p for p in exports[said]["props"]})
                 if native == "UBlackboardData" or native.startswith("UBlackboardKeyType"):
+                    if native == "UBlackboardData" and not any(p["name"] == "Parent" for p in exports[said]["props"]):
+                        a.set(at, "UBlackboardData", "Parent", 0)
                     continue
+                if native == "UInterpData" and not any(p["name"] == "InterpGroups" for p in exports[said]["props"]):
+                    a.set(at, "UInterpData", "InterpGroups", bytes(16))
                 known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]}
                 for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
                     if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
@@ -557,11 +562,17 @@ class Asker:
         a.set(here, held, "Collection", made)
         a.set(here, held, "World", self.w.world)
         self.collections.append(here)
+        self._sync_collections()
+        self.shared[made] = path
+        return made
+
+    def _sync_collections(self):
+        if not self.collections:
+            return
+        a = self.a
         room = a.alloc(8 * len(self.collections), note="the collections of the world", keep=True)
         a.write(room, struct.pack(f"<{len(self.collections)}Q", *self.collections))
         a.set(self.w.world, "UWorld", "ParameterCollectionInstances", struct.pack("<Qii", room, len(self.collections), len(self.collections)))
-        self.shared[made] = path
-        return made
 
     def say(self, *cells):
         self.out.write("\t".join(map(str, cells)) + "\n")
@@ -610,6 +621,7 @@ class Asker:
                 if shared := self.animation(path):
                     self.t.told.add(path)
                     self.tell_state("asset " + path, shared, "UMaterialParameterCollection")
+            self._sync_collections()
             self.parts.clear()
             for called, at, of, blueprint in placed:
                 self.furnish(called, at, of, blueprint)
@@ -635,6 +647,9 @@ class Asker:
             client_only = self._client_only = client_only_set()
         for name in scripts:
             S.Code.server = not is_moving and (package, name) not in client_only
+            vp = 0 if S.Code.server else self.w.viewport
+            a.set(self.w.engine, "UEngine", "GameViewport", vp)
+            a.set(self.world_context, "FWorldContext", "GameViewport", vp)
             self.say("script", name)
             try:
                 self.ask_script(name)
@@ -1252,6 +1267,12 @@ class Asker:
                 if marks & PARM and kind == "StructProperty":
                     prop = self.b.named(f"{start}.{name}")
                     a.call("UScriptStruct::InitializeScriptStruct", a.get(prop, "UStructProperty", "Struct"), parms + self.t.prop(prop)["offset"], count)
+                elif marks & PARM and kind == "TextProperty":
+                    prop = self.b.named(f"{start}.{name}")
+                    off, sz = self.t.prop(prop)["offset"], a.layouts.size("FText")
+                    empty = a.alloc(16, "FString", "empty text")
+                    for k in range(count):
+                        a.call("FText::FromString", parms + off + k * sz, empty)
             for k, (where, name, prop, v, _) in enumerate(case):
                 p = self.t.prop(prop)
                 at = (parms if where == "p:" else self.thing) + p["offset"]
@@ -1367,6 +1388,9 @@ def missing(classes):
 
 def main():
     """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
+    if sys.argv[1] == "prime":
+        Asker(sys.stdout)
+        return
     what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
     by_class = scripts_by_class()
     if listed := os.environ.get("ONLY_SCRIPTS"):
@@ -1383,7 +1407,9 @@ def main():
     out = Path(sys.argv[5])
     half = out.with_suffix(".part")
     with gzip.open(half, "wt", 5) as f:
-        asker = Asker(f)
+        # Each shard still emits a valid stream. Only the pre-warm and shards with
+        # work need a world, its executable, layouts and cooked game data.
+        asker = Asker(f) if classes else None
         for (package, native), scripts in classes:
             began = time.monotonic()
             asker.ask_class(package, native, scripts)

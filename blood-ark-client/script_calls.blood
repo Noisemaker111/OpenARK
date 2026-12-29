@@ -1,0 +1,172 @@
+/// Incoming actor calls use the same channel, cooked types and network objects as property updates.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb UClass::Link, FClassNetCacheMgr::GetClassNetCache, FRepLayout::InitFromFunction
+fn actor_call_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> WireClass {
+    let c = wire_class(native)
+    let chain = Vec.new<str>()
+    let at = class.lower()
+    for _ in 0..64u64 {
+        let def = memory.classes.get_view(at) ?? break
+        if !def.replicated.is_empty() || !def.net_functions.is_empty() { chain.push(at.clone()) }
+        at = (def.super_class.clone() ?? break).lower()
+    }
+    while !chain.is_empty() {
+        let owner = chain.pop() catch { NotFound => break }
+        let def = memory.classes.get_view(owner) ?? break
+        // Properties and methods share the same sorted range. An unsupported method still takes its place.
+        let names = Vec.new<str>()
+        for prop in def.replicated { names.push(wire_letters(prop.name)) }
+        for method in def.net_functions { names.push(wire_letters(method.name)) }
+        names.sort()
+        for method in def.net_functions {
+            if !method.arrives_on_client() { continue }
+            let params = method.params ?? continue
+            let words = Vec.new<WirePart>()
+            for p in params {
+                let ty = field_wire_type(memory, p, 0u64) ?? break
+                words.push(WirePart { name: p.name.clone(), ty: move ty, place: words.len().to_u32(), which: 0u32, told: false })
+            }
+            if words.len() != params.len() { continue }
+            let lower = wire_letters(method.name)
+            for i in 0..names.len() {
+                if names[i] != lower { continue }
+                c.calls.push(WireCall { name: method.name.clone(), script: true, to_server: false, field: c.fields + i.to_u32(), carries: "", words: move words })
+                break
+            }
+        }
+        c.fields += names.len().to_u32()
+    }
+    c
+}
+
+/// Resolve class references in a parameter before handing it to the VM. Class names can collide
+/// across mods. Only a mounted package and its own exported class identify the right one.
+fn ClientScripts.resolve_classes(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache,
+                                 t: WireType, mut v: WireValue) needs { std.sys.Fs } {
+    if t.class_ref && v.n != 0u64 {
+        v.text = ""
+        let path = cache.full_path(v.n.to_u32()).split(".")
+        if path.len() != 2u64 { return }
+        if path[0].starts_with("/Script/") {
+            if s.host.memory.classes.contains(path[1].lower()) { v.text = path[1].clone() }
+            return
+        }
+        if !mounted_blueprint(path[0]) { return }
+        let name = s.load_class(files, path[0]) ?? return
+        let def = s.host.memory.classes.get_view(name.lower()) ?? return
+        if def.path.lower() == "${path[0]}.${path[1]}".lower() { v.text = name }
+    } else if t.kind == WireKind.List {
+        for child in mut v.parts { s.resolve_classes(files, cache, t.parts[0].ty, mut child) }
+    } else if t.kind == WireKind.Group && v.parts.len() == t.parts.len() {
+        for i in 0..v.parts.len() { s.resolve_classes(files, cache, t.parts[i].ty, mut v.parts[i]) }
+    }
+}
+
+/// @derived ShooterGame.pdb FObjectReplicator::ReceivedBunch, UObject::ProcessEvent
+/// @runs AActor::NetClientFunction except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.receive_script_call(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache,
+                                     target: blood_ark_bpvm.ObjectId, h: WireHeard) needs { std.sys.Fs } {
+    if !s.host.is_valid_object(target) || !s.host.is_a(target, "Actor") { return }
+    let args = Vec.new<blood_ark_bpvm.Value>()
+    for i in 0..h.words.len() {
+        let part = h.call.words[i]
+        let word = h.words[i].clone()
+        s.resolve_classes(files, cache, part.ty, mut word)
+        let .Some(value) = s.value(part.ty, word) else {
+            let _ = s.faults.insert("${h.call.name}  unresolved argument ${part.name}")
+            return
+        }
+        args.push(move value)
+    }
+    let _ = s.host.raise(target, h.call.name, move args)
+}
+
+/// @derived ShooterGame.pdb FName::ToString
+fn WireValue.script_name(v: WireValue) -> str {
+    if v.n == 0u64 { v.text.clone() } else { "${v.text}_${v.n - 1u64}" }
+}
+
+fn client_command(name: str) -> bool {
+    match name {
+        "ClientProcessNetExecCommandBP" | "ClientProcessNetExecCommandUnreliableBP"
+        | "ClientProcessSimpleNetExecCommandBP" | "ClientProcessSimpleNetExecCommandUnreliableBP" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGame.pdb APlayerController::ClientProcessNetExecCommandBP_Implementation, ClientProcessSimpleNetExecCommandBP_Implementation
+/// @runs AActor::BPClientHandleNetExecCommand except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.receive_command(mut s: ClientScripts, controller: blood_ark_bpvm.ObjectId, h: WireHeard) {
+    if !s.host.is_valid_object(controller) || !s.host.is_a(controller, "PlayerController") { return }
+    let guid = h.word("ForActor").n.to_u32()
+    let target = s.actors.lookup(guid) ?? return
+    if !s.host.is_valid_object(target) || !s.host.is_a(target, "Actor") { return }
+    let ty = wire_group_type("BPNetExecParams")
+    let data = if h.call.at("ExecParams") < h.words.len() { h.word("ExecParams") } else { ty.nothing() }
+    let .Some(params) = s.value(ty, data) else {
+        let _ = s.faults.insert("${h.call.name}  unresolved command parameters for $guid")
+        return
+    }
+    let _ = s.host.raise(target, "BPClientHandleNetExecCommand", [.Name(h.word("CommandName").script_name()), move params, .Object(.Some(controller))])
+}
+
+/// List only handlers that the actor channel can decode and dispatch to this package.
+/// The slot is the position on this receiver, including the native and inherited fields.
+fn cmd_script_calls(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-calls <packages> [--types] <Content>..."); return 2u8 }
+    let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let types = args[2] == "--types"
+    let first = if types { 3u64 } else { 2u64 }
+    let needed: Set<str> = Set.new()
+    let rows = Vec.new<str>()
+    let seen: Set<str> = Set.new()
+    for i in first..args.len() {
+        let files = drop_content(args[i])
+        let s = ClientScripts.new("")
+        for package in packages.lines() {
+            if seen.contains(package) || !mounted_blueprint(package) { continue }
+            let class = s.load_class(files, package) ?? continue
+            let _ = seen.insert(package.clone())
+            if !s.host.class_is_child_of(class, "Actor") { continue }
+            let def = s.host.memory.classes.get_view(class.lower()) ?? continue
+            let native = native_class_of(files, package, "", 24u32)
+            if native.is_empty() { continue }
+            if types {
+                for method in def.net_functions {
+                    if !method.arrives_on_client() { continue }
+                    let params = method.params ?? continue
+                    for p in params {
+                        let kind = if p.kind == "ArrayProperty" { p.inner.clone() } else { p.kind.clone() }
+                        if p.holds.is_empty() { continue }
+                        if kind == "ByteProperty" && !s.host.memory.choices.contains(p.holds.lower()) ||
+                            kind == "StructProperty" && wire_struct_words(p.holds).is_empty() && !s.host.memory.structs.contains(p.holds.lower()) {
+                            let _ = needed.insert("$kind\t${p.holds}")
+                        }
+                    }
+                }
+                continue
+            }
+            let layout = actor_call_layout(s.host.memory, native, class)
+            for call in layout.calls {
+                if !call.script || !def.functions.contains(call.name.lower()) { continue }
+                rows.push("$package\t${call.field}\t${layout.fields}\t${call.name}")
+            }
+            for method in def.net_functions {
+                if method.arrives_on_client() && layout.call(method.name).is_none() {
+                    if method.params is .Some(params) {
+                        for part in params {
+                            if field_wire_type(s.host.memory, part, 0u64).is_none() {
+                                std.sys.Stdio.eprintln("$package::${method.name}  unsupported ${part.name} ${part.kind} ${part.inner} ${part.holds}")
+                            }
+                        }
+                    } else { std.sys.Stdio.eprintln("$package::${method.name}  incomplete parameter list or fixed array") }
+                }
+            }
+        }
+    }
+    if types { for name in needed.items_view() { rows.push(name.clone()) } }
+    rows.sort()
+    for row in rows { write_line(row) }
+    if rows.is_empty() { 1u8 } else { 0u8 }
+}

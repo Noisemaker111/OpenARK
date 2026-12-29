@@ -57,4 +57,91 @@ test "shared world and body script operations match ARK" {
     // StaticCheckForCommand returns false
     let cmd: Vec<Value> = [.Str("NoSuchFlag")]
     assert (host.call_native(.None, .None, "StaticCheckForCommand", mut cmd) catch { _ => .None }) == .Some(.Bool(false))
+    // Core C++ UEnum ByteProperty names and arrays resolve to their ordinals
+    assert host.memory.resolve_choice(.Name("EPrimalCharacterStatusValue::MeleeDamageMultiplier")) == .Byte(8u8)
+    assert host.memory.resolve_choice(.Array([.Name("EPrimalCharacterStatusValue::MeleeDamageMultiplier"), .Name("EPrimalCharacterStatusValue::SpeedMultiplier")])) == .Array([.Byte(8u8), .Byte(9u8)])
+    // GetPhysicsVolume creates a DefaultPhysicsVolume with a BrushComponent
+    let empty: Vec<Value> = []
+    let vol_opt = host.call_native(.Some(mover), .None, "GetPhysicsVolume", mut empty) catch { _ => .None }
+    assert vol_opt is .Some(.Object(.Some(vol))) && host.held(vol, "BrushComponent").as_object().is_some()
+    // K2_GetWorld returns world on live actors and None on null
+    let none_world = host.call_native(.None, .None, "K2_GetWorld", mut empty) catch { _ => .None }
+    assert none_world == .Some(.Object(.None))
+    let live_world = host.call_native(.Some(mover), .None, "K2_GetWorld", mut empty) catch { _ => .None }
+    assert live_world == .Some(.Object(.Some(host.singleton_world)))
+    // MultiplyMultiply_IntInt matches UE4 powf + FloorToInt overflow semantics
+    let pow31: Vec<Value> = [.Int(2i32), .Int(31i32)]
+    assert (host.call_native(.None, .None, "MultiplyMultiply_IntInt", mut pow31) catch { _ => .None }) == .Some(.Int(-1073741824i32))
+    let pow3: Vec<Value> = [.Int(2i32), .Int(3i32)]
+    assert (host.call_native(.None, .None, "MultiplyMultiply_IntInt", mut pow3) catch { _ => .None }) == .Some(.Int(8i32))
+}
+
+test "shared client and server VM operations match ARK" {
+    let host = ArkNativeHost.new()
+    // BPFormatAsTime: minutes are never zero-padded without an hours prefix, even with UseLeadingZero=true
+    let t0: Vec<Value> = [.Int(0i32), .Bool(true), .Bool(false), .Bool(true)]
+    assert (host.call_native(.None, .None, "BPFormatAsTime", mut t0) catch { _ => .None }) == .Some(.Str("0:00"))
+    let t1: Vec<Value> = [.Int(3665i32), .Bool(true), .Bool(false), .Bool(true)]
+    assert (host.call_native(.None, .None, "BPFormatAsTime", mut t1) catch { _ => .None }) == .Some(.Str("01:01:05"))
+    let t2: Vec<Value> = [.Int(65i32), .Bool(true), .Bool(true), .Bool(true)]
+    assert (host.call_native(.None, .None, "BPFormatAsTime", mut t2) catch { _ => .None }) == .Some(.Str("00:01:05"))
+    // BPGetScreenResolution returns IntPoint(1280, 720) by default or stored ResolutionSizeX/Y
+    let settings = host.spawn_actor_at("ShooterGameUserSettings", Vec3.zero(), .None)
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(settings), .None, "BPGetScreenResolution", mut empty) catch { _ => .None }) == .Some(.Struct {
+        type_name: "IntPoint",
+        fields: [StructFieldEntry { name: "X", val: .Int(1280i32) }, StructFieldEntry { name: "Y", val: .Int(720i32) }],
+    })
+    // GetKey defaults to SpaceBar when FKeyboardEvent.Key is absent
+    let empty_ev: Vec<Value> = [.Struct { type_name: "KeyboardEvent", fields: [] }]
+    assert (host.call_native(.None, .None, "GetKey", mut empty_ev) catch { _ => .None }) == .Some(.Struct {
+        type_name: "Key",
+        fields: [StructFieldEntry { name: "KeyName", val: .Name("SpaceBar") }],
+    })
+    // SimpleReplaceUnicodeWithSupportedAlternatives replaces smart punctuation
+    let uni: Vec<Value> = [.Str("It’s… “fine”—yes")]
+    assert (host.call_native(.None, .None, "SimpleReplaceUnicodeWithSupportedAlternatives", mut uni) catch { _ => .None }) == .Some(.Str("It's... \"fine\"-yes"))
+    // CreateDynamicMaterialInstance on KismetMaterialLibrary returns MID when Parent is non-null, None when null
+    let kml = host.spawn_actor_at("KismetMaterialLibrary", Vec3.zero(), .None)
+    let mat = host.spawn_actor_at("Material", Vec3.zero(), .None)
+    let mid_args: Vec<Value> = [.Object(.Some(host.singleton_world)), .Object(.Some(mat))]
+    let mid_res = host.call_native(.Some(kml), .None, "CreateDynamicMaterialInstance", mut mid_args) catch { _ => .None }
+    assert mid_res is .Some(.Object(.Some(_)))
+    let mid_null: Vec<Value> = [.Object(.Some(host.singleton_world)), .Object(.None)]
+    assert (host.call_native(.Some(kml), .None, "CreateDynamicMaterialInstance", mut mid_null) catch { _ => .None }) == .Some(.Object(.None))
+    // BPIncrementItemTemplateQuantity returns remaining unconsumed amount (-1 when item missing)
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let rem_miss: Vec<Value> = [.Class(.Some("PrimalItemResource_Stone_C")), .Int(-1i32), .Bool(true), .Bool(false)]
+    assert (host.call_native(.Some(inv), .None, "BPIncrementItemTemplateQuantity", mut rem_miss) catch { _ => .None }) == .Some(.Int(-1i32))
+    // BPIsTamed uses TargetingTeam >= 50000 even if status state exists
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let st = host.take_or_init_status(dino)
+    st.is_tamed = true
+    host.statuses.insert(dino.id, move st)
+    host_set_prop_quiet(mut host, dino, "TargetingTeam", .Int(0i32))
+    assert (host.call_native(.Some(dino), .None, "BPIsTamed", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    host_set_prop_quiet(mut host, dino, "TargetingTeam", .Int(50000i32))
+    assert (host.call_native(.Some(dino), .None, "BPIsTamed", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+    // FFloor / Round / FCeil match UE4 FMath::FloorToInt overflow (-1073741824)
+    let big_f: Vec<Value> = [.Float(2000000000.0f32)]
+    assert (host.call_native(.None, .None, "FFloor", mut big_f) catch { _ => .None }) == .Some(.Int(-1073741824i32))
+    // Die sets bIsDead and returns true when Role == 3 and not already dead
+    host_set_prop_quiet(mut host, dino, "Role", .Byte(3u8))
+    let die_args: Vec<Value> = [.Float(100.0f32), .None, .Object(.None), .Object(.None)]
+    assert (host.call_native(.Some(dino), .None, "Die", mut die_args) catch { _ => .None }) == .Some(.Bool(true))
+    assert (host.call_native(.Some(dino), .None, "Die", mut die_args) catch { _ => .None }) == .Some(.Bool(false))
+    // BPClientHandleNetExecCommand default returns false
+    let net_cmd: Vec<Value> = [.Name("Test"), .None, .Object(.None)]
+    assert (host.call_native(.Some(dino), .None, "BPClientHandleNetExecCommand", mut net_cmd) catch { _ => .None }) == .Some(.Bool(false))
+    // bCanBeDamaged == false blocks deal_blow damage
+    let invuln = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, invuln, "bCanBeDamaged", .Bool(false))
+    assert host.deal_blow(invuln, 100.0f32, Blow.plain(.None)) == 0.0f32
+    // IsLocallyControlled returns false on null target even on client
+    host.is_dedicated_server = false
+    assert (host.call_native(.None, .None, "IsLocallyControlled", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    // ProjectWorldLocationToScreenOrScreenEdgePosition returns false and zeros out-params when headless
+    let proj_args: Vec<Value> = [.Object(.None), .Vector(Vec3.zero()), .None, .Float(0.9f32), .Bool(false), .Bool(true), .Bool(false)]
+    assert (host.call_native(.None, .None, "ProjectWorldLocationToScreenOrScreenEdgePosition", mut proj_args) catch { _ => .None }) == .Some(.Bool(false))
+    assert proj_args[5] == .Bool(false)
 }

@@ -1,0 +1,127 @@
+namespace blood_ark_server
+
+test "class effects take settings from the receiver and actor state from the call" {
+    let movement = native_settings("ShooterCharacterMovement")
+    let method = "UCharacterMovementComponent::GetMaxAcceleration"
+    let state = "exec|.CharacterOwner=@;"
+    movement.values.insert("MaxAcceleration", .Number { v: 2000.0f32 })
+    assert movement.method_effect(method, state) == .Some("f44fa0000")
+    movement.values.insert("MaxAcceleration", .Number { v: 0.0f32 })
+    assert movement.method_effect(method, state) == .Some("f00000000")
+    assert movement.method_effect(method, "$state|.MaxAcceleration=f45000000").is_none()
+    assert movement.method_effect(method, "exec|0").is_none()
+    assert movement.method_effect(method, "exec|^1").is_none()
+    assert !blood_ark_server_functions.has_function(method)
+    movement.values.insert("MaxAcceleration", .Flag { v: false })
+    assert movement.method_effect(method, state).is_none()
+    assert native_settings("PrimalItem").method_effect(method, state).is_none()
+}
+
+test "class effects preserve writes and calls alongside the return value" {
+    let inventory = native_settings("PrimalInventoryComponent")
+    let method = "UPrimalInventoryComponent::GetCraftingSpeed"
+    let state = "member|.Outer=@;|.bHasCachedOwner=F"
+    let changed = "|.bHasCachedOwner=T|>UActorComponent::GetOwner(@this;)"
+    assert inventory.method_effect(method, state) == .Some("f3f800000$changed")
+    inventory.values.insert("CraftingItemSpeed", .Number { v: 2.0f32 })
+    assert inventory.method_effect(method, state) == .Some("f40000000$changed")
+    assert inventory.method_effect(method, "$state|.bHasCachedOwner=T").is_none()
+}
+
+test "a reflected class without a sparse row keeps its enum names and array members" {
+    let entry = native_settings("PrimalEngramEntry")
+    let method = "UPrimalEngramEntry::GetEngramBitFlag"
+    let frame = "member|.AdditionalEngramGroups=[]"
+    assert entry.method_effect(method, frame) == .Some("2")
+    entry.values.insert("EngramGroup", .Text { v: "ARK_ABERRATION" })
+    assert entry.method_effect(method, frame) == .Some("32")
+    let more = "member|.AdditionalEngramGroups=(Container Data=[130],Capacity=1,Storage=@object1;)"
+    assert entry.method_effect(method, more) == .Some("288")
+    entry.values.insert("EngramGroup", .Text { v: "unknown" })
+    assert entry.method_effect(method, frame).is_none()
+}
+
+test "a world referenced through an indirect array participates in the call sequence" {
+    let entry = native_settings("PrimalEngramEntry")
+    let method = "UPrimalEngramEntry::GetRequiredEngramPoints"
+    let actors = ".context.ThisCurrentWorld=@world;|.context.WorldType=1|.engine.GameViewport=@;"
+    let contexts = ".engine.WorldList=(IndirectArray Array=(Container Data=[@context;],Capacity=4,Storage=@object1;))"
+    let state = ".state.OverrideEngramEntries=[]|.world.GameState=@state;"
+    let effect = entry.method_effect(method, "member|$actors|$contexts|$state") ?? ""
+    assert effect == "1|>UShooterGameViewportClient::GetGameWorld()|>UShooterGameViewportClient::GetViewportClient(@;)|>UEngine::GetWorldContexts(@engine;)|>UWorld::GetNetMode(@world;)"
+}
+
+test "native overrides on a derived class control the call order" {
+    let dino = native_settings("PrimalDinoCharacter")
+    let method = "APrimalCharacter::AllowSaving"
+    let state = "member|.bIsDead=F|.bIsOceanManagerDino=F|.bIsHordeDino=F|.OwnerMission=@;"
+    dino.values.insert("bPreventSaving", .Flag { v: false })
+    let first = dino.method_effect(method, state) ?? ""
+    assert first == "T|>APrimalCharacter::IsDead(@this;)|>APrimalDinoCharacter::IsPrimalDino(@this;)|>APrimalDinoCharacter::IsMissionDino(@this;)"
+    dino.values.insert("bPreventSaving", .Flag { v: true })
+    assert dino.method_effect(method, state) == .Some("F")
+    assert dino.method_effect("$method@APrimalDinoCharacter", state).is_none()
+}
+
+test "a setting read only in the override still comes from the class" {
+    let dino = native_settings("PrimalDinoCharacter")
+    let method = "APrimalCharacter::GetKillXP"
+    let state = "exec|.MyCharacterStatusComponent=@;|.OwnerMission=@;|.bNoKillXP=F"
+    dino.values.insert("KillXPBase", .Number { v: 2.0f32 })
+    dino.values.insert("bUseWildDinoMapMultipliers", .Flag { v: false })
+    let result = "f40000000|>APrimalDinoCharacter::IsPrimalDino(@this;)|>APrimalDinoCharacter::IsPrimalDino(@this;)"
+    assert dino.method_effect(method, state) == .Some(result.clone())
+    assert dino.method_effect(method, "$state|.bUseWildDinoMapMultipliers=F") == .Some(result)
+    assert dino.method_effect(method, "$state|.bUseWildDinoMapMultipliers=T").is_none()
+}
+
+test "a math import is recomputed and must have the observed operands" {
+    let buff = native_settings("PrimalBuff_Grappled")
+    buff.values.insert("TetherTensionExponent", .Number { v: 2.0f32 })
+    let method = "APrimalBuff_Grappled::ModifyTetherTensionLerpValue_Implementation"
+    let state = "member|f00000000"
+    let call = "MSVCR120%21powf(f00000000,f40000000)"
+    assert buff.method_effect(method, "$state|!$call=0") == .Some("f00000000|>$call")
+    assert buff.method_effect(method, "$state|!MSVCR120%21powf(f00000000,f00000000)=1065353216").is_none()
+    assert buff.method_effect(method, "$state|!$call=0|!$call=0").is_none()
+}
+
+test "the game mode dispatches through its actual game state" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("TargetingTeam", .Whole { v: 15i32 })
+    let state = "exec|0|.ObjectFlags=0|.Outer=@level;|.level.ObjectFlags=0|.level.OwningWorld=@world;|.mode.GameState=@state;|.state.bPreventTribeAlliances=F|.world.AuthorityGameMode=@mode;"
+    let result = dino.method_effect("APrimalCharacter::IsAlliedWithOtherTeam", state) ?? ""
+    assert result == "F|>AActor::GetWorld(@this;)|>AActor::GetWorld(@this;)|>AShooterGameMode::AreTribesAllied(@mode;,15,0)|>AShooterGameState::AllowTribeManagement(@state;)"
+}
+
+test "an override may require fewer class settings than its parent" {
+    let pawn = native_settings("ShooterCharacter")
+    let method = "APrimalCharacter::CanBeDragged"
+    let body = blood_ark_server_functions.setting_body(method, pawn.native) ?? ""
+    let (_, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? { assert false; return }
+    assert inputs.contains(("bCanBeDragged", "bool"))
+    assert !inputs.contains(("TargetingTeam", "i32"))
+    pawn.values.insert("bCanBeDragged", .Flag { v: true })
+    assert pawn.method_effect(method, "member|.bIsDead=F|.bIsSleeping=F") == .Some("F|>APrimalCharacter::IsConscious(@this;)")
+}
+
+test "an inherited event checks each declared interface before searching the next class" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("bBlueprintMultiUseEntries", .Flag { v: true })
+    let frame = "exec|@;|0|.Class=@class APrimalDinoCharacter;|.ObjectFlags=0|.Outer=@level;|.level.Actors=(TransArray Items=(Container Data=[@settings;],Capacity=1,Storage=@object1;),Owner=@level;)|.level.ObjectFlags=0|.level.OwningWorld=@world;|.world.PersistentLevel=@level;|.world.bActorsInitialized=T"
+    let result = dino.method_effect("AActor::ClientMultiUse", frame) ?? ""
+    let maps = result.split("::FindId(@map ")
+    let expected = ["APrimalDinoCharacter", "UDataListEntryInterface", "APrimalCharacter", "UHUDInterface", "UTargetableInterface", "ACharacter", "APawn", "UNavAgentInterface", "AActor"]
+    assert maps.len() == expected.len() + 1u64
+    for i in 0..expected.len() {
+        let slot = if expected[i].starts_with("U") { "@stack65568;" } else { "@stack65576;" }
+        assert maps[i + 1u64].starts_with("${expected[i]};,$slot,nBPClientDoMultiUse;)")
+    }
+}
+
+test "a folded home-slot save retains its symbol group without arguments" {
+    let container = native_settings("PrimalStructureItemContainer")
+    container.values.insert("bUseBPSetPlayerConstructor", .Flag { v: false })
+    let effect = container.method_effect("APrimalStructureItemContainer::SetPlayerConstructor", "member|@;")
+    assert effect == .Some("-|>folded%5bIHUDInterface::DrawHUD/+532%5d()")
+}

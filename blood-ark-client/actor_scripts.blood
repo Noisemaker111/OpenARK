@@ -86,8 +86,13 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
         .F64 => .Some(.Double(v.f64()))
         .Text => .Some(.Str(v.text.clone()))
         .Said => .Some(.Text(blood_ark_bpvm.FText.from_string(v.text)))
-        .Name => .Some(.Name(v.text.clone()))
+        .Name => .Some(.Name(v.script_name()))
         .Object => {
+            if t.class_ref {
+                if v.n == 0u64 { return .Some(.Class(.None)) }
+                if v.text.is_empty() || !s.host.memory.classes.contains(v.text.lower()) { return .None }
+                return .Some(.Class(.Some(v.text.clone())))
+            }
             if v.n == 0u64 { return .Some(.Object(.None)) }
             let object = s.actors.lookup(v.n.to_u32()) ?? return .None
             .Some(.Object(.Some(object)))
@@ -116,8 +121,15 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
 }
 
 /// @derived ShooterGame.pdb FRepLayout::CallRepNotifies, UProperty::RepNotifyFunc
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ApplyNetworkMovementMode
+/// @runs APrimalCharacter::BP_OnSetDeath APrimalCharacter::BPCharacterSleeped APrimalCharacter::BPCharacterUnsleeped
+/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BP_PreventMovementMode
+/// @runs APrimalCharacter::bUseBPOnMovementModeChangedNotify
+/// @runs APrimalBuff::bUseBPPreventInstigatorMovementMode APrimalBuff::bUseBPOnInstigatorMovementModeChangedNotify
 /// @runs AActor::RepNotifyFunc except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: WireSaid, news: Vec<WireNews>) {
+    let life = Vec.new<str>()
+    let mode: Option<u8> = .None
     let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
     let queued: Set<str> = Set.new()
     let links = Vec.new<(str, Option<blood_ark_bpvm.ObjectId>)>()
@@ -133,6 +145,10 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             if queued.insert(n.name.clone()) { links.push((n.name.clone(), s.host.held(id, n.name).as_object())) }
         }
         let value = s.value(part.ty, n.v) ?? continue
+        if part.told && part.ty.kind == WireKind.Bit && (n.name == "bIsSleeping" || n.name == "bIsDead")
+            && s.host.is_a(id, "PrimalCharacter") && s.host.held(id, n.name).as_bool() != value.as_bool()
+            && !life.contains(n.name) { life.push(n.name.clone()) }
+        if n.name == "ReplicatedMovementMode" && value is .Byte(packed) { mode = .Some(packed) }
         if n.name == "ReplicatedMovement" {
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
             s.host.set_actor_rotation(id, value.get_struct_field("Rotation").as_rotator())
@@ -159,7 +175,16 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
     }
     // Finish every write in this update before the first listener can read the object.
     for link in links { s.actor_link(id, link.0, link.1) }
-    for notice in notices { let _ = s.host.raise(id, notice.0, [notice.1.clone()]) }
+    if mode is .Some(packed) && s.host.is_valid_object(id) { s.host.apply_network_mode(id, packed) }
+    for name in life {
+        if !s.host.is_valid_object(id) { return }
+        if name == "bIsSleeping" { s.host.client_sleep_changed(id) }
+        else if s.host.held(id, name).as_bool() { s.host.client_set_death(id, true) }
+    }
+    for notice in notices {
+        if !s.host.is_valid_object(id) { return }
+        let _ = s.host.raise(id, notice.0, [notice.1.clone()])
+    }
 }
 
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
@@ -183,7 +208,7 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
 }
 
 /// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit
-/// @runs APrimalBuff::bUseBPSetupForInstigator
+/// @runs APrimalBuff::bUsesInstigator APrimalBuff::bUseBPSetupForInstigator
 /// @runs AActor::UserConstructionScript AActor::BPPreInitializeComponents AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str, said: WireSaid, news: Vec<WireNews>) {
     if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
@@ -224,6 +249,8 @@ fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
 /// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
 /// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
 /// @runs APrimalDinoCharacter::RidingTick
+/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomEvent
+/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomState except AShooterCharacter
 /// @runs APrimalBuff::NextBuffTickTimeClient APrimalCharacter::NextBPTimerNonDedicated
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
     let (timers, latents) = s.host.tick_world_collect(dt)
@@ -253,10 +280,16 @@ fn LiveUdpSession.controlled_guid(sess: LiveUdpSession) -> u32 {
     sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32
 }
 
+fn ClientScripts.live_pawn(s: ClientScripts, body: u32) -> Option<blood_ark_bpvm.ObjectId> {
+    let pawn = s.actors.lookup(body) ?? return .None
+    if !s.host.is_valid_object(pawn) || s.host.held(pawn, "bSetDeath").as_bool() { return .None }
+    .Some(pawn)
+}
+
 /// Buffs choose the local or remote interval at BeginPlay, before the window supplies its first input.
 fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
     let controller = s.actors.lookup(pc) ?? return
-    let pawn = s.actors.lookup(body)
+    let pawn = s.live_pawn(body)
     let old = s.host.get_controlled_pawn(controller)
     if old == pawn { return }
     if old is .Some(previous) {
@@ -293,8 +326,8 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                 .Call(guid, bits, payload) => {
                     let id = s.actors.lookup(guid) ?? continue
                     if !s.host.is_valid_object(id) { continue }
-                    let local = sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
-                    s.actor_message(files, id, local, sess.guid_cache, bits, payload.view_of())
+                    let local = guid == pc || sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
+                    s.actor_block(files, id, local, sess.guid_cache, bits, payload.view_of(), mut sess.rpc_events.items_known)
                 }
                 .Closed(guid) => { s.close_actor(guid) }
             }

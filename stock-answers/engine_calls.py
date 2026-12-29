@@ -109,11 +109,15 @@ def _malloc(a, first=0):
     return a.alloc(max(a.arg(first), 1), note="memory ARK allocated", zero=False)
 
 
-def _realloc(a, first=0):
+def _realloc(a, first=0, fill=None):
     old, size = a.arg(first), a.arg(first + 1)
     if not size:
         return 0
     new = a.alloc(size, note="memory ARK allocated", zero=False)
+    if fill is not None:
+        # Startup can repeat under different initial heap contents. The
+        # copied prefix retains its previous contents and initialization map.
+        a.write(new, bytes([fill])*size)
     if old:
         had = next((s for held in (a.objects, a.lasting) for start, s, *_ in reversed(held) if start == old), 0)
         n = min(had, size)
@@ -281,6 +285,10 @@ def class_of(a, name, parent=None):
         a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{own}@@6B@"]))
         # How many objects were named after it.
         a.set(at, "UClass", "ClassUnique", 0)
+        a.set(at, "UClass", "MinAlignment", 8)
+        a.set(at, "UClass", "PropertiesSize", 0)
+        for link in ("Children", "PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
+            a.set(at, "UClass", link, 0)
         a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
@@ -444,20 +452,22 @@ def _list_object(a, obj, index):
 
 
 def _object_list(a):
-    a.object_slots = a.alloc(16 * OBJECT_SLOTS, note="the list of all objects", keep=True)
+    # One full 64K chunk: 0..OBJECT_SLOTS-1 for our objects/classes, OBJECT_SLOTS..65535 for StaticAllocateObject.
+    a.object_slots = a.alloc(16 * 65536, note="the list of all objects", keep=True)
     chunks = a.alloc(8, note="the list of all objects")
     a.write(chunks, struct.pack("<Q", a.object_slots))
-    at = a.rva("GUObjectArray") + BASE + a.layouts.field("FUObjectArray", "ObjObjects")[0]
+    base = a.rva("GUObjectArray") + BASE
+    a.write(base, bytes(a.layouts.size("FUObjectArray")))
+    at = base + a.layouts.field("FUObjectArray", "ObjObjects")[0]
     kind = "FChunkedFixedUObjectArray"
-    a.write(at, bytes(a.layouts.size(kind)))
     a.set(at, kind, "Objects", chunks)
     # The single chunk above holds every slot. Weak references check the chunk count.
     for count in ("NumChunks", "MaxChunks"):
         a.set(at, kind, count, 1)
     a.set(at, kind, "NumElements", OBJECT_SLOTS)
-    a.set(at, kind, "MaxElements", OBJECT_SLOTS)
+    a.set(at, kind, "MaxElements", 65536)
     # What nobody pointed at weakly so far gets the next number, far from those given here.
-    a.set(at - a.layouts.field("FUObjectArray", "ObjObjects")[0], "FUObjectArray", "MasterSerialNumber", 1 << 20)
+    a.set(base, "FUObjectArray", "MasterSerialNumber", 1 << 20)
 
 
 def construct(a, kind, more=0, before=None):
@@ -550,11 +560,23 @@ def _find_function(of_class):
         if found:
             return found
         if name not in a.functions:
-            a.functions[name] = a.alloc(0x100, note=f"function {name}", zero=False, keep=True)
-            a.no_code.add(a.functions[name])
+            fn = a.functions[name] = a.alloc(max(0x100, a.layouts.size("UFunction")), note=f"function {name}", zero=False, keep=True)
+            a.no_code.add(fn)
+            a.write(fn, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
+            a.set(fn, "UFunction", "Class", class_of(a, "UFunction"))
+            a.set(fn, "UFunction", "Name", name_bytes(a, name))
+            a.set(fn, "UFunction", "Outer", kind)
+            a.set(fn, "UFunction", "FunctionFlags", 0)
+            a.set(fn, "UFunction", "PropertiesSize", 0)
+            a.set(fn, "UFunction", "Children", 0)
+            a.set(fn, "UFunction", "FirstPropertyToInit", 0)
+            a.set(fn, "UFunction", "Script", bytes(16))
+            a.set(fn, "UFunction", "NumParms", 0)
+            a.set(fn, "UFunction", "ReturnValueOffset", 0xFFFF)
+            a.set(fn, "UFunction", "Func", BASE + a.rva("UObject::ProcessInternal"))
             if not any(n.endswith(f"_event{name}_Parms") for n in a.layouts.places):
                 # A class without such a function is asked for it by name too: like one that takes nothing, it stops nobody.
-                a.set(a.functions[name], "UFunction", "ParmsSize", 0)
+                a.set(fn, "UFunction", "ParmsSize", 0)
         return a.functions[name]
     return find
 
@@ -568,8 +590,28 @@ def _event(a):
 
 
 def _no_text(a):
-    a.write(a.arg(0), bytes(a.layouts.size("FText")))
-    return a.arg(0)
+    # Initialize a real FText (DisplayString TSharedRef<FString> must never be null).
+    out = a.arg(0)
+    lit = a.arg(1)
+    said = a.alloc(16, "FString", "a text")
+    if lit:
+        text = a.wide(lit)
+        raw = (text + "\0").encode("utf-16-le")
+        buf = a.alloc(len(raw), note="text literal")
+        a.write(buf, raw)
+        a.write(said, struct.pack("<Qii", buf, len(text) + 1, len(text) + 1))
+    else:
+        a.write(said, bytes(16))
+    a.call("FText::FromString", out, said)
+    return out
+
+
+def _co_create_guid(a):
+    """`ole32!CoCreateGuid`: deterministic non-zero GUID."""
+    n = getattr(a, "_guid_seq", 0) + 1
+    a._guid_seq = n
+    a.write(a.arg(0), struct.pack("<4I", n, 0x4B52414F, 0x40000000, 0x80000000))
+    return 0
 
 
 def _no_string(a):
@@ -643,6 +685,8 @@ def install(a):
         a._divert(rva, "LoadStringCacheProperty", _text)
     a.answer("FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText", _no_text)
     a.handlers["KERNEL32!GetSystemTime"] = _new_year
+    a.handlers["ole32!CoCreateGuid"] = _co_create_guid
+    a.handlers["KERNEL32!IsDebuggerPresent"] = lambda a: 0
     # Collision profiles come from an ini file and decide nothing a number is made of.
     a.answer("FBodyInstance::LoadProfileData", lambda a: None)
     # Numbers every material shares: only drawing reads them.

@@ -1,0 +1,60 @@
+/// Mouse actions belong to the controller. Keep the actor that saw each press
+/// so a changed mount, UI capture or higher input component cannot leak a release.
+namespace blood_ark_client
+
+struct AttackButton {
+    keys: u32 = 0u32
+    owner: Option<blood_ark_bpvm.ObjectId> = .None
+}
+
+fn AttackButton.cancel(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, primary: bool) {
+    if primary && b.owner is .Some(old) && host.is_valid_object(old) && host.is_a(old, "PrimalDinoCharacter") {
+        host.keep(old, "bLocalPrimaryAttackPressed", .Bool(false))
+    }
+    b.owner = .None
+}
+
+/// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent, OnStartFire, OnStopFire, OnStartTargeting, OnStopTargeting
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire
+/// @runs AShooterPlayerController::OnStartFire AShooterPlayerController::OnStartTargeting
+/// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex
+/// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire
+fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
+                     primary: bool, previous: u32, current: u32, consumed: u32) {
+    let down = (current & b.keys) != 0u32
+    if down == ((previous & b.keys) != 0u32) || !host.is_valid_object(who) { return }
+    if ((current | previous) & b.keys & ~consumed) == 0u32 { return }
+    if down { b.owner = .Some(who) }
+    else if b.owner == .Some(who) { b.owner = .None }
+    else { return }
+    if primary {
+        let _ = host.try_native(who, if down { "OnStartFire" } else { "OnStopFire" }, [.Bool(false)])
+    } else {
+        host.mount_targeting(who, down)
+    }
+}
+
+/// @derived ShooterGame.pdb APrimalDinoCharacter::AllowMountedWeaponry
+fn mount_buttons(host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId) -> bool {
+    if !host.is_a(who, "PrimalDinoCharacter") || !host.is_valid_object(who) { return false }
+    if !host.held(who, "bAllowMountedWeaponry").as_bool() || host.held(who, "bPreventAllRiderWeapons").as_bool() { return true }
+    let rider = host.held(who, "Rider").as_object() ?? return true
+    let weapon = host.held(rider, "CurrentWeapon").as_object() ?? return true
+    !host.is_valid_object(weapon)
+}
+
+/// @derived ShooterGame.pdb APrimalDinoCharacter::ServerRequestAttack, ServerToggleCharging, UActorChannel::WriteFieldHeaderAndPayload
+fn mount_message(layout: WireClass, request: blood_ark_bpvm.AskedOfServer) -> Option<ClientBitWriter> {
+    let toggle = request.what == "ToggleCharge"
+    if !toggle && request.what != "Attack" { return .None }
+    let call = layout.call(if toggle { "ServerToggleCharging" } else { "ServerRequestAttack" }) ?? return .None
+    if !call.to_server || call.script { return .None }
+    let words = Vec.new<WireValue>()
+    if !toggle { words.push(wire_whole(request.amount)) }
+    if call.words.len() != words.len() { return .None }
+    let body = ClientBitWriter.new()
+    body.write_bit(false)
+    body.write_bit(true)
+    body.write_numbered_call(call, field_limit(layout.fields), words) catch { ClientNetError { .. } => return .None }
+    .Some(move body)
+}

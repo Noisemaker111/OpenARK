@@ -1,0 +1,33 @@
+namespace blood_ark_client
+
+test "a native shader lookup uses the loaded map for asset frames" {
+    provide { std.sys.Host } {
+        let shaders = AskedShaders.none()
+        shaders.tried = true
+        let _ = shaders.kept.insert("FAtmosphericVS")
+        let name = "TShaderMap<FGlobalShaderType>::GetShader<FAtmosphericVS>"
+        let frame = blood_ark_bpvm.native_words("member|.Shaders=@asset globalshadercache-pcd3d_sm5.bin;")
+        let .Some(words) = native_own(mut shaders, name, frame)? else { assert false; return }
+        let .Some(answer) = blood_ark_bpvm.native_text(words) else { assert false; return }
+        assert(answer.starts_with("@shader FAtmosphericVS;|>"))
+        assert(answer.ends_with("FShader::CheckShaderIsValid(@shader FAtmosphericVS;)"))
+        let empty = blood_ark_bpvm.native_words("member")
+        assert(shaders.answer(name, empty)? is .None)
+    }
+}
+
+test "unchanged differences keep their file, changed or cleared differences replace it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("ark-diffs")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let file = std.path.join(tmp.path(), "example.tsv")
+        assert write_answer_list(file, "")?
+        assert !write_answer_list(file, "")?
+        assert write_answer_list(file, "a")?
+        assert !write_answer_list(file, "a")?
+        assert write_answer_list(file, "b")?
+        assert std.sys.Fs.read_text(file)? == "b"
+        assert write_answer_list(file, "")?
+        assert std.sys.Fs.read_text(file)?.is_empty()
+    }
+}

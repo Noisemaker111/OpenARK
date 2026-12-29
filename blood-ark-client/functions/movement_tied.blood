@@ -11,6 +11,15 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = ACharacter.get_root_motion_anim_montage_instance(this, this_mesh_object, this_mesh_object_anim_script_instance)
             f.give(f.heard.thing(given))
         }
+        "ACharacter::OnWalkingOffLedge" => {
+            let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            ACharacter.on_walking_off_ledge(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "ACharacter::ReplicateMovementToSimulatedClients" => {
             let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -98,7 +107,7 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SavedMoves") {
                 this_saved_moves_each_object_at.push(FSavedMove_Character { time_stamp: f.f32(["this.SavedMoves.$i.Object*.TimeStamp"]) })
             }
-            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
+            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at)
             f.give("${given}")
         }
         "FSavedMove_Character::Clear" => {

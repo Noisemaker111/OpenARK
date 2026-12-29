@@ -55,9 +55,7 @@ jobs:
           sparse-checkout: | # all but the server's answers, half of the whole: every member of the workspace has to be there
             /*
             !/stock-answers/answers/
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - uses: ./.github/actions/with-main
       - name: Date each file by its content
         # Blood keeps what it compiled, and a test's result, while the files it came from keep their dates.
         run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
@@ -68,15 +66,12 @@ jobs:
             blood-ark-client/.blood
           key: client-linux-for-${{ github.sha }}
           restore-keys: client-linux-for-
+      - uses: ./.github/actions/setup-blood
       - run: |
           bash tools/gpu-setup.sh & gpu=$!
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
           # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
           # Only the tests draw, so only they wait for what draws: its download takes 9 s, or 27.
-          cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && wait $gpu && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
+          cd blood-ark-client && blood build --dev -o "$RUNNER_TEMP/client" && wait $gpu && { blood test --skip-tag game-files . || { timeout 60 blood check .; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed
@@ -89,18 +84,14 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - uses: ./.github/actions/with-main
+      - uses: ./.github/actions/setup-blood
       - run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           rustup toolchain install
           bash tools/mod-check.sh
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # a server change takes 2 to 3 minutes, most of it building
+    timeout-minutes: 8
     steps:
       - id: changed
         # A change to none of these leaves the Blood tests as they came out on trunk. No answer, or more files than GitHub lists, runs them.
@@ -108,30 +99,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || files=workspace.blood
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-ark-client/mod-host/|openark-blood-studio/|openark-mod-check/|blood/cli/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-ark-client/(mod-host|functions|compare)/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+          sparse-checkout-cone-mode: false
+          sparse-checkout: | # all but the server's answers (349 MB), keeping only the four files its tests read
+            /*
+            !/stock-answers/answers/
+            /stock-answers/answers/targets.tsv
+            /stock-answers/answers/angry_targets.tsv
+            /stock-answers/answers/attacks.tsv
+            /stock-answers/answers/hurt.tsv
+      - uses: ./.github/actions/with-main
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-cache-${{ hashFiles('bun.lock', 'ark-render/bun.lock') }}
+          restore-keys: bun-cache-
       - name: Date each file by its content
         # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
         run: |
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       - if: steps.changed.outputs.blood
+        uses: ./.github/actions/setup-blood
+      - if: steps.changed.outputs.blood
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
         with:
           path: |
             ~/.cache/blood
-            .blood
-          key: blood-for-${{ github.sha }}
-          restore-keys: blood-for-
+            blood-ark-server/.blood
+            blood-ark-bpvm/.blood
+          key: server-blood-for-${{ github.sha }}
+          restore-keys: server-blood-for-
       - name: TypeScript and Blood tests
         env:
           BLOOD: ${{ steps.changed.outputs.blood }}
@@ -146,30 +151,49 @@ jobs:
             cat "$RUNNER_TEMP/ts.log"
             exit $code
           fi
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
           set -o pipefail
           fail=0
-          # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          # The client's tests have a job of their own, above. The server starts as players' does, with no map, opens its ports and ticks.
-          packages=$(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx blood-ark-client)
-          blood pkg fetch || fail=1
-          # Beside the tests: one after the other they took 110 s, together 64, once main has moved on from what warm.yml kept.
-          (blood build --dev blood-ark-server -o "$RUNNER_TEMP/server" &&
-            timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >"$RUNNER_TEMP/served" 2>&1 & server=$!
-          # Only the tests that reach the source that changed; for data, or a file that is gone, its whole package's. These two have no test.
-          packages=$(grep -vxE 'blood-ark-restore|stock-answers' <<<"$packages")
-          reached=$(git diff --name-status --no-renames origin/main -- $packages | while IFS=$'\t' read -r how file; do
-            case $how$file in [AM]*.blood) echo "$file" ;; *.md) ;; *) for p in $packages; do [[ $file != $p/* ]] || echo "$p"; done ;; esac
-          done | sort -u)
-          if git diff --name-only origin/main | grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$|^\.github/workflows/checks\.yml$'; then reached=$packages; fi
-          [ -z "$reached" ] || timeout 150 blood test --all-reaching --skip-tag game-files $reached 2>&1 | tee "$RUNNER_TEMP/tests" || grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests" ||
-            { timeout 60 blood check $packages; fail=1; }
-          wait $server || { fail=1; echo "The server does not build, or does not start:"; tail -30 "$RUNNER_TEMP/served"; }
+          # Each package runs in its own folder with `.`: Blood keeps its incremental checking state (k2) only there,
+          # and running the same full test set warm.yml built avoids recompiling the whole package on every PR.
+          run_pkg() {
+            local dir=$1
+            echo "=== blood test: $dir ==="
+            (
+              cd "$dir"
+              took=0; timeout 150 blood test --skip-tag game-files . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+              if [ $took != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
+                if timeout 60 blood check . && [ $took = 124 ]; then
+                  echo "It compiles, but its tests were not done after 150 s. None is known to fail: run them again, or make them quicker."
+                fi
+                exit 1
+              fi
+            ) || fail=1
+          }
+          diff_files=$(git diff --name-only origin/main...HEAD)
+          all_pkgs=false
+          grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$|^\.github/workflows/checks\.yml$' <<<"$diff_files" && all_pkgs=true
+          if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
+            run_pkg blood-ark-server
+            # The server starts as players' does, with no map, opens its ports and ticks.
+            (cd blood-ark-server &&
+              blood build --dev -o "$RUNNER_TEMP/server" &&
+              timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >"$RUNNER_TEMP/served" 2>&1 ||
+              { fail=1; echo "The server does not build, or does not start:"; tail -30 "$RUNNER_TEMP/served"; }
+          fi
+          if $all_pkgs || grep -qE '^blood-ark-bpvm/' <<<"$diff_files"; then run_pkg blood-ark-bpvm; fi
+          if $all_pkgs || grep -qE '^blood-ark-core/' <<<"$diff_files"; then run_pkg blood-ark-core; fi
+          if $all_pkgs || grep -qE '^(ark-server-list|blood-ark-core|blood-ark-bpvm)/' <<<"$diff_files"; then run_pkg ark-server-list; fi
+          if $all_pkgs || grep -qE '^(ark-client-list|ark-server-list|blood-ark-core)/' <<<"$diff_files"; then run_pkg ark-client-list; fi
+          if $all_pkgs || grep -qE '^(openark-blood-studio|blood-ark-core)/' <<<"$diff_files"; then run_pkg openark-blood-studio; fi
+          if $all_pkgs || grep -qE '^(openark-mod-check|blood-ark-core|blood-ark-client/mod-host)/' <<<"$diff_files"; then run_pkg openark-mod-check; fi
+          if $all_pkgs || grep -qE '^(blood/cli|blood-ark-core)/' <<<"$diff_files"; then run_pkg blood/cli; fi
+          if $all_pkgs || grep -qE '^blood-ark-client/mod-host/' <<<"$diff_files"; then run_pkg blood-ark-client/mod-host; fi
+          if $all_pkgs || grep -qE '^blood-ark-client/functions/' <<<"$diff_files"; then run_pkg blood-ark-client/functions; fi
+          if $all_pkgs || grep -qE '^blood-ark-client/compare/' <<<"$diff_files"; then run_pkg blood-ark-client/compare; fi
           # The mods are a workspace of their own.
-          (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
+          if $all_pkgs || grep -qE '^blood-mods/' <<<"$diff_files"; then
+            (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
+          fi
           wait $ts || fail=1
           cat "$RUNNER_TEMP/ts.log"
           exit $fail

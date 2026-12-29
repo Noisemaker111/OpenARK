@@ -105,6 +105,17 @@ initialization, applies decoded actor fields, then begins play. An actor coming 
 object. A closed channel that ends the actor sends destruction and end play. The frame drives enabled ticks,
 timers and latent continuations with the client flags.
 
+Incoming actor calls use each cooked class's network fields. In each class the properties and
+new calls share a case-insensitive ordering after the parent class. A method override retains
+its slot. The client decodes the full block before delivering any calls. It skips server requests
+and leaves unsupported slots in place. Calls referencing objects the connection cannot resolve
+appear in the local world's gaps. The local player controller also delivers simple and parameterized
+Blueprint commands to their named actors, with the controller as the sender.
+
+`blood run blood-ark-client -- script-calls <packages> <Content>...` emits the implementing package,
+field number, field count and script name for each decodable actor method. It reports missing types
+separately. The command reads the same layouts as the actor channel. It never plays the scripts.
+
 The world clock advances once before the actors tick. Characters with an enabled non-dedicated timer
 set the next deadline before calling their script. A buff passes the elapsed time to its client script
 and then schedules its next tick, using the remote interval when another player controls the wearer.
@@ -116,6 +127,49 @@ Both timers wait until the deadline has passed and work on classes with no ordin
 each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
 no evidence from the class defaults.
 
+When the server sends a movement mode, the client unpacks its custom byte and asks the character
+and active buffs whether to accept the change. A change of just the custom byte also counts.
+The character, its delegate and enabled buff handlers see the previous mode after the update is in place.
+This handles replicated mode changes. Local physics and special swimming restrictions remain separate.
+
+Replicated sleep and death flags take effect after the whole update. Sleep broadcasts on the
+character before its sleep or wake script. Only the server tells buffs about sleep. Death detaches
+the controller, stops the character's montages and tells its script once, even when the first update
+already describes a dead character. A separate generic, point or radial death message supplies the
+base damage event, attacking pawn and damage causer. The client records unresolved references as
+gaps. It never infers the blow from the death flag.
+
+Projectile explosion messages give the hit to an override when present. The native path checks the
+target's team and targetability, then sends the hit to the explosion listener. A destruction message
+alone does not cause an explosion. These paths run the scripts and update movement and lifetime.
+They leave damage to the server. Ragdoll simulation and drawing the effects are separate.
+
+The controlled character gets the configured Jump press and release on the same input component as its
+script actions and axes. A higher component can consume the key. A menu or change of mount cancels the
+pending release. The shared jump handler checks the mount first, then its flight setting, character
+and buff switches. This dispatches the script events. It does not implement flight or water-jump prediction.
+
+Fire and Targeting use the controller's mapped keys. Each release goes only to the pawn that saw
+the press. A mounted primary attack goes through the same buff and creature handlers as the server.
+The secondary button selects the third attack when the second requires walking and the mount is
+not walking. The creature can consume the request or change its index. Attack and charge requests
+use the mount's open channel and the field count of its cooked class. Rider permission and damage
+remain server decisions. Holding the button does not yet predict repeated attacks or update aim.
+
+Before sending a mount, dismount, tribe invitation or acceptance, door or container toggle, or demolition,
+the client asks the target and its active buffs for their script entries. The controller and target
+are the objects of this connection. An actor entry with the selected index can disable the request
+or handle it locally. An entry for a component cannot replace one for an actor. The ordered channel
+queue delivers ClientDoMultiUse replies to the named actor, including when the controller has no
+animation graph. Both paths require the actor's Blueprint use flag. BPTryMultiUse stays on the server.
+The Use key also asks the nearest visible, enabled scripted actor in the window’s forward cone within
+4.5 metres. A class can supply its menu even when it has no piece in the building palette. The tap
+can take a single immediate client-only choice. It cannot guess among entries or select a server
+action. Mod Studio’s local world accepts `choices` and `choose:<actor guid>=<use index>` for explicit
+selection. The client checks the target and its current offer again before acting. It reports a sent
+request separately from a local action. The cone uses actor origins, so it can differ from the
+game’s collision trace. The full radial menu, timed activation and component replies remain open.
+
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
@@ -125,7 +179,16 @@ start level scripts, and an unloaded class cannot dispatch an event.
 The client list joins `script-actor-events.tsv` to the shipped dispatch by package, native ancestry,
 enable flag and implementing event. Each timer also needs the frame hook. An inherited handler counts
 once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
-supplies no start. Calls from a started handler follow the same typed graph as other scripts.
+supplies no start. A targeted use request requires a character, buff or recognized structure with the
+matching client hook. A fourth column of `aimed` requires the independent actor menu lookup, a
+non-character, non-buff actor, and the cooked flag on the class whose ancestry defines the handler.
+A use reply requires both the controller receiver and the actor dispatch. Neither path
+starts the server selection handler.
+
+Jump bindings require a default control the window can send and the pawn input dispatch. The generator
+checks riding permission on dinosaurs and omits the inner press when the rider toggles flight.
+A movement or jump listener on a buff requires both the wearer connection and its event flag.
+Calls from a started handler follow the same typed graph as other scripts.
 
 ## HUD and inventory script objects
 
@@ -163,7 +226,12 @@ animation instance or notify object. Missing animation files appear in the local
 
 `blood run blood-ark-client -- script-meshes <packages> <Content>...` reads the component bindings without
 starting an actor. Each row names the actor package, component, animation package and method with its
-defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
+defining package. Initialization, frame updates and named primary-mesh montage listeners use four columns.
+For a character's montage checks and custom notify events, a fifth column names the enabling flag
+on the class default object. The actor must receive the play request, the primary mesh must have a
+loaded animation class and a nonzero rate, and the handler must resolve on that actor. A survivor's
+custom state marks go to equipped items, so they are absent from its character rows.
+
 The animation graph keeps its own state per mesh. After BlueprintUpdateAnimation and before montage
 notifies, a visited node runs the handler in its cooked EvaluateGraphExposedInputs.BoundFunction.
 The handler writes the instance's node property. Its values select children and transitions during that

@@ -1,5 +1,8 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
+from dataclasses import replace
 from functools import lru_cache
+
+import unicorn as U
 
 from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
@@ -26,6 +29,34 @@ def spills_only(code):
     return False
 
 
+class StackProbe:
+    """Prove an outgoing slot still holding scratch or a stale pointer is unused.
+    Watch them until overwritten, including reads by nested calls and services."""
+
+    def __init__(self, fill):
+        self.fill = fill
+        self.written = set()
+        self.unused = set()
+
+    def omit(self, at, size, stale=False):
+        if not STACK + STACK_SIZE - 0x20000 <= at <= STACK + STACK_SIZE - 0x10000 - size:
+            return False
+        slot = range(at, at+size)
+        if not stale and not self.written.isdisjoint(slot):
+            return False
+        self.unused.update(slot)
+        return True
+
+    def write(self, address, size):
+        slot = range(address, address+size)
+        self.written.update(slot)
+        self.unused.difference_update(slot)
+
+    def check_read(self, address, size):
+        if self.unused and not self.unused.isdisjoint(range(address, address+size)):
+            raise Unanswered("read of unassigned stack argument")
+
+
 class Calls:
     def __init__(self, program, frame):
         self.frame = frame
@@ -38,11 +69,14 @@ class Calls:
         self.heard = []
         self.names = {}
         self.entered = []
+        self.dispatch = []
         self.parent = None
         self.service_reads = set()
         self.fresh = self.a.top
         self.released = {}
         self.pending = {}
+        self.saves = {}
+        self.spilled = {}
 
     @lru_cache(maxsize=16)
     def service_method(self, name):
@@ -113,34 +147,93 @@ class Calls:
         delta = self.a.u64(op.ip_rel_memory_address) - TRAPS
         return 0 <= delta < 16*len(self.a.traps) and delta % 16 == 0 and "!" in self.a.traps[delta//16]
 
-    @lru_cache(maxsize=8192)
     def use(self, address, length, slot):
-        """Does this executed block read the incoming register before replacing it?"""
+        """The reader and shared pointer signatures need a register-width verdict.
+        Saving an address consumes it even if the next instruction clears the register.
+        Only the running frame can additionally prove a saved copy was discarded.
+        """
+        state, saves = self.register_use(address, length, slot)
+        if saves:
+            return "read pointer width" if saves[0][1] == 8 else "read"
+        return state
+
+    @lru_cache(maxsize=8192)
+    def register_use(self, address, length, slot):
+        """Track a register and any copies stored in its Windows x64 home slot."""
         if address >= TRAPS or not length:
-            return "unknown"
+            return "unknown", ()
         reg = (Register.RCX, Register.RDX, Register.R8, Register.R9)[slot]
         factory = InstructionInfoFactory()
+        saves = []
         for op in Decoder(64, self.a.read(address, length), ip=address):
             if op.is_invalid:
-                return "unknown"
+                return "unknown", ()
             uses = [r for r in factory.info(op).used_registers() if RegisterExt.full_register(r.register) == reg]
+            if (op.mnemonic == Mnemonic.MOV and op.op0_kind == OpKind.MEMORY and op.op1_kind == OpKind.REGISTER
+                    and not op.has_segment_prefix and op.memory_base == Register.RSP and op.memory_index == Register.NONE
+                    and op.memory_displacement == 8 * (slot + 1) and RegisterExt.full_register(op.op1_register) == reg):
+                saves.append((op.ip, RegisterExt.size(op.op1_register)))
+                continue
             if any(r.access == OpAccess.READ and r.register == reg for r in uses):
-                return "read pointer width"
+                return "read pointer width", tuple(saves)
             if any(r.access != OpAccess.WRITE for r in uses):
-                return "read"
+                return "read", tuple(saves)
             if any(r.register == reg for r in uses) or op.flow_control == FlowControl.RETURN:
-                return "dead"
+                return "dead", tuple(saves)
             # No inference through calls, tail jumps, or a transfer to a handler.
             if op.flow_control not in (FlowControl.NEXT, FlowControl.CONDITIONAL_BRANCH):
-                return "unknown"
-        return "later"
+                return "unknown", tuple(saves)
+        return "later", tuple(saves)
+
+    def stack_access(self, uc, access, address, size, value, _):
+        """A discarded register can still have a live copy. Require every byte to be
+        overwritten by the program before it is read, passed to a service or left behind."""
+        if not self.frame.active:
+            return
+        if self.a.stack_probe is not None:
+            if access == U.UC_MEM_READ:
+                try:
+                    self.a.stack_probe.check_read(address, size)
+                except Unanswered as error:
+                    self.a._stop(error)
+            else:
+                self.a.stack_probe.write(address, size)
+        if not (self.saves or self.spilled):
+            return
+        touched = range(address, address+size)
+        if access == U.UC_MEM_READ:
+            for at in touched:
+                if at in self.spilled:
+                    self.a._stop(Unanswered(self.spilled[at]))
+                    return
+            return
+        save = self.saves.pop(uc.reg_read(X.UC_X86_REG_RIP), None) if self.saves else None
+        if save:
+            expected, width, why = save
+            if address != expected or size != width:
+                self.a._stop(Unanswered(why))
+                return
+            self.spilled.update(dict.fromkeys(touched, why))
+        else:
+            for at in touched:
+                self.spilled.pop(at, None)
+
+    def check_saved(self):
+        if self.saves:
+            raise Unanswered(next(iter(self.saves.values()))[2])
+        if self.spilled:
+            raise Unanswered(next(iter(self.spilled.values())))
 
     def block(self, address, length):
+        if self.saves or address >= TRAPS:
+            self.check_saved()
         self.enter(address, length)
-        if not self.pending:
-            return
         for slot in list(self.pending):
-            state = self.use(address, length, slot)
+            state, saves = self.register_use(address, length, slot)
+            if saves:
+                home = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8 * (slot + 1)
+                for ip, width in saves:
+                    self.saves[ip] = home, width, self.pending[slot]
             if state == "dead":
                 del self.pending[slot]
             elif state != "later":
@@ -152,7 +245,12 @@ class Calls:
             return
         how = self.transfer(*last)
         dest = self.p.names.get(address-BASE)
-        if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
+        if how == FlowControl.CONDITIONAL_BRANCH:
+            # A final conditional jump can enter a different function directly
+            # with the caller's arguments. Ignore loops and the untaken edge.
+            if not dest or address == last[0] + last[1] or address - BASE == self.a._function_at(last[0] - BASE):
+                return
+        elif how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
             if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH):
                 return
             if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
@@ -192,6 +290,8 @@ class Calls:
         stack = self.a.uc.reg_read(X.UC_X86_REG_RSP)
         while self.entered and self.entered[-1][0] <= stack:
             self.entered.pop()
+        while self.dispatch and self.dispatch[-1][0] <= stack:
+            self.dispatch.pop()
         self.parent = None
         if self.entered:
             _, caller, obj = self.entered[-1]
@@ -207,21 +307,47 @@ class Calls:
                 return
             elif self.shared_slots(address-BASE, stack):
                 return
+            elif address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
+                self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+                return
             else:
                 raise
         if name == "FDebug::AssertFailed":
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
-            sig = self.p.prototype(address-BASE, name, symbol)
+            sig = self.call_signature(address-BASE, name, symbol)
         except Unanswered as error:
             if address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
                 self.heard.append(">" + quoted(name) + "()")
                 return
             raise Unanswered(f"no call signature for {name}: {error}") from None
+        if name == "UObject::ProcessEvent" and sig.member and sig.params[:2] == ("UFunction *", "void *"):
+            self.dispatch.append((stack, self.a.arg(1), self.a.arg(2)))
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+
+    def call_signature(self, rva, name, symbol):
+        try:
+            return self.p.prototype(rva, name, symbol)
+        except Unanswered as error:
+            if str(error) != "variadic procedure" or not name.lower().endswith("printf__va"):
+                raise
+            text = self.p.signatures.get(symbol, "")
+            if not text.endswith(", ...)"):
+                raise
+            from native_program import signature
+            from native_outside import wide_format
+            sig = signature(text.removesuffix(", ...)") + ")")
+            if not sig.params or sig.params[-1] != "wchar_t *":
+                raise
+            first = int(sig.member) + int(self.frame.storage(sig)) + len(sig.params)
+            _, types = wide_format(self.p, self.a.arg(first-1))
+            for slot, t in enumerate(types, first):
+                if slot < 4 and t == "double" and self.a.arg(slot) != self.a.uc.reg_read(XMM[slot]) & ((1 << 64)-1):
+                    raise Unanswered("inconsistent promoted float")
+            return replace(sig, params=sig.params + types)
 
     @lru_cache(maxsize=8192)
     def forwarded(self, address, length):
@@ -254,39 +380,55 @@ class Calls:
             return None
         return self.p.virtual_target(table-BASE, offset, address-BASE)
 
-    @lru_cache(maxsize=4096)
     def pointer_slots(self, r):
+        """The static reader only accepts declarations made entirely of pointers."""
+        bounds = self.slot_bounds(r)
+        if bounds and not bounds[2]:
+            return bounds[:2]
+
+    @lru_cache(maxsize=4096)
+    def slot_bounds(self, r):
         """Map every declaration to physical x64 slots before comparing them.
 
         A constructor's receiver can occupy the same slot as a static
         function's result buffer. Both are recorded by storage identity.
         """
         sizes = set()
+        scalars = set()
         for name, symbol in self.p.aliases(r):
             try:
                 sig = self.p.prototype(r, name, symbol)
-                if (not all(t.endswith(("*", "&")) for t in sig.params)
-                        or sig.params[:2] == ("UFunction *", "void *")
-                        or sig.params[-2:] == ("FFrame &", "void *")):
+                if sig.params[:2] == ("UFunction *", "void *") or sig.params[-2:] == ("FFrame &", "void *"):
                     return None
-                sizes.add(int(sig.member) + int(self.frame.storage(sig)) + len(sig.params))
+                first = int(sig.member) + int(self.frame.storage(sig))
+                for slot, t in enumerate(sig.params, first):
+                    if not t.endswith(("*", "&")):
+                        if t not in ("bool", "int", "unsigned int") and not t.startswith("enum "):
+                            return None
+                        scalars.add(slot)
+                sizes.add(first + len(sig.params))
             except (Unanswered, KeyError):
                 return None
-        if sizes and (len(sizes) == 1 or max(sizes) <= 4):
-            return min(sizes), max(sizes)
+        if not sizes:
+            return None
+        # The common prefix must consist entirely of storage identities.
+        # An optional integer register can only be accepted when proven unused.
+        common = min(min(sizes), min(scalars, default=min(sizes)))
+        if common == max(sizes) or max(sizes) <= 4:
+            return common, max(sizes), frozenset(scalars)
 
     def shared_slots(self, r, stack):
-        bounds = self.pointer_slots(r)
+        bounds = self.slot_bounds(r)
         if not bounds:
             return False
-        common, possible = bounds
+        common, possible, scalars = bounds
         args = [self.frame.describe("void *", self.a.arg(i)) for i in range(common)]
         # A full-width read in the entry block proves a live address slot
         # when every signature that mentions it uses a pointer. Otherwise
         # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
-            if self.use(*self.last, i) == "read pointer width":
+            if i not in scalars and self.use(*self.last, i) == "read pointer width":
                 args.append(self.frame.describe("void *", self.a.arg(i)))
                 continue
             self.pending[i] = f"ambiguous argument {i} of {name}"
@@ -362,7 +504,13 @@ class Calls:
             if forwarded <= i < 4:
                 yield "~"
                 continue
-            value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
+            probe = getattr(self.a, "stack_probe", None)
+            if probe and i >= 4:
+                # Reading a slot for the trace is not an access by the program.
+                at = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8*(i+1)
+                value = int.from_bytes(self.a.uc.mem_read(at, 8), "little")
+            else:
+                value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
@@ -375,12 +523,30 @@ class Calls:
                 t, n = t + " &", 8
             address = stack or BASE <= value < TRAPS
             value &= (1 << (8*n))-1
+            if (probe and probe.fill is not None and watched and value == int.from_bytes(bytes([probe.fill])*n, "little")
+                    and not t.endswith(("*", "&")) and not self.a.layouts.known(t)):
+                if i >= 4:
+                    unused = probe.omit(at, n)
+                else:
+                    unused = self.register_use(*self.last, i) == ("dead", ())
+                if unused:
+                    yield "~"
+                    continue
             # Optimisation can leave an old pointer in the register of an
             # unused scalar. Never publish the address as an integer.
             if t in ("int", "unsigned int", "__int64", "unsigned __int64", "long", "unsigned long"):
                 if address or (HEAP <= value < HEAP+HEAP_SIZE and any(
                         p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting)):
                     why = f"address in scalar call argument {i} of {self.a.where()}"
+                    if watched and i >= 4 and address and n == 4:
+                        # A complete 64-bit image/stack pointer left over in a
+                        # 32-bit slot is no scalar. Reject any subsequent use.
+                        if probe is None:
+                            probe = self.a.stack_probe = StackProbe(None)
+                        at = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8*(i+1)
+                        if probe.omit(at, 8, stale=True):
+                            yield "~"
+                            continue
                     if i >= 4 or not watched:
                         raise Unanswered(why)
                     # The trace is provisional until the executed instructions prove
@@ -391,9 +557,14 @@ class Calls:
             if t.startswith("enum ") and not t.endswith(("*", "&")):
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
-                    raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
+                    why = f"undeclared enum call argument {i} of {self.a.where()}: {t}"
+                    if not watched or i >= 4:
+                        raise Unanswered(why)
+                    self.pending[i] = why
+                    yield "~"
+                    continue
             if (self.frame.registry and t == "void *" and sig.params[-2:] == ("FFrame &", "void *")
-                    and self.frame.registry.empty_result(self.a, self.last[0], i, value)):
+                    and self.frame.registry.empty_result(self.a, self.last[0], i, value, self.dispatch)):
                 yield "@no result;"
                 continue
             arg = self.frame.describe(t, value)

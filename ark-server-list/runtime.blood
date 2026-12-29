@@ -1,0 +1,80 @@
+/// The compiler resolves methods, aliases, generics and indirect callers. Ask
+/// for the server entry point alone, so a test or offline tool cannot make an
+/// otherwise unused declaration into evidence of gameplay.
+namespace ark_server_list
+
+struct Inactive {
+    spans: Map<str, Vec<(u64, u64)>>
+}
+
+fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
+    let .Some(report) = std.json.Cursor.new(raw).opt_field("dead")? else { return .None }
+    let spans = Map.new<str, Vec<(u64, u64)>>()
+    for group in ["dead", "test_only"] {
+        let .Some(expected) = report.opt_u64("${group}_count")? else { return .None }
+        let .Some(decls) = report.opt_field(group)? else { return .None }
+        let count = 0u64
+        while true {
+            let .Some(row) = decls.next_elem()? else { break }
+            let .Some(file) = row.opt_str("file")? else { return .None }
+            let .Some(start) = row.opt_u64("line")? else { return .None }
+            let .Some(n) = row.opt_u64("lines")? else { return .None }
+            if file.is_empty() || start == 0u64 || n == 0u64 { return .None }
+            let path = file.replace("\\", "/")
+            let ranges = spans.remove(path) ?? Vec.new<(u64, u64)>()
+            ranges.push((start - 1u64, n))
+            spans.insert(path, move ranges)
+            count += 1u64
+        }
+        if count != expected { return .None }
+    }
+    .Some(Inactive { spans: move spans })
+}
+
+fn inactive_in(repo: str) -> Inactive needs { std.sys.Process } fails { ReadFault } {
+    let cmd = std.sys.Command {
+        program: "blood",
+        args: ["lint", "--dead", "--entry", "blood_ark_server.main", "--json", "blood-ark-server", "blood-ark-bpvm", "blood-ark-core"],
+        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => fail ReadFault { what: "cannot run blood lint --dead for the server" }
+    }
+    // Lint returns 1 for findings, including the dead code we are looking for.
+    let code = match out.status { .Code { code } => code, _ => 255u8 }
+    if code > 1u8 { fail ReadFault { what: "server reachability failed ($code): ${out.stderr}" } }
+    let result = inactive_report(out.stdout) catch { std.json.Bad { .. } => .None }
+    let .Some(report) = result else {
+        let why = (std.json.Cursor.new(out.stdout).opt_str("message") catch { std.json.Bad { .. } => .None }) ?? out.stderr
+        fail ReadFault { what: "incomplete server reachability report: $why" }
+    }
+    move report
+}
+
+/// Preserve line numbers in diagnostics. Blood's dead spans include the
+/// documentation on a declaration, but tests themselves are separate roots.
+fn Inactive.production(unused: Inactive, path: str, text: str) -> Vec<str> {
+    let lines = text.lines()
+    if unused.spans.get_view(path) is .Some(ranges) {
+        for k in 0..ranges.len() {
+            let (first, count) = ranges[k]
+            for i in first..first + count { if i >= lines.len() { break }; lines[i] = "" }
+        }
+    }
+    let testing = false
+    for i in 0..lines.len() {
+        if lines[i].starts_with("test ") {
+            let j = i
+            while j > 0u64 && (lines[j - 1u64].starts_with("//") || lines[j - 1u64].starts_with("@")) {
+                j -= 1u64
+                lines[j] = ""
+            }
+            testing = true
+        }
+        if testing {
+            if lines[i].starts_with("}") || (lines[i].starts_with("test ") && lines[i].trim().ends_with("}")) { testing = false }
+            lines[i] = ""
+        }
+    }
+    move lines
+}

@@ -1,0 +1,185 @@
+/// Restore only properties registered for both saving and replication.
+/// Regenerate with stock-answers/saved_replication.py.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UProperty::PropertyFlags, CPF_Net | CPF_SaveGame
+priv fn saved_native_type(owner: str, name: str) -> Option<(str, RepPropType)> {
+    match (owner, name) {
+    // Begin reflected types
+        ("Actor", "bCanBeDamaged") => .Some(("BoolProperty", .Bool))
+        ("Actor", "TargetingTeam") => .Some(("IntProperty", .Int32))
+        ("Character", "bIsCrouched") => .Some(("BoolProperty", .Bool))
+        ("Character", "bIsProne") => .Some(("BoolProperty", .Bool))
+        ("PrimalCharacter", "bIsDead") => .Some(("BoolProperty", .Bool))
+        ("PrimalCharacter", "bIsSleeping") => .Some(("BoolProperty", .Bool))
+        ("PrimalCharacter", "bSleepingDisableRagdoll") => .Some(("BoolProperty", .Bool))
+        ("PrimalCharacter", "bUnderwaterWalkingToggledOn") => .Some(("BoolProperty", .Bool))
+        ("PrimalCharacter", "CorpseDestructionTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalCharacter", "CurrentWaterPressureAcclimation") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "MutagenApplied") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bAllowPublicSeating") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bBonesHidden") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bCheatForceTameRide") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bCollectVictimItems") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bDisableHarvesting") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bEnableTamedMating") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bEnableTamedWandering") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIgnoreAllWhistles") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIgnoreAllyLook") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsBaby") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsCloneDino") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsFemale") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsFlying") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsImprinting") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsInTurretMode") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsLatched") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsLatchedDownward") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsNursing") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bIsWakingTame") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bNeutered") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bOnlyTargetConscious") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bPassiveFlee") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "bTamedAIAllowSpecialAttacks") => .Some(("BoolProperty", .Bool))
+        ("PrimalDinoCharacter", "BabyNextCuddleTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalDinoCharacter", "DinoDownloadedAtTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalDinoCharacter", "LastInAllyRangeTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalDinoCharacter", "NextAllowedBedUseTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalDinoCharacter", "NextAllowedMatingTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalDinoCharacter", "BabyAge") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "BabyGestationProgress") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "CurrentTameAffinity") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "MatingProgress") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "RequiredTameAffinity") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "TameIneffectivenessModifier") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "WildRandomScale") => .Some(("FloatProperty", .Float))
+        ("PrimalDinoCharacter", "OwningPlayerID") => .Some(("IntProperty", .Int32))
+        ("PrimalDinoCharacter", "TamedAggressionLevel") => .Some(("IntProperty", .Int32))
+        ("PrimalDinoCharacter", "TamingTeamID") => .Some(("IntProperty", .Int32))
+        ("PrimalDinoCharacter", "DinoID1") => .Some(("UInt32Property", .UInt32))
+        ("PrimalDinoCharacter", "DinoID2") => .Some(("UInt32Property", .UInt32))
+        ("PrimalDinoCharacter", "ImprinterPlayerDataID") => .Some(("UInt64Property", .UInt64))
+        ("PrimalStructure", "bIsFoundation") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructure", "bUsingStructureColors") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructure", "LastInAllyRangeTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructure", "RuntimeMaxStructuresInRangeRadius") => .Some(("FloatProperty", .Float))
+        ("PrimalStructure", "BedID") => .Some(("IntProperty", .Int32))
+        ("PrimalStructure", "CurrentVariant") => .Some(("IntProperty", .Int32))
+        ("PrimalStructure", "OwningPlayerID") => .Some(("IntProperty", .Int32))
+        ("PrimalStructure", "AttachedToDinoID1") => .Some(("UInt32Property", .UInt32))
+        ("PrimalStructureBearTrap", "CurrentTrapState") => .Some(("Int8Property", .Int8))
+        ("PrimalStructureBed", "NextAllowedUseTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureBed", "LinkedPlayerID") => .Some(("UInt32Property", .UInt32))
+        ("PrimalStructureDoor", "bAdminOnlyAccess") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureDoor", "bIsLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureDoor", "bIsPinLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureDoor", "DoorOpenState") => .Some(("Int8Property", .Int8))
+        ("PrimalStructureElevatorPlatform", "bAdminOnlyAccess") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureElevatorPlatform", "bIsLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureElevatorPlatform", "bIsPinLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureExplosive", "ConstructorTargetingTeam") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureExplosive", "ConstructorPlayerDataID") => .Some(("UInt32Property", .UInt32))
+        ("PrimalStructureItemContainer", "bAutoActivateWhenNoPower") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bContainerActivated") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bHasFuel") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bIsLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bIsPinLocked") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bIsPowered") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bIsUsingAlternateFuel") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bPoweredHasBattery") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bPoweredUsingBattery") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "bPoweredUsingSolar") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer", "DeathCacheCreationTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureItemContainer", "LastActivatedTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureItemContainer", "LastDeactivatedTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureItemContainer", "NetDestructionTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureItemContainer", "ReplicatedFuelItemColorIndex") => .Some(("Int16Property", .Int16))
+        ("PrimalStructureItemContainer", "CurrentItemCount") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureItemContainer", "MaxItemCount") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureItemContainer", "DeathCacheCharacterID") => .Some(("UInt64Property", .UInt64))
+        ("PrimalStructureItemContainer_CropPlot", "bHasFruitItems") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_CropPlot", "bIsFertilized") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_CropPlot", "bIsInWaterVolume") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_CropPlot", "bIsSeeded") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_CropPlot", "bIsWatered") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_CropPlot", "WaterAmount") => .Some(("FloatProperty", .Float))
+        ("PrimalStructureItemContainer_CropPlot_VisualItems", "bHasItems") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_SupplyCrate", "bAppliedBuff") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureItemContainer_VisualItems", "bHasItems") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureLadder", "bAllowPublicRetraction") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureLadder", "bHasLowerLaddersRetracted") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureLadder", "bIsRetracted") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructurePortableLadder", "bisDonePlacing") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureTripwire", "bForceIgnoreAllies") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureTripwire", "bForceIgnoreWildDinos") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureTripwire", "bUnwiredTrap") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureTurret", "LastFireTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureTurret", "LastLongReloadStartTime") => .Some(("DoubleProperty", .Double))
+        ("PrimalStructureTurret", "NumBullets") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureTurretBallista", "bIsLoaded") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureTurretBallista", "PitctViewRotation") => .Some(("FloatProperty", .Float))
+        ("PrimalStructureTurretBallista", "YawViewRotation") => .Some(("FloatProperty", .Float))
+        ("PrimalStructureTurretBallista", "AmmoCount") => .Some(("IntProperty", .Int32))
+        ("PrimalStructureUnderwaterBase", "bIsFlooded") => .Some(("BoolProperty", .Bool))
+        ("PrimalStructureWaterPipe", "bHasWater") => .Some(("BoolProperty", .Bool))
+        ("PrimalTargetableActor", "MaxHealth") => .Some(("FloatProperty", .Float))
+    // End reflected types
+        _ => .None
+    }
+}
+
+/// Build a name index once per world, then bind only properties of the live
+/// layout. A same-named field on an unrelated class does not qualify.
+fn saved_name_indices(save: ArkSave) -> Map<str, i32> {
+    let out = Map.new<str, i32>()
+    for i in 0..save.names.len() { out.insert(save.names[i].to_string_lossy(), (i + 1u64).to_i32()) }
+    out
+}
+
+fn saved_native_names(indices: Map<str, i32>, layout: RepLayout, native: str) -> Map<i32, (str, str)> {
+    let out = Map.new<i32, (str, str)>()
+    let owner = native.clone()
+    while !owner.is_empty() {
+        for i in 0..layout.properties.len() {
+            let field = layout.properties[i]
+            let index = indices.lookup(field.name) ?? continue
+            if out.contains(index) { continue }
+            let (tag, ty) = saved_native_type(owner, field.name) ?? continue
+            if field.ty == ty { out.insert(index, (field.name.clone(), tag)) }
+        }
+        let .Some((base, _)) = native_class(owner) else { break }
+        owner = base
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AActor::Serialize, UProperty::SerializeItem
+fn restored_native_fields(save: ArkSave, obj: SaveObject, names: Map<i32, (str, str)>) -> Vec<(str, RepPropValue)> {
+    let kept = Vec.new<(str, RepPropValue)>()
+    for j in 0..obj.properties.len() {
+        let p = obj.properties[j]
+        if p.name.instance != 0i32 || p.index != 0i32 { continue }
+        let (name, tag) = names.lookup(p.name.index) ?? continue
+        if !save.name_is(p.ty, tag) { continue }
+        let value: RepPropValue = match (tag, decode_property(save, p)) {
+            ("BoolProperty", .Bool { v }) => .Bool { v }
+            ("FloatProperty", .Float { v }) => .Float { v: v.to_f32() }
+            ("DoubleProperty", .Float { v }) => .Double { v }
+            ("IntProperty", .Int { v }) => .Int32 { v: v.to_i32() }
+            ("Int8Property", .Int { v }) => .Int8 { v: v.to_i8() }
+            ("Int16Property", .Int { v }) => .Int16 { v: v.to_i16() }
+            ("Int64Property", .Int { v }) => .Int64 { v }
+            ("UInt16Property", .UInt { v }) => .UInt16 { v: v.to_u16() }
+            ("UInt32Property", .UInt { v }) => .UInt32 { v: v.to_u32() }
+            ("UInt64Property", .UInt { v }) => .UInt64 { v }
+            _ => continue
+        }
+        kept.push((name, move value))
+    }
+    move kept
+}
+
+/// Apply before any live simulation writers and class exclusions.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties
+fn RepLayout.apply_restored(l: RepLayout, mut vals: Vec<RepPropValue>, fields: Vec<(str, RepPropValue)>) {
+    for k in 0..fields.len() { let _ = l.set_by_name(mut vals, fields[k].0, fields[k].1.dup()) }
+}

@@ -214,13 +214,19 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 if needs_password_prompt(sv_now, s.friends_status, cached.is_some()) {
                     s.pw_modal_open = true
                     s.pw_modal_server = idx
+                    s.pw_edit_only = false
+                    s.pw_remember_session = true
                     s.pw_input = ""
+                    s.pw_selected = false
                     s.pw_reveal = false
                     s.pw_error = ""
                     s.banner_text = "${sv_now.name} needs a password."
                     s.banner_is_error = false
                     s.status_kind = 10u64
                 } else {
+                    if cached is .Some(pw) && !s.has_remembered_password(idx) {
+                        s.pending_password_save = .Some(PasswordSave { key: k.clone(), password: pw.clone() })
+                    }
                     queue_join(mut s, idx, cached)
                 }
             } else {
@@ -353,7 +359,16 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.banner_is_error = false
             s.status_kind = 10u64
         }
-        .LaunchFailed { join_id, text } => fail_game_watch(mut s, join_id, text)
+        .LaunchFailed { join_id, text } => {
+            fail_game_watch(mut s, join_id, text.clone())
+            if ascii_lower(text).contains("password") {
+                let target_key = match s.join_watch {
+                    .Some(w) => w.server_key.clone()
+                    .None => s.server_key_at(s.selected_server)
+                }
+                if !target_key.is_empty() { reprompt_wrong_password(mut s, target_key) }
+            }
+        }
         .SyncStatus(info) => { s.sync = .Some(move info) }
         .HeroArt { .. } => {}
         .PatchUpdated { text, is_error, steam } => {

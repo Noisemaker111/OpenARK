@@ -192,3 +192,177 @@ test "actor starts require a reachable receiver, enabled flag, defining handler 
     let _ = runs.insert("not APrimalDinoCharacter::ReceiveTick")
     assert(actor_starts(client, runs, rows).len() == 2u64)
 }
+
+test "an aimed menu needs its own client hook, a cooked flag and the same actor lineage" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Chest::BPGetMultiUseEntries", "AActor", true),
+        client_entry("/Game/Chest::BPClientDoMultiUse", "AActor", true),
+        client_entry("/Game/Wall::ReceiveBeginPlay", "APrimalStructure", true),
+        client_entry("/Game/Buff::BPGetMultiUseEntries", "APrimalBuff", true),
+    ] }
+    client.bases.insert("APrimalStructure", "AActor")
+    client.bases.insert("APrimalBuff", "AActor")
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APrimalStructure::bBlueprintMultiUseEntries", "AActor::ClientMultiUse",
+                 "AShooterPlayerController::ClientDoMultiUse"] { let _ = runs.insert(hook.clone()) }
+    let row = "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\taimed"
+    assert(actor_starts(client, runs, row).is_empty())
+    let _ = runs.insert("AActor::GetMultiUseEntries")
+    assert(actor_starts(client, runs, row).contains("/Game/Chest::BPGetMultiUseEntries"))
+    for bad in ["$row\tother", "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Buff::BPGetMultiUseEntries\taimed",
+                "/Game/Buff\tbBlueprintMultiUseEntries\t/Game/Buff::BPGetMultiUseEntries\taimed",
+                "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Chest::BPClientDoMultiUse\taimed",
+                "/Game/Wall\tbUseBuffTickClient\t/Game/Chest::BPGetMultiUseEntries\taimed"] {
+        assert(actor_starts(client, runs, bad).is_empty())
+    }
+    let _ = runs.insert("not APrimalStructure::GetMultiUseEntries")
+    assert(actor_starts(client, runs, row).is_empty())
+}
+
+test "a client use reply needs the controller while opening a menu needs an eligible receiver" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Chest::BPClientDoMultiUse", "AActor", true),
+        client_entry("/Game/Chest::BPGetMultiUseEntries", "AActor", true),
+        client_entry("/Game/Chest::BPTryMultiUse", "AActor", true),
+        client_entry("/Game/Child::ReceiveBeginPlay", "APrimalStructureDoor", true),
+        client_entry("/Game/Else::BPGetMultiUseEntries", "APrimalBuff", true),
+        client_entry("/Game/Unbound::BPGetMultiUseEntries", "APrimalStructure", true),
+    ] }
+    client.bases.insert("APrimalStructureDoor", "APrimalStructure")
+    client.bases.insert("APrimalStructure", "AActor")
+    client.bases.insert("APrimalBuff", "AActor")
+    let rows = "/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPClientDoMultiUse\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPTryMultiUse\n/Game/Child\tbBlueprintMultiUseEntries\t/Game/Else::BPGetMultiUseEntries\n/Game/Unbound\tbUseBuffTickClient\t/Game/Unbound::BPGetMultiUseEntries\n"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "AActor::ClientMultiUse", "APrimalStructure::bBlueprintMultiUseEntries"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AShooterPlayerController::ClientDoMultiUse")
+    let reply = actor_starts(client, runs, rows)
+    assert(reply.len() == 1u64 && reply.contains("/Game/Chest::BPClientDoMultiUse"))
+    let child = "/Game/Child\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n"
+    let both = actor_starts(client, runs, "$rows$child")
+    assert(both.len() == 2u64 && both.contains("/Game/Chest::BPGetMultiUseEntries"))
+    let _ = runs.insert("not APrimalStructureDoor::UserConstructionScript")
+    assert(actor_starts(client, runs, "$rows$child").len() == 1u64)
+}
+
+test "custom montage bindings need the right flag on a playable primary mesh" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BlueprintAnimNotifyCustomEvent", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::AllowPlayMontage", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPOnAnimPlayedNotify", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPAnimNotifyCustomState_End", "APrimalDinoCharacter", true),
+        client_entry("/Game/Survivor::BPAnimNotifyCustomState_Begin", "AShooterCharacter", true),
+        client_entry("/Game/Survivor::BlueprintAnimNotifyCustomEvent", "AShooterCharacter", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("AShooterCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalCharacter", "AActor")
+    let dino = "/Game/Dino\tCharacterMesh0\t/Game/Graph\t/Game/Dino"
+    let survivor = "/Game/Survivor\tCharacterMesh0\t/Game/Graph\t/Game/Survivor"
+    let links = "$dino::BlueprintAnimNotifyCustomEvent\tbUseBlueprintAnimNotifyCustomEvent\n$dino::AllowPlayMontage\tbUseBPOnAnimPlayedNotify\n$dino::BPAnimNotifyCustomState_End\tbUseBlueprintAnimNotifyCustomState\n$survivor::BPAnimNotifyCustomState_Begin\tbUseBlueprintAnimNotifyCustomState\n$survivor::BlueprintAnimNotifyCustomEvent\tbUseBlueprintAnimNotifyCustomEvent\n/Game/Dino\tCharacterMesh0\t/Game/Graph\t/Game/Survivor::BPAnimNotifyCustomState_Begin\tbUseBlueprintAnimNotifyCustomState\n/Game/Dino\tWing\t/Game/Graph\t/Game/Dino::BPOnAnimPlayedNotify\tbUseBPOnAnimPlayedNotify\n"
+    let runs: Set<str> = Set.new()
+    ark_server_list.note_runs("/// @runs AActor::UserConstructionScript APrimalCharacter::AnimBlueprintGeneratedClass", mut runs)
+    assert(client_starts(client, runs, "", Set.new(), links, "", "", "").is_empty())
+    ark_server_list.note_runs("/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage APrimalCharacter::bUseBlueprintAnimNotifyCustomEvent", mut runs)
+    ark_server_list.note_runs("/// @runs APrimalCharacter::bUseBlueprintAnimNotifyCustomState except AShooterCharacter", mut runs)
+    let starts = client_starts(client, runs, "", Set.new(), links, "", "", "")
+    assert(starts.len() == 3u64)
+    assert(starts.contains("/Game/Dino::BlueprintAnimNotifyCustomEvent"))
+    assert(starts.contains("/Game/Dino::BPAnimNotifyCustomState_End"))
+    assert(starts.contains("/Game/Survivor::BlueprintAnimNotifyCustomEvent"))
+}
+
+test "jump and movement starts require the input or wearer path, the matching flag and a related event owner" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BPOnStartJump", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BP_OnJumpReleased", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPOnMovementModeChangedNotify", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPPreventOnStartJump", "APrimalBuff", true),
+        client_entry("/Game/Buff::BPPreventInstigatorMovementMode", "APrimalBuff", true),
+        client_entry("/Game/Other::BPOnStopJump", "AActor", true),
+        client_entry("/Game/Other::BPOnMovementModeChangedNotify", "AActor", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalCharacter", "AActor")
+    let rows = "/Game/Dino\tbAllowRiding\t/Game/Dino::BPOnStartJump\n/Game/Dino\tbUseBlueprintJumpInputEvents\t/Game/Dino::BP_OnJumpReleased\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Dino::BPOnMovementModeChangedNotify\n/Game/Buff\tbUseBPPreventOnStartJump\t/Game/Buff::BPPreventOnStartJump\n/Game/Buff\tbUseBPPreventInstigatorMovementMode\t/Game/Buff::BPPreventInstigatorMovementMode\n/Game/Dino\tbAllowRiding\t/Game/Other::BPOnStopJump\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Other::BPOnMovementModeChangedNotify\n"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APrimalDinoCharacter::bAllowRiding", "APrimalCharacter::bUseBlueprintJumpInputEvents",
+        "APrimalBuff::bUseBPPreventInstigatorMovementMode", "APrimalBuff::bUseBPPreventOnStartJump"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalCharacter::bUseBPOnMovementModeChangedNotify")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+    let _ = runs.insert("APrimalBuff::bUsesInstigator")
+    assert(actor_starts(client, runs, rows).len() == 2u64)
+    let _ = runs.insert("APawn::InputDelegateBinding")
+    let all = actor_starts(client, runs, rows)
+    assert(all.len() == 5u64 && all.contains("/Game/Buff::BPPreventOnStartJump"))
+    assert(actor_starts(client, runs, rows.replace("bAllowRiding", "bUseBlueprintJumpInputEvents")).len() == 4u64)
+    let _ = runs.insert("not APrimalDinoCharacter::InputDelegateBinding")
+    assert(actor_starts(client, runs, rows).len() == 3u64)
+}
+
+test "an incoming script needs a real actor channel, exact package, network slot and event" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/A::Glow", "ALamp", true), client_entry("/Game/B::Glow", "ALamp", true),
+        client_entry("/Game/A::Helper", "ALamp", false), client_entry("/Game/C::Glow", "UWidget", true),
+        client_entry("/Game/A::TooFar", "ALamp", true), client_entry("/Game/A::Bad", "ALamp", true),
+    ] }
+    client.bases.insert("ALamp", "AActor")
+    let rows = "/Game/A\t3\t4\tGlow\n/Game/A\t1\t4\tHelper\n/Game/C\t2\t4\tGlow\n/Game/A\t4\t4\tTooFar\n/Game/A\t?\t4\tBad"
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("AActor::UserConstructionScript")
+    assert(network_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AActor::NetClientFunction")
+    let starts = network_starts(client, runs, rows)
+    assert(starts.len() == 1u64 && starts.contains("/Game/A::Glow"))
+    let _ = runs.insert("not ALamp::NetClientFunction")
+    assert(network_starts(client, runs, rows).is_empty())
+    let _ = runs.remove("not ALamp::NetClientFunction")
+    let _ = runs.remove("AActor::UserConstructionScript")
+    assert(network_starts(client, runs, rows).is_empty())
+}
+
+test "dying calls require the matching receiver, event and enabled flag on the client" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BlueprintPlayDying", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPInstigatorDied", "APrimalBuff", true),
+        client_entry("/Game/Parent::BPInstigatorDied", "APrimalBuff", true),
+    ] }
+    let rows = "/Game/Dino\tbUseBPPlayDying\t/Game/Dino::BlueprintPlayDying\n/Game/Buff\tbUsesInstigator\t/Game/Buff::BPInstigatorDied\n/Game/Dino\tbUsesInstigator\t/Game/Parent::BPInstigatorDied"
+    let runs: Set<str> = Set.new()
+    for name in ["AActor::UserConstructionScript", "APrimalBuff::bUsesInstigator", "APrimalDinoCharacter::bUseBPPlayDying"] { let _ = runs.insert(name.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalCharacter::PlayDying")
+    let both = actor_starts(client, runs, rows)
+    assert(both.len() == 2u64 && !both.contains("/Game/Parent::BPInstigatorDied"))
+    assert(actor_starts(client, runs, rows.replace("bUseBPPlayDying", "bUsesInstigator")).len() == 1u64)
+    let _ = runs.remove("APrimalBuff::bUsesInstigator")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+}
+
+test "mount input needs the right button, event owner, enabled handler and live controller" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Mount::BPHandleControllerInitiatedAttack", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPHandleOnStopTargeting", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPAdjustAttackIndex", "APrimalDinoCharacter", true),
+        client_entry("/Game/Mount::BPHandleOnStopFire", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPHandleOnStopFire", "APrimalBuff", true),
+        client_entry("/Game/Other::BPHandleOnStopFire", "AActor", true),
+    ] }
+    let rows = "/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleControllerInitiatedAttack\n/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleOnStopTargeting\n/Game/Mount\tbUseBPAdjustAttackIndex\t/Game/Mount::BPAdjustAttackIndex\n/Game/Mount\tbAllowRiding\t/Game/Mount::BPHandleOnStopFire\n/Game/Buff\tbUseBPHandleOnStopFire\t/Game/Buff::BPHandleOnStopFire\n/Game/Mount\tbAllowRiding\t/Game/Other::BPHandleOnStopFire"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APawn::InputDelegateBinding", "APrimalDinoCharacter::OnControllerInitiatedAttack",
+                 "APrimalDinoCharacter::bUseBPAdjustAttackIndex", "APrimalBuff::bUseBPHandleOnStopFire"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AShooterPlayerController::OnStartTargeting")
+    let secondary = actor_starts(client, runs, rows)
+    assert(secondary.len() == 3u64 && secondary.contains("/Game/Mount::BPHandleOnStopTargeting"))
+    let _ = runs.insert("AShooterPlayerController::OnStartFire")
+    assert(actor_starts(client, runs, rows).len() == 4u64)
+    let _ = runs.insert("APrimalBuff::bUsesInstigator")
+    let both = actor_starts(client, runs, rows)
+    assert(both.len() == 5u64 && !both.contains("/Game/Other::BPHandleOnStopFire"))
+    assert(actor_starts(client, runs, rows.replace("bUseBPAdjustAttackIndex", "bAllowRiding")).len() == 4u64)
+    let _ = runs.remove("APawn::InputDelegateBinding")
+    assert(actor_starts(client, runs, rows).is_empty())
+}

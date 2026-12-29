@@ -1,0 +1,40 @@
+namespace blood_ark_server
+
+test "dino mind rules: native defaults and goal arrival math match APrimalDinoAIController" {
+    let r = DinoMindRules.native()
+    assert r.attack_dest_offset == 140.0f32
+    assert r.flying_reached_offset == 70.0f32
+    assert r.flying_move_offset == Vec3.new(0.0f32, 0.0f32, 110.0f32)
+    assert r.tamed_corpse_food_range == 1000.0f32
+    assert r.use_overlap_traces
+    assert r.water_unsubmerged_timeout == 1.5f32
+    assert r.water_reached_radius_mult == 2.0f32
+
+    // Attack destination steps back from target along XY toward attacker
+    let dest = r.attack_destination(Vec3.new(1000.0f32, 0.0f32, 0.0f32), Vec3.zero(), false, false)
+    assert std.f32.abs(dest.x - 140.0f32) < 0.01f32
+    assert std.f32.abs(dest.z) < 0.01f32
+
+    // Combat flyer offset overrides default flying offset when enabled
+    r.use_combat_flying_offset = true
+    r.combat_flying_offset = Vec3.new(0.0f32, 0.0f32, 250.0f32)
+    let fdest = r.attack_destination(Vec3.new(1000.0f32, 0.0f32, 0.0f32), Vec3.zero(), true, true)
+    assert std.f32.abs(fdest.z - 250.0f32) < 0.01f32
+
+    // 2D vs 3D goal radius and water multiplier
+    assert r.reached_goal(Vec3.new(50.0f32, 0.0f32, 55.0f32), Vec3.zero(), 50.0f32, false, false)
+    r.use_3d_goal_radius = true
+    assert !r.reached_goal(Vec3.new(50.0f32, 0.0f32, 55.0f32), Vec3.zero(), 50.0f32, false, false)
+    assert r.reached_goal(Vec3.new(90.0f32, 0.0f32, 0.0f32), Vec3.zero(), 50.0f32, false, true)
+
+    // Structure desire, corpse range, water chase timeout, delta-Z bounds
+    r.base_structure_desire = 0.5f32
+    assert r.structure_desire(0.1f32) == 0.5f32
+    r.extra_corpse_range = 400.0f32
+    assert r.corpse_range(3000.0f32, true) == 1400.0f32
+    assert r.water_chase_expired(1.6f32)
+    assert !r.water_chase_expired(1.4f32)
+    r.above_delta_z_attack = 300.0f32
+    assert r.within_attack_delta_z(250.0f32)
+    assert !r.within_attack_delta_z(350.0f32)
+}

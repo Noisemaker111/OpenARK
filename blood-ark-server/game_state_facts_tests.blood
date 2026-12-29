@@ -18,3 +18,47 @@ test "the owner's decay settings ride in the player count" {
     assert use_rule_line(mut rules, "fastdecayunsnappedcorestructures", "True")
     assert told_as_count(rules) == -14i32
 }
+
+test "the game mode sends its configured types and keeps the client defaults separate" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    let vals = srv.layout_gs.default_values()
+    let mode = "[/Script/ShooterGame.ShooterGameMode]"
+    let seen = Set.new<str>()
+    for i in 0..srv.game_rules.len() {
+        let row = srv.game_rules[i]
+        if row.section.is_empty() { continue }
+        assert !seen.contains(row.prop)
+        let _ = seen.insert(row.prop.clone())
+        assert srv.layout_gs.property_index(row.prop).is_some()
+    }
+    assert seen.len() == 51u64
+    assert srv.layout_gs.get_by_name(vals, "RTSModeNumSelectableDinosScale") == .Some(.Float { v: 1.0f32 })
+    assert srv.layout_gs.get_by_name(vals, "EggHatchSpeedMultiplier") == .Some(.Float { v: 0.0f32 })
+    let _ = apply_dynamic_config_ini(mut srv, "$mode\nRTSModeNumSelectableDinosScale=2.75\nbForceUseInventoryAppends=yes\nDestroyTamesOverLevelClamp=16777217\nVivoxAttenuationModel=4294967295\nExtinctionEventTimeInterval=123.75\nbIgnoreStructuresPreventionVolumes=True\n[Other]\nRTSModeNumSelectableDinosScale=5", true, false)
+    let _ = apply_dynamic_config_ini(mut srv, "$mode\nRTSModeNumSelectableDinosScale=6", false, true)
+    let _ = apply_dynamic_config_ini(mut srv, "$mode\nDestroyTamesOverLevelClamp=2147483648", true, false)
+    tell_game_rules(srv.game_rules, srv.layout_gs, mut vals)
+    assert srv.layout_gs.get_by_name(vals, "EggHatchSpeedMultiplier") == .Some(.Float { v: 1.0f32 })
+    assert srv.layout_gs.get_by_name(vals, "RTSModeNumSelectableDinosScale") == .Some(.Float { v: 2.75f32 })
+    assert srv.layout_gs.get_by_name(vals, "DestroyTamesOverLevelClamp") == .Some(.Int32 { v: 16777217i32 })
+    assert srv.layout_gs.get_by_name(vals, "VivoxAttenuationModel") == .Some(.UInt32 { v: 4294967295u32 })
+    assert srv.layout_gs.get_by_name(vals, "ExtinctionEventTimeInterval") == .Some(.Int32 { v: 123i32 })
+    assert srv.layout_gs.get_by_name(vals, "bForceUseInventoryAppends") == .Some(.Bool { v: true })
+    assert srv.layout_gs.get_by_name(vals, "bIgnoreStructuresPreventionVolumes") == .Some(.Bool { v: true })
+}
+
+test "a joining player gets the configured creature lists in order followed by the season" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.handshake_cfg.active_event = "Easter"
+    let mode = "[/script/shootergame.shootergamemode]"
+    let _ = apply_dynamic_config_ini(mut srv, "$mode\nPreventBreedingForClassNames=Dodo_Character_BP_C", true, false)
+    let _ = apply_dynamic_config_ini(mut srv, "$mode\nPreventBreedingForClassNames=Rex_Character_BP_C\nPreventBreedingForClassNames=\"Dodo_Character_BP_C\"\nPreventTransferForClassNames=Rex_Character_BP_C\nPreventDinoTameClassNames=Dodo_Character_BP_C\nPreventBreedingForClassNames=Rex_Character_BP_C", true, false)
+    let vals = srv.layout_gs.default_values()
+    tell_game_rules(srv.game_rules, srv.layout_gs, mut vals)
+    srv.tell_game_facts(mut vals)
+    let rex = RepPropValue.Str { v: "Rex_Character_BP_C" }
+    let dodo = RepPropValue.Str { v: "Dodo_Character_BP_C" }
+    assert srv.layout_gs.get_by_name(vals, "PreventBreedingForClassNames") == .Some(.Array { items: [rex.dup(), dodo.dup(), rex.dup()].to_vec() })
+    assert srv.layout_gs.get_by_name(vals, "PreventTransferForClassNames") == .Some(.Array { items: [rex.dup()].to_vec() })
+    assert srv.layout_gs.get_by_name(vals, "PreventDinoTameClassNames") == .Some(.Array { items: [dodo.dup(), RepPropValue.Str { v: "Easter" }].to_vec() })
+}

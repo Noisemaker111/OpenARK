@@ -249,12 +249,29 @@ test "client scripts attach the Rock Drake's actual cooked animation class" {
     }
 }
 
+fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
+                               bits: u64, payload: [u8]) needs { std.sys.Fs } {
+    let known = WireItems.none()
+    s.actor_block(files, id, local, cache, bits, payload, mut known)
+}
+
+fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
+    let known = WireItems.none()
+    let heard = read_actor_messages(c, bits, payload, mut known)?
+    if heard.len() != 1u64 { return .None }
+    .Some(heard[0].clone())
+}
+
 fn actor_request(c: WireClass, name: str, values: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    actor_request_with_items(c, name, values, WireItems.none())?
+}
+
+fn actor_request_with_items(c: WireClass, name: str, values: Vec<WireValue>, items: WireItems) -> ClientBitWriter fails { ClientNetError } {
     let .Some(call) = c.call(name) else { fail ClientNetError { detail: name.clone() } }
     let words = ClientBitWriter.new()
-    call.write(mut words, values, WireItems.none())?
+    call.write(mut words, values, items)?
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(call.field, c.fields)
+    w.write_int_wrapped(call.field, field_limit(c.fields))
     w.write_int_packed(words.num_bits.to_u32())
     w.write_bits(words.buf.view_of(), words.num_bits)
     w
@@ -284,6 +301,7 @@ test "client scripts hear a Basilisk montage from a network call and dispatch it
         s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
         s.read_animations(files)
         assert(s.host.animated.get_view(anim.id) is .Some(after) && !after.plays.is_empty())
+        assert(s.host.has_run(class, "AllowPlayMontage"))
         assert(!s.host.has_run(class, "AnimNotify_StartBury"))
         for _ in 0..100u64 {
             s.frame(0.05f32)
@@ -563,5 +581,343 @@ test "client scripts attach a buff to its wearer and deactivate once on the mult
         s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
         assert(s.host.held(id, "BPDeactivated").as_i32() == 44i32)
         assert(s.host.remote_calls.is_empty() && s.host.script_faults.is_empty())
+    }
+}
+
+test "use selection distinguishes actor entries, disabled entries and client-only entries" {
+    let entry = blood_ark_bpvm.Value.Struct { type_name: "MultiUseEntry", fields: [] }
+    entry = entry.with_struct_field("UseIndex", .Int(801i32))
+    entry = entry.with_struct_field("bClientSideOnly", .Bool(true))
+    assert(actor_use_route([entry.clone()], 801i32) is .Local)
+    assert(actor_use_route([entry.clone()], 802i32) is .Server)
+    entry = entry.with_struct_field("bDisableUse", .Bool(true))
+    assert(actor_use_route([entry.clone()], 801i32) is .Disabled)
+    let component = blood_ark_bpvm.ObjectId { id: 8u64 }
+    entry = entry.with_struct_field("ForComponent", .Object(.Some(component)))
+    assert(actor_use_route([entry.clone()], 801i32) is .Server)
+}
+
+test "a tap takes only a sole immediate local actor choice" {
+    let entry = blood_ark_bpvm.Value.Struct { type_name: "MultiUseEntry", fields: [] }
+    entry = entry.with_struct_field("UseIndex", .Int(-17i32))
+    let menu = ActorMenu { guid: 3u32, entries: [entry.clone()] }
+    assert(menu.offered(-17i32) is .Server)
+    assert(menu.offered(0i32) is .Disabled)
+    assert(menu.instant() is .None)
+    entry = entry.with_struct_field("bClientSideOnly", .Bool(true))
+    menu.entries = [entry.clone()]
+    assert(menu.instant() == .Some(-17i32))
+    for flag in ["bDisableUse", "bIsSecondaryUse", "bHideFromUI", "bRepeatMultiUse", "bHideActivationKey"] {
+        menu.entries = [entry.with_struct_field(flag, .Bool(true))]
+        assert(menu.instant() is .None)
+    }
+    menu.entries = [entry.with_struct_field("EntryActivationTimer", .Float(1.0f32))]
+    assert(menu.instant() is .None)
+    menu.entries = [entry.with_struct_field("ForComponent", .Object(.Some(blood_ark_bpvm.ObjectId { id: 8u64 })))]
+    assert(menu.instant() is .None)
+    menu.entries = [entry.clone(), entry.clone()]
+    assert(menu.offered(-17i32) is .Disabled)
+    assert(menu.instant() is .None)
+    menu.entries = [entry.clone(), entry.with_struct_field("UseIndex", .Int(4i32))]
+    assert(menu.offered(4i32) is .Local)
+    assert(menu.instant() is .None)
+}
+
+test "structure use requires the controller's pawn and only queries the closest visible structure ahead" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructure")))
+        copy_on(mut s, "BPGetMultiUseEntries", "TargetingTeam")
+        let pc = s.host.memory.spawn_object("Player", "ShooterPlayerController")
+        let pawn = s.host.memory.spawn_object("Body", "ShooterCharacter")
+        s.actors.insert(20u32, pc)
+        for i in 1u32..6u32 {
+            let a = sample_spawn("/Game/Parent.Default__Parent_C")
+            a.guid = i
+            a.location = blood_ark_bpvm.Vec3.new(if i == 1u32 { -10.0f32 } else { 100.0f32 * i.to_f32() }, 0.0f32, 0.0f32)
+            s.open_actor(a, "Parent", WireSaid.new(), [])
+            let .Some(id) = s.actors.lookup(i) else { assert false; return }
+            s.host.keep(id, "bBlueprintMultiUseEntries", .Bool(true))
+            s.host.keep(id, "bHidden", .Bool(i == 2u32))
+            s.host.keep(id, "TargetingTeam", .Int(i.to_i32()))
+        }
+        let east = math.Vec3.new(1.0f32, 0.0f32, 0.0f32)
+        let origin = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        assert(s.aimed_menu(20u32, origin, east) is .None)
+        s.host.possess(pc, pawn)
+        let .Some(menu) = s.aimed_menu(20u32, origin, east) else { assert false; return }
+        assert(menu.guid == 3u32)
+        for i in 1u32..6u32 {
+            let .Some(id) = s.actors.lookup(i) else { assert false; return }
+            assert(s.host.held(id, "BPGetMultiUseEntries").as_i32() == if i == 3u32 { 3i32 } else { 0i32 })
+        }
+        s.close_actor(3u32)
+        let .Some(second) = s.aimed_menu(20u32, origin, east) else { assert false; return }
+        assert(second.guid == 4u32)
+        s.close_actor(4u32)
+        assert(s.aimed_menu(20u32, origin, east) is .None)
+    }
+}
+
+test "client use passes through the controller and never runs the server selection script" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructure"))
+        parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "TargetingTeam", val: .Int(35i32) })
+        s.host.memory.register_class(move parent)
+        for name in ["BPGetMultiUseEntries", "BPClientDoMultiUse", "BPTryMultiUse"] { copy_on(mut s, name, "TargetingTeam") }
+        let actor = sample_spawn("/Game/Parent.Default__Parent_C")
+        s.open_actor(actor, "Parent", WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(actor.guid) else { assert false; return }
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(20u32, pc)
+        let layout = wire_class("AShooterPlayerController")
+        s.actor_calls.insert("ShooterPlayerController", layout.clone())
+        let w = actor_request(layout, "ClientDoMultiUse", [wire_object(actor.guid), wire_whole(-17i32)])?
+        let .Some(h) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { assert false; return }
+        assert(h.word("ForObject").n.to_u32() == actor.guid && h.word("UseIndex").i32() == -17i32)
+        let files = drop_content("")
+        let cache = ClientNetGuidCache.new()
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(!s.host.has_run("Parent", "BPClientDoMultiUse"))
+        s.host.keep(id, "bBlueprintMultiUseEntries", .Bool(true))
+        assert(s.actor_use(20u32, actor.guid, -17i32) is .Server)
+        assert(s.host.has_run("Parent", "BPGetMultiUseEntries"))
+        s.actor_message(files, pc, false, cache, w.num_bits, w.buf.view_of())
+        assert(!s.host.has_run("Parent", "BPClientDoMultiUse"))
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.held(id, "BPClientDoMultiUse").as_i32() == 35i32)
+        assert(!s.host.has_run("Parent", "BPTryMultiUse"))
+        s.close_actor(actor.guid)
+        s.actor_message(files, pc, true, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.script_faults.is_empty())
+    }
+}
+
+@tag("game-files")
+test "the player controller receives a use reply without an animation graph" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let package = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        s.prepare_meshes(files, package, class)
+        let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+        let w = actor_request(layout, "ClientDoMultiUse", [wire_object(14u32), wire_whole(600i32)])?
+        let .Some(h) = read_actor_message(layout, w.num_bits, w.buf.view_of())? else { assert false; return }
+        assert(h.word("UseIndex").i32() == 600i32)
+        let chest = "/Game/Genesis/Missions/Gather/GatherMissionChest"
+        let .Some(target) = s.load_class(files, chest) else { assert false; return }
+        let listeners = s.enabled_handlers(target)
+        assert(listeners.contains(("bBlueprintMultiUseEntries", "$chest::BPClientDoMultiUse")))
+        assert(listeners.contains(("bBlueprintMultiUseEntries", "$chest::BPGetMultiUseEntries")))
+        let a = sample_spawn("$chest.Default__$target")
+        a.guid = 14u32
+        s.open_actor(a, target, WireSaid.new(), [])
+        let pc = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
+        s.actors.insert(20u32, pc)
+        let pawn = s.host.memory.spawn_object("Body", "ShooterCharacter")
+        s.host.possess(pc, pawn)
+        let .Some(menu) = s.aimed_menu(20u32, math.Vec3.new(-100.0f32, 15.0f32, 16.0f32), math.Vec3.new(1.0f32, 0.0f32, 0.0f32)) else { assert false; return }
+        assert(menu.guid == a.guid)
+        assert(s.host.has_run(target, "BPGetMultiUseEntries"))
+        s.actor_message(files, pc, true, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+        assert(s.host.has_run(target, "BPClientDoMultiUse"))
+        assert(!s.host.has_run(target, "BPTryMultiUse"))
+    }
+}
+
+@tag("game-files")
+test "the primary mesh sends cooked custom events and state boundaries to the actual character" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let cases: Vec<(str, str, str, str, str, Vec<str>)> = [
+            ("Aberration", "/Game/Aberration/Dinos/RockDrake", "RockDrake_Character_BP", "RockDrake-Land_Montage",
+                "bUseBlueprintAnimNotifyCustomEvent", ["BlueprintAnimNotifyCustomEvent"]),
+            ("Fjordur", "/Game/Fjordur/Boss", "Fenrir_Character_BP_Boss", "Fenrir-Attack-Bite_Boss_Montage",
+                "bUseBlueprintAnimNotifyCustomState", ["BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End"]),
+        ]
+        for (level, home, actor, motion, flag, events) in cases {
+            let package = "$home/$actor"
+            let s = ClientScripts.new(level)
+            let .Some(class) = s.load_class(files, package) else { assert false; return }
+            s.prepare_meshes(files, package, class)
+            let a = sample_spawn("$package.Default__${actor}_C")
+            s.open_actor(a, class, WireSaid.new(), [])
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+            let cache = ClientNetGuidCache.new()
+            cache.paths.insert(5u32, "$home/Animations/$motion.$motion")
+            let w = actor_request(layout, "ClientPlayAnimation", [wire_object(5u32), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false)])?
+            let bindings = s.custom_animation_listeners(class)
+            assert(s.host.held(id, flag).as_bool())
+            for event in events {
+                assert(bindings.contains((flag.clone(), "$package::$event")))
+                assert(!s.host.has_run(class, event))
+            }
+            s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+            s.read_animations(files)
+            for event in events {
+                for _ in 0..100u64 {
+                    if s.host.has_run(class, event) { break }
+                    s.frame(0.05f32)
+                }
+                assert(s.host.has_run(class, event))
+            }
+        }
+    }
+}
+
+test "a replicated mode tells the actor once after its fields, including a change of custom mode only" {
+    let s = ClientScripts.new("")
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter"))
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bUseBPOnMovementModeChangedNotify", val: .Bool(true) })
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "K2_OnMovementModeChanged", "TargetingTeam")
+    copy_on(mut s, "BPOnMovementModeChangedNotify", "CustomMovementMode")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    let said = WireSaid.new()
+    s.open_actor(a, "Parent", said, [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    let items = WireItems.none()
+    for (packed, team, expected_team, expected_mode, custom) in [
+        (8i32, 10i32, 10i32, 5u8, 2u8), (8i32, 20i32, 10i32, 5u8, 2u8),
+        (9i32, 30i32, 30i32, 5u8, 3u8), (1i32, 40i32, 40i32, 1u8, 0u8),
+    ] {
+        let wire = values_said_by_server("APrimalDinoCharacter", [
+            ("ReplicatedMovementMode", 0u32, wire_whole(packed)), ("TargetingTeam", 0u32, wire_whole(team)),
+        ])
+        let r = ClientBitReader.new(wire.num_bits)
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+        s.apply(id, said, news)
+        assert(s.host.held(id, "MovementMode") == blood_ark_bpvm.Value.Byte(expected_mode))
+        assert(s.host.held(id, "CustomMovementMode") == blood_ark_bpvm.Value.Byte(custom))
+        assert(s.host.held(id, "K2_OnMovementModeChanged").as_i32() == expected_team)
+        assert(s.host.held(id, "BPOnMovementModeChangedNotify") == blood_ark_bpvm.Value.Byte(custom))
+    }
+    assert(s.host.script_faults.is_empty())
+}
+
+test "sleep and death see the entire update and only changed state starts them" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+    for event in ["BPCharacterSleeped", "BPCharacterUnsleeped", "BP_OnSetDeath", "BPPlayDying"] { copy_on(mut s, event, "TargetingTeam") }
+    let said = WireSaid.new()
+    let items = WireItems.none()
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    let pc = s.host.memory.spawn_object("PC", "ShooterPlayerController")
+    s.actors.insert(20u32, pc)
+    for (asleep, dead, team) in [(true, false, 8i32), (true, false, 9i32), (false, false, 10i32), (true, true, 11i32), (true, true, 12i32)] {
+        let w = values_said_by_server("APrimalDinoCharacter", [("bIsSleeping", 0u32, wire_bit(asleep)),
+            ("bIsDead", 0u32, wire_bit(dead)), ("TargetingTeam", 0u32, wire_whole(team))])
+        let r = ClientBitReader.new(w.num_bits)
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, w.buf.view_of(), mut items)?
+        s.open_actor(a, "Parent", said, news)
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        s.control(20u32, a.guid)
+        assert(s.host.held(id, "BPCharacterSleeped").as_i32() == 8i32)
+        assert(s.host.held(id, "BPCharacterUnsleeped").as_i32() == (if team < 10i32 { 0i32 } else { 10i32 }))
+        assert(s.host.held(id, "BP_OnSetDeath").as_i32() == (if dead { 11i32 } else { 0i32 }))
+        assert(s.host.get_controlled_pawn(pc).is_some() == !dead)
+        assert(s.host.get_controller_of(id).is_some() == !dead)
+        assert(!s.host.has_run("Parent", "BPPlayDying"))
+    }
+}
+
+test "generic point and radial dying calls deliver the base damage event and both actor references" {
+    provide { std.sys.Host } {
+        for (event, kind) in [("PlayDyingGeneric", "DamageEvent"), ("PlayDyingPoint", "PointDamageEvent"), ("PlayDyingRadial", "RadialDamageEvent")] {
+            let s = ClientScripts.new("")
+            s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+            let layout = wire_class("APrimalDinoCharacter")
+            s.actor_calls.insert("Parent", layout.clone())
+            keep_arguments(mut s, "BPPlayDying", 0u32, [("KillingDamage", "FloatProperty"), ("DamageEvent", "StructProperty"),
+                ("InstigatingPawn", "ObjectProperty"), ("DamageCauser", "ObjectProperty")])
+            copy_on(mut s, "BP_OnSetDeath", "bSetDeath")
+            copy_on(mut s, "BlueprintPlayDying", "KillingDamage")
+            let actor = s.host.memory.spawn_object("Animal", "Parent")
+            s.host.keep(actor, "bUseBPPlayDying", .Bool(true))
+            let pawn = s.host.memory.spawn_object("Player", "ShooterCharacter")
+            let cause = s.host.memory.spawn_object("Weapon", "ShooterWeapon")
+            s.actors.insert(20u32, pawn)
+            let ty = wire_group_type(kind)
+            let value = ty.nothing()
+            value.parts[ty.at("OriginalDamage")] = wire_float(24.0f32)
+            let w = actor_request(layout, event, [wire_float(19.0f32), move value, wire_object(20u32), wire_object(22u32)])?
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(!s.faults.is_empty() && !s.host.held(actor, "bSetDeath").as_bool())
+            s.actors.insert(22u32, cause)
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "BP_OnSetDeath").as_bool())
+            assert(s.host.held(actor, "BlueprintPlayDying").as_f32() == 19.0f32)
+            assert(s.host.held(actor, "InstigatingPawn").as_object() == .Some(pawn))
+            assert(s.host.held(actor, "DamageCauser").as_object() == .Some(cause))
+            let hit = s.host.held(actor, "DamageEvent")
+            assert(hit.get_struct_field("OriginalDamage").as_f32() == 24.0f32)
+            assert(hit.get_struct_field("HitInfo") is .None && hit.get_struct_field("ComponentHits") is .None)
+            s.host.keep(actor, "KillingDamage", .Float(0.0f32))
+            s.actor_message(drop_content(""), actor, false, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
+            assert(s.host.held(actor, "KillingDamage").as_f32() == 0.0f32)
+        }
+    }
+}
+
+@tag("game-files")
+test "an initial replicated death starts the cooked handler before the character begins play" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let s = ClientScripts.new("")
+        let path = "/Game/Genesis/Dinos/Bots/Bot_Character_BP"
+        let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+        let a = sample_spawn("$path.Default__$class")
+        let wire = values_said_by_server("APrimalDinoCharacter", [("bIsDead", 0u32, wire_bit(true))])
+        let r = ClientBitReader.new(wire.num_bits)
+        let items = WireItems.none()
+        let said = WireSaid.new()
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+        s.open_actor(a, class, said, news)
+        assert(s.live_pawn(a.guid).is_none())
+        assert(s.host.has_run(class, "BP_OnSetDeath"))
+    }
+}
+
+test "projectile messages preserve hits, overrides and friendly fire without applying damage" {
+    provide { std.sys.Host } {
+        let layout = wire_class("AShooterProjectile")
+        let ty = wire_group_type("HitResult")
+        let hit = ty.nothing()
+        hit.parts[ty.at("Actor")] = wire_object(22u32)
+        hit.parts[ty.at("ImpactPoint")] = wire_vector(7.0f32, -8.0f32, 31.0f32)
+        let w = actor_request(layout, "ClientNetExplode", [move hit])?
+        let gone = actor_request(layout, "ClientNetDestroy", [])?
+        for mode in ["authority", "normal", "override", "friendly", "destroy"] {
+            let s = ClientScripts.new("")
+            s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("ShooterProjectile")))
+            s.actor_calls.insert("Parent", layout.clone())
+            keep_arguments(mut s, "OnExplode", 0u32, [("Impact", "StructProperty")])
+            if mode == "override" { keep_arguments(mut s, "Explode", 0u32, [("OverrideHit", "StructProperty")]) }
+            let shot = s.host.memory.spawn_object("Shot", "Parent")
+            let target = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
+            s.actors.insert(22u32, target)
+            s.host.keep(shot, "bStopOnExplode", .Bool(true))
+            s.host.keep(shot, "bForceIgnoreFriendlyFire", .Bool(true))
+            s.host.keep(shot, "TargetingTeam", .Int(5i32))
+            s.host.keep(target, "TargetingTeam", .Int(if mode == "friendly" { 5i32 } else { 6i32 }))
+            s.host.keep(shot, "Role", .Byte(if mode == "authority" { 3u8 } else { 1u8 }))
+            let message = if mode == "destroy" { gone.clone() } else { w.clone() }
+            s.actor_message(drop_content(""), shot, false, ClientNetGuidCache.new(), message.num_bits, message.buf.view_of())
+            assert(s.faults.is_empty() && s.host.blasts.is_empty())
+            assert(s.host.has_run("Parent", "OnExplode") == (mode == "normal"))
+            assert(s.host.has_run("Parent", "Explode") == (mode == "override"))
+            assert(s.host.held(shot, "bTornOff").as_bool() == (mode == "destroy"))
+            if mode == "authority" || mode == "destroy" { continue }
+            assert(s.host.shot_is_still(shot))
+            if mode == "friendly" { continue }
+            let got = s.host.held(shot, if mode == "normal" { "Impact" } else { "OverrideHit" })
+            assert(got.get_struct_field("Actor").as_object() == .Some(target))
+            assert(got.get_struct_field("ImpactPoint").as_vector().y == -8.0f32)
+        }
     }
 }

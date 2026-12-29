@@ -154,9 +154,20 @@ pub fn NativeServerRuntime.run_call(
     actor_guid: NetworkGuid,
     args: Vec<RepPropValue>,
 ) -> Option<str> {
+    rt.run_in_context(function, actor_guid, args, "")
+}
+
+priv fn NativeServerRuntime.run_in_context(
+    mut rt: NativeServerRuntime,
+    function: str,
+    actor_guid: NetworkGuid,
+    args: Vec<RepPropValue>,
+    context: str,
+) -> Option<str> {
     if !blood_ark_server_functions.has_function(function) { return .None }
     let frame = std.bytes.Bytes.new()
     frame.push_str(rpc_inputs(function, args) ?? return .None)
+    frame.push_str(context)
     // The frame addresses a referenced object's fields by its identity. Preserve
     // aliases when two parameters point to the same pawn or component.
     let refs = Map.new<str, NetworkGuid>()
@@ -280,20 +291,56 @@ pub fn ArkServer.exec_native_rpc(
     false
 }
 
-/// Applies the server-side `_Implementation` of an outgoing RPC along `classes`.
-/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction local execution
+/// Supply the actor channel's roles before the client swaps them, plus the
+/// persistent level and clock of this server. These fields live for one call.
+/// @derived ShooterGameServer.pdb AActor::ProcessEvent, AActor::GetFunctionCallspace
+fn ArkServer.outbound_context(srv: ArkServer, layout: RepLayout, channel: ActorChannel, peer: PeerSession, inventory: bool) -> str {
+    let prefix = if inventory { ".CachedOwner" } else { "" }
+    let guid = channel.actor_guid
+    let fields = ""
+    if inventory {
+        fields.push("|.Outer=@obj${guid.val};|.bHasCachedOwner=T|.CachedOwner=@obj${guid.val};")
+    }
+    for key in ["Role", "RemoteRole"] {
+        if layout.get_by_name(channel.rep_state.values, key) is .Some(.Byte { v }) {
+            fields.push("|$prefix.$key=$v")
+        }
+    }
+    let world = "$prefix.Outer.OwningWorld"
+    let count = srv.actors.len() + srv.structures.structures.len() + srv.structures.death_bags.len() + srv.structures.ground.len()
+    fields.push("|$world=@world;|$world.PersistentLevel=@level;|$world.PersistentLevel.Actors.Items.Data#num=$count")
+    fields.push("|$world.bActorsInitialized=${if count > 0u64 { "T" } else { "F" }}|$world.TimeSeconds=${frame_f64(srv.world_time_secs())}")
+    if guid.is_valid() && guid == peer.pc_guid {
+        fields.push("|.Player=@connection;|.NetConnection=@connection;|.NetConnection.Driver=@driver;|.NetConnection.Driver.World=@world;")
+        if peer.char_guid.is_valid() { fields.push("|.Pawn=@obj${peer.char_guid.val};") }
+    } else if guid.is_valid() && guid == peer.char_guid && peer.pc_guid.is_valid() {
+        fields.push("|$prefix.Controller=@obj${peer.pc_guid.val};|$prefix.Owner=@obj${peer.pc_guid.val};|$prefix.Controller.Player=@connection;")
+    } else if guid.is_valid() && guid == peer.weapon_guid && peer.char_guid.is_valid() {
+        fields.push("|.Owner=@obj${peer.char_guid.val};")
+    }
+    fields
+}
+
+/// A generated sender already includes the local branch of ProcessEvent.
+/// Execute it once. The caller owns the channel and queues the network bunch.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent, UNetDriver::InternalProcessRemoteFunction
 pub fn ArkServer.apply_native_outbound_rpc(
     mut srv: ArkServer,
     classes: Vec<str>,
     actor_guid: NetworkGuid,
     func_name: str,
     args: Vec<RepPropValue>,
+    context: str,
 ) {
     for i in 0..classes.len() {
-        let name = "${classes[i]}::${func_name}_Implementation"
-        if srv.native_runtime.run_call(name, actor_guid, args.clone()).is_some() {
-            return
+        let sender = "${classes[i]}::$func_name"
+        let body = "${sender}_Implementation"
+        let name = if blood_ark_server_functions.has_function(sender) { sender.clone() } else { body.clone() }
+        if !blood_ark_server_functions.has_function(name) { continue }
+        if srv.native_runtime.run_in_context(name, actor_guid, args, context).is_none() {
+            srv.not_1to1("native-outbound:$name", "could not dispatch the registered arguments")
         }
+        return
     }
 }
 

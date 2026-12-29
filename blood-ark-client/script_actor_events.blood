@@ -5,18 +5,48 @@ namespace blood_ark_client
 fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str, str)> {
     let out = Vec.new<(str, str)>()
     let buff = s.host.class_is_child_of(class, "PrimalBuff")
-    if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
+    if !s.host.class_is_child_of(class, "Actor") { return out }
     let obj = s.host.default_object(class)
+    for event in ["BPGetMultiUseEntries", "BPClientDoMultiUse"] {
+        s.enabled_handler(obj, class, "bBlueprintMultiUseEntries", event, mut out)
+    }
+    if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
     let ticks = !(s.host.held(obj, "bCanEverTick") is .Bool(false)) && !s.host.held(obj, "bTickFunctionDisabled").as_bool()
     if buff {
+        if s.host.held(obj, "bUsesInstigator").as_bool() {
+            s.enabled_handler(obj, class, "bUsesInstigator", "BPInstigatorDied", mut out)
+            s.enabled_handler(obj, class, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", mut out)
+            s.enabled_handler(obj, class, "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", mut out)
+            for event in ["BPHandleOnStartFire", "BPHandleOnStopFire"] {
+                s.enabled_handler(obj, class, "bUse$event", event, mut out)
+            }
+            s.enabled_handler(obj, class, "bUseBPPreventOnStartJump", "BPPreventOnStartJump", mut out)
+        }
         if ticks && !s.host.held(obj, "bBuffForceNoTick").as_bool() {
             s.enabled_handler(obj, class, "bUseBuffTickClient", "BuffTickClient", mut out)
         }
         s.enabled_handler(obj, class, "bUseBPSetupForInstigator", "BPPreSetupForInstigator", mut out)
         s.enabled_handler(obj, class, "bUseBPSetupForInstigator", "BPSetupForInstigator", mut out)
         s.enabled_handler(obj, class, "bUseBPDeactivated", "BPDeactivated", mut out)
-    } else if ticks {
-        s.enabled_handler(obj, class, "bUseBPTimerNonDedicated", "BPTimerNonDedicated", mut out)
+    } else {
+        if ticks { s.enabled_handler(obj, class, "bUseBPTimerNonDedicated", "BPTimerNonDedicated", mut out) }
+        s.enabled_handler(obj, class, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", mut out)
+        let dino = s.host.class_is_child_of(class, "PrimalDinoCharacter")
+        if dino { s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out) }
+        let mount = dino && s.host.held(obj, "bAllowRiding").as_bool()
+        if mount {
+            for event in ["BPOnStartJump", "BPOnStopJump", "BPHandleControllerInitiatedAttack", "BPHandleOnStopFire",
+                          "BPHandleOnStopTargeting", "InterceptInputEvent"] {
+                s.enabled_handler(obj, class, "bAllowRiding", event, mut out)
+            }
+            s.enabled_handler(obj, class, "bUseBPAdjustAttackIndex", "BPAdjustAttackIndex", mut out)
+        }
+        if mount || s.host.class_is_child_of(class, "ShooterCharacter") {
+            if !mount || !s.host.held(obj, "bRiderJumpTogglesFlight").as_bool() {
+                s.enabled_handler(obj, class, "bUseBlueprintJumpInputEvents", "BP_OnJumpPressed", mut out)
+            }
+            s.enabled_handler(obj, class, "bUseBlueprintJumpInputEvents", "BP_OnJumpReleased", mut out)
+        }
     }
     out
 }
@@ -36,6 +66,15 @@ fn ClientScripts.enabled_handler(s: ClientScripts, obj: blood_ark_bpvm.ObjectId,
 fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if args.len() < 3u64 { write_line("script-actor-events <packages> <Content>..."); return 2u8 }
     let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let controls = ScriptControls {}
+    let defaults = std.sys.Fs.read_text("${args[2]}/../Config/DefaultInput.ini") catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("missing ShooterGame/Config/DefaultInput.ini"); return 1u8 }
+        std.Malformed { .. } => return 1u8
+    }
+    controls.configure(defaults)
+    let jump = controls.jump_keys != 0u32
+    let primary = controls.fire.keys != 0u32
+    let secondary = controls.target.keys != 0u32
     let seen: Set<str> = Set.new()
     let rows = Vec.new<str>()
     for i in 2u64..args.len() {
@@ -45,7 +84,24 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
             if seen.contains(package) || !mounted_blueprint(package) { continue }
             let class = s.load_class(files, package) ?? continue
             let _ = seen.insert(package.clone())
-            for binding in s.enabled_handlers(class) { rows.push("$package\t${binding.0}\t${binding.1}") }
+            for binding in s.enabled_handlers(class) {
+                let method = binding.1.split("::")[1].clone()
+                let available = match method {
+                    "BPOnStartJump" | "BPOnStopJump" | "BP_OnJumpPressed" | "BP_OnJumpReleased" | "BPPreventOnStartJump" => jump
+                    "BPHandleOnStartFire" | "BPHandleOnStopFire" => primary
+                    "BPHandleOnStopTargeting" => secondary
+                    "BPHandleControllerInitiatedAttack" | "BPAdjustAttackIndex" | "InterceptInputEvent" => primary || secondary
+                    _ => true
+                }
+                if !available { continue }
+                // The old actions name specific doors, containers, characters and buffs.
+                // The general actor path needs separate evidence of the aim lookup.
+                let aimed = method == "BPGetMultiUseEntries"
+                    && !s.host.class_is_child_of(class, "PrimalCharacter") && !s.host.class_is_child_of(class, "PrimalBuff")
+                    && !(s.host.class_is_child_of(class, "PrimalStructure") && infer_structure_kind_from_path(package) != 0u16)
+                let row = "$package\t${binding.0}\t${binding.1}"
+                rows.push(if aimed { "$row\taimed" } else { row.clone() })
+            }
         }
     }
     rows.sort()

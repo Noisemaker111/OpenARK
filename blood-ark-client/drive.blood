@@ -306,7 +306,7 @@ priv fn drive_toggle_door(mut sess: LiveUdpSession, name: str) -> Result<(), str
     let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
     let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed $name found") }
     let was = st.is_door_open
-    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_multi_use_rpc_bunch(st.actor_guid, MULTI_USE_ACCESS_INVENTORY)) {
+    if !sess.send_actor_use(st.actor_guid, MULTI_USE_ACCESS_INVENTORY) {
         return .Err("door multi-use was not sent")
     }
     let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64

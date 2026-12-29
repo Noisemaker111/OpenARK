@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000007fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000007fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000084u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000084u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000080u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000080u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000085u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -6746,6 +6746,79 @@ pub fn FRadixSortUpsweepCS.serialize(mut this: FRadixSortUpsweepCS, arg0: FArchi
     false
 }
 
+/// @derived ShooterGame.exe FRawCurveTracks::Serialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `FFloatCurve` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRawCurveTracks.serialize(mut this: FRawCurveTracks, arg0: FArchive, mut heard: Heard) {
+    let round1: u64 = 0
+    let v1 = arg0.ar_ue4_ver < 388i32
+    if !v1 {
+        round1 = 0u64
+        loop {
+            let v2 = round1.to_u32().to_i32() == this.float_curves_count
+            let v3 = round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data)
+            let v4 = (this.float_curves.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFloatCurve {}).curve_uid
+            if round1.to_u32().to_i32() != this.float_curves_count {
+                heard.call(">FFloatCurve::Serialize(${heard.thing(v3)},${heard.thing(ark_place(16, 0))})")
+                heard.call(">FAnimCurveBase::Serialize(${heard.thing(v3)},${heard.thing(ark_place(16, 0))})")
+                if !v1 {
+                    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(v3.wrapping_add(16u64))},${"${2i64}"})")
+                    if arg0.ar_force_byte_swapping {
+                        if round1.to_u32().to_i32().to_i64().to_u64() < this.float_curves.len() { this.float_curves[round1.to_u32().to_i32().to_i64().to_u64()].curve_uid = (v4 & 0xffu16) | (v4.to_u8().to_u16() << 8u16) }
+                        if round1.to_u32().to_i32().to_i64().to_u64() < this.float_curves.len() { this.float_curves[round1.to_u32().to_i32().to_i64().to_u64()].curve_uid = (v4 >> 8u16).to_u8().to_u16() | (v4 & 0xff00u16) }
+                    }
+                }
+            }
+            if v2 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
+/// @derived ShooterGame.exe FRawCurveTracks::UpdateLastObservedNames
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FRawCurveTracks.update_last_observed_names(mut this: FRawCurveTracks, arg0: u64, arg0_at: FSmartNameMapping, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    if arg0 != 0u64 {
+        round1 = 0u64
+        loop {
+            let v1 = round1.to_u32().to_i32() == this.float_curves_count
+            let v2 = round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data)
+            let v3 = (this.float_curves.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFloatCurve {}).curve_uid
+            let v4 = if (arg0_at.uid_map_pairs_hash_secondary_data_data == 0u64) { arg0_at.uid_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.uid_map_pairs_hash_secondary_data_data_.get_cloned((arg0_at.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & v3).to_u64()) ?? FSetElementId {}).index.to_u32() }
+            if round1.to_u32().to_i32() != this.float_curves_count {
+                heard.call(">FSmartNameMapping::GetName(${heard.thing(arg0)},${heard.thing(v2.wrapping_add(16u64))},${heard.thing(v2.wrapping_add(8u64))})")
+                if arg0_at.uid_map_pairs_hash_size != 0i32 {
+                    if v4 != 0xffffffffu32 {
+                        x1 = v4
+                        loop {
+                            let v5 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == v3
+                            let v6 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index
+                            way1 = if v5 { 1u8 } else if ((arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != v3) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x1 = v6.to_u32()
+                        }
+                        let v7 = arg0_at.uid_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)) << 2u64))
+                        if way1 == 1u8 {
+                            if x1 != 0xffffffffu32 {
+                                if v7 != 0u64 {
+                                    if v7 != 0xfffffffffffffffcu64 {
+                                        if round1.to_u32().to_i32().to_i64().to_u64() < this.float_curves.len() { this.float_curves[round1.to_u32().to_i32().to_i64().to_u64()].last_observed_name = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if v1 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FRayTracedShadowHeightfieldsPS::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRayTracedShadowHeightfieldsPS.serialize(mut this: FRayTracedShadowHeightfieldsPS, arg0: FArchive, mut heard: Heard) -> bool {
@@ -8658,14 +8731,14 @@ pub fn FSkeletalMeshResource.has_extra_bone_influences(this: FSkeletalMeshResour
     if v1 {
         round1 = 0u64
         loop {
-            let v2 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count.to_u32()
-            let v3 = 0i32 < (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
-            heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing((this.lod_models_array.get_cloned(round1) ?? 0u64))})")
+            let v2 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
+            let v3 = 0i32 < v2
+            heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing(ark_row_u64(this.lod_models_array, round1))})")
             if v3 {
                 round2 = 0u64
                 loop {
-                    let v4 = 4i32 < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).max_bone_influences
-                    way1 = if v4 { 1u8 } else if !v4 && !(round2.to_u32().to_i32().wrapping_add(1i32) < (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count) { 2u8 } else { 0u8 }
+                    let v4 = 4i32 < ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).max_bone_influences
+                    way1 = if v4 { 1u8 } else if !v4 && !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round2 = round2.wrapping_add(1u64)
                 }
@@ -8695,23 +8768,23 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
         x1 = 0u32
         round1 = 0u64
         loop {
-            let v2 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count.to_u32()
-            let v3 = 0i32 < (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
+            let v2 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
+            let v3 = 0i32 < v2
             if v3 {
                 round2 = 0u64
                 x2 = x1
                 loop {
-                    let v4 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count.to_u32()
-                    let v5 = if (x2.to_i32() < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count) { v4 } else { x2 }
-                    if !(round2.to_u32().to_i32().wrapping_add(1i32) < (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count) { break }
+                    let v4 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
+                    let v5 = if (x2.to_i32() < v4) { v4.to_u32() } else { x2 }
+                    if !(round2.to_u32().to_i32().wrapping_add(1i32) < v2) { break }
                     let next_round2 = round2.wrapping_add(1u64)
                     let next_x2 = v5
                     round2 = next_round2
                     x2 = next_x2
                 }
             }
-            let v6 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count.to_u32()
-            let v7 = if (x2.to_i32() < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count) { v6 } else { x2 }
+            let v6 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
+            let v7 = if (x2.to_i32() < v6) { v6.to_u32() } else { x2 }
             let v8 = if v3 { v7 } else { x1 }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.lod_models_array_count) { break }
             let next_x1 = v8
@@ -8720,25 +8793,25 @@ pub fn FSkeletalMeshResource.requires_cpu_skinning(this: FSkeletalMeshResource, 
             round1 = next_round1
         }
     }
-    let v9 = (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count.to_u32()
-    let v10 = 0i32 < (this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_count
-    let v11 = ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count.to_u32()
-    let v12 = if (x2.to_i32() < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count) { v11 } else { x2 }
+    let v9 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_count
+    let v10 = 0i32 < v9
+    let v11 = ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round1).chunks_, round2).bone_map_count
+    let v12 = if (x2.to_i32() < v11) { v11.to_u32() } else { x2 }
     let v13 = if v10 { v12 } else { x1 }
-    let v14 = (if (arg0 == 0u32) { 75u16 } else { 256u16 }).to_u32().to_i32() < (if v1 { (if v10 { (if (x2.to_i32() < ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count) { ((this_lod_models_array_each_at.get_cloned(round1) ?? FStaticLODModel {}).chunks_.get_cloned(round2) ?? FSkelMeshChunk {}).bone_map_count } else { x2.to_i32() }) } else { x1.to_i32() }) } else { 0i32 })
+    let v14 = (if (arg0 == 0u32) { 75u16 } else { 256u16 }).to_u32().to_i32() < (if v1 { v13.to_i32() } else { 0i32 })
     if !v14 {
         heard.call(">FSkeletalMeshResource::HasExtraBoneInfluences(${heard.thing(ark_place(1, 0))})")
         if v1 {
             round3 = 0u64
             loop {
-                let v15 = (this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_count.to_u32()
-                let v16 = 0i32 < (this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_count
-                heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing((this.lod_models_array.get_cloned(round3) ?? 0u64))})")
+                let v15 = ark_row_FStaticLODModel(this_lod_models_array_each_at, round3).chunks_count
+                let v16 = 0i32 < v15
+                heard.call(">FStaticLODModel::DoChunksNeedExtraBoneInfluences(${heard.thing(ark_row_u64(this.lod_models_array, round3))})")
                 if v16 {
                     round4 = 0u64
                     loop {
-                        let v17 = 4i32 < ((this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_.get_cloned(round4) ?? FSkelMeshChunk {}).max_bone_influences
-                        way1 = if v17 { 1u8 } else if !v17 && !(round4.to_u32().to_i32().wrapping_add(1i32) < (this_lod_models_array_each_at.get_cloned(round3) ?? FStaticLODModel {}).chunks_count) { 2u8 } else { 0u8 }
+                        let v17 = 4i32 < ark_row_FSkelMeshChunk(ark_row_FStaticLODModel(this_lod_models_array_each_at, round3).chunks_, round4).max_bone_influences
+                        way1 = if v17 { 1u8 } else if !v17 && !(round4.to_u32().to_i32().wrapping_add(1i32) < v15) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         round4 = round4.wrapping_add(1u64)
                     }
@@ -8781,22 +8854,22 @@ pub fn FSlateElementVS.serialize(mut this: FSlateElementVS, arg0: FArchive, mut 
 
 /// @derived ShooterGame.exe FSmartNameMapping::GetName
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: u64, mut heard: Heard) -> bool {
+pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: u64) -> bool {
     let was_arg1 = arg1
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.uid_map_pairs_hash_size == 0i32
-    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { (this.uid_map_pairs_hash_secondary_data_data_.get_cloned((arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { (this.uid_map_pairs_hash_secondary_data_data__.get_cloned((arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
     let v3 = v2 == 0xffffffffu32
     if this.uid_map_pairs_hash_size != 0i32 {
         if v2 != 0xffffffffu32 {
             x1 = v2
             loop {
-                let v4 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == arg0
-                let v5 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index.to_u32()
-                way1 = if v4 { 1u8 } else if ((this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != arg0) && (v5 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v4 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == arg0
+                let v5 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index
+                way1 = if v4 { 1u8 } else if ((this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != arg0) && (v5.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v5
+                x1 = v5.to_u32()
             }
         }
     }
@@ -8811,7 +8884,7 @@ pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: 
                 if x1 != 0xffffffffu32 {
                     if v8 != 0u64 {
                         if v8 != 0xfffffffffffffffcu64 {
-                            arg1 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
+                            arg1 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
                         }
                     }
                 }
@@ -8997,7 +9070,7 @@ pub fn FSplineMeshVertexFactoryShaderParameters.serialize(mut this: FSplineMeshV
 }
 
 /// @derived ShooterGame.exe FStaticLODModel::DoChunksNeedExtraBoneInfluences
-pub fn FStaticLODModel.do_chunks_need_extra_bone_influences(this: FStaticLODModel, mut heard: Heard) -> bool {
+pub fn FStaticLODModel.do_chunks_need_extra_bone_influences(this: FStaticLODModel) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.chunks_count
@@ -9052,7 +9125,12 @@ pub fn FStreamingManagerCollection.notify_primitive_attached(this: FStreamingMan
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveAttached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)},${"${arg1}"})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveAttached(${heard.thing(v1)},${heard.thing(arg0)},${"${arg1}"})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -9070,7 +9148,12 @@ pub fn FStreamingManagerCollection.notify_primitive_detached(this: FStreamingMan
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveDetached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveDetached(${heard.thing(v1)},${heard.thing(arg0)})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -9088,7 +9171,12 @@ pub fn FStreamingManagerCollection.notify_primitive_updated(this: FStreamingMana
             if 0i32 < this.streaming_managers_count {
                 round1 = 0u64
                 loop {
-                    heard.call(">IStreamingManager::NotifyPrimitiveUpdated(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    let v1 = this.streaming_managers.get_cloned(round1) ?? 0u64
+                    if v1 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IStreamingManager::NotifyPrimitiveUpdated(${heard.thing(v1)},${heard.thing(arg0)})")
+                    }
                     if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
                     round1 = round1.wrapping_add(1u64)
                 }
@@ -9100,7 +9188,7 @@ pub fn FStreamingManagerCollection.notify_primitive_updated(this: FStreamingMana
 /// @derived ShooterGame.exe FStreamingTexture::CalcPriority
 pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
     let v1 = if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0u32 } else { 0x44800000u32 }
-    let v2 = if ((5.0f64 <= this.last_render_time) || ((this.last_render_time == std.f64.from_bits(0x47efffffe0000000u64)) || std.f64.is_nan(this.last_render_time))) { (if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0.0f32 } else { 1024.0f32 }) } else { ((if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0.0f32 } else { 1024.0f32 }) + 256.0f32) }
+    let v2 = if ((5.0f64 <= this.last_render_time) || ((this.last_render_time == std.f64.from_bits(0x47efffffe0000000u64)) || std.f64.is_nan(this.last_render_time))) { std.f32.from_bits(v1) } else { (std.f32.from_bits(v1) + 256.0f32) }
     let v3 = if (2i32 < this.wanted_mips.wrapping_sub(this.resident_mips)) { (v2 + 128.0f32) } else { v2 }
     (if (9.0f32 < this.wanted_mips.to_f32()) { (v3 + 64.0f32) } else { v3 })
 }
@@ -9109,8 +9197,8 @@ pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
 pub fn FStreamingTexture.is_streaming_lightmap(arg0: u64, arg0_at: UShadowMapTexture2D, arg0_at_u_light_map_texture2_d: ULightMapTexture2D, mut heard: Heard) -> bool {
     let v1 = arg0 == 0u64
     let v2 = arg0_at.class == 0u64
-    let v3 = v1 || (v2 || (!heard.is_a(arg0_at.class, "UShadowMapTexture2D") || v1))
-    ((if (v1 || (v2 || (!heard.is_a(arg0_at.class, "ULightMapTexture2D") || v1))) { (if v3 { 0u8 } else { (if ((arg0_at.shadowmap_flags & 0x1u8) != 0u8) { 1u8 } else { 0u8 }) }) } else { (if ((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) { 1u8 } else { (if v3 { 0u8 } else { (if ((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) { 1u8 } else { 0u8 }) }) }) }) != 0u8)
+    let v3 = if (v1 || (v2 || (!heard.is_a(arg0_at.class, "UShadowMapTexture2D") || v1))) { 0u8 } else { (if ((arg0_at.shadowmap_flags & 0x1u8) != 0u8) { 1u8 } else { 0u8 }) }
+    ((if (v1 || (v2 || (!heard.is_a(arg0_at.class, "ULightMapTexture2D") || v1))) { v3 } else { (if ((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) { 1u8 } else { v3 }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe FTextHistory_Base::Serialize
@@ -9449,6 +9537,107 @@ pub fn FTranslucentObjectShadowingPS.serialize(mut this: FTranslucentObjectShado
     this.translucent_inject_parameters_volume_cascade_index_base_index = ((if arg0.ar_force_byte_swapping { (was_translucent_inject_parameters_volume_cascade_index_base_index >> 8u16).to_u8() } else { was_translucent_inject_parameters_volume_cascade_index_base_index.to_u8() }).to_u16() | ((if arg0.ar_force_byte_swapping { was_translucent_inject_parameters_volume_cascade_index_base_index.to_u8() } else { (was_translucent_inject_parameters_volume_cascade_index_base_index >> 8u16).to_u8() }).to_u16() << 8u16))
     this.translucent_inject_parameters_volume_cascade_index_num_bytes = ((if arg0.ar_force_byte_swapping { (was_translucent_inject_parameters_volume_cascade_index_num_bytes >> 8u16).to_u8() } else { was_translucent_inject_parameters_volume_cascade_index_num_bytes.to_u8() }).to_u16() | ((if arg0.ar_force_byte_swapping { was_translucent_inject_parameters_volume_cascade_index_num_bytes.to_u8() } else { (was_translucent_inject_parameters_volume_cascade_index_num_bytes >> 8u16).to_u8() }).to_u16() << 8u16))
     false
+}
+
+/// @derived ShooterGame.exe FURL::IsInternal
+pub fn FURL.is_internal(this: FURL, program: ArkProgram, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.protocol_count == 0i32
+    let v2 = program.furl_url_config_default_protocol_count == 0i32
+    round1 = 0u64
+    loop {
+        let v3 = this.protocol.get_cloned(round1) ?? 0u16
+        let v4 = if v1 { 0u16 } else { v3 }
+        let v5 = if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }
+        let v6 = program.furl_url_config_default_protocol.get_cloned(round1) ?? 0u16
+        let v7 = if v2 { 0u16 } else { v6 }
+        let v8 = if (!(v7 < 65u16) && !(90u16 < v7)) { v7.wrapping_add(32u16) } else { v7 }
+        let v9 = v1 || (v3 == 0u16)
+        let v10 = v2 || (v6 == 0u16)
+        let v11 = if v9 { (!v10 && (v5 != v8)) } else { (v5 != v8) }
+        let v12 = v9 && v10
+        if v11 {
+            if !v9 {
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            } else {
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            }
+        } else {
+            if !v12 {
+                if !v9 {
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                } else {
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                }
+            }
+        }
+        way1 = if v11 { 1u8 } else if v12 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        round1 = round1.wrapping_add(1u64)
+    }
+    let v13 = this.protocol.get_cloned(round1) ?? 0u16
+    let v14 = if v1 { 0u16 } else { v13 }
+    let v15 = if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 }
+    let v16 = program.furl_url_config_default_protocol.get_cloned(round1) ?? 0u16
+    let v17 = if v2 { 0u16 } else { v16 }
+    let v18 = if (!(v17 < 65u16) && !(90u16 < v17)) { v17.wrapping_add(32u16) } else { v17 }
+    ((way1 != 1u8) || (v15.to_u32().wrapping_sub(v18.to_u32()) == 0u32))
+}
+
+/// @derived ShooterGame.exe FURL::IsLocalInternal
+pub fn FURL.is_local_internal(this: FURL, program: ArkProgram, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.protocol_count == 0i32
+    let v2 = program.furl_url_config_default_protocol_count == 0i32
+    heard.call(">FURL::IsInternal(${heard.thing(ark_place(1, 0))})")
+    round1 = 0u64
+    loop {
+        let v3 = this.protocol.get_cloned(round1) ?? 0u16
+        let v4 = if v1 { 0u16 } else { v3 }
+        let v5 = if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }
+        let v6 = program.furl_url_config_default_protocol.get_cloned(round1) ?? 0u16
+        let v7 = if v2 { 0u16 } else { v6 }
+        let v8 = if (!(v7 < 65u16) && !(90u16 < v7)) { v7.wrapping_add(32u16) } else { v7 }
+        let v9 = v1 || (v3 == 0u16)
+        let v10 = v2 || (v6 == 0u16)
+        let v11 = if v9 { (!v10 && (v5 != v8)) } else { (v5 != v8) }
+        let v12 = v9 && v10
+        if v11 {
+            if !v9 {
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            } else {
+                heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                heard.call(">MSVCR120%21towlower(${"${v7}"})")
+            }
+        } else {
+            if !v12 {
+                if !v9 {
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                } else {
+                    heard.call(">MSVCR120%21towlower(${"${v4}"})")
+                    heard.call(">MSVCR120%21towlower(${"${v7}"})")
+                }
+            }
+        }
+        way1 = if v11 { 1u8 } else if v12 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        round1 = round1.wrapping_add(1u64)
+    }
+    let v13 = this.protocol.get_cloned(round1) ?? 0u16
+    let v14 = if v1 { 0u16 } else { v13 }
+    let v15 = if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 }
+    let v16 = program.furl_url_config_default_protocol.get_cloned(round1) ?? 0u16
+    let v17 = if v2 { 0u16 } else { v16 }
+    let v18 = if (!(v17 < 65u16) && !(90u16 < v17)) { v17.wrapping_add(32u16) } else { v17 }
+    !(((way1 == 1u8) && (v15.to_u32().wrapping_sub(v18.to_u32()) != 0u32)) || ((this.host_count != 0i32) && (this.host_count != 1i32)))
 }
 
 /// @derived ShooterGame.exe FUniqueNetIdSteam::IsValid
@@ -10146,7 +10335,7 @@ pub fn UEnum.get_enum(this: UEnum, arg0: i32) -> u64 {
 
 /// @derived ShooterGame.exe UFont::GetCharSize
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32, mut heard: Heard) {
+pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32) {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -10165,10 +10354,10 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32,
                     x1 = v5
                     loop {
                         let v8 = (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == arg0
-                        let v9 = (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index.to_u32()
-                        way1 = if v8 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v9 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        let v9 = (this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                        way1 = if v8 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v9.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
-                        x1 = v9
+                        x1 = v9.to_u32()
                     }
                 }
             }
@@ -10181,10 +10370,10 @@ pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32,
                         x2 = v5
                         loop {
                             let v10 = (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key == arg0
-                            let v11 = (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index.to_u32()
-                            way2 = if v10 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v11 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            let v11 = (this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).hash_next_id_index
+                            way2 = if v10 { 1u8 } else if ((this.char_remap_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_unsigned_short {}).value_key != arg0) && (v11.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
-                            x2 = v11
+                            x2 = v11.to_u32()
                         }
                     }
                 }
@@ -10245,7 +10434,7 @@ pub fn UFont.get_kerning(this: UFont, arg0: u16, arg1: u16, arg2: FSlateFontKey)
 }
 
 /// @derived ShooterGame.exe UFont::GetMaxCharHeight
-pub fn UFont.get_max_char_height(this: UFont, mut heard: Heard) -> f32 {
+pub fn UFont.get_max_char_height(this: UFont) -> f32 {
     let round1: u64 = 0
     let x1: u32 = 0
     let v1 = 0i32 < this.max_char_height_count
@@ -10253,18 +10442,18 @@ pub fn UFont.get_max_char_height(this: UFont, mut heard: Heard) -> f32 {
         round1 = 0u64
         x1 = 1u32
         loop {
-            let v2 = (this.max_char_height.get_cloned(round1) ?? 0i32).to_u32()
-            let v3 = x1.to_i32() < (this.max_char_height.get_cloned(round1) ?? 0i32)
+            let v2 = this.max_char_height.get_cloned(round1) ?? 0i32
+            let v3 = x1.to_i32() < v2
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.max_char_height_count) { break }
             let next_round1 = round1.wrapping_add(1u64)
-            let next_x1 = if v3 { v2 } else { x1 }
+            let next_x1 = if v3 { v2.to_u32() } else { x1 }
             round1 = next_round1
             x1 = next_x1
         }
     }
-    let v4 = (this.max_char_height.get_cloned(round1) ?? 0i32).to_u32()
-    let v5 = x1.to_i32() < (this.max_char_height.get_cloned(round1) ?? 0i32)
-    ((if (!v1 || (if v5 { ((v4 & 0x1u32) != 0u32) } else { ((x1 & 0x1u32) != 0u32) })) { 1u8 } else { 0u8 }).to_u32() | ((if v1 { (if v5 { (v4 >> 1u32) } else { (x1 >> 1u32) }) } else { 0u32 }) << 1u32)).to_i32().to_f32()
+    let v4 = this.max_char_height.get_cloned(round1) ?? 0i32
+    let v5 = x1.to_i32() < v4
+    ((if (!v1 || (if v5 { ((v4.to_u32() & 0x1u32) != 0u32) } else { ((x1 & 0x1u32) != 0u32) })) { 1u8 } else { 0u8 }).to_u32() | ((if v1 { (if v5 { (v4.to_u32() >> 1u32) } else { (x1 >> 1u32) }) } else { 0u32 }) << 1u32)).to_i32().to_f32()
 }
 
 /// @derived ShooterGame.exe UFont::SetFontScalingFactor
@@ -10299,11 +10488,11 @@ pub fn ULevelStreamingBounds.should_be_loaded(mut this: ULevelStreamingBounds, a
     let v11 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).object_flags
     let v12 = v8 || ((v9 != 0u64) && (((v11 & 0x100u32) != 0u32) || ((v11 & 0x4000u32) != 0u32)))
     let v13 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).root_component
-    let v14 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x)
+    let v14 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x
     let v15 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_x * 0.5f32
-    let v16 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y)
+    let v16 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y
     let v17 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_y * 0.5f32
-    let v18 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z)
+    let v18 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z
     let v19 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_z * 0.5f32
     let v20 = this_outer.persistent_level.wrapping_add(744u64)
     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
@@ -10315,7 +10504,7 @@ pub fn ULevelStreamingBounds.should_be_loaded(mut this: ULevelStreamingBounds, a
         }
     }
     this.b_should_be_loaded = false
-    !(v2 || (v12 || (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x - v15) < arg0.x) || ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x + v15) <= arg0.x) || (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y - v17) < arg0.y) || ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y + v17) <= arg0.y) || (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z - v19) < arg0.z) || (((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z + v19) <= arg0.z))))))))
+    !(v2 || (v12 || (!((v14 - v15) < arg0.x) || (((v14 + v15) <= arg0.x) || (!((v16 - v17) < arg0.y) || (((v16 + v17) <= arg0.y) || (!((v18 - v19) < arg0.z) || ((v18 + v19) <= arg0.z))))))))
 }
 
 /// @derived ShooterGame.exe ULevelStreamingBounds::ShouldBeVisible
@@ -10336,13 +10525,13 @@ pub fn ULevelStreamingBounds.should_be_visible(mut this: ULevelStreamingBounds, 
     let v11 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).object_flags
     let v12 = v8 || ((v9 != 0u64) && (((v11 & 0x100u32) != 0u32) || ((v11 & 0x4000u32) != 0u32)))
     let v13 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).root_component
-    let v14 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x)
+    let v14 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x
     let v15 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_x * 0.5f32
-    let v16 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y)
+    let v16 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y
     let v17 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_y * 0.5f32
-    let v18 = std.f32.to_bits((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z)
+    let v18 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z
     let v19 = (every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_scale3_d_z * 0.5f32
-    let v20 = !v2 && (!v12 && ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x - v15) < arg0.x) && (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x + v15) <= arg0.x) && ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y - v17) < arg0.y) && (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y + v17) <= arg0.y) && ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z - v19) < arg0.z) && !(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z + v19) <= arg0.z)))))))
+    let v20 = !v2 && (!v12 && (((v14 - v15) < arg0.x) && (!((v14 + v15) <= arg0.x) && (((v16 - v17) < arg0.y) && (!((v16 + v17) <= arg0.y) && (((v18 - v19) < arg0.z) && !((v18 + v19) <= arg0.z)))))))
     let v21 = this_outer.persistent_level.wrapping_add(744u64)
     heard.call(">ULevelStreamingBounds::ShouldBeLoaded(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 0))})")
     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
@@ -10355,7 +10544,7 @@ pub fn ULevelStreamingBounds.should_be_visible(mut this: ULevelStreamingBounds, 
     }
     this.b_should_be_loaded = false
     this.b_should_be_visible = v20
-    !(v2 || (v12 || !((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x - v15) < arg0.x) && (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_x + v15) <= arg0.x) && ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y - v17) < arg0.y) && (!(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_y + v17) <= arg0.y) && ((((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z - v19) < arg0.z) && !(((every_u_scene_component.lookup(v13) ?? USceneComponent {}).component_to_world_translation_z + v19) <= arg0.z))))))))
+    !(v2 || (v12 || !(((v14 - v15) < arg0.x) && (!((v14 + v15) <= arg0.x) && (((v16 - v17) < arg0.y) && (!((v16 + v17) <= arg0.y) && (((v18 - v19) < arg0.z) && !((v18 + v19) <= arg0.z))))))))
 }
 
 /// @derived ShooterGame.exe ULevelStreamingKismet::ShouldBeLoaded
@@ -10693,4 +10882,68 @@ pub fn UStructProperty.use_binary_or_native_serialization(this: UStructProperty,
     let v1 = arg0.ar_want_binary_property_serialization || (((this_struct.struct_flags & 0x20u32) != 0u32) || ((this_struct.struct_flags & 0x800u32) != 0u32))
     let v2 = !arg0.ar_want_binary_property_serialization && (!((this_struct.struct_flags & 0x20u32) != 0u32) && (!((this_struct.struct_flags & 0x800u32) != 0u32) && ((this_struct.struct_flags & 0x20u32) != 0u32)))
     ((if arg0.ar_is_loading { v1 } else { (!arg0.ar_is_saving || v1) }) || (if arg0.ar_is_loading { v2 } else { (arg0.ar_is_saving && v2) }))
+}
+
+/// @derived ShooterGame.exe UWorld::AllowLevelLoadRequests
+pub fn UWorld.allow_level_load_requests(this: UWorld, program: ArkProgram) -> bool {
+    let v1 = this.allow_level_load_override == 0i32
+    let v2 = this.allow_level_load_override < program.g_obj_async_packages_list_array_count
+    let v3 = this.time_seconds <= 1.0f64
+    ((if v1 { (!v2 || (v3 || ((this.allow_level_load_override.to_u32() & 0x1u32) != 0u32))) } else { !((this.allow_level_load_override < 0i32) || v1) }) || (v1 && (v2 && !(v3 || (((this.allow_level_load_override.to_u32() >> 1u32).to_u8() & 0x7fu8) == 0u8)))))
+}
+
+/// @derived ShooterGame.exe UWorld::EvaluateWorldOriginLocation
+pub fn UWorld.evaluate_world_origin_location(mut this: UWorld, arg0: FSceneViewFamily, arg0_views_each_at: Vec<FSceneView>, this_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>) {
+    let was_requested_origin_location_x = this.requested_origin_location_x
+    let was_requested_origin_location_y = this.requested_origin_location_y
+    let was_requested_origin_location_z = this.requested_origin_location_z
+    let round1: u64 = 0
+    let x1: f32 = 0.0
+    let x2: f32 = 0.0
+    let x3: f32 = 0.0
+    let v1 = this.world_type.wrapping_add(255u8)
+    let v2 = ((v1 & 0x1u8) != 0u8) || ((v1 >> 2u8) != 0u8)
+    let v3 = (this_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).b_enable_world_origin_rebasing
+    let v4 = (arg0.views_count < 0i32) || (arg0.views_count == 0i32)
+    let v5 = 1.0f32 / arg0.views_count.to_f32()
+    if !((v1 & 0x1u8) != 0u8) && ((v1 >> 2u8) == 0u8) {
+        if v3 {
+            if !v4 {
+                round1 = 0u64
+                x1 = 0.0f32
+                x2 = 0.0f32
+                x3 = 0.0f32
+                loop {
+                    let v6 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
+                    let v7 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
+                    let v8 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+                    if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0.views_count) { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x1 = v6
+                    let next_x2 = v7
+                    let next_x3 = v8
+                    round1 = next_round1
+                    x1 = next_x1
+                    x2 = next_x2
+                    x3 = next_x3
+                }
+            }
+        }
+    }
+    let v9 = x1 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_x
+    let v10 = (if v4 { 0.0f32 } else { v9 }) * v5
+    let v11 = x2 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_y
+    let v12 = (if v4 { 0.0f32 } else { v11 }) * v5
+    let v13 = x3 + (arg0_views_each_at.get_cloned(round1) ?? FSceneView {}).view_matrices_view_origin_z
+    let v14 = (if v4 { 0.0f32 } else { v13 }) * v5
+    let v15 = 196607.5f32 < std.f32.sqrt((((v10 * v10) + (v12 * v12)) + (v14 * v14)))
+    if !v2 {
+        if v3 {
+            if v15 {
+                this.requested_origin_location_x = ark_whole_32_32(v10).wrapping_add(this.origin_location_x)
+                this.requested_origin_location_y = ark_whole_32_32(v12).wrapping_add(this.origin_location_y)
+                this.requested_origin_location_z = ark_whole_32_32(v14).wrapping_add(this.origin_location_z)
+            }
+        }
+    }
 }

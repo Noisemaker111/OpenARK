@@ -11,7 +11,7 @@ case "${1:-}" in
   use)
     [ -f target/built-at ] || exit 0
     # Only what cargo reads: the Blood files keep the dates their own cache goes by.
-    git ls-files -z -- ark-render helpers games installer truth/openark-server tools/frame-replay Cargo.toml Cargo.lock .cargo rust-toolchain.toml |
+    git ls-files -z -- ark-render helpers games truth/openark-server Cargo.toml Cargo.lock .cargo rust-toolchain.toml |
       xargs -0 touch -h -d @1000000000
     git diff --name-only -z --diff-filter=d "$(cat target/built-at)" HEAD | xargs -0 -r touch ;;
   *) echo "usage: bash tools/rust-warm.sh save|use"; exit 2 ;;

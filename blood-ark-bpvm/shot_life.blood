@@ -109,6 +109,10 @@ pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit:
 fn ArkNativeHost.shot_blows_up(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, move told: Value) {
     if host.held_flag(shot, "bExploded") { return }
     if host.held_flag(shot, "bStopOnExplode") { host.show_shot(shot, at, Vec3.zero()) }
+    host.tell_explosion(shot, move told)
+}
+
+fn ArkNativeHost.tell_explosion(mut host: ArkNativeHost, shot: ObjectId, move told: Value) {
     host.keep(shot, "ExplosionNetworkTime", .Double(host.world_time))
     let _ = host.raise(shot, "OnExplode", [move told])
     if host.held_flag(shot, "bStopOnExplode") { host.keep(shot, "bExploded", .Bool(true)) }
@@ -159,4 +163,38 @@ pub fn ArkNativeHost.end_shot(mut host: ArkNativeHost, shot: ObjectId) {
         let _ = host.raise(shot, "ReceiveEndPlay", [.Byte(0u8)])
     }
     host.destroy_actor(shot)
+}
+
+/// @derived ShooterGame.pdb AShooterProjectile::ClientNetExplode_Implementation, Explode_Implementation
+/// A Blueprint override receives the impact instead of the native explosion. Either way
+/// the receiving client stops the shot. Only the server applies damage.
+pub fn ArkNativeHost.client_explosion(mut host: ArkNativeHost, shot: ObjectId, move hit: Value) {
+    if host.memory.resolve_function(.Some(shot), .None, "Explode") is .Some(.Blueprint(_)) {
+        let _ = host.raise(shot, "Explode", [move hit])
+    } else if !host.held_flag(shot, "bExploded") {
+        let ignore = false
+        if host.held_flag(shot, "bForceIgnoreFriendlyFire") && hit.get_struct_field("Actor").as_object() is .Some(other)
+            && host.held(shot, "TargetingTeam").as_i32() == host.held(other, "TargetingTeam").as_i32() {
+            ignore = (host.try_native(other, "IsTargetable", []) ?? .Bool(false)).as_bool()
+        }
+        if !ignore {
+            if host.held_flag(shot, "bStopOnExplode") { host.keep(shot, "bProjectileEffectsDeactivated", .Bool(true)) }
+            host.tell_explosion(shot, move hit)
+        }
+    }
+    if !host.is_valid_object(shot) { return }
+    let _ = host.try_native(shot, "StopProjectileMovement", [])
+    if host.held_flag(shot, "bDestroyOnExplode") { host.disable_client_shot(shot) }
+}
+
+/// @derived ShooterGame.pdb AShooterProjectile::DisableAndDestroy, AActor::SetLifeSpan
+pub fn ArkNativeHost.disable_client_shot(mut host: ArkNativeHost, shot: ObjectId) {
+    host.keep(shot, "bTornOff", .Bool(true))
+    let stays = host.held_num(shot, "TornOffLifeSpan")
+    if stays > 0.0f32 { let _ = host.set_named_timer(shot, "__lifespan_destroy", stays, false) }
+    else if stays == 0.0f32 { host.clear_named_timer(shot, "__lifespan_destroy") }
+    else {
+        host.keep(shot, "bProjectileEffectsDeactivated", .Bool(true))
+        if !host.held_flag(shot, "bPostExplosionKeepAlive") { host.keep(shot, "bTickFunctionDisabled", .Bool(true)) }
+    }
 }

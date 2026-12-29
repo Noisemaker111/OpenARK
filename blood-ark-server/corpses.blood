@@ -8,14 +8,18 @@ namespace blood_ark_server
 /// Native constructor defaults, used when no cooked Blueprint overrides them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter (0x004b4440) APrimalDinoCharacter::APrimalDinoCharacter (0x005ce5a0)
 pub const STOCK_CORPSE_LIFESPAN: f32 = 300.0f32
+pub const STOCK_CORPSE_LIFESPAN_NON_RELEVANT: f32 = 120.0f32
 pub const STOCK_TAMED_CORPSE_LIFESPAN: f32 = 1800.0f32
+pub const STOCK_CORPSE_FADE_AWAY_TIME: f32 = 10.0f32
 
-/// Cooked `CorpseLifespan` / `TamedCorpseLifespan` per species, indexed by `species_id`
-/// (0 is the survivor).
+/// Cooked `CorpseLifespan` / `CorpseLifespanNonRelevant` / `TamedCorpseLifespan` / `CorpseFadeAwayTime`
+/// per species, indexed by `species_id` (0 is the survivor).
 @derive(Eq, Show)
 pub struct CorpseLifespans {
     pub wild: Vec<f32>
+    pub non_relevant: Vec<f32>
     pub tamed: Vec<f32>
+    pub fade_away: Vec<f32>
     /// Whose bodies lie their own time whatever the owner's setting says.
     pub fixed: Vec<bool>
 }
@@ -23,14 +27,18 @@ pub struct CorpseLifespans {
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn CorpseLifespans.stock() -> CorpseLifespans {
     let wild = Vec.new<f32>()
+    let non_relevant = Vec.new<f32>()
     let tamed = Vec.new<f32>()
+    let fade_away = Vec.new<f32>()
     let fixed = Vec.new<bool>()
     for _ in 0u16..=DINO_SPECIES_LAST {
         wild.push(STOCK_CORPSE_LIFESPAN)
+        non_relevant.push(STOCK_CORPSE_LIFESPAN_NON_RELEVANT)
         tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
+        fade_away.push(STOCK_CORPSE_FADE_AWAY_TIME)
         fixed.push(false)
     }
-    CorpseLifespans { wild: move wild, tamed: move tamed, fixed: move fixed }
+    CorpseLifespans { wild: move wild, non_relevant: move non_relevant, tamed: move tamed, fade_away: move fade_away, fixed: move fixed }
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
@@ -46,12 +54,23 @@ pub fn CorpseLifespans.read_class(mut spans: CorpseLifespans, roots: ArkMapRoots
     let i = species_id.to_u64()
     while spans.wild.len() <= i {
         spans.wild.push(STOCK_CORPSE_LIFESPAN)
+        spans.non_relevant.push(STOCK_CORPSE_LIFESPAN_NON_RELEVANT)
         spans.tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
+        spans.fade_away.push(STOCK_CORPSE_FADE_AWAY_TIME)
         spans.fixed.push(false)
     }
     spans.wild[i] = read_cooked_class_f32(roots, package.clone(), "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
+    spans.non_relevant[i] = read_cooked_class_f32(roots, package.clone(), "CorpseLifespanNonRelevant") ?? STOCK_CORPSE_LIFESPAN_NON_RELEVANT
     spans.tamed[i] = read_cooked_class_f32(roots, package.clone(), "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
+    spans.fade_away[i] = read_cooked_class_f32(roots, package.clone(), "CorpseFadeAwayTime") ?? STOCK_CORPSE_FADE_AWAY_TIME
     spans.fixed[i] = read_cooked_class_bool(roots, package, "bIgnoreCorpseDecompositionMultipliers") ?? false
+}
+
+/// Wild corpse lifespan when no client has rendered the body for >= 20 s (`CorpseLifespanNonRelevant`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn CorpseLifespans.of_relevance(spans: CorpseLifespans, species_id: u16, is_tamed: bool, relevant: bool) -> f32 {
+    let i = if species_id.to_u64() < spans.wild.len() { species_id.to_u64() } else { SPECIES_PLAYER.to_u64() }
+    if is_tamed { spans.tamed[i] } else if !relevant { spans.non_relevant[i] } else { spans.wild[i] }
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)

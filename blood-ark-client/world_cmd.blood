@@ -32,6 +32,7 @@ const WORLD_USAGE: str = "steps:
   get:<what>, as in get:player, get:items, get:creatures, get:structures, get:world, get:said
   put:<item>=<creature id>[=on] (moves it there; `on` also puts it on, as a saddle)
   press:<key> and click:left or click:right (what a mod does with them, as with a book in hand)
+  choices (aimed actor menu)    choose:<actor guid>=<use index>
   get:mod (what it shows: its pages, its remarks, its sounds)
   say:<mod line> (what a mod's own keys and buttons send)    hear:<text> (waits for the mod to answer that)
   server:<question> (anything a mod may ask the server, as in `server:each|creatures|@id|TamedName`)
@@ -397,6 +398,38 @@ priv fn LocalWorld.step(mut w: LocalWorld, mut sess: LiveUdpSession, asked: str)
     done
 }
 
+/// Ask again on selection. The actor may have moved, disappeared or changed its offer.
+priv fn LocalWorld.menu_step(w: LocalWorld, mut sess: LiveUdpSession, choose: bool, rest: str) -> Result<str, str> needs { std.sys.Net } {
+    let (yaw, pitch) = (w.yaw * (std.f32.PI / 180.0f32), w.pitch * (std.f32.PI / 180.0f32))
+    let forward = math.Vec3.new(std.f32.cos(pitch) * std.f32.cos(yaw), std.f32.cos(pitch) * std.f32.sin(yaw), std.f32.sin(pitch))
+    let .Some(menu) = sess.actor_menu(w.at, forward) else { return .Err("no scripted actor in reach") }
+    if !choose {
+        let out = "actor ${menu.guid}"
+        for e in menu.entries {
+            if e.get_struct_field("ForComponent").as_object().is_some() || e.get_struct_field("bHideFromUI").as_bool() { continue }
+            let .Int(index) = e.get_struct_field("UseIndex") else { continue }
+            let text = e.get_struct_field("UseString").as_str_value().split("
+")[0].clone()
+            let state = match menu.offered(index) { .Disabled => "unavailable", .Local => "local", .Server => "server" }
+            out = "$out
+$index $state $text"
+        }
+        return .Ok(move out)
+    }
+    let pair = rest.split("=")
+    if pair.len() != 2u64 || parse_u64_or(pair[0], 0u64) != menu.guid.to_u64() { return .Err("choose needs the current actor guid and use index") }
+    let n = parse_i64_or(pair[1], 2147483648i64)
+    if n < -2147483648i64 || n > 2147483647i64 { return .Err("invalid use index") }
+    let index = n.to_i32()
+    match menu.offered(index) {
+        .Disabled => .Err("entry unavailable")
+        .Local => if sess.choose_local(menu.guid, index) { .Ok("handled by client") } else { .Err("local action failed") }
+        .Server => if sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_multi_use_rpc_bunch(menu.guid, index)) {
+            .Ok("sent to server")
+        } else { .Err("could not send use request") }
+    }
+}
+
 priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe } {
     let colon = for i in 0u64..line.len() {
         if line.byte(i) == 58u8 { break i }
@@ -405,6 +438,7 @@ priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: st
     }
     let head = line[0u64..colon].clone()
     let rest = if colon < line.len() { line[(colon + 1u64)..line.len()].clone() } else { "" }
+    if head == "choices" || head == "choose" { return w.menu_step(mut sess, head == "choose", rest) }
     if head == "give" { return w.give(mut sess, rest) }
     if head == "use" { return w.use_item(mut sess, rest) }
     if head == "put" { return w.put(mut sess, rest) }

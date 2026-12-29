@@ -7,18 +7,33 @@ priv fn tied(function: str, mut f: Frame) -> bool {
         || server_call_tied_1(function, mut f)
         || server_call_tied_2(function, mut f)
         || server_call_tied_3(function, mut f)
+        || server_call_tied_4(function, mut f)
         || client_call_tied_1(function, mut f)
         || client_call_tied_2(function, mut f)
+        || setting_methods_tied_1(function, mut f)
+        || setting_methods_tied_2(function, mut f)
+        || setting_methods_tied_3(function, mut f)
+        || setting_methods_tied_4(function, mut f)
+        || setting_methods_tied_5(function, mut f)
+        || setting_methods_tied_6(function, mut f)
+        || setting_methods_tied_7(function, mut f)
+        || setting_methods_tied_8(function, mut f)
+        || setting_methods_tied_9(function, mut f)
+        || setting_methods_tied_10(function, mut f)
 }
 
 pub fn has_function(function: str) -> bool {
     match function {
         "AActor::ActorPlaySoundUnreliable_Implementation" => true
         "AActor::ActorPlaySound_Implementation" => true
+        "AActor::MulticastDrawDebugArrow" => true
         "AActor::MulticastDrawDebugArrow_Implementation" => true
+        "AActor::MulticastDrawDebugCapsuleWithExtents" => true
         "AActor::MulticastDrawDebugCapsuleWithExtents_Implementation" => true
         "AActor::MulticastDrawDebugCapsule_Implementation" => true
+        "AActor::MulticastDrawDebugCoordinateSystem" => true
         "AActor::MulticastDrawDebugCoordinateSystem_Implementation" => true
+        "AActor::MulticastDrawDebugLine" => true
         "AActor::MulticastDrawDebugLineTraceHitResult_Implementation" => true
         "AActor::MulticastDrawDebugLine_Implementation" => true
         "AActor::MulticastDrawDebugPoint_Implementation" => true
@@ -29,11 +44,18 @@ pub fn has_function(function: str) -> bool {
         "ADroppedItemEgg::NetSpawnDinoEmitter" => true
         "ADroppedItemEgg::NetSpawnDinoEmitter_Implementation" => true
         "AFadingDestructibleActor::SetupFade" => true
+        "AHazardTrigger::ClientActivation" => true
         "AHazardTrigger::ClientActivation_Implementation" => true
+        "AMissionDispatcher::MultiSetParticleSystemActive" => true
         "AMissionDispatcher::MultiSetParticleSystemActive_Implementation" => true
+        "AMissionType::MultiMissionPhaseEnded" => true
         "AMissionType::MultiMissionPhaseEnded_Implementation" => true
+        "AMissionType::MultiMissionPhaseStarted" => true
         "AMissionType::MultiMissionPhaseStarted_Implementation" => true
+        "AMissionType::SetMissionMusic" => true
         "AMissionType::SetMissionMusic_Implementation" => true
+        "AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic_Implementation" => true
+        "APartyBeaconClient::ClientReservationResponse" => true
         "APartyBeaconClient::ClientReservationResponse_Implementation" => true
         "APlayerController::ClientMessage_Implementation" => true
         "APlayerController::ClientNetGUIDActorDeletion_Implementation" => true
@@ -42,6 +64,7 @@ pub fn has_function(function: str) -> bool {
         "APlayerController::ClientProcessNetExecCommandUnreliable_Implementation" => true
         "APlayerController::ClientProcessNetExecCommand_Implementation" => true
         "APlayerController::ClientReceiveLocalizedMessage_Implementation" => true
+        "APlayerController::ClientRepObjRef" => true
         "APlayerController::ClientRepObjRef_Implementation" => true
         "APlayerController::ClientSetBlockOnAsyncLoading_Implementation" => true
         "APlayerController::ClientSetCameraFade_Implementation" => true
@@ -62,13 +85,17 @@ pub fn has_function(function: str) -> bool {
         "APlayerController::ServerShortTimeout_Validate" => true
         "APlayerController::ServerVerifyViewTarget_Validate" => true
         "APlayerController::ServerViewNextPlayer_Validate" => true
+        "APrimalBuff::Multi_SyncBuffLifetime" => true
         "APrimalBuff::Multi_SyncBuffLifetime_Implementation" => true
         "APrimalBuff::NetResetBuffStart" => true
         "APrimalBuff::NetResetBuffStart_Implementation" => true
         "APrimalBuff_Companion::ClientAllowVRTeleport" => true
         "APrimalBuff_Companion::ClientAllowVRTeleport_Implementation" => true
+        "APrimalBuff_Companion::ClientToggleForceMonologue" => true
         "APrimalBuff_Companion::ClientToggleForceMonologue_Implementation" => true
+        "APrimalBuff_MissionData::ClientSpawnEmitter" => true
         "APrimalBuff_MissionData::ClientSpawnEmitter_Implementation" => true
+        "APrimalBuff_MissionData::MultiClearParticleIndicator" => true
         "APrimalBuff_MissionData::MultiClearParticleIndicator_Implementation" => true
         "APrimalCharacter::ClientDidPoop" => true
         "APrimalCharacter::ClientDidPoop_Implementation" => true
@@ -78,6 +105,7 @@ pub fn has_function(function: str) -> bool {
         "APrimalCharacter::ClientNotifyLevelUp_Implementation" => true
         "APrimalCharacter::NetDidLand" => true
         "APrimalCharacter::NetDidLand_Implementation" => true
+        "APrimalCharacter::NetPlaySoundOnCharacter" => true
         "APrimalCharacter::NetPlaySoundOnCharacter_Implementation" => true
         "APrimalCharacter::PlayFootstep" => true
         "APrimalCharacter::ServerCallAggressive_Implementation" => true
@@ -95,39 +123,56 @@ pub fn has_function(function: str) -> bool {
         "APrimalCharacter::ServerCallStay_Implementation" => true
         "APrimalCharacter::ServerGiveDefaultWeapon_Implementation" => true
         "APrimalDinoCharacter::AddFlyerTakeOffImpulse" => true
+        "APrimalDinoCharacter::AddedImprintingQuality" => true
         "APrimalDinoCharacter::AddedImprintingQuality_Implementation" => true
         "APrimalDinoCharacter::ClientShouldNotifyLanded" => true
         "APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation" => true
+        "APrimalDinoCharacter::FedWakingTameDino" => true
+        "APrimalDinoCharacter::FedWakingTameDino_Implementation" => true
+        "APrimalDinoCharacter::ForceUpdateColorSets" => true
         "APrimalDinoCharacter::ForceUpdateColorSets_Implementation" => true
+        "APrimalDinoCharacter::MulticastSetMovementSpeedVariables" => true
         "APrimalDinoCharacter::MulticastSetMovementSpeedVariables_Implementation" => true
+        "APrimalDinoCharacter::NotifyClientsEmbryoTerminated" => true
+        "APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation" => true
         "APrimalDinoCharacter::PlayHardEndChargingShake" => true
         "APrimalDinoCharacter::PlayHardEndChargingShake_Implementation" => true
         "APrimalDinoCharacter::ResetTakingOff" => true
         "APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation_Implementation" => true
         "APrimalDinoCharacter::ServerUpdateAttackTargets_Implementation" => true
         "APrimalDinoCharacter::UpdateAttackTargets" => true
+        "APrimalDinoCharacter::UpdateImprintingQuality" => true
         "APrimalDinoCharacter::UpdateImprintingQuality_Implementation" => true
+        "APrimalDinoCharacter::UpdateTribeGroupRanks" => true
         "APrimalDinoCharacter::UpdateTribeGroupRanks_Implementation" => true
         "APrimalProjectileNetGun::StartDissolveFX" => true
+        "APrimalShip::Multicast_SpawnVFX" => true
         "APrimalShip::Multicast_SpawnVFX_Implementation" => true
         "APrimalStructure::ClearCustomColors" => true
         "APrimalStructure::ClearCustomColors_Implementation" => true
+        "APrimalStructure::MultiAddStructuresPlacedOnFloor" => true
         "APrimalStructure::MultiAddStructuresPlacedOnFloor_Implementation" => true
+        "APrimalStructure::MultiRefreshVariantSettings" => true
         "APrimalStructure::MultiRefreshVariantSettings_Implementation" => true
+        "APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime" => true
         "APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime_Implementation" => true
         "APrimalStructure::NetDoSpawnEffects" => true
         "APrimalStructure::NetDoSpawnEffects_Implementation" => true
         "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => true
+        "APrimalStructure::NetSetIgnoreDestructionEffects" => true
         "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation" => true
+        "APrimalStructure::UpdateTribeGroupStructureRank" => true
         "APrimalStructure::UpdateTribeGroupStructureRank_Implementation" => true
         "APrimalStructureElevatorTrack::ClientHasPlatform" => true
         "APrimalStructureElevatorTrack::ClientHasPlatform_Implementation" => true
         "APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation" => true
         "APrimalStructureItemContainer::NetSetFuelEmitter" => true
         "APrimalStructureItemContainer::NetSetFuelEmitter_Implementation" => true
+        "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank" => true
         "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank_Implementation" => true
         "APrimalStructurePortableLadder::PlaySetupAnimation" => true
         "APrimalStructureTurret::FinishWarning" => true
+        "APrimalStructureUnderwaterBase::SetPortholeLocked" => true
         "APrimalStructureUnderwaterBase::SetPortholeLocked_Implementation" => true
         "APrimalWeaponBoomerang::UnHideArrow" => true
         "APrimalWeaponBow::UnHideArrow" => true
@@ -136,9 +181,13 @@ pub fn has_function(function: str) -> bool {
         "AShooterCharacter::ClearSpawnAnim" => true
         "AShooterCharacter::ClientClearTribeRequest" => true
         "AShooterCharacter::ClientClearTribeRequest_Implementation" => true
+        "AShooterCharacter::ClientReceiveNextWeaponID" => true
         "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => true
+        "AShooterCharacter::ClientSetExpectedBase" => true
         "AShooterCharacter::ClientSetExpectedBase_Implementation" => true
+        "AShooterCharacter::ClientsSpawnHexagonVFX" => true
         "AShooterCharacter::ClientsSpawnHexagonVFX_Implementation" => true
+        "AShooterCharacter::GameStateHandleEvent" => true
         "AShooterCharacter::GameStateHandleEvent_Implementation" => true
         "AShooterCharacter::NetSetOverrideFacialHairColor_Implementation" => true
         "AShooterCharacter::NetSetOverrideHeadHairColor_Implementation" => true
@@ -149,23 +198,42 @@ pub fn has_function(function: str) -> bool {
         "AShooterCharacter::ServerSetBallistaNewRotation_Implementation" => true
         "AShooterCharacter::ServerSetIsVoiceActive_Implementation" => true
         "AShooterCharacter::ServerUpdateCurrentVoiceModeAsUInt32_Implementation" => true
+        "AShooterCharacter::SyncGrapHookDistance" => true
         "AShooterCharacter::SyncGrapHookDistance_Implementation" => true
         "AShooterCharacter::UnlockHeadPosition" => true
+        "AShooterPlayerController::ClientAddFloatingDamageText" => true
         "AShooterPlayerController::ClientAddFloatingDamageText_Implementation" => true
         "AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation" => true
+        "AShooterPlayerController::ClientDoMultiUse" => true
         "AShooterPlayerController::ClientDoMultiUse_Implementation" => true
+        "AShooterPlayerController::ClientDrawUndermeshSphere" => true
         "AShooterPlayerController::ClientDrawUndermeshSphere_Implementation" => true
+        "AShooterPlayerController::ClientFinishedLoadArkItems" => true
         "AShooterPlayerController::ClientFinishedLoadArkItems_Implementation" => true
         "AShooterPlayerController::ClientNotifyAdmin" => true
         "AShooterPlayerController::ClientNotifyAdmin_Implementation" => true
+        "AShooterPlayerController::ClientNotifyPaintFinished" => true
         "AShooterPlayerController::ClientNotifyPaintFinished_Implementation" => true
         "AShooterPlayerController::ClientNotifyTorpidityIncrease" => true
         "AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation" => true
+        "AShooterPlayerController::ClientPlayLocalSound" => true
         "AShooterPlayerController::ClientPlayLocalSound_Implementation" => true
         "AShooterPlayerController::ClientReceiveDinoCharStats_Implementation" => true
+        "AShooterPlayerController::ClientResetRespawningFlag" => true
+        "AShooterPlayerController::ClientResetRespawningFlag_Implementation" => true
         "AShooterPlayerController::ClientSendFolderData_Implementation" => true
+        "AShooterPlayerController::ClientSetPersonalDinoTameCount" => true
         "AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation" => true
+        "AShooterPlayerController::ClientStartReceivingTribeLog" => true
+        "AShooterPlayerController::ClientStartReceivingTribeLog_Implementation" => true
+        "AShooterPlayerController::ClientStopLocalSound" => true
+        "AShooterPlayerController::ClientStopLocalSound_Implementation" => true
+        "AShooterPlayerController::ClientUpdateItemDurability" => true
         "AShooterPlayerController::ClientUpdateItemDurability_Implementation" => true
+        "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo" => true
+        "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo_Implementation" => true
+        "AShooterPlayerController::Client_ReceivePing" => true
+        "AShooterPlayerController::Client_ReceivePingResponse" => true
         "AShooterPlayerController::Client_ReceivePingResponse_Implementation" => true
         "AShooterPlayerController::Client_ReceivePing_Implementation" => true
         "AShooterPlayerController::FinalFlushLevelStreaming" => true
@@ -173,18 +241,23 @@ pub fn has_function(function: str) -> bool {
         "AShooterPlayerController::RPCStayAlive_Implementation" => true
         "AShooterPlayerController::ServerCharacterUploadWithItems_CharaterPayload_Implementation" => true
         "AShooterPlayerController::ServerCharacterUploadWithItems_FinishAndCreateCharacter_Implementation" => true
+        "AShooterPlayerController::ServerCharacterUploadWithItems_Start_Implementation" => true
+        "AShooterPlayerController::ServerCharacterUploadWithItems_UploadItem_Implementation" => true
         "AShooterPlayerController::ServerRemovePawnItem_Implementation" => true
-        "AShooterPlayerController::ServerRequestDropAllItems_Implementation" => true
         "AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation" => true
+        "AShooterPlayerController::ServerRequestSetPin_Implementation" => true
         "AShooterPlayerController::ServerSetSupressAdminIcon_Implementation" => true
         "AShooterPlayerController::ServerStayAlive_Implementation" => true
         "AShooterPlayerController::Server_RespondToPing_Implementation" => true
         "AShooterPlayerController::TryToForceUploadCharacter_Implementation" => true
+        "AShooterPlayerState::BroadcastDeath" => true
         "AShooterPlayerState::BroadcastDeath_Implementation" => true
         "AShooterPlayerState::ServerSetSelectedDinoOrderGroup_Implementation" => true
         "AShooterProjectile::ClientNetImpactFX_Implementation" => true
         "AShooterWeapon::ClearClientReload" => true
+        "AShooterWeapon::ClientSetClipAmmo" => true
         "AShooterWeapon::ClientSetClipAmmo_Implementation" => true
+        "AShooterWeapon::ClientSpawnMeleeEffects" => true
         "AShooterWeapon::ClientSpawnMeleeEffects_Implementation" => true
         "AShooterWeapon::EndDoMeleeSwing" => true
         "AShooterWeapon::ServerSetColorizeRegion_Implementation" => true
@@ -227,15 +300,25 @@ pub fn has_function(function: str) -> bool {
         "UCheatManager::ServerToggleAILogging_Validate" => true
         "UChildConnection::Tick" => true
         "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => true
+        "UInstancedStaticMeshComponent::MulticastShowInstance" => true
         "UInstancedStaticMeshComponent::MulticastShowInstance_Implementation" => true
+        "UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation" => true
         "UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues_Implementation" => true
         "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues_Implementation" => true
+        "UPrimalInventoryComponent::ClientItemMessageNotification" => true
         "UPrimalInventoryComponent::ClientItemMessageNotification_Implementation" => true
+        "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode" => true
         "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation" => true
+        "UPrimalInventoryComponent::SetNextItemConsumptionID" => true
         "UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation" => true
+        "UPrimalInventoryComponent::SetNextItemSpoilingID" => true
         "UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation" => true
+        "UPrimalInventoryComponent::UpdateTribeGroupInventoryRank" => true
         "UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation" => true
+        "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState" => true
         "UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation" => true
+        "UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation" => true
+        "UPrimalWorldBuffCustomImplement::Tick" => true
         "UShooterGameInstance::Tick" => true
         "UStructurePaintingComponent::ClientPaint_Implementation" => true
         "UStructurePaintingComponent::TryPaintExtraPaintingComponent" => true

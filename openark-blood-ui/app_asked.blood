@@ -140,6 +140,9 @@ pub fn send_asked(mut s: AppState, lanes: AppLanes, files: SavedFiles, local_app
     for key in std.mem.replace(mut s.pending_password_forget, []) {
         if files.passwords is .Some(pp) { let _ = update_saved_password(pp, key, "") }
     }
+    for sv in std.mem.replace(mut s.pending_password_saves, []) {
+        if files.passwords is .Some(pp) { let _ = update_saved_password(pp, sv.key, sv.password) }
+    }
     if std.mem.replace(mut s.pending_ark_launch, false) {
         if s.steam.ark_dir is .Some(adir) {
             if !dry_run {

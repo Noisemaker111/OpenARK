@@ -114,7 +114,9 @@ bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
 The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
 shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
 A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
-before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+before the first question. The shared asker checks the MSVC symbols for public, protected and private
+default constructors. It requires a unique entry. A class needing constructor arguments that the asker
+cannot supply stays open.
 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
@@ -139,13 +141,22 @@ A class receiver identifies its registered class. Name arguments include real me
 Function lookup and event dispatch run in the image, including events without script bodies. Event calls
 carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
 Registration also supplies the property chain, including offsets, flags and links for output parameters.
+For arrays it links the inner property to the array that owns it. They share a name, so the inner
+property has an extra `.Inner` in the trace. Struct parameters share one registered layout per type,
+with parent links, declared fields and the program's C++ copy operations. The cache keeps indices
+for these relationships. The asker rebuilds the pointers in its own heap before dispatch. An absent
+layout or an unfilled field cannot stand in for an empty struct.
 The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
-For a parameterless void event the engine can pass its all-ones return offset relative to null locals.
-The trace records `@no result;` only when the live stack frame, registered node, zero parameter size,
-return offset and actual dispatch destination all agree. Other unknown pointers still fail.
+For a void event the engine passes its all-ones return offset relative to the original parameter block.
+The trace records `@no result;` only when the live frame, registered node, offset and actual dispatch
+destination agree. With parameters, the innermost live ProcessEvent must name the same function, and
+both its argument block and the frame’s locals must fit the registered size on the stack.
+A parameterless event requires null locals. Other unknown pointers still fail.
 The nullptr_t type accepts only null. A restrict qualifier does not change pointer storage.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
+The native asker checks all four property list heads during class registration. A populated
+head remains unreadable until the corresponding list has been reconstructed.
 
 For a virtual call the asker reads the slot number from the instruction and checks the live object's
 table against the register and actual destination. It reads both single and overloaded method declarations
@@ -159,6 +170,9 @@ For a pointer into a registered class's function map the class layout supplies t
 directly. Only addresses inside the map qualify. This identifies the function lookup and its
 inline storage even when the caller could belong to several unrelated classes.
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
+The demangler also reads decorated names in the public name column. A template can refer to
+a local type whose spelling includes its enclosing procedure's argument list. The signature
+parser keeps that procedure's name and reads the arguments of the outer function separately.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
@@ -169,11 +183,18 @@ When only some aliases have a trailing pointer, a full-width read in the first b
 a live address slot. Otherwise the path must discard its register before reading it. An uncertain
 stack argument always stops the question. The caller can pass a small class indirectly when it
 takes the address of its stack copy. A scalar slot still holding an address can only be omitted
-when the executed path proves it unused.
+when the executed path proves it unused. If any alias declares a slot as a Boolean, integer or
+enum, even a pointer-width read cannot prove the slot holds an address. The emulator must
+prove the register and all its saved copies unused. The static reader still requires all pointers.
 A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
-signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
+signature. The trace marks an unused slot with ~. When the two scratch runs disagree on effects,
+the asker repeats both under a byte-level watch. A scalar can be absent when its register dies
+without a read or its stack slot still holds untouched scratch. A stale full-width image or stack
+pointer in a 32-bit integer slot also requires the watch. Any read of the watched bytes before
+they are overwritten, including a read by an emulator service, rejects the trial. Both runs
+must agree on the inputs, effects and executed edges.
 A shared body that only returns, clears the result or loads an immediate has no live inputs.
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
 counts of its aliases. A leaf copying only the second register into the result records a skipped
@@ -187,11 +208,19 @@ clear the global chunk that every weak reference uses. A temporary allocation fr
 returns stays in the trace through its free. Its discarded contents are private. The asker rejects
 a second free, a subsequent write or a return pointing into released storage. A write to a uniquely
 named scalar global records its value before and after the call using the PDB type and width.
+For split stores the asker reassembles the final value only when every byte of one typed
+variable was written. A gap, overlapping declaration, unknown payload or opaque field stops
+the question. Private variables with repeated names use their one-based position in the sorted
+PDB data records for this build. The frame uses `.global.staticN` for their fields and
+`@staticN+offset;` for their addresses. Pointer values keep their storage identity.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
-The asker resolves nested bracket spacing to a unique layout and checks the entire storage of an
-empty inline array. When a field selects an element of a fixed array by a shift and addition,
+The asker resolves template types in receivers, arguments, return values and calls from the same PDB.
+An exact name wins. Otherwise, differences in punctuation spacing or the list's use of underscores
+for spaces must identify a single type with one layout. Qualifiers and spaces between words remain
+significant. The asker checks the entire storage of an empty inline array. When a field selects an
+element of a fixed array by a shift and addition,
 the scale must agree with the PDB element stride before the array count limits the generated indices.
 If constructing an extra pointer argument fails, the asker keeps a completed call with a null argument.
 When the function requires the object, the construction error still explains why it cannot be asked.
@@ -208,14 +237,24 @@ Alongside null pointers the asker tries the receiver or its class when the types
 small values and structures. As with references, those inputs carry the initial value and any changed value
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
 gets neighbours of the same precision as the instruction. A missing enum width or conflicting results from the same input stop that sample.
-If a scalar argument register still holds a pointer into the heap, the asker follows the actual path
-through the callee. A full overwrite or return before any read proves the slot unused on this path.
-Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
-unverified stack slot stops the sample instead of recording an address.
+If a scalar argument register still holds a pointer or an enum value outside its declarations,
+the asker follows the actual path through the callee. A full overwrite or return before any use
+proves the register dead. The compiler can first save the register in its own x64 home slot.
+The asker checks the destination and width of the store, then watches every saved byte. The
+program must overwrite them all before reading them, leaving for an external service or finishing
+the question. Only then can the trace show ~ in that position. An unresolved transfer with a live
+register, a load of even one saved byte or a save to another slot stops the sample.
 
 Some variadic helpers have no usable signature. If the entire executed body only saves x64
 argument registers to their own home slots and returns, the trace keeps the call with no live
 arguments. A load, branch, other store or result calculation still needs a signature.
+
+For wide printf calls, the asker and reader share the parser for promoted argument types.
+The complete format must be in read-only storage. Doubles in the first four slots must
+agree in both register banks. The shared CRT table keys a reply by the format, buffer size
+and argument values, including string contents. It supports ASCII strings, decimal and hex
+integers and finite fixed-point numbers. Truncation, overlap, unknown storage and unsupported
+conversions stop the question. Format bytes stay local.
 
 An unnamed read-only reference appears as `@constantN;`. Its number is the one-based position
 in the sorted set of distinct read-only addresses referenced relative to the instruction pointer
@@ -246,9 +285,37 @@ The client runs FCoreStyle::ResetToDefault before constructing widgets. It check
 directories and the regular Roboto font. The emulated name table also exposes each interned name to
 code that reads the engine's name pool directly. File queries are available only during startup.
 The style copies some obsolete brush fields before initializing them, so the asker starts a fresh
-image twice, filling startup allocations first with zero and then with 0xa5. It replaces the output
-only if both complete files agree, including calls, writes, branch coverage and failure reasons.
-The rate printed for each pass excludes the other pass. No application window or renderer is created.
+image twice, filling startup allocations first with zero and then with 0xa5. Both passes must visit the
+same functions in order. For each name, all overloads must agree on inputs, results, calls, writes,
+branch coverage and failure reasons. A difference replaces the entire group with a `%!` reason.
+The rate printed for each pass excludes the other pass.
+
+For methods that require the application itself, pass the private Windows depot root as well.
+
+```
+bash tools/native-answers.sh client /var/tmp/app.tsv --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-application.tsv
+```
+
+The asker reads the MobileSlateUI settings from Engine/Config/BaseEngine.ini,
+ShooterGame/Config/DefaultEngine.ini and Engine/Config/Windows/WindowsEngine.ini in order.
+It writes and reads back each setting through the client's config cache. The client's module manager
+loads InputCore and the registered key initializers run with a US keyboard and no user shortcuts.
+FSlateApplication::Create runs until the Windows icon request. Both application pointers must
+identify the same object and owner. A press and release of the client's default key set both interaction
+times from its clock. The asker restores the temporary settings and platform replies before the first
+question. No window, platform application or renderer is created. Methods that still need those
+services stay open.
+
+Widget references borrow the client's own SNullWidget::NullWidget. Its shared owner, weak reference
+and virtual table must agree. For a widget passed by value, AsShared must return a second reference
+and increment its owner's count. The emulator restores the count after each question.
+Where the symbols give a Slate declaration with no required arguments, the client builds the
+receiver through MakeTDecl and its own default arguments. The resulting widget must still own
+a valid reference after the declaration is destroyed.
+Paint arguments start with that parent, the application's hit-test grid,
+no previous hit and an empty clipping rectangle for empty geometry. The frame includes any observed
+fields on the widget, reference controller, grid and clipping rectangle. These questions check the
+function's effects before a window opens. They do not establish what a populated window draws.
 
 Use `--null-rhi` to ask drawing commands with ARK's built-in headless graphics module.
 

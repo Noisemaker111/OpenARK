@@ -40,6 +40,7 @@ pub struct FilledRule {
 pub struct StructureScripts {
     /// Native field order, shared by the opening update and all later changes.
     layouts: Map<u16, RepLayout> = Map.new<u16, RepLayout>()
+    native_classes: Map<u16, str> = Map.new<u16, str>()
     pub kinds: Map<u16, Vec<StructureScriptProp>>
     pub filled: Map<u16, FilledRule>
     pub saved: Map<u32, Vec<(str, RepPropValue)>>
@@ -195,7 +196,10 @@ fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) nee
     srv.structure_scripts.bodies.clear()
     srv.structure_scripts.begun = Set.new<u32>()
     let asked = Set.new<u16>()
+    let indices = saved_name_indices(save)
+    let bindings = Map.new<u16, Map<i32, (str, str)>>()
     for i in 0..srv.structures.structures.len() {
+        srv.structures.structures[i].restored.clear()
         let at = srv.structures.structures[i].save_object_index
         if at < 0i64 || at.to_u64() >= save.objects.len() { continue }
         let kept = Vec.new<(str, RepPropValue)>()
@@ -203,6 +207,13 @@ fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) nee
         if srv.saved_maker(save, obj) is .Some(maker) { kept.push(("Instigator", .Object { v: maker })) }
         let kind = srv.structures.structures[i].kind
         if asked.insert(kind) && (srv.structure_starts(kind) || srv.structure_settings(kind).on("bBlueprintMultiUseEntries")) { srv.kept_props(kind) }
+        if !bindings.contains(kind) {
+            let native = srv.structure_scripts.native_classes.lookup(kind) ?? catalog_piece_base(package_of_class_path(structure_spec(kind).blueprint_path))
+            bindings.insert(kind, saved_native_names(indices, srv.piece_layout_for(kind), native))
+        }
+        if bindings.get_view(kind) is .Some(names) {
+            srv.structures.structures[i].restored = restored_native_fields(save, obj, names)
+        }
         if srv.structure_scripts.kept.get_view(kind) is .Some(props) {
             for p in 0..obj.properties.len() {
                 for k in 0..props.len() {
@@ -232,7 +243,10 @@ priv fn listed(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> V
 /// sets: every structure of the kind starts the same.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
 fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
-    if !native.is_empty() { srv.structure_scripts.layouts.insert(kind, piece_layout(native)) }
+    if !native.is_empty() {
+        srv.structure_scripts.native_classes.insert(kind, native.clone())
+        srv.structure_scripts.layouts.insert(kind, piece_layout(native))
+    }
     srv.load_seats(roots, kind, package, native)
     let shows = native == "PrimalStructureItemContainer_VisualItems"
     let container = shows || native == "PrimalStructureItemContainer"

@@ -35,21 +35,13 @@ pub fn LiveUdpSession.send_split_item_stack_rpc(
 /// Sends `ServerMultiUse(target_char_guid, 800)` to invite another survivor into our tribe.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0)
 pub fn LiveUdpSession.send_tribe_invite_rpc(mut sess: LiveUdpSession, target_char_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || target_char_guid == 0u32 { return false }
-    let body = build_server_multi_use_rpc_bunch(target_char_guid, MULTI_USE_TRIBE_INVITE)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
-    sent > 0u64
+    sess.send_actor_use(target_char_guid, MULTI_USE_TRIBE_INVITE)
 }
 
 /// Sends `ServerMultiUse(inviter_char_guid, 802)` to accept a pending tribe invite.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0)
 pub fn LiveUdpSession.send_tribe_accept_rpc(mut sess: LiveUdpSession, inviter_char_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || inviter_char_guid == 0u32 { return false }
-    let body = build_server_multi_use_rpc_bunch(inviter_char_guid, MULTI_USE_TRIBE_ACCEPT)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
-    sent > 0u64
+    sess.send_actor_use(inviter_char_guid, MULTI_USE_TRIBE_ACCEPT)
 }
 
 /// Finds the closest living remote human survivor (`DINO_SPECIES_HUMAN`) within `max_dist_cm`.

@@ -1,0 +1,65 @@
+/// Check whole native effects, including writes and the order of calls, with
+/// the settings loaded from the package independently of the question frames.
+namespace blood_ark_server
+
+priv fn effect_text(token: str) -> str { token.replace("%20", " ").replace("%25", "%") }
+
+priv fn effect_token(text: str) -> str { text.replace("%", "%25").replace(" ", "%20") }
+
+priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
+    if (args.len() != 8u64 && args.len() != 9u64) || (args[4] != "0" && args[4] != "1") { return .None }
+    let part = effect_text(args[0])
+    let native = args[1]
+    let field = args[2]
+    let kind = args[3]
+    let suffix = ".$field"
+    if field.is_empty() || !method.ends_with(suffix) { return .None }
+    let name = method["effect.".len()..method.len() - suffix.len()].clone()
+    let body = blood_ark_server_functions.setting_body(name, native) ?? return .None
+    let (owner, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? blood_ark_server_functions.setting_inputs(name) ?? return .None
+    if !inputs.contains((field.clone(), kind.clone())) { return .None }
+    if part == "-" {
+        if read_cooked_class_value(roots, package, field) is .None { return .None }
+    } else if read_cooked_subobject_property(roots, package, part, field) is .None { return .None }
+    let initial = native_settings(native)
+    let loaded = if part == "-" { read_class_settings(roots, package) }
+        else { read_part_of_kind(roots, package, part, native) }
+    if loaded.native != native { return .None }
+    let before = loaded.values.lookup(field) ?? return .None
+    let one = args[4] == "1"
+    let replacement: Setting = match (kind, before) {
+        ("bool", .Flag { .. }) => .Flag { v: one }
+        ("f32", .Number { .. }) => .Number { v: if one { 1.0f32 } else { 0.0f32 } }
+        ("i32", .Whole { .. }) | ("u8", .Whole { .. }) | ("u16", .Whole { .. }) | ("u32", .Whole { .. }) =>
+            .Whole { v: if one { 1i32 } else { 0i32 } }
+        (_, .Text { v }) => {
+            let number = blood_ark_server_functions.setting_enum(owner, field, v) ?? return .None
+            if number == args[4] { return .None }
+            .Whole { v: if one { 1i32 } else { 0i32 } }
+        }
+        _ => return .None
+    }
+    if before == replacement { return .None }
+    let frame = effect_text(args[5])
+    let cooked = if args[6] == "=" { frame.clone() } else { effect_text(args[6]) }
+    let changed = if args[7] == "=" { frame.clone() } else { effect_text(args[7]) }
+    let first = initial.method_effect(name, frame) ?? return .None
+    // An additional branch trial holds a second input fixed on both sides.
+    // It cannot supply the member under test or change the native default.
+    if args.len() == 9u64 {
+        let control = args[8].split("=")
+        if control.len() != 2u64 || control[0] == field { return .None }
+        let ty = for i in 0..inputs.len() { if inputs[i].0 == control[0] { break inputs[i].1.clone() } } else { return .None }
+        let value: Setting = match (ty, query_argument(control[1]) ?? return .None) {
+            ("bool", .Bool { v }) => .Flag { v }
+            ("f32", .Float { v }) => .Number { v }
+            ("u8", .Int32 { v }) | ("i32", .Int32 { v }) | ("u32", .Int32 { v }) => .Whole { v }
+            _ => return .None
+        }
+        loaded.values.insert(control[0].clone(), move value)
+    }
+    let second = loaded.method_effect(name, cooked) ?? return .None
+    loaded.values.insert(field.clone(), move replacement)
+    let third = loaded.method_effect(name, changed) ?? return .None
+    .Some([effect_token(first), effect_token(second), effect_token(third)])
+}

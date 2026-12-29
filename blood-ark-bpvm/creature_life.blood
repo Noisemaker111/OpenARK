@@ -110,8 +110,32 @@ pub fn ArkNativeHost.creature_sleeps(mut host: ArkNativeHost, who: ObjectId, asl
 /// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify
 /// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify
 pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
-    let _ = host.raise(who, "K2_OnMovementModeChanged", [.Byte(was), .Byte(now), .Byte(0u8), .Byte(0u8)])
-    let _ = host.raise_if(who, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", [.Byte(was), .Byte(0u8)])
+    host.tell_character_mode(who, was, 0u8, now, 0u8)
+}
+
+fn ArkNativeHost.tell_character_mode(mut host: ArkNativeHost, who: ObjectId, was: u8, old_custom: u8, now: u8, custom: u8) {
+    let _ = host.raise(who, "K2_OnMovementModeChanged", [.Byte(was), .Byte(now), .Byte(old_custom), .Byte(custom)])
+    if !host.is_server { host.fire_delegate(who, "MovementModeChangedDelegate", [.Object(.Some(who)), .Byte(was), .Byte(old_custom)]) }
+    let _ = host.raise_if(who, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", [.Byte(was), .Byte(old_custom)])
+}
+
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ApplyNetworkMovementMode, SetMovementMode, APrimalCharacter::AllowMovementMode
+/// @derived ShooterGame.pdb ACharacter::OnMovementModeChanged, APrimalCharacter::OnMovementModeChanged
+pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, packed: u8) {
+    if host.is_server || !host.is_a(who, "Character") { return }
+    let first_custom = MOVE_CUSTOM + 1u8
+    let now = if packed < first_custom { packed } else { MOVE_CUSTOM }
+    let custom = if packed < first_custom { 0u8 } else { packed - first_custom }
+    let previous = host.movement.get_view(who.id) ?? return
+    if previous.movement_mode == now && previous.custom_mode == custom { return }
+    if host.prevent_move_mode(who, now, custom) || !host.is_valid_object(who) { return }
+    let movement = host.take_or_init_movement(who)
+    let (was, old_custom) = (movement.movement_mode, movement.custom_mode)
+    movement.movement_mode = now
+    movement.custom_mode = custom
+    host.movement.insert(who.id, move movement)
+    host.tell_character_mode(who, was, old_custom, now, custom)
+    if host.is_valid_object(who) { host.tell_buff_mode(who, was, old_custom, now, custom) }
 }
 
 /// Nobody is near it any more, or somebody is again.
@@ -155,3 +179,45 @@ pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, at
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack
 /// @runs APrimalDinoCharacter::BPDoAttack
 pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) { let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)]) }
+
+/// A replicated sleep change broadcasts before testing whether the character is alive.
+/// Only authority notifies the buffs of sleep.
+/// @derived ShooterGame.pdb APrimalCharacter::OnRep_IsSleeping, SetSleeping, OnPrimalCharacterSleeped, OnPrimalCharacterUnsleeped
+pub fn ArkNativeHost.client_sleep_changed(mut host: ArkNativeHost, who: ObjectId) {
+    let asleep = host.held_flag(who, "bIsSleeping")
+    if asleep {
+        let tag = host.held(who, "CustomTag").as_str_value().lower()
+        if tag == "bigly" || tag == "smalls" { return }
+    }
+    host.fire_delegate(who, "OnSleepStateChanged", [.Object(.Some(who)), .Bool(asleep)])
+    if host.is_valid_object(who) && !host.held_flag(who, "bIsDead") { host.creature_sleeps(who, asleep) }
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::OnRep_IsDead, SetDeath, StopAllAnimMontages
+pub fn ArkNativeHost.client_set_death(mut host: ArkNativeHost, who: ObjectId, force_ragdoll: bool) {
+    if host.held_flag(who, "bSetDeath") { return }
+    host.keep(who, "bSetDeath", .Bool(true))
+    host.keep(who, "bIsDead", .Bool(true))
+    if host.held_flag(who, "bDestroyOnStasisWhenDead") { host.keep(who, "bPreventSaving", .Bool(true)) }
+    if host.controllers.remove(who.id) is .Some(controller) {
+        if host.get_controlled_pawn(controller) == .Some(who) {
+            let _ = host.pawns.remove(controller.id)
+            host.keep(controller, "Pawn", .Object(.None))
+        }
+    }
+    host.keep(who, "Controller", .Object(.None))
+    if host.animation_of(who) is .Some(anim) { host.stop_montage(anim, .None, 0.0f32) }
+    if force_ragdoll && !host.held_flag(who, "bDeathUseRagdoll") {
+        let _ = host.play_anim_ex(who, host.object_prop(who, "DeathAnim"), PlayWish.plain())
+    }
+    if host.is_valid_object(who) { host.creature_dies(who) }
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::PlayDying
+pub fn ArkNativeHost.client_dying(mut host: ArkNativeHost, who: ObjectId) {
+    host.fire_delegate(who, "OnDied", [.Object(.Some(who))])
+    host.buffs_see_death(who)
+    if !host.is_valid_object(who) { return }
+    host.client_set_death(who, false)
+    if host.is_valid_object(who) { let _ = host.play_anim_ex(who, host.object_prop(who, "DeathAnim"), PlayWish.plain()) }
+}

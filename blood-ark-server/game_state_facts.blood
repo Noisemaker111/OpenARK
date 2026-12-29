@@ -121,7 +121,9 @@ fn ArkServer.tell_game_facts(mut srv: ArkServer, mut vals: Vec<RepPropValue>) {
         let _ = srv.layout_gs.set_by_name(mut vals, "OverrideEngramEntries", .Array { items: move rows })
     }
     // Stock carries the season to the client as the last name of this list.
-    let names = Vec.new<RepPropValue>()
+    let names = if srv.layout_gs.get_by_name(vals, "PreventDinoTameClassNames") is .Some(.Array { items }) {
+        items.clone()
+    } else { Vec.new<RepPropValue>() }
     names.push(.Str { v: srv.handshake_cfg.active_event.clone() })
     let _ = srv.layout_gs.set_by_name(mut vals, "PreventDinoTameClassNames", .Array { items: move names })
     let _ = srv.layout_gs.set_by_name(mut vals, "InventoryComponentAppends", .Array { items: srv.game_facts.appends.clone() })

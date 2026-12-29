@@ -132,6 +132,7 @@ pub fn seed_structure_cdo(layout: RepLayout, s: PlacedStructure, mut shadow: Vec
 pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capacity: i32) -> Vec<RepPropValue> {
     let spec = structure_spec(s.kind)
     let vals = layout.default_values()
+    layout.apply_restored(mut vals, s.restored)
     // The server's `RemoteRole` handle lands in the client's `Role` (ROLE_SimulatedProxy).
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })

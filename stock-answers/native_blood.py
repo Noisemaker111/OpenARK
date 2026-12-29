@@ -80,6 +80,10 @@ class Writer:
 
     def _u(self, n):
         w, t = wide(n.w), f"u{wide(n.w)}"
+        if (n, "s") in self.named and n.w == w:
+            return f"{self.named[n, 's']}.to_{t}()"
+        if (n, "f") in self.named and n.w in (32, 64):
+            return f"std.f{n.w}.to_bits({self.named[n, 'f']})"
         op = n.op
         if n.w == 1:
             return f"(if {self.b(n)} {{ 1{t} }} else {{ 0{t} }})"
@@ -106,6 +110,9 @@ class Writer:
         if op == "elem":
             k, text = n.a[2].kind, self.fn.element(self, n)
             return f"std.{k}.to_bits({text})" if k in ("f32", "f64") else turned(text, blood_kind(n.a[2]), t)
+        if op == "table":
+            off, stride, length, idx = n.a
+            return f"{self.fn.rdata_table(off, stride, length, n.w)}({self.u(idx)})"
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.u(n.a[1])} }} else {{ {self.u(n.a[2])} }})"
         if op == "cat":
@@ -156,6 +163,8 @@ class Writer:
     def _s(self, n):
         w = wide(n.w)
         t, op = f"i{w}", n.op
+        if (n, "u") in self.named and n.w == w:
+            return f"{self.named[n, 'u']}.to_{t}()"
         if op == "const":
             v = n.a[0] - (1 << n.w) if n.a[0] >> (n.w - 1) else n.a[0]
             return f"({v}{t})" if v < 0 else f"{v}{t}"
@@ -192,6 +201,8 @@ class Writer:
 
     def _f(self, n):
         t, op = f"f{n.w}", n.op
+        if (n, "u") in self.named and n.w in (32, 64):
+            return f"std.{t}.from_bits({self.named[n, 'u']})"
         if op == "const":
             v = struct.unpack("<f" if n.w == 32 else "<d", n.a[0].to_bytes(n.w // 8, "little"))[0]
             if v != v or v in (float("inf"), float("-inf")) or n.a[0] == 1 << (n.w - 1) or 0 < abs(v) < 1e-30 or abs(v) > 1e15:
@@ -352,6 +363,8 @@ class Function:
         self.made, self.m = made, m
         self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1].replace("#", " ")))
         self.old, self.touched = {}, defaultdict(dict)
+        self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
+        self.row_types = {}
         self.text = self.write()
 
     def base_name(self, base):
@@ -368,6 +381,12 @@ class Function:
 
     def spot(self, base, leaf):
         return self.base_name(base) if simple(leaf) else f"{self.base_name(base)}.{self.made.field(self.m.kinds[base], leaf)}"
+
+    def rdata_table(self, off, stride, length, w):
+        key = (off, stride, length, w)
+        if key not in self.made.rdata_tables:
+            self.made.rdata_tables[key] = f"ark_table_{off - BASE:x}_{stride}_{length}_{w}"
+        return self.made.rdata_tables[key]
 
     def symbol(self, n):
         """The address of something of the program's own, by its name."""
@@ -435,10 +454,17 @@ class Function:
             if index.op == "pair":
                 which, index = index.a
                 whose = self.one_of(w, holder, which)
-            return f"({whose}.{self.made.field(self.m.kinds[holder], field)}.get_cloned({w.u(index)}) ?? {none})"
-        if base[0] == "*":
+            row = f"{whose}.{self.made.field(self.m.kinds[holder], field)}"
+        elif base[0] == "*":
             return f"({self.base_name(base)}.lookup({w.u(index)}) ?? {none})"
-        return f"({self.base_name(base)}.get_cloned({w.u(index)}) ?? {none})"
+        else:
+            row = self.base_name(base)
+        if self.nested:
+            # Keep generic Vec instantiations out of deeply nested expressions.
+            # Blood 0.0.19 otherwise rejects the mixed element types during codegen.
+            self.row_types[kind] = none
+            return f"ark_row_{kind}({row}, {w.u(index)})"
+        return f"({row}.get_cloned({w.u(index)}) ?? {none})"
 
     def element(self, w, n):
         base, index, leaf = n.a
@@ -473,6 +499,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 5 and c[0] == "put":
+                    yield c[2]
+                    yield c[4]
 
         def loops(told):
             for c in told:
@@ -484,7 +513,20 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+
+        def puts(told):
+            for c in told:
+                if len(c) == 5 and c[0] == "put":
+                    yield c[1], c[3]
+                elif len(c) == 3:
+                    yield from puts(c[1])
+                    yield from puts(c[2])
+                elif len(c) == 1:
+                    yield from puts(c[0].calls)
+
+        def has_heard(told):
+            return any(len(c) == 2 or len(c) == 3 and (has_heard(c[1]) or has_heard(c[2])) or len(c) == 1 and has_heard(c[0].calls) for c in told)
         todo = finals + list(roots(m.calls))
 
         def wake(loop):
@@ -538,8 +580,8 @@ class Function:
                 deep[n] = 1
 
         def view(n):
-            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
-                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") else "u"
+            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "elem" and n.a[2].kind in ("f32", "f64") or n.op == "ite" and self.is_float(n, set()) else \
+                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") or n.op == "elem" and n.a[2].kind in SIGNED else "u"
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
@@ -557,11 +599,12 @@ class Function:
         def block(told, ends, known):
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
+            put_bases = {b for b, _ in puts(told)}
 
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -586,6 +629,13 @@ class Function:
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif len(c) == 5 and c[0] == "put":
+                    _, base, idx, leaf, val = c
+                    if val.op == "unk" or leaf.kind == "clash":
+                        raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
+                    if leaf.kind in ("obj", "data") and not a_place(val):
+                        raise NotPlain("makes a place out of numbers")
+                    out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -633,11 +683,13 @@ class Function:
                 lines[-1] = f"let given = {lines[-1]}"
                 put_back.append("given")
             lines += put_back
+        self.loop_puts = list(dict.fromkeys(puts(m.calls)))
         params = []
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others)
+            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
+                or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -655,10 +707,11 @@ class Function:
                 kind = f"Vec<{self.struct_of(base)}>"
             params.append(f"{'mut ' if changed else ''}{name}: {kind}")
             self.params.append((base, name, kind, changed))
-        self.calls = bool(m.calls) or any("heard." in x for x in lines)
+        self.calls = has_heard(m.calls) or any("heard." in x for x in lines)
         if self.calls:
             params.append("mut heard: Heard")
         body = "\n".join("    " + x for x in lines)
+        self.body = body
         owner = camel(m.kind) if m.sig.member else camel(m.name.rsplit("::", 1)[0]) if "::" in m.name else ""
         self.owner = owner
         self.method = self.made.method(owner, self.method, m.name)
@@ -774,9 +827,10 @@ class Function:
         return [*out, "loop {", *("    " + x for x in body), "}"]
 
     def heard(self, w, name, args):
+        escaped = name.replace("$", "$$")
         if not args and name.endswith(")"):
-            return f'heard.call("{name}")'
-        return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
+            return f'heard.call("{escaped}")'
+        return f'heard.call("{escaped}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
 
     def event(self, n):
         events = self.made.reader.events
@@ -820,6 +874,12 @@ class Function:
         return f'"@stack{0x10000 - at};{{' + ",".join(name + "=" + spelled(t, "." + name) for name, t in fields(kind) if name != "ReturnValue") + '}"'
 
     def shown(self, w, t, v):
+        if v.op in ("struct", "struct_ops", "child"):
+            name, *_, (_, fields) = self.made.reader.events.structures[0][v.a[0]]
+            if v.op == "child":
+                return f'"@property {name}.{fields[v.a[1] - 1][0]};"'
+            kind = "struct" if v.op == "struct" else "struct operations"
+            return f'"@{kind} {name};"'
         if v.op == "function":
             return f'"@function {self.event(v)};"'
         if v.op == "gmalloc":
@@ -908,7 +968,7 @@ class Made:
         self.reader, self.places = reader, reader.places
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
         self.built_in = {v: k.removeprefix("NAME_") for k, v in reversed(reader.a.layouts.enum("EName").items())}
-        self.functions, self.why, self.symbols, self.classes, self.names = [], {}, {}, {}, {}
+        self.functions, self.why, self.symbols, self.classes, self.names, self.rdata_tables = [], {}, {}, {}, {}, {}
 
     def use(self, kind):
         self.types.setdefault(camel(kind), kind)
@@ -932,23 +992,28 @@ class Made:
             return self.method(owner, name + "_", whole)
         return name
 
-    def add(self, name):
+    def add(self, name, receiver=None):
         before = {k: dict(v) for k, v in self.fields.items()}
         types = dict(self.types)
+        rdata_tables = dict(self.rdata_tables)
         try:
-            fn = Function(self, self.reader.meaning(name))
+            fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
             fn.binding = self.bind(fn)
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
+            if fn.text.count("if ") > 700:
+                raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
-            self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding))
+            self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding,
+                                                  row_types=fn.row_types))
             return fn
         except (NotPlain, Unanswered) as e:
-            self.why[name] = str(e)
+            self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             self.fields = defaultdict(dict, before)
             self.types = types
+            self.rdata_tables = rdata_tables
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -988,11 +1053,24 @@ class Made:
                     turned_too[base].append((face, self.under(m.kinds[base], face)))
                     for x in turned_too[base][-1][1]:
                         fn.touched[base][x] = True
+        globals_written = []
         for base, name, kind, changed in fn.params:
             if base == "program":
                 # The engine and the world are the ones every question is asked in. The rest is as the program starts.
                 stands = [f"{self.field('ArkProgram', x)}: {self.get(base, x)}" for x in fn.touched.get(base, ()) if x.paths[0] in STANDS]
                 lines.append(f"let program = ArkProgram {{ {', '.join(stands)} }}" if stands else "let program = ArkProgram {}")
+                # A frame can also carry the before value of a mutable global.
+                # Only a complete scalar with one matching PDB name is exposed.
+                for b, x in sorted(m.writes, key=lambda item: item[1].at):
+                    if b != base or x.at % 8 or x.kind in ("obj", "data", "name"):
+                        continue
+                    symbol = self.reader.p.scalars.get(BASE + x.at // 8)
+                    if not symbol or x.paths != ("." + symbol[0],) or x.width != 8 * self.places.size(symbol[1]):
+                        continue
+                    field = "program." + self.field("ArkProgram", x)
+                    test = f'f.values.contains("this.global{x.paths[0]}")'
+                    lines.append(f"if {test} {{ {field} = {self.get('this.global', x)} }}")
+                    globals_written.append(f"if {test} {{ {self.put('this.global', x, field)} }}")
             elif base[0] == "*":
                 # The frame shows what some things hold that others may point at.
                 lines.append(f"let {name}: {kind} = Map.new()")
@@ -1015,9 +1093,10 @@ class Made:
             lines.append(call)
         else:
             lines.append(f"let given = {call}")
+        lines.extend(globals_written)
         for base, name, kind, changed in fn.params:
             if not changed or base == "program":
-                # What the program keeps for itself is in no frame.
+                # Private program storage stays internal.
                 continue
             where = self.where(base)
             for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):
@@ -1033,7 +1112,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
-        for (b, leaf) in dict.fromkeys((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)):
+        for (b, leaf) in dict.fromkeys([(k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)] + fn.loop_puts):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
@@ -1068,9 +1147,13 @@ class Made:
 
     def row(self, fn, name, kind, base, count, where, lines):
         lines.append(f"let {name}: {kind} = []")
+        # Preserve the index of every enclosing row in nested frame paths.
+        depth = count.count(".$i") + 1
+        index = "i" if depth == 1 else f"i{depth}"
+        where = count + ".$" + index + where.removeprefix(count + ".$i")
         inner = []
         made = self.construct(fn, base, where, inner)
-        lines += [f'for i in 0..f.count("{count}") {{', *("    " + x for x in inner), f"    {name}.push({made})", "}"]
+        lines += [f'for {index} in 0..f.count("{count}") {{', *("    " + x for x in inner), f"    {name}.push({made})", "}"]
 
     def construct(self, fn, base, where, lines):
         """A thing as the frame shows it. The lists in it are filled first, in lines of their own."""
@@ -1159,7 +1242,7 @@ namespace {namespace}
 """
 
 
-def package(made, families, namespace="blood_ark_functions", include_lookup=False):
+def package(made, families, namespace="blood_ark_functions", include_lookup=False, lookup_families=None):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
     side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
     def header(what):
@@ -1177,6 +1260,14 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         body = "\n".join(f"    pub {n}: {blood_kind(x)} = {made.at_start(x) if name == 'ArkProgram' else nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
         blocks.append(f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
                       f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{}}")
+    rows = {k: v for group in families.values() for fn in group for k, v in fn.row_types.items()}
+    for kind, none in sorted(rows.items()):
+        blocks.append(f"priv fn ark_row_{kind}(items: Vec<{kind}>, i: u64) -> {kind} {{ items.get_cloned(i) ?? {none} }}")
+    for (off, stride, length, w), fn_name in sorted(made.rdata_tables.items()):
+        t = f"u{w}"
+        nbytes = w // 8
+        arms = [f"        {i}u64 => {int.from_bytes(made.reader.a.read(off + i * stride, nbytes), 'little'):#x}{t}" for i in range(length)]
+        blocks.append(f"priv fn {fn_name}(i: u64) -> {t} {{\n    match i {{\n" + "\n".join(arms) + f"\n        _ => 0{t}\n    }}\n}}")
     out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
     out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {literal(x)},\n" for x in made.symbols) + "    ]\n}\n"
     out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
@@ -1197,7 +1288,8 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
     tied_body = "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
     if include_lookup:
-        all_names = sorted({f.m.name for functions in families.values() for f in functions})
+        selected = families if lookup_families is None else lookup_families
+        all_names = sorted({f.m.name for family in selected for f in families[family]})
         arms = "\n".join(f'        "{name}" => true' for name in all_names)
         tied_body += f"\npub fn has_function(function: str) -> bool {{\n    match function {{\n{arms}\n        _ => false\n    }}\n}}\n"
     out["tied.blood"] = header("which function answers a frame") + tied_body
@@ -1210,7 +1302,7 @@ class Unread:
 
     def __init__(self):
         here = Path(__file__).resolve().parent
-        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
+        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
         stamp = image.PROGRAM.stat()
         code.update(f"{stamp.st_size} {int(stamp.st_mtime)}".encode())
         self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"
@@ -1225,16 +1317,18 @@ class Unread:
                     self.known[name] = why
 
     def find(self, made, names):
-        """Reads those nobody read yet, two at a time."""
+        """Reads those nobody read yet, in parallel."""
         names = [n for n in names if n not in self.known]
+        workers = min(4, os.cpu_count() or 2) if len(names) > 40 else 0
         children = []
-        for k in range(2 if len(names) > 40 else 0):
+        parts = [self.path.with_suffix(f".part{k}") for k in range(workers)]
+        for k, part in enumerate(parts):
             if pid := os.fork():
                 children.append(pid)
                 continue
             try:
-                with self.path.open("a", buffering=1) as out:
-                    for name in names[k::2]:
+                with part.open("w", buffering=1) as out:
+                    for name in names[k::workers]:
                         made.add(name)
                         # Whether two types have one name hangs on what was read before.
                         if not (why := made.why.get(name, "")).startswith("two types"):
@@ -1246,6 +1340,12 @@ class Unread:
                 os._exit(1)
         if any(os.waitpid(pid, 0)[1] for pid in children):
             raise SystemExit("reading the functions failed")
+        if parts:
+            with self.path.open("a") as out:
+                for part in parts:
+                    if part.exists():
+                        out.write(part.read_text())
+                        part.unlink()
         self.read()
 
 
@@ -1262,15 +1362,65 @@ def start_level(program):
     Ask(program)
 
 
+def emitted_names(rev=None):
+    """All `@derived ShooterGame.exe` function names in `blood-ark-client/functions/*.blood` (current tree or git `rev`)."""
+    import subprocess
+    skip = {"things.blood", "classes.blood", "tied.blood", "frame.blood", "numbers.blood", "frame_tests.blood"}
+    out = set()
+    for p in sorted(OUT.glob("*.blood")):
+        if not p.is_file() or p.name.endswith("_tied.blood") or p.name in skip:
+            continue
+        if rev:
+            rel = p.relative_to(ROOT).as_posix()
+            res = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT, capture_output=True, text=True)
+            txt = res.stdout if res.returncode == 0 else ""
+        else:
+            txt = p.read_text()
+        out.update(re.findall(r"/// @derived ShooterGame\.exe ([^\n]+)", txt))
+    return out
+
+
+def audit_against(rev="origin/main", answers_out=None):
+    """Compare emitted client functions against `rev`, optionally reporting answer diffs from `answers_out`."""
+    old, new = emitted_names(rev), emitted_names()
+    added, removed = sorted(new - old), sorted(old - new)
+    print(f"audit vs {rev}: old={len(old)} new={len(new)} added={len(added)} removed={len(removed)}")
+    if removed:
+        print("REMOVED:", ", ".join(removed))
+    diffs = []
+    if answers_out and Path(answers_out).exists():
+        res = dict(l.split(": ", 1) for l in Path(answers_out).read_text().splitlines() if ": " in l and not l.startswith(" "))
+        diffs = [(f, res.get(f, "MISSING")) for f in added if "0 answers differ" not in res.get(f, "")]
+        print(f"newly added exact: {len(added) - len(diffs)} / {len(added)}")
+        for f, r in diffs:
+            print(f"  DIFF: {f} -> {r}")
+    return added, removed, diffs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("families", nargs="+")
+    parser.add_argument("families", nargs="*")
     parser.add_argument("--only", default="")
     parser.add_argument("--why", action="store_true")
+    parser.add_argument("--audit", nargs="?", const="origin/main", default=None, help="Compare emitted functions against git rev (default origin/main)")
+    parser.add_argument("--answers-out", default=None, help="Optional stock-answers output file for --audit diff checking")
+    parser.add_argument("--probe", nargs="+", default=None, help="Probe specific function names and print OK or stop reason")
     args = parser.parse_args()
+    if args.audit is not None:
+        _, removed, _ = audit_against(args.audit, args.answers_out)
+        if removed:
+            raise SystemExit(1)
+        return
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
+    if args.probe:
+        for fn in args.probe:
+            r = made.add(fn)
+            print(f"{fn}: {'OK' if r else made.why.get(fn, 'unknown')}")
+        return
+    if not args.families:
+        parser.error("families are required unless --audit or --probe is given")
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
@@ -1278,7 +1428,7 @@ def main():
     families, count, all_names, unread = {}, 0, {}, Unread()
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+                 if (c := line.split("\t"))[0] == family and c[1] in asked and args.only in c[1]]
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])

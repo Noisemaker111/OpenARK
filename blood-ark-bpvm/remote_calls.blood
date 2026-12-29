@@ -1,10 +1,17 @@
 /// Script calls that go to a player's game instead of running here: `Client` and `NetMulticast` events.
 namespace blood_ark_bpvm
 
-/// @derived ShooterGameServer.pdb UFunction::FunctionFlags FUNC_Net, FUNC_NetMulticast, FUNC_NetClient
+/// @derived ShooterGameServer.pdb UFunction::FunctionFlags FUNC_BlueprintCosmetic, FUNC_Net, FUNC_NetMulticast, FUNC_NetClient
+priv const FUNC_BLUEPRINT_COSMETIC: u32 = 0x0000_0008u32
 priv const FUNC_NET_MULTICAST: u32 = 0x0000_4000u32
 priv const FUNC_NET_CLIENT: u32 = 0x0100_0000u32
 priv const FUNC_NET_SERVER: u32 = 0x0020_0000u32
+
+/// A client can receive an owning-client event or a multicast. Never run a server request locally.
+pub fn ReplicatedMethod.arrives_on_client(method: ReplicatedMethod) -> bool {
+    (method.flags & FUNC_NET) != 0u32 && (method.flags & FUNC_NET_SERVER) == 0u32 &&
+        (method.flags & (FUNC_NET_CLIENT | FUNC_NET_MULTICAST)) != 0u32
+}
 
 /// One call a script made on `object` that the server has to send.
 pub struct RemoteCall {
@@ -19,6 +26,8 @@ pub struct RemoteCall {
 /// actor that belongs to someone. A multicast event runs on both sides.
 /// @derived ShooterGameServer.pdb AActor::GetFunctionCallspace (0x02471450)
 pub fn ArkNativeHost.leaves_server(mut host: ArkNativeHost, object: ObjectId, func: CompiledFunction, args: Vec<Value>) -> bool {
+    // @derived ShooterGameServer.pdb AActor::GetFunctionCallspace (0x02471450) FUNC_BlueprintCosmetic (bit 3) -> Absorbed on dedicated server
+    if host.is_dedicated_server && (func.function_flags & FUNC_BLUEPRINT_COSMETIC) != 0u32 { return true }
     if (func.function_flags & FUNC_NET) == 0u32 { return false }
     // @derived ShooterGame.pdb AActor::GetFunctionCallspace, FUNC_NetServer
     if !host.is_server {
@@ -26,8 +35,14 @@ pub fn ArkNativeHost.leaves_server(mut host: ArkNativeHost, object: ObjectId, fu
         host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone: false, args: args.clone() })
         return true
     }
+    let role = match host_get_prop_opt(host, object, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+    if (func.function_flags & FUNC_NET_SERVER) != 0u32 && role < 3i32 {
+        host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone: false, args: args.clone() })
+        return true
+    }
     let everyone = (func.function_flags & FUNC_NET_MULTICAST) != 0u32
-    let owned = (func.function_flags & FUNC_NET_CLIENT) != 0u32 && host.owners.contains(object.id)
+    let has_owner = host.owners.contains(object.id) || host.held(object, "Owner").as_object().is_some()
+    let owned = (func.function_flags & FUNC_NET_CLIENT) != 0u32 && (has_owner || role < 3i32)
     if everyone || owned { host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone, args: args.clone() }) }
     owned && !everyone
 }

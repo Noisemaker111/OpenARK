@@ -2,7 +2,7 @@
 /// one explicit override go into the product. Compare all return bits, including the sign of zero.
 namespace blood_ark_server
 
-priv fn query_argument(text: str) -> Option<RepPropValue> {
+fn query_argument(text: str) -> Option<RepPropValue> {
     if text == "T" || text == "F" { return .Some(.Bool { v: text == "T" }) }
     if text == "@;" { return .Some(.UInt64 { v: 0u64 }) }
     if text.starts_with("f") && text.len() == 9u64 {
@@ -153,7 +153,9 @@ fn AnswerSheet.compare_queries(mut s: AnswerSheet, roots: ArkMapRoots, batch: Ve
         let subject = cells[1]
         let (same, differ) = s.subjects.lookup(subject) ?? (0u64, 0u64)
         let expected = cells[3].split(" ")
-        let reply = if method.starts_with("APrimalDinoCharacter::GetLifetimeReplicatedProps.") {
+        let reply = if method.starts_with("effect.") {
+            effect_trials(roots, method, subject, cells[2].split(" "))
+        } else if method.starts_with("APrimalDinoCharacter::GetLifetimeReplicatedProps.") {
             lifetime_trials(roots, subject, method, cells[2].split(" "))
         } else { query_trials(roots, method, subject, cells[2].split(" ")) }
         let .Some(actual) = reply else {

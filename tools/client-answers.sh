@@ -90,8 +90,15 @@ fi
 out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
 how=--dev
-setup compare "$@"
+if [ $# -eq 0 ] || [[ "${1:-}" != *"::"* ]]; then
+  setup compare "$@"
+fi
 cd blood-ark-client
-blood pkg fetch >/dev/null 2>&1 || true
-blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
+if [ ! -f "$out/pkg-fetched.stamp" ] || [ package.lock -nt "$out/pkg-fetched.stamp" ]; then
+  blood pkg fetch >/dev/null 2>&1 || true
+  touch "$out/pkg-fetched.stamp"
+fi
+if [ ! -x "$out/client" ] || [ -n "$(find . -maxdepth 3 \( -name '*.blood' -o -name 'package.lock' \) -newer "$out/client" -print -quit)" ]; then
+  blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
+fi
 "$out/client" stock-answers ../client-answers/answers "$out" "$@"

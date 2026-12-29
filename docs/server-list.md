@@ -59,6 +59,24 @@ The first column is the setting's owner and name. The second says whether the li
 
 Missing local verdicts leave comparisons open. Exporting this table changes no scores.
 
+### Native class dispatch
+
+The generated methods follow the native class of the cooked receiver. An override can read fewer settings than the parent. Only the members read by that body are bound. The world and game mode both refer to the Shooter game state installed at level setup. A path that requires an unsupported allocation stays open.
+
+The call comparison distinguishes an unused register from a zero argument. A frame can supply the incoming value of a mutable program scalar as `.global.<symbol>` when the symbol and full width agree with the write. The answer includes only changes to that value. Run `blood test class_effects_tests.blood native_functions_tests.blood` in the server package. A generated method also needs a server dispatch path and a complete comparison to count.
+
+## Saved values on creature and structure channels
+
+In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the scalar bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers and floating-point fields with a single element. References, enums, arrays and composite values need their own codecs.
+
+On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
+
+## Game settings on join
+
+Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.
+
+The server reads those rows from the game mode’s Game.ini section. Class lists keep repeated lines in file order. The active event follows the tame restrictions. A player joining gets the resulting properties through the ordinary game-state layout, against the client’s own defaults. Run `blood test game_state_facts_tests.blood reflected_settings_tests.blood` in the server package. The value score still requires the independent replication comparison for each field.
+
 ## Mission events
 
 Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.
@@ -130,3 +148,33 @@ The questioner constructs each controller and its tree component. It checks chil
 Regenerate `ark-server-list/call-parts.tsv` with `/var/tmp/stock-answers/venv/bin/python stock-answers/call_parts.py` after rebuilding the server list or changing the native questioner's selection of call bodies. This uses the server symbols and the same function selection as the questions. Each open call names its implementation, any separate validation function and, for an outgoing call, the sender when it has a separate symbol.
 
 The match requires a complete native effect for every named part, including the ordered calls and writes. A body with no question, a difference, a missing answer or incomplete branch coverage keeps the call open. A gameplay comparison for one output of the same method cannot take the place of a full native effect. Without a row in the table the call remains unproven.
+
+### Outgoing events
+
+The reader follows the executable's virtual copy for by-value struct arguments. It resolves the struct, its parent, declared fields and native operations through the registration table. A field copy can visit inherited properties individually, leaving padding alone. A void event passes its registered return sentinel relative to the argument block. The call trace labels that slot `@no result;` even when the event has arguments.
+
+The server runs a generated sender once when it has one. This includes the decision to run the local implementation. The channel supplies the server and remote roles before the client swaps them. The world, clock, connection and inventory owner are inputs for that dispatch only. When the call goes to a peer, the reader follows the virtual `CallRemoteFunction` body before local invocation. Its owner and world lookups are part of the ordered comparison. The existing network sender builds and queues the bunch once. Where the reader has only an implementation, the server can run that body but the sender comparison remains open.
+
+Run `blood test native_functions_tests.blood` in the server package. The tests cover a multicast rank update, the same update after the creature is marked for removal, and a controller call whose write belongs to the connected client. The action comparison checks calls in order, including any stack check in the executable between returning from a native event and destroying its frame. Neither check establishes delivery to a client.
+
+### Settings in methods with side effects
+
+The server's class loader can also run a method that changes fields, calls other functions or needs state from an actor. Regenerate these methods with the same `server_blood.py --write` command as the [native calls](stock-answers.md#reading-those-functions-as-blood). It scans the whole settings list for direct loads and checks the translated fields against their receiver layouts. The generated table gives the required class, argument count and scalar settings for each method. These methods are separate from the RPC and timer lookup.
+
+`ClassSettings.method_effect` takes a method name and a native frame containing its arguments and actor state. The loaded class supplies the listed settings. Supplying one again through the frame, passing the wrong number of arguments, or using an unrelated class fails the call. The result contains the return value, changed fields and calls in execution order. Run `blood test class_effects_tests.blood` in the server package to check the class bindings. This path covers scalar members. Nested settings, references and lists still need their own binding when they are the subject of a comparison. A generated binding does not count as a proven setting.
+
+For a native class with no sparse constructor row, the loader follows the parent named by the program and can use the reflected defaults already declared for the class. The method binding resolves a cooked enum label through the enum declared for that field. An unknown label has no answer. Populated arrays preserve their capacity and storage as well as their contents. A transaction array keeps its extra level under `Items`, and each nested list has its own index.
+
+When a method uses the receiver’s virtual table, interface or event map, the reader also translates it on the native subclasses listed for its settings. It verifies that the declaring type is a base at offset zero, then follows the same entry point with the subclass’s own layout. The class loader selects that body by the actual native class. Event lookup checks the class’s own map, then its interfaces in registration order, before proceeding to its parent. The reader takes the separate result addresses for class and interface lookups from the executable. An override can read extra settings. Their loaded values must agree with any duplicate actor state in the base frame. If a listed specialization cannot be read, it stays unanswered. This comparison does not establish the behavior of a Blueprint override.
+
+For calls with several symbols at one address, the reader examines the first instruction block for a full-width read of a pointer argument. It can omit that argument only if every path discards it. A constant function reached through a null receiver uses the shared symbol name. A whole body that only saves incoming registers to their own stack slots and returns also keeps its shared name, with no consumed arguments. Calls and their arguments are part of the result, so different calls remain a difference even when both methods return the same number.
+
+Blood computes math library calls itself. When a frame includes math annotations, the server checks the function names, operands and order against its own calls. It never takes the recorded numeric results as input.
+
+## Runtime evidence
+
+The matcher asks Blood for the declarations reachable from the dedicated server entry point. It runs `blood lint --dead --entry blood_ark_server.main --json blood-ark-server blood-ark-bpvm blood-ark-core` from the checkout. The first run can take a minute. The compiler reuses the report while the source stays unchanged. A failed or incomplete report stops the count.
+
+The matcher removes both unused and test-only declarations, including their documentation, before reading event tags, references to cooked properties, call names and replication writers. It also ignores inline tests and test files. A rule reader called only from its tests therefore supplies no evidence. This checks reachability. The native and script comparisons still decide whether the behavior matches.
+
+The pull request hygiene check audits the implementation arms in every `thunks_ark_ext*.blood` file. It lists existing names with empty or constant results for review and rejects new ones, including new alternatives grouped under an old result. A block that writes state before returning nothing needs an effect comparison. The syntax check alone cannot prove the write correct.

@@ -68,3 +68,196 @@ test "script input resolves both Crab actions and the skiff axis from cooked bin
         assert(skiff.filter { b => b.event == "Axis" && b.name == "MoveUp" }.len() == 1u64)
     }
 }
+
+test "the controlled dinosaur gets each native jump edge once and no release from a different pawn" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let c = ScriptControls {}
+        c.configure("[/Script/Engine.InputSettings]\n+ActionMappings=(ActionName=\"Jump\",Key=SpaceBar)\n")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+        for event in ["BPOnStartJump", "BPOnStopJump", "BP_OnJumpPressed", "BP_OnJumpReleased"] { copy_on(mut s, event, "Seen") }
+        let files = drop_content("")
+        let a = s.host.memory.spawn_object("First", "Parent")
+        let b = s.host.memory.spawn_object("Second", "Parent")
+        s.host.keep(a, "bUseBlueprintJumpInputEvents", .Bool(true))
+        c.configure("[/Script/Engine.InputSettings]\n+AxisMappings=(AxisName=MoveUp,Key=SpaceBar)\n")
+        copy_on(mut s, "Rise", "Seen")
+        c.listeners.insert("Parent", [
+            InputListener { package: "/Game/Mount", name: "MoveUp", event: "Axis", method: "Rise", consumes: true },
+        ])
+        s.host.keep(a, "Seen", .Int(12i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        assert(s.host.held(a, "BPOnStartJump").as_i32() == 12i32)
+        assert(s.host.held(a, "Rise").as_i32() == 12i32)
+        assert(s.host.held(a, "BP_OnJumpPressed").as_i32() == 12i32)
+        s.host.keep(a, "Seen", .Int(25i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(0u32), false)
+        assert(s.host.held(a, "BPOnStartJump").as_i32() == 12i32)
+        assert(s.host.held(a, "BPOnStopJump").as_i32() == 25i32)
+        assert(s.host.held(a, "BP_OnJumpReleased").as_i32() == 25i32)
+        s.host.keep(b, "Seen", .Int(37i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .None, .Some(b), input_frame(0u32), false)
+        for blocked in [true, false] { c.dispatch(mut s.host, files, .None, .Some(b), input_frame(WIN_KEY_UP), blocked) }
+        c.dispatch(mut s.host, files, .None, .Some(b), input_frame(0u32), false)
+        let pc = s.host.memory.spawn_object("Controller", "PlayerController")
+        c.listeners.insert("PlayerController", [
+            InputListener { package: "/Game/Controls", name: "Jump", event: "IE_Pressed", method: "Use", consumes: true },
+        ])
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(0u32), false)
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        s.host.keep(pc, "bBlockInput", .Bool(true))
+        s.host.keep(a, "Seen", .Int(71i32))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
+        assert(c.jump_owner.is_none() && s.host.held(a, "BPOnStopJump").as_i32() == 25i32)
+        assert(s.host.held(b, "BPOnStartJump") is .None && s.host.held(b, "BPOnStopJump") is .None)
+    }
+}
+
+@tag("game-files")
+test "the default jump key and a server movement change reach cooked mount scripts" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        for (creature, event, press) in [
+            ("Crab", "BPOnMovementModeChangedNotify", "BP_OnJumpPressed"),
+            ("RockDrake", "BPOnMovementModeChangedNotify", "BPOnStartJump"),
+            ("Basilisk", "K2_OnMovementModeChanged", "BP_OnJumpPressed"),
+        ] {
+            let c = ScriptControls {}
+            c.load(root)
+            let s = ClientScripts.new("Aberration")
+            let package = "/Game/Aberration/Dinos/$creature/${creature}_Character_BP"
+            let .Some(class) = s.load_class(files, package) else { assert false; return }
+            let a = sample_spawn("$package.Default__${creature}_Character_BP_C")
+            let said = WireSaid.new()
+            s.open_actor(a, class, said, [])
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            assert(!s.host.has_run(class, press) && !s.host.has_run(class, event))
+            c.dispatch(mut s.host, files, .None, .Some(id), input_frame(WIN_KEY_UP), false)
+            assert(s.host.has_run(class, press))
+            c.dispatch(mut s.host, files, .None, .Some(id), input_frame(0u32), false)
+            if creature == "Crab" { assert(s.host.has_run(class, "BP_OnJumpReleased")) }
+            let items = WireItems.none()
+            let wire = values_said_by_server("APrimalDinoCharacter", [("ReplicatedMovementMode", 0u32, wire_whole(3i32))])
+            let r = ClientBitReader.new(wire.num_bits)
+            let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+            s.apply(id, said, news)
+            assert(s.host.has_run(class, event))
+        }
+    }
+}
+
+test "controller attack buttons keep their owner and use the mount's attack slots" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let c = ScriptControls {}
+        c.configure("[/Script/Engine.InputSettings]\n+ActionMappings=(ActionName=Fire,Key=LeftMouseButton)\n+ActionMappings=(ActionName=Targeting,Key=RightMouseButton)")
+        let files = drop_content("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+        keep_arguments(mut s, "BPHandleControllerInitiatedAttack", 0u32, [("Pressed", "IntProperty")])
+        for event in ["BPHandleOnStopFire", "BPHandleOnStopTargeting"] { copy_on(mut s, event, "Seen") }
+        let pc = s.host.memory.spawn_object("Player", "ShooterPlayerController")
+        let a = s.host.memory.spawn_object("Mount", "Parent")
+        let b = s.host.memory.spawn_object("NewMount", "Parent")
+        s.host.possess(pc, a)
+        s.host.keep(a, "Seen", .Int(31i32))
+        s.host.keep(a, "Pressed", .Int(-1i32))
+        s.host.keep(a, "bRepeatPrimaryAttack", .Bool(true))
+        let walk = blood_ark_bpvm.Value.Struct { type_name: "DinoAttackInfo", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "bRequiresWalking", val: .Bool(true) },
+        ] }
+        s.host.keep(a, "AttackInfos", .Array([.None, move walk, .None]))
+        for _ in 0..2u64 { c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_LMB), false) }
+        assert(s.host.held(a, "Pressed") == .Int(0i32))
+        assert(s.host.held(a, "bLocalPrimaryAttackPressed").as_bool())
+        assert(s.host.asked.len() == 1u64 && s.host.asked[0].what == "Attack" && s.host.asked[0].amount == 0i32)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_RMB), false)
+        assert(s.host.held(a, "BPHandleOnStopFire") == .Int(31i32))
+        assert(s.host.held(a, "Pressed") == .Int(1i32))
+        assert(!s.host.held(a, "bLocalPrimaryAttackPressed").as_bool())
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
+        assert(s.host.held(a, "BPHandleOnStopTargeting") == .Int(31i32))
+        let movement = s.host.take_or_init_movement(a)
+        movement.movement_mode = blood_ark_bpvm.MOVE_FALLING
+        s.host.movement.insert(a.id, move movement)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_RMB), false)
+        assert(s.host.held(a, "Pressed") == .Int(2i32))
+        s.host.keep(a, "Seen", .Int(43i32))
+        s.host.possess(pc, b)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(0u32), false)
+        assert(s.host.held(a, "BPHandleOnStopTargeting") == .Int(31i32))
+        assert(s.host.held(b, "BPHandleOnStopTargeting") is .None)
+        for blocked in [true, false] { c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(WIN_KEY_LMB), blocked) }
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(0u32), false)
+        assert(s.host.held(b, "Pressed") is .None && s.host.held(b, "BPHandleOnStopFire") is .None)
+        assert(s.host.asked.len() == 3u64)
+        // A component above the controller can block the whole input stack.
+        let blocker = s.host.memory.spawn_object("Menu", "Actor")
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(pc))]
+        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(blocker), "enableinput", mut args)
+        s.host.keep(blocker, "bBlockInput", .Bool(true))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(WIN_KEY_LMB), false)
+        s.host.keep(blocker, "bBlockInput", .Bool(false))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(0u32), false)
+        assert(s.host.held(b, "Pressed") is .None && !c.fire.owner.is_some())
+        // An armed rider on a mount that allows weapons keeps the weapon input.
+        let rider = s.host.memory.spawn_object("Rider", "ShooterCharacter")
+        let gun = s.host.memory.spawn_object("Gun", "ShooterWeapon")
+        s.host.keep(b, "bAllowMountedWeaponry", .Bool(true))
+        s.host.keep(b, "Rider", .Object(.Some(rider)))
+        s.host.keep(rider, "CurrentWeapon", .Object(.Some(gun)))
+        assert(!mount_buttons(s.host, b))
+        s.host.keep(b, "bPreventAllRiderWeapons", .Bool(true))
+        assert(mount_buttons(s.host, b))
+    }
+}
+
+test "mounted requests use the derived actor field range and preserve the attack index" {
+    let layout = wire_class("APrimalDinoCharacter")
+    layout.fields *= 2u32
+    for action in ["Attack", "ToggleCharge"] {
+        let request = blood_ark_bpvm.AskedOfServer { what: action.clone(), who: blood_ark_bpvm.ObjectId { id: 9u64 }, amount: 2i32 }
+        let .Some(w) = mount_message(layout, request) else { assert false; return }
+        let r = ClientBitReader.new(w.num_bits)
+        let buf = w.buf.view_of()
+        assert(!r.read_bit(buf)? && r.read_bit(buf)?)
+        let count = r.read_int_packed(buf)?
+        assert(count.to_u64() == r.bits_left())
+        let .Some(call) = layout.numbered(r.read_int_wrapped(buf, field_limit(layout.fields))?) else { assert false; return }
+        assert(call.to_server && call.name == if action == "Attack" { "ServerRequestAttack" } else { "ServerToggleCharging" })
+        let size = r.read_int_packed(buf)?
+        assert(size.to_u64() == r.bits_left())
+        let args = call.read(mut r, buf, WireItems.none())?
+        if action == "Attack" { assert(args.len() == 1u64 && args[0].i32() == 2i32) } else { assert(args.is_empty()) }
+        assert(r.at_end())
+    }
+}
+
+@tag("game-files")
+test "the cooked crab receives both attack presses and their own releases on its controller" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let c = ScriptControls {}
+        c.load(root)
+        let s = ClientScripts.new("Aberration")
+        let pkg = "/Game/Aberration/Dinos/Crab/Crab_Character_BP"
+        let .Some(class) = s.load_class(files, pkg) else { assert false; return }
+        let pc = s.host.memory.spawn_object("Local", "ShooterPlayerController")
+        let a = sample_spawn("$pkg.Default__Crab_Character_BP_C")
+        s.open_actor(a, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        s.host.possess(pc, id)
+        for (key, release) in [(WIN_KEY_LMB, "BPHandleOnStopFire"), (WIN_KEY_RMB, "BPHandleOnStopTargeting")] {
+            assert(!s.host.has_run(class, release))
+            c.dispatch(mut s.host, files, .Some(pc), .Some(id), input_frame(key), false)
+            assert(s.host.has_run(class, "BPHandleControllerInitiatedAttack"))
+            c.dispatch(mut s.host, files, .Some(pc), .Some(id), input_frame(0u32), false)
+            assert(s.host.has_run(class, release))
+        }
+        assert(!s.host.has_run(class, "BlueprintCanRiderAttack"))
+    }
+}

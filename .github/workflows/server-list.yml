@@ -2,12 +2,20 @@ name: server-list
 # Marks the lists of everything ARK's own server and client do against trunk's source and adds the totals to a branch each,
 # `whole-list` and `client-list`, where HQ reads them on lines of their own, beside the recorded score (`score` branch) and
 # never mixed with it. Needs no game file: the lists are in the repo (`tools/ark-server-list.sh`, `tools/ark-client-list.sh`).
+# Uses warmed `--release` Blood caches, content-hashed per-file verdict caching, and parallel 4-core sharding on merges,
+# with a full nightly sweep to guarantee zero drift.
 on:
   workflow_dispatch: # queue.yml starts it for a list whose sources a merge touched, at most every ten minutes
     inputs:
       sides:
         description: which lists to mark
         default: '["server","client"]'
+      all:
+        description: run a full sweep over every answers file (not only changed slices)
+        type: boolean
+        default: false
+  schedule:
+    - cron: "30 5 * * *" # nightly full sweep over both lists
 permissions:
   contents: write
 jobs:
@@ -15,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ${{ fromJSON(inputs.sides) }}
+        side: ${{ github.event_name == 'schedule' && fromJSON('["server","client"]') || fromJSON(inputs.sides) }}
     concurrency:
       group: ${{ matrix.side }}-list
       cancel-in-progress: false # merges come faster than a run ends: a newer one waits, and marks the newest trunk
@@ -28,19 +36,47 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: main
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/${{ matrix.side == 'server' && 'client-answers' || 'stock-answers' }}/answers/
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods the questions are also about
         with:
           bun-version: 1.4.5
-      - run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood pkg fetch
-          # Only the answers of ARK's own functions make an entry exact; the check that compares ours with them writes them down.
-          [ "$ANSWERS" != stock-answers ] || bash tools/stock-answers.sh files
-          bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
-          grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Date each file by its content
+        run: git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - id: blood-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/blood
+            stock-answers/.blood
+            blood-ark-client/.blood
+            ark-server-list/.blood
+            ark-client-list/.blood
+          key: list-blood-${{ matrix.side }}-${{ github.sha }}
+          restore-keys: list-blood-${{ matrix.side }}-
+      - id: verdict-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/answer-cache
+          key: list-verdicts-${{ matrix.side }}-${{ github.sha }}
+          restore-keys: list-verdicts-${{ matrix.side }}-
+      - uses: ./.github/actions/setup-blood
+      - id: mark
+        run: |
+          full_sweep="${{ (github.event_name == 'schedule' || inputs.all) && 'all' || '' }}"
+          t0=$SECONDS
+          if [ -f tools/answer-cache.py ]; then
+            bash tools/$ANSWERS.sh --cached "$RUNNER_TEMP/answer-cache" "" "$full_sweep" >"$RUNNER_TEMP/answers.txt"
+          else
+            [ "$ANSWERS" != stock-answers ] || bash tools/stock-answers.sh files
+            bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
+          fi
+          head -5 "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY" || true
           # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
           if git fetch -q origin script-verdicts; then
             git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
@@ -50,7 +86,31 @@ jobs:
             echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           [ -s $ANSWERS/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
-          blood run ark-${{ matrix.side }}-list -- match --json "$RUNNER_TEMP/totals.json" ${{ matrix.side == 'client' && '--marks "$RUNNER_TEMP/marks.tsv"' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
+          # Build the list matcher inside its own package folder so Blood keeps its incremental k2 cache.
+          (cd ark-${{ matrix.side }}-list && blood build --dev -o "$RUNNER_TEMP/list")
+          "$RUNNER_TEMP/list" match --json "$RUNNER_TEMP/totals.json" ${{ matrix.side == 'client' && '--marks "$RUNNER_TEMP/marks.tsv"' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
+          elapsed=$((SECONDS - t0))
+          echo "Total mark step: ${elapsed}s" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Refresh the Blood cache on miss or whenever the build+run took more than 25s.
+          if [ "${{ steps.blood-cache.outputs.cache-hit }}" != true ] && { [ -z "${{ steps.blood-cache.outputs.cache-matched-key }}" ] || [ "$elapsed" -gt 25 ]; }; then
+            rm -rf ~/.cache/blood/objs
+            echo save_blood=true >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.verdict-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/answer-cache
+          key: list-verdicts-${{ matrix.side }}-${{ github.sha }}
+      - if: steps.mark.outputs.save_blood == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/blood
+            stock-answers/.blood
+            blood-ark-client/.blood
+            ark-server-list/.blood
+            ark-client-list/.blood
+          key: list-blood-${{ matrix.side }}-${{ github.sha }}
       - run: |
           commit=$(git rev-parse HEAD)
           said=$(jq -r '"\(.matched) of \(.total) proven, \(.present) more there"' "$RUNNER_TEMP/totals.json")

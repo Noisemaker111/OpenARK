@@ -1,0 +1,61 @@
+/// Native methods which also call other functions, change fields or use actor state.
+namespace blood_ark_server
+
+/// Encode the reflected property with its native width. An absent field, a type
+/// mismatch or a byte outside its range cannot stand in for a zero.
+priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
+    match (v, kind) {
+        (.Flag { v: b }, "bool") => .Some(if b { "T" } else { "F" })
+        (.Number { v: n }, "f32") => .Some(frame_f32(n))
+        (.Whole { v: n }, "i32") => .Some("$n")
+        (.Whole { v: n }, "u32") => .Some("${n.to_u32()}")
+        (.Whole { v: n }, "u16") => if n >= 0i32 && n <= 65535i32 { .Some("$n") } else { .None }
+        (.Whole { v: n }, "u8") => if n >= 0i32 && n <= 255i32 { .Some("$n") } else { .None }
+        _ => .None
+    }
+}
+
+/// Combine a native argument and actor-state frame with the settings of this
+/// receiver. Return the result, writes and calls in the generated method's order.
+/// State may supply other fields but cannot replace any bound class input.
+/// @derived ShooterGameServer.pdb UClass::IsChildOf and the generated native member layouts
+pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) -> Option<str> {
+    let (owner, arity, fields) = blood_ark_server_functions.setting_inputs(function) ?? return .None
+    if !s.is_a(owner) || function.contains("@") { return .None }
+    let body = blood_ark_server_functions.setting_body(function, s.native) ?? return .None
+    let (source, _, required) = blood_ark_server_functions.setting_inputs(body) ?? (owner.clone(), arity, fields.clone())
+    let parts = frame.split("|")
+    if parts.is_empty() || (parts[0] != "member" && parts[0] != "exec") { return .None }
+    let names = Map.new<str, str>()
+    let args = 0u64
+    for i in 1..parts.len() {
+        let p = parts[i]
+        if p.is_empty() || p.starts_with("^") { return .None }
+        if p.starts_with("!") { continue }
+        if p.starts_with(".") {
+            let eq = p.find("=") catch { NotFound => return .None }
+            if eq <= 1u64 || names.contains(p[1u64..eq].clone()) { return .None }
+            names.insert(p[1u64..eq].clone(), p[eq + 1u64..p.len()].clone())
+        } else {
+            args += 1u64
+        }
+    }
+    if args != arity { return .None }
+    let given = frame.clone()
+    for i in 0..fields.len() {
+        if names.contains(fields[i].0) { return .None }
+    }
+    for i in 0..required.len() {
+        let (key, kind) = required[i]
+        let value = s.property(key) ?? return .None
+        let word = if value is .Text { v: label } {
+            blood_ark_server_functions.setting_enum(source, key, label) ?? return .None
+        } else { value.effect_input(kind) ?? return .None }
+        // The base frame can include extra state used only by the override.
+        // Accept it only when the independently loaded value agrees.
+        if names.lookup(key) is .Some(state) {
+            if state != word { return .None }
+        } else { given.push("|.$key=$word") }
+    }
+    blood_ark_server_functions.answer(body, given)
+}

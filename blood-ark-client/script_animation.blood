@@ -27,8 +27,7 @@ fn mesh_classes(files: DropContent, package: str) -> Result<Vec<ClientMesh>, str
 
 fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
     if s.meshes.contains(class) { return }
-    let buff = s.host.class_is_child_of(class, "PrimalBuff")
-    if buff { s.prepare_actor_calls(files, package, class) }
+    s.prepare_actor_calls(files, package, class)
     let ready = Vec.new<ClientMesh>()
     match mesh_classes(files, package) {
         .Err(e) => { let _ = s.faults.insert("$package  $e") }
@@ -48,7 +47,6 @@ fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, packag
             ready.push(move m)
         }
     }
-    if !ready.is_empty() && !buff { s.prepare_actor_calls(files, package, class) }
     s.meshes.insert(class.clone(), move ready)
     s.read_animations(files)
 }
@@ -104,43 +102,58 @@ fn ClientScripts.prepare_actor_calls(mut s: ClientScripts, files: DropContent, p
     if !native.is_empty() { s.actor_calls.insert(class.clone(), actor_call_layout(s.host.memory, native, class)) }
 }
 
-/// Native calls keep their numbers. The bit count also includes the fields added in Blueprint subclasses.
-/// @derived ShooterGame.pdb FClassNetCacheMgr::GetClassNetCache, FObjectReplicator::ReceivedBunch
-fn actor_call_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> WireClass {
-    let c = wire_class(native)
-    let at = class.lower()
-    for _ in 0..64u64 {
-        let def = memory.classes.get_view(at) ?? break
-        c.fields += def.replicated.len().to_u32() + def.net_functions
-        at = (def.super_class.clone() ?? break).lower()
+/// Read all fields in one block. An unsupported or server-only field cannot change the
+/// starting bit of the next one. A malformed block runs no scripts.
+/// @derived ShooterGame.pdb FObjectReplicator::ReceivedBunch_WrappedNet
+fn read_actor_messages(c: WireClass, bits: u64, payload: [u8], mut known: WireItems) -> Vec<WireHeard> fails { ClientNetError } {
+    let r = ClientBitReader.new(bits)
+    let calls = Vec.new<WireHeard>()
+    while !r.at_end() {
+        let field = r.read_int_wrapped(payload, field_limit(c.fields))?
+        let count = r.read_int_packed(payload)?.to_u64()
+        if count > r.bits_left() { fail ClientNetError { detail: "short actor call $field" } }
+        let body = r.clone()
+        r.pos_bits += count
+        let call = c.numbered(field) ?? continue
+        if call.to_server { continue }
+        if !call.script && !projectile_call(call.name) && !dying_call(call.name) && !client_command(call.name) && call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation"
+            && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate" && call.name != "ClientDoMultiUse" { continue }
+        let raw = body.read_bits(payload, count)?
+        calls.push(call.read_body(raw.view_of(), count, mut known)?)
     }
-    c
+    calls
 }
 
-/// Read only actor calls with a script dispatch here. Other messages retain their own handlers.
-fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
-    let r = ClientBitReader.new(bits)
-    let field = r.read_int_wrapped(payload, c.fields)?
-    let call = c.numbered(field) ?? return .None
-    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate") { return .None }
-    let count = r.read_int_packed(payload)?.to_u64()
-    if count != r.bits_left() { fail ClientNetError { detail: "wrong length of ${call.name}" } }
-    let words = call.read(mut r, payload, WireItems.none())?
-    if !r.at_end() { fail ClientNetError { detail: "extra words of ${call.name}" } }
-    .Some(WireHeard { call, words })
+fn ClientScripts.actor_block(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
+                               bits: u64, payload: [u8], mut known: WireItems) needs { std.sys.Fs } {
+    let class = s.host.memory.get_class_name(id) ?? return
+    let layout = s.actor_calls.get_view(class) ?? return
+    let heard = read_actor_messages(layout, bits, payload, mut known) catch {
+        ClientNetError { detail } => { let _ = s.faults.insert("$class  $detail"); return }
+    }
+    for h in heard {
+        if !s.host.is_valid_object(id) { return }
+        s.deliver_actor_call(files, id, local, cache, h)
+    }
 }
 
 /// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
 /// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
-/// @runs APrimalBuff::bUseBPDeactivated
-fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
-                               bits: u64, payload: [u8]) needs { std.sys.Fs } {
-    let class = s.host.memory.get_class_name(id) ?? return
-    let layout = s.actor_calls.get_view(class) ?? return
-    let heard = read_actor_message(layout, bits, payload) catch {
-        ClientNetError { detail } => { let _ = s.faults.insert("$class  $detail"); return }
+/// @runs APrimalCharacter::bUseBPOnAnimPlayedNotify APrimalCharacter::bUseBPAllowPlayMontage
+/// @runs APrimalBuff::bUseBPDeactivated AShooterPlayerController::ClientDoMultiUse
+fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool,
+                                    cache: ClientNetGuidCache, h: WireHeard) needs { std.sys.Fs } {
+    if h.call.script { s.receive_script_call(files, cache, id, h); return }
+    if projectile_call(h.call.name) { s.projectile_message(id, h); return }
+    if dying_call(h.call.name) { s.play_dying(files, cache, id, h); return }
+    if client_command(h.call.name) {
+        if local { s.receive_command(id, h) }
+        return
     }
-    let .Some(h) = heard else { return }
+    if h.call.name == "ClientDoMultiUse" {
+        if local { s.client_use(id, h.word("ForObject").n.to_u32(), h.word("UseIndex").i32()) }
+        return
+    }
     if h.call.name == "NetDeactivate" {
         if s.host.is_a(id, "PrimalBuff") && s.host.held(id, "Role").as_i32() != 3i32 { s.host.end_buff(id) }
         return
@@ -211,6 +224,25 @@ fn animation_listeners(memory: blood_ark_bpvm.MemoryHost, class: str, instance: 
     out
 }
 
+/// A named montage mark and a custom notify object both reach the character.
+/// The survivor sends state changes to its weapon or armour instead of its own script.
+/// @derived ShooterGame.pdb APrimalCharacter::PlayAnimMontage
+/// @derived ShooterGame.pdb APrimalCharacter::AnimNotifyCustomEvent, APrimalCharacter::AnimNotifyCustomState_Begin, AShooterCharacter::AnimNotifyCustomState_Begin
+fn ClientScripts.custom_animation_listeners(mut s: ClientScripts, class: str) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
+    let obj = s.host.default_object(class)
+    s.enabled_handler(obj, class, "bUseBPOnAnimPlayedNotify", "BPOnAnimPlayedNotify", mut out)
+    s.enabled_handler(obj, class, "bUseBPAllowPlayMontage", "AllowPlayMontage", mut out)
+    s.enabled_handler(obj, class, "bUseBlueprintAnimNotifyCustomEvent", "BlueprintAnimNotifyCustomEvent", mut out)
+    if !s.host.class_is_child_of(class, "ShooterCharacter") {
+        for event in ["BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End"] {
+            s.enabled_handler(obj, class, "bUseBlueprintAnimNotifyCustomState", event, mut out)
+        }
+    }
+    out
+}
+
 /// Type inspection only. Keep the component and both packages in every row so the association can be checked.
 fn cmd_script_meshes(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if args.len() < 3u64 { write_line("script-meshes <packages> <Content>..."); return 2u8 }
@@ -234,7 +266,12 @@ fn cmd_script_meshes(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 let names = receives && m.property == "Mesh"
                 let prefix = "$package\t${m.name}\t${m.graph}\t"
                 for key in animation_listeners(s.host.memory, kind, true, names) { rows.push("$prefix$key") }
-                if names { for key in animation_listeners(s.host.memory, actor, false, true) { rows.push("$prefix$key") } }
+                if names {
+                    for key in animation_listeners(s.host.memory, actor, false, true) { rows.push("$prefix$key") }
+                    if m.rate != 0.0f32 {
+                        for enabled in s.custom_animation_listeners(actor) { rows.push("$prefix${enabled.1}\t${enabled.0}") }
+                    }
+                }
             }
         }
     }

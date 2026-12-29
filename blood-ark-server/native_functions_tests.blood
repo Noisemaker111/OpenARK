@@ -68,14 +68,28 @@ test "native outbound RPCs and scheduled timers execute generated server Blood" 
     let dino_guid = NetworkGuid.from_u32(203u32)
     let turret_guid = NetworkGuid.from_u32(204u32)
 
+    let channel = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, srv.layout_dino)
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7f000001u32), port: 17778u16 })
+    let context = srv.outbound_context(srv.layout_dino, channel, srv.peers[pi], false)
     srv.apply_native_outbound_rpc(
         ["APrimalDinoCharacter"],
         dino_guid,
         "UpdateTribeGroupRanks",
         [RepPropValue.Byte { v: 3u8 }, .Byte { v: 5u8 }],
+        context.clone(),
     )
     assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetOrderingRank") == .Some("3")
     assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetRidingRank") == .Some("5")
+
+    // A pending-kill object cannot run ProcessEvent again. Calling its body
+    // directly here would incorrectly overwrite both ranks.
+    srv.native_runtime.set_field(dino_guid, "ObjectFlags", "16384")
+    srv.apply_native_outbound_rpc(["APrimalDinoCharacter"], dino_guid, "UpdateTribeGroupRanks",
+        [RepPropValue.Byte { v: 8u8 }, .Byte { v: 9u8 }], context)
+    assert srv.native_runtime.calls_run == 2u64
+    assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetOrderingRank") == .Some("3")
+    assert srv.native_runtime.get_field(dino_guid, "TribeGroupPetRidingRank") == .Some("5")
+    assert srv.native_runtime.get_field(dino_guid, "Outer.OwningWorld").is_none()
 
     srv.native_runtime.set_field(char_guid, "bPlaySpawnAnim", "T")
     srv.native_runtime.set_field(char_guid, "bPlayFirstSpawnAnim", "T")
@@ -155,4 +169,55 @@ test "registered RPC implementations write voice and mounted rotation fields" {
     assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Pitch") == .Some("f3f800000")
     assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Yaw") == .Some("fc0000000")
     assert srv.native_runtime.get_field(guid, "LastRiderMountedWeaponRotation.Roll") == .Some("f3f000000")
+}
+
+test "native outbound player calls use the channel without applying the client's write on the server" {
+    let srv = ArkServer.new("NativeTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7f000001u32), port: 17778u16 })
+    let guid = NetworkGuid.from_u32(81u32)
+    srv.peers[pi].pc_guid = guid
+    srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, guid, srv.layout_pc)
+    assert srv.layout_pc.set_by_name(mut srv.peers[pi].pc_channel.rep_state.values, "RemoteRole", .Byte { v: 2u8 })
+    let context = srv.outbound_context(srv.layout_pc, srv.peers[pi].pc_channel, srv.peers[pi], false)
+    let function = "AShooterPlayerController::ClientSetPersonalDinoTameCount"
+    let effect = blood_ark_server_functions.run_live(function, "member|7$context") ?? ""
+    let remote = effect.split("|>AActor::CallRemoteFunction(")
+    assert remote.len() == 2u64
+    assert remote[1].contains(")|>AActor::GetWorld(@this;)")
+    assert !effect.contains("ClientSetPersonalDinoTameCount_Implementation(")
+    srv.native_runtime.set_field(guid, "PersonalDinoTameCount", "5")
+    srv.apply_native_outbound_rpc(["AShooterPlayerController"], guid, "ClientSetPersonalDinoTameCount",
+        [RepPropValue.Int32 { v: 7i32 }], context)
+    assert srv.native_runtime.calls_run == 1u64
+    assert srv.native_runtime.get_field(guid, "PersonalDinoTameCount") == .Some("5")
+}
+
+test "event lookup does not read an aggregate address as an enum" {
+    let frame = "exec|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000)|f00000000|f00000000|F|.Class=@class AActor;|.ObjectFlags=17|!KERNEL32%21GetCurrentThreadId()=1"
+    let effect = answer_server_native_frame("AActor::MulticastDrawDebugLine", frame) ?? ""
+    assert effect.starts_with("-|>UClass::FindFunctionByName(@class AActor;,nMulticastDrawDebugLine;,~)|")
+}
+
+test "void RPCs copy inherited vector fields before running the implementation" {
+    let frame = "exec|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Vector_NetQuantizeNormal X=f3f800000,Y=f00000000,Z=f00000000)|F|0|.Class=@class AShooterWeapon_Instant;|.ObjectFlags=17|.Role=3|!KERNEL32%21GetCurrentThreadId()=1"
+    let effect = blood_ark_server_functions.answer("AShooterWeapon_Instant::SimulateInstantHit", frame) ?? ""
+    let invoked = effect.split("|>UFunction::Invoke(")
+    assert invoked.len() == 2u64
+    assert invoked[1].starts_with("@function AShooterWeapon_Instant::SimulateInstantHit;,@this;,@stack65896;,@no result;)")
+    let copy = invoked[1].split("|>UScriptStruct::CopyScriptStruct(@struct Vector_NetQuantizeNormal;")
+    assert copy.len() == 2u64
+    let fields = copy[1].split("(@struct Vector;)")
+    assert fields.len() == 2u64
+    assert fields[0].split("|>MSVCR120%21memcpy(").len() == 4u64
+    assert fields[1].contains("|>AShooterWeapon_Instant::SimulateInstantHit_Implementation(")
+}
+
+test "a named program flag reports only changes to its incoming value" {
+    let name = "APrimalShip::Multicast_SpawnVFX_Implementation"
+    let before = "member|@arg0;|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000)|F|F|f00000000|F|.global.bGetWorldOverriden=F|.ObjectFlags=0|.Outer=@level;|.level.ObjectFlags=0|.level.OwningWorld=@world;"
+    let calls = "|>AActor::GetWorld(@this;)|>UGameplayStatics::SpawnEmitterAtLocation(@this;,@arg0;,@stack65576;,@stack65592;,F,F,f00000000,F,fbf800000)|>AActor::GetWorld(@this;)"
+    let changed = blood_ark_server_functions.answer(name, before) ?? ""
+    assert changed == "-|.global.bGetWorldOverriden=T$calls"
+    let after = before.replace("Overriden=F", "Overriden=T")
+    assert blood_ark_server_functions.answer(name, after) == .Some("-$calls")
 }

@@ -9,7 +9,7 @@ pub fn AActor.draw_basic_floating_hud(this: AActor, arg0: u64, program: ArkProgr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800001fcu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000212u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nDrawBasicFloatingHUD;)")
     heard.call(">folded-low32(nDrawBasicFloatingHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -35,7 +35,7 @@ pub fn AActor.modify_hud_multi_use_loc(this: AActor, arg0: FVector2D, arg1: u64,
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800001fdu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000213u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nModifyHudMultiUseLoc;)")
     heard.call(">folded-low32(nModifyHudMultiUseLoc;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -99,8 +99,8 @@ pub fn ACustomGameState.on_draw_hud(this: ACustomGameState, arg0: u64, program: 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800001feu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 105))},${heard.name(0x800001feu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000214u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 110))},${heard.name(0x80000214u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACustomGameState;,@stack65640;,nOnDrawHUD;)")
     heard.call(">folded-low32(nOnDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACustomGameState+56;)")
@@ -130,8 +130,8 @@ pub fn AMissionType.bp_override_mission_timer_color(this: AMissionType, arg0: u6
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">MissionType_eventBPOverrideMissionTimerColor_Parms::MissionType_eventBPOverrideMissionTimerColor_Parms(${"@stack65624;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800001ffu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x800001ffu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000215u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000215u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65704;,nBPOverrideMissionTimerColor;)")
     heard.call(">folded-low32(nBPOverrideMissionTimerColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -161,15 +161,15 @@ pub fn APlayerController.set_audio_listener_override(mut this: APlayerController
     let v1 = arg0 == 0u64
     let v2 = arg0_at.internal_index.to_u32().wrapping_add((if (arg0_at.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
     let v3 = (program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
-    let v4 = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number.to_u32()
-    let v5 = v4 == 0u32
+    let v4 = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number
+    let v5 = v4.to_u32() == 0u32
     let v6 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
-    let v7 = if v5 { v6 } else { v4 }
+    let v7 = if v5 { v6 } else { v4.to_u32() }
     if arg0 != 0u64 {
         heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(1, 0))},${"${arg0_at.internal_index}"})")
     }
     let which1 = v3
-    let left1 = if v1 { (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number } else { (if v5 { was_gu_object_array_master_serial_number_counter.wrapping_add(1i32) } else { (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number }) }
+    let left1 = if v1 { v4 } else { v7.to_i32() }
     this.b_override_audio_listener = true
     this.audio_listener_location_override_x = arg1.x
     this.audio_listener_location_override_y = arg1.y
@@ -183,10 +183,10 @@ pub fn APlayerController.set_audio_listener_override(mut this: APlayerController
     } else {
         this.audio_listener_component_object_index = arg0_at.internal_index
         if v5 {
-            program.gu_object_array_master_serial_number_counter = was_gu_object_array_master_serial_number_counter.wrapping_add(1i32)
-            this.audio_listener_component_object_serial_number = was_gu_object_array_master_serial_number_counter.wrapping_add(1i32)
+            program.gu_object_array_master_serial_number_counter = v6.to_i32()
+            this.audio_listener_component_object_serial_number = v6.to_i32()
         } else {
-            this.audio_listener_component_object_serial_number = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number
+            this.audio_listener_component_object_serial_number = v4
         }
     }
     if every_fu_object_item.lookup(which1) is .Some(found) {
@@ -204,8 +204,8 @@ pub fn APrimalBuff.bp_get_crosshair_color(this: APrimalBuff, program: ArkProgram
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000200u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000200u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000216u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000216u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -232,8 +232,8 @@ pub fn APrimalBuff.get_enabled_gestation_monitoring_targets(this: APrimalBuff, p
     heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65560;"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000201u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000201u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000217u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000217u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65640;,nGetEnabledGestationMonitoringTargets;)")
     heard.call(">folded-low32(nGetEnabledGestationMonitoringTargets;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -247,7 +247,7 @@ pub fn APrimalBuff.get_enabled_gestation_monitoring_targets(this: APrimalBuff, p
         heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalBuff::GetEnabledGestationMonitoringTargets;"},${"@stack65560;{}"})")
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${heard.thing(ark_place(2, 0))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(ark_place(2, 0))})")
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${heard.thing(ark_place(2, 0))},${"@stack65560;"},${"${0i32}"})")
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${0i32}"},${"${8u64}"})")
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65560;"})")
@@ -266,8 +266,8 @@ pub fn APrimalBuff.get_hud_progress_bar_percent(this: APrimalBuff, program: ArkP
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000202u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000202u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000218u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000218u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nGetHUDProgressBarPercent;)")
     heard.call(">folded-low32(nGetHUDProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -325,8 +325,8 @@ pub fn APrimalCharacter.bp_get_hud_override_buff_progress_bar_percent(this: APri
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000203u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000203u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000219u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000219u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">folded-low32(nBPGetHUDOverrideBuffProgressBarPercent;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -350,8 +350,8 @@ pub fn APrimalCharacter.bp_new_door_interaction_draw_hud(this: APrimalCharacter,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000204u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000204u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000021au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65640;,nBPNewDoorInteractionDrawHUD;)")
     heard.call(">folded-low32(nBPNewDoorInteractionDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -374,8 +374,8 @@ pub fn APrimalCharacter.bp_notify_toggle_hud(this: APrimalCharacter, arg0: bool,
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000205u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000205u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000021bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPNotifyToggleHUD;)")
     heard.call(">folded-low32(nBPNotifyToggleHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -398,8 +398,8 @@ pub fn APrimalCharacter.bp_override_held_item_slot(this: APrimalCharacter, arg0:
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000206u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 9))},${heard.name(0x80000206u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x8000021cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPOverrideHeldItemSlot;)")
     heard.call(">folded-low32(nBPOverrideHeldItemSlot;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -438,7 +438,7 @@ pub fn APrimalCharacter.get_water_pressure_meter_color_index(this: APrimalCharac
             x2 = next_x2
         }
     }
-    (if v1 { 0i32 } else { (if (((if (if v2 { (this.current_water_pressure_zone < 0i32) } else { ((v3 & 0x80000000u32) != 0u32) }) { 0i32.wrapping_sub((if v2 { this.current_water_pressure_zone } else { this.current_water_pressure_zone.wrapping_add(1i32) })) } else { (if v2 { this.current_water_pressure_zone } else { this.current_water_pressure_zone.wrapping_add(1i32) }) }).to_f32() - this.current_water_pressure_acclimation) < x2.to_i32().to_f32()) { 1i32 } else { 2i32 }) })
+    (if v1 { 0i32 } else { (if (((if (if v2 { (this.current_water_pressure_zone < 0i32) } else { ((v3 & 0x80000000u32) != 0u32) }) { 0i32.wrapping_sub(v4.to_i32()) } else { v4.to_i32() }).to_f32() - this.current_water_pressure_acclimation) < x2.to_i32().to_f32()) { 1i32 } else { 2i32 }) })
 }
 
 /// @derived ShooterGame.exe APrimalDinoCharacter::BPDrawToRiderHUD
@@ -448,8 +448,8 @@ pub fn APrimalDinoCharacter.bp_draw_to_rider_hud(this: APrimalDinoCharacter, arg
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000207u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000207u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000021du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPDrawToRiderHUD;)")
     heard.call(">folded-low32(nBPDrawToRiderHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -473,8 +473,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_alpha(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000208u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000208u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000021eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairAlpha;)")
     heard.call(">folded-low32(nBPGetCrosshairAlpha;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -499,8 +499,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_color(this: APrimalDinoCharacter, p
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65584;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000200u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000200u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000216u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000216u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65656;,nBPGetCrosshairColor;)")
     heard.call(">folded-low32(nBPGetCrosshairColor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -524,8 +524,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_location(this: APrimalDinoCharacter
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000209u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000209u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000021fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x8000021fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65640;,nBPGetCrosshairLocation;)")
     heard.call(">folded-low32(nBPGetCrosshairLocation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -550,8 +550,8 @@ pub fn APrimalDinoCharacter.bp_get_crosshair_spread(this: APrimalDinoCharacter, 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000020au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000220u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000220u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nBPGetCrosshairSpread;)")
     heard.call(">folded-low32(nBPGetCrosshairSpread;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -579,8 +579,8 @@ pub fn APrimalDinoCharacter.prevent_showing_dino_tooltip(this: APrimalDinoCharac
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x8000020bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000221u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000221u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nPreventShowingDinoTooltip;)")
     heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
@@ -637,8 +637,8 @@ pub fn APrimalStructure.blueprint_draw_hud(this: APrimalStructure, arg0: u64, ar
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x8000020cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000222u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000222u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65640;,nBlueprintDrawHUD;)")
     heard.call(">folded-low32(nBlueprintDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -655,7 +655,7 @@ pub fn APrimalStructure.blueprint_draw_hud(this: APrimalStructure, arg0: u64, ar
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::ForceCrosshair
-pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>, mut heard: Heard) -> bool {
+pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -675,8 +675,8 @@ pub fn AShooterGameState.bp_draw_game_state_hud(this: AShooterGameState, arg0: u
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x8000020du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000223u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x80000223u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterGameState;,@stack65624;,nBPDrawGameStateHUD;)")
     heard.call(">folded-low32(nBPDrawGameStateHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterGameState+56;)")
@@ -695,6 +695,68 @@ pub fn AShooterGameState.bp_draw_game_state_hud(this: AShooterGameState, arg0: u
 /// @derived ShooterGame.exe AShooterHUD::AddChatLine
 pub fn AShooterHUD.add_chat_line(this: AShooterHUD, arg0: FString, arg1: bool, mut heard: Heard) {
     heard.call(">AShooterHUD::TryCreateChatWidget(${heard.thing(ark_place(1, 0))})")
+}
+
+/// @derived ShooterGame.exe AShooterHUD::ClearHUDNotifications
+pub fn AShooterHUD.clear_hud_notifications(mut this: AShooterHUD, arg0: i32) {
+    let x1: u32 = 0
+    let x2: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = (this.hud_notifications.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FHUDNotification {}).message_type_id
+        let v2 = (this.hud_notifications.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FHUDNotification {}).remaining_display_time
+        if x1.to_i32() < this.hud_notifications_count {
+            if v1 == arg0 {
+                if !(v2 <= 0.5f32) {
+                    if x1.to_i32().to_i64().to_u64() < this.hud_notifications.len() { this.hud_notifications[x1.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                } else {
+                    if ((-1000.0f32) == v2) || std.f32.is_nan(v2) {
+                        if x1.to_i32().to_i64().to_u64() < this.hud_notifications.len() { this.hud_notifications[x1.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                    }
+                }
+            } else {
+                if arg0 < 0i32 {
+                    if !(v2 <= 0.5f32) {
+                        if x1.to_i32().to_i64().to_u64() < this.hud_notifications.len() { this.hud_notifications[x1.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                    } else {
+                        if ((-1000.0f32) == v2) || std.f32.is_nan(v2) {
+                            if x1.to_i32().to_i64().to_u64() < this.hud_notifications.len() { this.hud_notifications[x1.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                        }
+                    }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.hud_notifications_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    x2 = 0u32
+    loop {
+        let v3 = (this.item_hud_notifications.get_cloned(x2.to_i32().to_i64().to_u64()) ?? FHUDNotification {}).message_type_id
+        let v4 = (this.item_hud_notifications.get_cloned(x2.to_i32().to_i64().to_u64()) ?? FHUDNotification {}).remaining_display_time
+        if x2.to_i32() < this.item_hud_notifications_count {
+            if v3 == arg0 {
+                if !(v4 <= 0.5f32) {
+                    if x2.to_i32().to_i64().to_u64() < this.item_hud_notifications.len() { this.item_hud_notifications[x2.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                } else {
+                    if ((-1000.0f32) == v4) || std.f32.is_nan(v4) {
+                        if x2.to_i32().to_i64().to_u64() < this.item_hud_notifications.len() { this.item_hud_notifications[x2.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                    }
+                }
+            } else {
+                if arg0 < 0i32 {
+                    if !(v4 <= 0.5f32) {
+                        if x2.to_i32().to_i64().to_u64() < this.item_hud_notifications.len() { this.item_hud_notifications[x2.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                    } else {
+                        if ((-1000.0f32) == v4) || std.f32.is_nan(v4) {
+                            if x2.to_i32().to_i64().to_u64() < this.item_hud_notifications.len() { this.item_hud_notifications[x2.to_i32().to_i64().to_u64()].remaining_display_time = 0.5f32 }
+                        }
+                    }
+                }
+            }
+        }
+        if !(x2.to_i32() < this.item_hud_notifications_count) { break }
+        x2 = x2.wrapping_add(1u32)
+    }
 }
 
 /// @derived ShooterGame.exe AShooterHUD::DrawCrosshairOnScreen
@@ -881,7 +943,7 @@ pub fn AShooterHUD.end_multi_use_radial_selector(mut this: AShooterHUD, mut this
     if this.player_owner != 0u64 {
         heard.call(">AShooterPlayerController::StaticClass()")
         heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player_owner)},${heard.thing(ark_place(5, 10))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player_owner)},${heard.thing(ark_place(5, 11))})")
     }
     if was_current_radial_selector == this.multi_use_radial_selector {
         this.current_radial_selector = 0u64
@@ -953,7 +1015,7 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, this_cu
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 106))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 111))})")
     }
     if !v3 {
         heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v2 { this.current_radial_selector } else { 0u64 }) }))})")
@@ -983,7 +1045,7 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 106))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 111))})")
     }
     !(v1 || (!heard.is_a(this_current_radial_selector.class, "URadialSelectorHUD_PlayerAction") || v1))
 }
@@ -1039,10 +1101,11 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
     let v7 = this_chat_box_ui_panel_container_slot.slot == 0u64
     let v8 = this_chat_box_ui_panel_container_slot.parent == 0u64
     let v9 = v8 || (!heard.is_a(this_chat_box_ui_panel_container_slot_parent.class, "UCanvasPanel") || v8)
-    let v10 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
-    let v11 = was_offset_attr_getter_delegate_instance == 0u64
-    let v12 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
-    let v13 = was_anchors_attr_getter_delegate_instance == 0u64
+    let v10 = this_chat_box_ui_panel_container.slot.wrapping_add(56u64)
+    let v11 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
+    let v12 = was_offset_attr_getter_delegate_instance == 0u64
+    let v13 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
+    let v14 = was_anchors_attr_getter_delegate_instance == 0u64
     if this.chat_box_ui != 0u64 {
         heard.call(">UUI_ChatBox::SetPanelLocation(${heard.thing(this.chat_box_ui)},${(if true { "T" } else { "F" })})")
         if this_chat_box_ui.panel_container != 0u64 {
@@ -1052,13 +1115,13 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                     heard.call(">UCanvasPanelSlot::GetSize(${heard.thing(this_chat_box_ui_panel_container.slot)},${"@stack65648;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(v6)},Y=${heard.f32(v5)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v10)},${"@stack65816;"})")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v10)})")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v11)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v10)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v11)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1069,13 +1132,13 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                     heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(this_chat_box_ui_chat_marker_inventory.slot)},${"@stack65688;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui_chat_marker_inventory_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_box_ui_chat_marker_inventory_slot.layout_data_offsets_top)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v10)},${"@stack65816;"})")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v10)})")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v11)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v10)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v11)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1088,20 +1151,20 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 95))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 99))})")
                         }
                         if v9 {
-                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v12)},${"@stack65816;"})")
+                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
                             if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                heard.call(">one of several functions with the same code()")
+                                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                             }
                         } else {
                             if !this_chat_box_ui_panel_container_slot_parent.b_dont_update_slot {
-                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v12)},${"@stack65816;"})")
+                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
                                 if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                    heard.call(">one of several functions with the same code()")
+                                    heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                     heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                     heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 }
@@ -1183,10 +1246,11 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
     let v5 = this_chat_box_ui_panel_container_slot.slot == 0u64
     let v6 = this_chat_box_ui_panel_container_slot.parent == 0u64
     let v7 = v6 || (!heard.is_a(this_chat_box_ui_panel_container_slot_parent.class, "UCanvasPanel") || v6)
-    let v8 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
-    let v9 = was_offset_attr_getter_delegate_instance == 0u64
-    let v10 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
-    let v11 = was_anchors_attr_getter_delegate_instance == 0u64
+    let v8 = this_chat_box_ui_panel_container.slot.wrapping_add(56u64)
+    let v9 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(40u64)
+    let v10 = was_offset_attr_getter_delegate_instance == 0u64
+    let v11 = this_chat_box_ui_panel_container_slot.slot.wrapping_add(72u64)
+    let v12 = was_anchors_attr_getter_delegate_instance == 0u64
     if this.chat_box_ui != 0u64 {
         heard.call(">UUI_ChatBox::SetPanelLocation(${heard.thing(this.chat_box_ui)},${(if false { "T" } else { "F" })})")
         if this_chat_box_ui.panel_container != 0u64 {
@@ -1194,13 +1258,13 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                 if v4 {
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui.intial_pos_x)},Y=${heard.f32(this_chat_box_ui.intial_pos_y)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65816;"})")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v8)})")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v9)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v9)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1211,13 +1275,13 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                     heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(this_chat_box_ui_chat_marker_default.slot)},${"@stack65656;"})")
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_chat_box_ui_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_box_ui_chat_marker_default_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_box_ui_chat_marker_default_slot.layout_data_offsets_top)})"})")
                     if this_chat_box_ui_panel_container_slot.slot != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v8)},${"@stack65816;"})")
+                        heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65832;"},${heard.thing(v8)})")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65816;"},${heard.thing(0u64)})")
+                        heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v9)},${"@stack65816;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65816;"})")
-                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v8)},${heard.thing(0u64)})")
+                        heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v9)},${heard.thing(0u64)})")
                         if was_offset_attr_getter_delegate_instance != 0u64 {
-                            heard.call(">one of several functions with the same code()")
+                            heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                             heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                             heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                         }
@@ -1230,20 +1294,20 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 95))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 99))})")
                         }
                         if v7 {
-                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v10)},${"@stack65816;"})")
+                            heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
                             if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                heard.call(">one of several functions with the same code()")
+                                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                             }
                         } else {
                             if !this_chat_box_ui_panel_container_slot_parent.b_dont_update_slot {
-                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v10)},${"@stack65816;"})")
+                                heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
                                 if was_anchors_attr_getter_delegate_instance != 0u64 {
-                                    heard.call(">one of several functions with the same code()")
+                                    heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)},${"${1u32}"})")
                                     heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                     heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_anchors_attr_getter_delegate_instance)})")
                                 }
@@ -1413,10 +1477,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(th
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 644)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 644)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 644)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1440,10 +1504,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_ma
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 645)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 645)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 645)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1467,10 +1531,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 646)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 646)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 646)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1494,10 +1558,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_g
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 647)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 647)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 647)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1521,10 +1585,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 648)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 648)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 648)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1548,10 +1612,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this:
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 649)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 649)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 649)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1575,10 +1639,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this:
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 650)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 650)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 650)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1602,10 +1666,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(thi
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 651)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 651)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 651)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1629,10 +1693,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 652)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 652)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 652)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1656,10 +1720,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 653)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 653)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 653)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1683,10 +1747,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this: TShader
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 654)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 654)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 654)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1710,10 +1774,10 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this: TShader
             x1 = v3
             loop {
                 let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 655)
-                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 655)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 655)) && (v6.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
-                x1 = v6
+                x1 = v6.to_u32()
             }
         }
     }
@@ -1722,11 +1786,313 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this: TShader
     v7
 }
 
+/// @derived ShooterGame.exe UCanvas::Deproject
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCanvas.deproject(this: UCanvas, arg0: FVector2D, mut arg1: FVector, mut arg2: FVector, this_scene_view: FSceneView, mut heard: Heard) {
+    let v1 = this.scene_view == 0u64
+    let v2 = (arg0.x - this_scene_view.unscaled_view_rect_min_x.to_f32()) / this_scene_view.unscaled_view_rect_max_x.wrapping_sub(this_scene_view.unscaled_view_rect_min_x).to_f32()
+    let v3 = ((if (0.0f32 <= v2) { (if (1.0f32 <= v2) { 1.0f32 } else { v2 }) } else { 0.0f32 }) - 0.5f32) * 2.0f32
+    let v4 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_0) & 0x7fffffffu32)
+    let v5 = (this_scene_view.view_matrices_proj_matrix_m_10 * this_scene_view.view_matrices_proj_matrix_m_15) - (this_scene_view.view_matrices_proj_matrix_m_11 * this_scene_view.view_matrices_proj_matrix_m_14)
+    let v6 = this_scene_view.view_matrices_proj_matrix_m_5 * v5
+    let v7 = (this_scene_view.view_matrices_proj_matrix_m_6 * this_scene_view.view_matrices_proj_matrix_m_15) - (this_scene_view.view_matrices_proj_matrix_m_7 * this_scene_view.view_matrices_proj_matrix_m_14)
+    let v8 = (this_scene_view.view_matrices_proj_matrix_m_6 * this_scene_view.view_matrices_proj_matrix_m_11) - (this_scene_view.view_matrices_proj_matrix_m_7 * this_scene_view.view_matrices_proj_matrix_m_10)
+    let v9 = (this_scene_view.view_matrices_proj_matrix_m_2 * this_scene_view.view_matrices_proj_matrix_m_15) - (this_scene_view.view_matrices_proj_matrix_m_3 * this_scene_view.view_matrices_proj_matrix_m_14)
+    let v10 = (this_scene_view.view_matrices_proj_matrix_m_2 * this_scene_view.view_matrices_proj_matrix_m_11) - (this_scene_view.view_matrices_proj_matrix_m_3 * this_scene_view.view_matrices_proj_matrix_m_10)
+    let v11 = (this_scene_view.view_matrices_proj_matrix_m_2 * this_scene_view.view_matrices_proj_matrix_m_7) - (this_scene_view.view_matrices_proj_matrix_m_3 * this_scene_view.view_matrices_proj_matrix_m_6)
+    let v12 = v11 * this_scene_view.view_matrices_proj_matrix_m_13
+    let v13 = v11 * this_scene_view.view_matrices_proj_matrix_m_9
+    let v14 = (((((v6 - (this_scene_view.view_matrices_proj_matrix_m_9 * v7)) + (this_scene_view.view_matrices_proj_matrix_m_13 * v8)) * this_scene_view.view_matrices_proj_matrix_m_0) - ((((this_scene_view.view_matrices_proj_matrix_m_1 * v5) - (v9 * this_scene_view.view_matrices_proj_matrix_m_9)) + (v10 * this_scene_view.view_matrices_proj_matrix_m_13)) * this_scene_view.view_matrices_proj_matrix_m_4)) + ((((this_scene_view.view_matrices_proj_matrix_m_1 * v7) - (v9 * this_scene_view.view_matrices_proj_matrix_m_5)) + v12) * this_scene_view.view_matrices_proj_matrix_m_8)) - ((((this_scene_view.view_matrices_proj_matrix_m_1 * v8) - (v10 * this_scene_view.view_matrices_proj_matrix_m_5)) + v13) * this_scene_view.view_matrices_proj_matrix_m_12)
+    let v15 = (v14 == 0.0f32) || std.f32.is_nan(v14)
+    let v16 = (this_scene_view.view_matrices_proj_matrix_m_11 * this_scene_view.view_matrices_proj_matrix_m_6) - (this_scene_view.view_matrices_proj_matrix_m_10 * this_scene_view.view_matrices_proj_matrix_m_7)
+    let v17 = (this_scene_view.view_matrices_proj_matrix_m_11 * this_scene_view.view_matrices_proj_matrix_m_2) - (this_scene_view.view_matrices_proj_matrix_m_10 * this_scene_view.view_matrices_proj_matrix_m_3)
+    let v18 = ((this_scene_view.view_matrices_proj_matrix_m_1 * v16) - (this_scene_view.view_matrices_proj_matrix_m_5 * v17)) + v13
+    let v19 = (this_scene_view.view_matrices_proj_matrix_m_15 * this_scene_view.view_matrices_proj_matrix_m_6) - (this_scene_view.view_matrices_proj_matrix_m_14 * this_scene_view.view_matrices_proj_matrix_m_7)
+    let v20 = (v6 - (this_scene_view.view_matrices_proj_matrix_m_9 * v19)) + (this_scene_view.view_matrices_proj_matrix_m_13 * v16)
+    let v21 = (this_scene_view.view_matrices_proj_matrix_m_15 * this_scene_view.view_matrices_proj_matrix_m_2) - (this_scene_view.view_matrices_proj_matrix_m_14 * this_scene_view.view_matrices_proj_matrix_m_3)
+    let v22 = ((v5 * this_scene_view.view_matrices_proj_matrix_m_1) - (v21 * this_scene_view.view_matrices_proj_matrix_m_9)) + (v17 * this_scene_view.view_matrices_proj_matrix_m_13)
+    let v23 = ((this_scene_view.view_matrices_proj_matrix_m_1 * v19) - (this_scene_view.view_matrices_proj_matrix_m_5 * v21)) + v12
+    let v24 = 1.0f32 / ((((v20 * this_scene_view.view_matrices_proj_matrix_m_0) - (v22 * this_scene_view.view_matrices_proj_matrix_m_4)) + (v23 * this_scene_view.view_matrices_proj_matrix_m_8)) - (v18 * this_scene_view.view_matrices_proj_matrix_m_12))
+    let v25 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v18 * v24)) ^ 0x80000000u32) }
+    let v26 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_1) & 0x7fffffffu32)
+    let v27 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_2) & 0x7fffffffu32)
+    let v28 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_4) & 0x7fffffffu32)
+    let v29 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_5) & 0x7fffffffu32)
+    let v30 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_6) & 0x7fffffffu32)
+    let v31 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_8) & 0x7fffffffu32)
+    let v32 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_9) & 0x7fffffffu32)
+    let v33 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this_scene_view.view_matrices_proj_matrix_m_10) & 0x7fffffffu32)
+    let v34 = (arg0.y - this_scene_view.unscaled_view_rect_min_y.to_f32()) / this_scene_view.unscaled_view_rect_max_y.wrapping_sub(this_scene_view.unscaled_view_rect_min_y).to_f32()
+    let v35 = ((1.0f32 - (if (0.0f32 <= v34) { (if (1.0f32 <= v34) { 1.0f32 } else { v34 }) } else { 0.0f32 })) - 0.5f32) * 2.0f32
+    let v36 = if v15 { 0.0f32 } else { ((((this_scene_view.view_matrices_proj_matrix_m_0 * v16) - (this_scene_view.view_matrices_proj_matrix_m_4 * v17)) + (this_scene_view.view_matrices_proj_matrix_m_8 * v11)) * v24) }
+    let v37 = (v3 * (if v4 { v25 } else { (if v26 { v25 } else { (if v27 { v25 } else { (if v28 { v25 } else { (if v29 { v25 } else { (if v30 { v25 } else { (if v31 { v25 } else { (if v32 { v25 } else { (if v33 { v25 } else { 0.0f32 }) }) }) }) }) }) }) }) })) + (v35 * (if v4 { v36 } else { (if v26 { v36 } else { (if v27 { v36 } else { (if v28 { v36 } else { (if v29 { v36 } else { (if v30 { v36 } else { (if v31 { v36 } else { (if v32 { v36 } else { (if v33 { v36 } else { 0.0f32 }) }) }) }) }) }) }) }) }))
+    let v38 = (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_11) - (this_scene_view.view_matrices_proj_matrix_m_9 * this_scene_view.view_matrices_proj_matrix_m_7)
+    let v39 = (this_scene_view.view_matrices_proj_matrix_m_11 * this_scene_view.view_matrices_proj_matrix_m_1) - (this_scene_view.view_matrices_proj_matrix_m_3 * this_scene_view.view_matrices_proj_matrix_m_9)
+    let v40 = (this_scene_view.view_matrices_proj_matrix_m_1 * this_scene_view.view_matrices_proj_matrix_m_7) - (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_3)
+    let v41 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_proj_matrix_m_0 * v38) - (v39 * this_scene_view.view_matrices_proj_matrix_m_4)) + (v40 * this_scene_view.view_matrices_proj_matrix_m_8)) * v24)) ^ 0x80000000u32) }
+    let v42 = if v4 { v41 } else { (if v26 { v41 } else { (if v27 { v41 } else { (if v28 { v41 } else { (if v29 { v41 } else { (if v30 { v41 } else { (if v31 { v41 } else { (if v32 { v41 } else { (if v33 { v41 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v43 = (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_10) - (this_scene_view.view_matrices_proj_matrix_m_9 * this_scene_view.view_matrices_proj_matrix_m_6)
+    let v44 = (this_scene_view.view_matrices_proj_matrix_m_10 * this_scene_view.view_matrices_proj_matrix_m_1) - (this_scene_view.view_matrices_proj_matrix_m_2 * this_scene_view.view_matrices_proj_matrix_m_9)
+    let v45 = (this_scene_view.view_matrices_proj_matrix_m_1 * this_scene_view.view_matrices_proj_matrix_m_6) - (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_2)
+    let v46 = if v15 { 1.0f32 } else { ((((this_scene_view.view_matrices_proj_matrix_m_0 * v43) - (v44 * this_scene_view.view_matrices_proj_matrix_m_4)) + (v45 * this_scene_view.view_matrices_proj_matrix_m_8)) * v24) }
+    let v47 = 1.0f32 * (if v4 { v46 } else { (if v26 { v46 } else { (if v27 { v46 } else { (if v28 { v46 } else { (if v29 { v46 } else { (if v30 { v46 } else { (if v31 { v46 } else { (if v32 { v46 } else { (if v33 { v46 } else { 1.0f32 }) }) }) }) }) }) }) }) })
+    let v48 = v37 + ((1.0f32 * v42) + v47)
+    let v49 = (v48 == 0.0f32) || std.f32.is_nan(v48)
+    let v50 = if v15 { 1.0f32 } else { (v20 * v24) }
+    let v51 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v5 * this_scene_view.view_matrices_proj_matrix_m_4) - (this_scene_view.view_matrices_proj_matrix_m_8 * v19)) + (this_scene_view.view_matrices_proj_matrix_m_12 * v16)) * v24)) ^ 0x80000000u32) }
+    let v52 = (v3 * (if v4 { v50 } else { (if v26 { v50 } else { (if v27 { v50 } else { (if v28 { v50 } else { (if v29 { v50 } else { (if v30 { v50 } else { (if v31 { v50 } else { (if v32 { v50 } else { (if v33 { v50 } else { 1.0f32 }) }) }) }) }) }) }) }) })) + (v35 * (if v4 { v51 } else { (if v26 { v51 } else { (if v27 { v51 } else { (if v28 { v51 } else { (if v29 { v51 } else { (if v30 { v51 } else { (if v31 { v51 } else { (if v32 { v51 } else { (if v33 { v51 } else { 0.0f32 }) }) }) }) }) }) }) }) }))
+    let v53 = (this_scene_view.view_matrices_proj_matrix_m_15 * this_scene_view.view_matrices_proj_matrix_m_9) - (this_scene_view.view_matrices_proj_matrix_m_11 * this_scene_view.view_matrices_proj_matrix_m_13)
+    let v54 = (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_15) - (this_scene_view.view_matrices_proj_matrix_m_13 * this_scene_view.view_matrices_proj_matrix_m_7)
+    let v55 = if v15 { 0.0f32 } else { ((((v53 * this_scene_view.view_matrices_proj_matrix_m_4) - (v54 * this_scene_view.view_matrices_proj_matrix_m_8)) + (v38 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24) }
+    let v56 = if v4 { v55 } else { (if v26 { v55 } else { (if v27 { v55 } else { (if v28 { v55 } else { (if v29 { v55 } else { (if v30 { v55 } else { (if v31 { v55 } else { (if v32 { v55 } else { (if v33 { v55 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v57 = (this_scene_view.view_matrices_proj_matrix_m_14 * this_scene_view.view_matrices_proj_matrix_m_9) - (this_scene_view.view_matrices_proj_matrix_m_10 * this_scene_view.view_matrices_proj_matrix_m_13)
+    let v58 = (this_scene_view.view_matrices_proj_matrix_m_5 * this_scene_view.view_matrices_proj_matrix_m_14) - (this_scene_view.view_matrices_proj_matrix_m_13 * this_scene_view.view_matrices_proj_matrix_m_6)
+    let v59 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v57 * this_scene_view.view_matrices_proj_matrix_m_4) - (v58 * this_scene_view.view_matrices_proj_matrix_m_8)) + (v43 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24)) ^ 0x80000000u32) }
+    let v60 = 1.0f32 * (if v4 { v59 } else { (if v26 { v59 } else { (if v27 { v59 } else { (if v28 { v59 } else { (if v29 { v59 } else { (if v30 { v59 } else { (if v31 { v59 } else { (if v32 { v59 } else { (if v33 { v59 } else { 0.0f32 }) }) }) }) }) }) }) }) })
+    let v61 = v52 + ((1.0f32 * v56) + v60)
+    let v62 = 1.0f32 / v48
+    let v63 = if v49 { v61 } else { (v62 * v61) }
+    let v64 = (this_scene_view.view_matrices_view_matrix_m_10 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_11 * this_scene_view.view_matrices_view_matrix_m_14)
+    let v65 = (this_scene_view.view_matrices_view_matrix_m_6 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_7 * this_scene_view.view_matrices_view_matrix_m_14)
+    let v66 = (this_scene_view.view_matrices_view_matrix_m_6 * this_scene_view.view_matrices_view_matrix_m_11) - (this_scene_view.view_matrices_view_matrix_m_7 * this_scene_view.view_matrices_view_matrix_m_10)
+    let v67 = ((this_scene_view.view_matrices_view_matrix_m_5 * v64) - (this_scene_view.view_matrices_view_matrix_m_9 * v65)) + (this_scene_view.view_matrices_view_matrix_m_13 * v66)
+    let v68 = (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_14)
+    let v69 = (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_11) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_10)
+    let v70 = ((this_scene_view.view_matrices_view_matrix_m_1 * v64) - (v68 * this_scene_view.view_matrices_view_matrix_m_9)) + (v69 * this_scene_view.view_matrices_view_matrix_m_13)
+    let v71 = (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_7) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_6)
+    let v72 = ((this_scene_view.view_matrices_view_matrix_m_1 * v65) - (v68 * this_scene_view.view_matrices_view_matrix_m_5)) + (v71 * this_scene_view.view_matrices_view_matrix_m_13)
+    let v73 = 1.0f32 / ((((this_scene_view.view_matrices_view_matrix_m_0 * v67) - (this_scene_view.view_matrices_view_matrix_m_4 * v70)) + (this_scene_view.view_matrices_view_matrix_m_8 * v72)) - (this_scene_view.view_matrices_view_matrix_m_12 * (((this_scene_view.view_matrices_view_matrix_m_1 * v66) - (v69 * this_scene_view.view_matrices_view_matrix_m_5)) + (v71 * this_scene_view.view_matrices_view_matrix_m_9))))
+    let v74 = v67 * v73
+    let v75 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v22 * v24)) ^ 0x80000000u32) }
+    let v76 = if v15 { 1.0f32 } else { ((((v5 * this_scene_view.view_matrices_proj_matrix_m_0) - (this_scene_view.view_matrices_proj_matrix_m_8 * v21)) + (this_scene_view.view_matrices_proj_matrix_m_12 * v17)) * v24) }
+    let v77 = (v3 * (if v4 { v75 } else { (if v26 { v75 } else { (if v27 { v75 } else { (if v28 { v75 } else { (if v29 { v75 } else { (if v30 { v75 } else { (if v31 { v75 } else { (if v32 { v75 } else { (if v33 { v75 } else { 0.0f32 }) }) }) }) }) }) }) }) })) + (v35 * (if v4 { v76 } else { (if v26 { v76 } else { (if v27 { v76 } else { (if v28 { v76 } else { (if v29 { v76 } else { (if v30 { v76 } else { (if v31 { v76 } else { (if v32 { v76 } else { (if v33 { v76 } else { 1.0f32 }) }) }) }) }) }) }) }) }))
+    let v78 = (this_scene_view.view_matrices_proj_matrix_m_15 * this_scene_view.view_matrices_proj_matrix_m_1) - (this_scene_view.view_matrices_proj_matrix_m_3 * this_scene_view.view_matrices_proj_matrix_m_13)
+    let v79 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_proj_matrix_m_0 * v53) - (v78 * this_scene_view.view_matrices_proj_matrix_m_8)) + (v39 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24)) ^ 0x80000000u32) }
+    let v80 = if v4 { v79 } else { (if v26 { v79 } else { (if v27 { v79 } else { (if v28 { v79 } else { (if v29 { v79 } else { (if v30 { v79 } else { (if v31 { v79 } else { (if v32 { v79 } else { (if v33 { v79 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v81 = (this_scene_view.view_matrices_proj_matrix_m_14 * this_scene_view.view_matrices_proj_matrix_m_1) - (this_scene_view.view_matrices_proj_matrix_m_2 * this_scene_view.view_matrices_proj_matrix_m_13)
+    let v82 = if v15 { 0.0f32 } else { ((((this_scene_view.view_matrices_proj_matrix_m_0 * v57) - (v81 * this_scene_view.view_matrices_proj_matrix_m_8)) + (v44 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24) }
+    let v83 = 1.0f32 * (if v4 { v82 } else { (if v26 { v82 } else { (if v27 { v82 } else { (if v28 { v82 } else { (if v29 { v82 } else { (if v30 { v82 } else { (if v31 { v82 } else { (if v32 { v82 } else { (if v33 { v82 } else { 0.0f32 }) }) }) }) }) }) }) }) })
+    let v84 = v77 + ((1.0f32 * v80) + v83)
+    let v85 = if v49 { v84 } else { (v62 * v84) }
+    let v86 = std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_view_matrix_m_4 * v64) - (this_scene_view.view_matrices_view_matrix_m_8 * v65)) + (this_scene_view.view_matrices_view_matrix_m_12 * v66)) * v73)) ^ 0x80000000u32)
+    let v87 = if v15 { 0.0f32 } else { (v23 * v24) }
+    let v88 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_proj_matrix_m_0 * v19) - (this_scene_view.view_matrices_proj_matrix_m_4 * v21)) + (this_scene_view.view_matrices_proj_matrix_m_12 * v11)) * v24)) ^ 0x80000000u32) }
+    let v89 = (v3 * (if v4 { v87 } else { (if v26 { v87 } else { (if v27 { v87 } else { (if v28 { v87 } else { (if v29 { v87 } else { (if v30 { v87 } else { (if v31 { v87 } else { (if v32 { v87 } else { (if v33 { v87 } else { 0.0f32 }) }) }) }) }) }) }) }) })) + (v35 * (if v4 { v88 } else { (if v26 { v88 } else { (if v27 { v88 } else { (if v28 { v88 } else { (if v29 { v88 } else { (if v30 { v88 } else { (if v31 { v88 } else { (if v32 { v88 } else { (if v33 { v88 } else { 0.0f32 }) }) }) }) }) }) }) }) }))
+    let v90 = if v15 { 1.0f32 } else { ((((this_scene_view.view_matrices_proj_matrix_m_0 * v54) - (v78 * this_scene_view.view_matrices_proj_matrix_m_4)) + (v40 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24) }
+    let v91 = if v4 { v90 } else { (if v26 { v90 } else { (if v27 { v90 } else { (if v28 { v90 } else { (if v29 { v90 } else { (if v30 { v90 } else { (if v31 { v90 } else { (if v32 { v90 } else { (if v33 { v90 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v92 = if v15 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_proj_matrix_m_0 * v58) - (v81 * this_scene_view.view_matrices_proj_matrix_m_4)) + (v45 * this_scene_view.view_matrices_proj_matrix_m_12)) * v24)) ^ 0x80000000u32) }
+    let v93 = 1.0f32 * (if v4 { v92 } else { (if v26 { v92 } else { (if v27 { v92 } else { (if v28 { v92 } else { (if v29 { v92 } else { (if v30 { v92 } else { (if v31 { v92 } else { (if v32 { v92 } else { (if v33 { v92 } else { 0.0f32 }) }) }) }) }) }) }) }) })
+    let v94 = v89 + ((1.0f32 * v91) + v93)
+    let v95 = if v49 { v94 } else { (v62 * v94) }
+    let v96 = (this_scene_view.view_matrices_view_matrix_m_9 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_13 * this_scene_view.view_matrices_view_matrix_m_11)
+    let v97 = (this_scene_view.view_matrices_view_matrix_m_5 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_13 * this_scene_view.view_matrices_view_matrix_m_7)
+    let v98 = (((v96 * this_scene_view.view_matrices_view_matrix_m_4) - (v97 * this_scene_view.view_matrices_view_matrix_m_8)) + (((this_scene_view.view_matrices_view_matrix_m_5 * this_scene_view.view_matrices_view_matrix_m_11) - (this_scene_view.view_matrices_view_matrix_m_9 * this_scene_view.view_matrices_view_matrix_m_7)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73
+    let v99 = (this_scene_view.view_matrices_view_matrix_m_9 * this_scene_view.view_matrices_view_matrix_m_14) - (this_scene_view.view_matrices_view_matrix_m_13 * this_scene_view.view_matrices_view_matrix_m_10)
+    let v100 = (this_scene_view.view_matrices_view_matrix_m_5 * this_scene_view.view_matrices_view_matrix_m_14) - (this_scene_view.view_matrices_view_matrix_m_13 * this_scene_view.view_matrices_view_matrix_m_6)
+    let v101 = std.f32.from_bits(std.f32.to_bits(((((v99 * this_scene_view.view_matrices_view_matrix_m_4) - (v100 * this_scene_view.view_matrices_view_matrix_m_8)) + (((this_scene_view.view_matrices_view_matrix_m_5 * this_scene_view.view_matrices_view_matrix_m_10) - (this_scene_view.view_matrices_view_matrix_m_9 * this_scene_view.view_matrices_view_matrix_m_6)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73)) ^ 0x80000000u32)
+    let v102 = std.f32.from_bits(std.f32.to_bits((v70 * v73)) ^ 0x80000000u32)
+    let v103 = (((this_scene_view.view_matrices_view_matrix_m_0 * v64) - (this_scene_view.view_matrices_view_matrix_m_8 * v68)) + (this_scene_view.view_matrices_view_matrix_m_12 * v69)) * v73
+    let v104 = (this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_15) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_13)
+    let v105 = std.f32.from_bits(std.f32.to_bits(((((v96 * this_scene_view.view_matrices_view_matrix_m_0) - (v104 * this_scene_view.view_matrices_view_matrix_m_8)) + (((this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_11) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_9)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73)) ^ 0x80000000u32)
+    let v106 = (this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_14) - (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_13)
+    let v107 = (((v99 * this_scene_view.view_matrices_view_matrix_m_0) - (v106 * this_scene_view.view_matrices_view_matrix_m_8)) + (((this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_10) - (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_9)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73
+    let v108 = v72 * v73
+    let v109 = std.f32.from_bits(std.f32.to_bits(((((this_scene_view.view_matrices_view_matrix_m_0 * v65) - (this_scene_view.view_matrices_view_matrix_m_4 * v68)) + (this_scene_view.view_matrices_view_matrix_m_12 * v71)) * v73)) ^ 0x80000000u32)
+    let v110 = (((v97 * this_scene_view.view_matrices_view_matrix_m_0) - (v104 * this_scene_view.view_matrices_view_matrix_m_4)) + (((this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_7) - (this_scene_view.view_matrices_view_matrix_m_3 * this_scene_view.view_matrices_view_matrix_m_5)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73
+    let v111 = std.f32.from_bits(std.f32.to_bits(((((v100 * this_scene_view.view_matrices_view_matrix_m_0) - (v106 * this_scene_view.view_matrices_view_matrix_m_4)) + (((this_scene_view.view_matrices_view_matrix_m_1 * this_scene_view.view_matrices_view_matrix_m_6) - (this_scene_view.view_matrices_view_matrix_m_2 * this_scene_view.view_matrices_view_matrix_m_5)) * this_scene_view.view_matrices_view_matrix_m_12)) * v73)) ^ 0x80000000u32)
+    let v112 = v37 + ((0.5f32 * v42) + v47)
+    let v113 = (v112 == 0.0f32) || std.f32.is_nan(v112)
+    let v114 = v77 + ((0.5f32 * v80) + v83)
+    let v115 = 1.0f32 / v112
+    let v116 = (if v113 { v114 } else { (v115 * v114) }) - v85
+    let v117 = v52 + ((0.5f32 * v56) + v60)
+    let v118 = (if v113 { v117 } else { (v115 * v117) }) - v63
+    let v119 = v89 + ((0.5f32 * v91) + v93)
+    let v120 = (if v113 { v119 } else { (v115 * v119) }) - v95
+    let v121 = ((v116 * v116) + (v118 * v118)) + (v120 * v120)
+    let v122 = (v121 == 1.0f32) || std.f32.is_nan(v121)
+    let v123 = 0.00000001f32 <= v121
+    let v124 = 1.0f32 / std.f32.sqrt(v121)
+    let v125 = 0.5f32 * (v124 * (3.0f32 - ((v121 * v124) * v124)))
+    let v126 = if v122 { v118 } else { (if v123 { (v118 * v125) } else { 0.0f32 }) }
+    let v127 = if v122 { v116 } else { (if v123 { (v116 * v125) } else { 0.0f32 }) }
+    let v128 = if v122 { v120 } else { (if v123 { (v120 * v125) } else { 0.0f32 }) }
+    let v129 = ((v126 * v102) + (v127 * v103)) + ((v128 * v105) + (0.0f32 * v107))
+    let v130 = ((v126 * v74) + (v127 * v86)) + ((v128 * v98) + (0.0f32 * v101))
+    let v131 = ((v126 * v108) + (v127 * v109)) + ((v128 * v110) + (0.0f32 * v111))
+    let v132 = ((v129 * v129) + (v130 * v130)) + (v131 * v131)
+    let v133 = (v132 == 1.0f32) || std.f32.is_nan(v132)
+    let v134 = 0.00000001f32 <= v132
+    let v135 = 1.0f32 / std.f32.sqrt(v132)
+    let v136 = 0.5f32 * (v135 * (3.0f32 - ((v132 * v135) * v135)))
+    let v137 = this.scene_view.wrapping_add(112u64)
+    if this.scene_view != 0u64 {
+        heard.call(">FMatrix::InverseFast(${heard.thing(this.scene_view.wrapping_add(176u64))},${"@stack65608;"})")
+        heard.call(">FMatrix::Inverse(${heard.thing(v137)},${"@stack65672;"})")
+        if v4 {
+            heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+        } else {
+            if v26 {
+                heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+            } else {
+                if v27 {
+                    heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                } else {
+                    if v28 {
+                        heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                    } else {
+                        if v29 {
+                            heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                        } else {
+                            if v30 {
+                                heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                            } else {
+                                if v31 {
+                                    heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                                } else {
+                                    if v32 {
+                                        heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                                    } else {
+                                        if v33 {
+                                            heard.call(">FMatrix::Determinant(${heard.thing(v137)})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        heard.call(">FSceneView::DeprojectScreenToWorld(${"@stack65520;"},${heard.thing(this.scene_view.wrapping_add(64u64))},${"@stack65608;"},${"@stack65672;"},${heard.thing(ark_place(17, 0))},${heard.thing(ark_place(18, 0))})")
+    }
+    if this.scene_view != 0u64 {
+        arg1.x = (((v63 * v74) + (v85 * v86)) + ((v95 * v98) + (1.0f32 * v101)))
+        arg1.y = (((v63 * v102) + (v85 * v103)) + ((v95 * v105) + (1.0f32 * v107)))
+        arg1.z = (((v63 * v108) + (v85 * v109)) + ((v95 * v110) + (1.0f32 * v111)))
+        if v133 {
+            arg2.x = v130
+            arg2.y = v129
+            arg2.z = v131
+        } else {
+            if v134 {
+                arg2.x = (v130 * v136)
+                arg2.y = (v129 * v136)
+                arg2.z = (v131 * v136)
+            } else {
+                arg2.x = 0.0f32
+                arg2.y = 0.0f32
+                arg2.z = 0.0f32
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UCanvas::DrawIcon
+/// Holds where a `UTexture` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCanvas.draw_icon(this: UCanvas, arg0: FCanvasIcon, arg1: f32, arg2: f32, arg3: f32, mut heard: Heard) {
+    let v1 = if (0.0f32 < arg3) { arg3 } else { 1.0f32 }
+    if arg0.texture != 0u64 {
+        heard.call(">UCanvas::DrawTile(${heard.thing(ark_place(1, 0))},${heard.thing(arg0.texture)},${heard.f32(arg1)},${heard.f32(arg2)},${heard.f32((std.f32.from_bits(std.f32.to_bits(arg0.ul) & 0x7fffffffu32) * v1))},${heard.f32((std.f32.from_bits(std.f32.to_bits(arg0.vl) & 0x7fffffffu32) * v1))},${heard.f32(arg0.u)},${heard.f32(arg0.v)},${heard.f32(arg0.ul)},${heard.f32(arg0.vl)},${"${2u32}"})")
+    }
+}
+
+/// @derived ShooterGame.exe UCanvas::DrawTile
+/// Holds where a `UTexture` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCanvas.draw_tile(this: UCanvas, arg0: u64, arg1: f32, arg2: f32, arg3: f32, arg4: f32, arg5: f32, arg6: f32, arg7: f32, arg8: f32, arg9: u32) {}
+
+/// @derived ShooterGame.exe UCanvas::K2_DrawMaterial
+/// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCanvas.k2_draw_material(this: UCanvas, arg0: u64, arg1: FVector2D, arg2: FVector2D, arg3: FVector2D, arg4: FVector2D, arg5: f32, arg6: FVector2D) {}
+
 /// @derived ShooterGame.exe UCanvas::MakeIcon
 /// Holds where a `UTexture` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCanvas.make_icon(arg0: u64, arg1: f32, arg2: f32, arg3: f32, arg4: f32) -> FCanvasIcon {
     let v1 = arg0 == 0u64
     FCanvasIcon { texture: (if v1 { 0u64 } else { arg0 }), u: (if v1 { 0.0f32 } else { arg1 }), v: (if v1 { 0.0f32 } else { arg2 }), ul: (if v1 { 0.0f32 } else { arg3 }), vl: (if v1 { 0.0f32 } else { arg4 }) }
+}
+
+/// @derived ShooterGame.exe UCanvas::SetDrawColor#1
+pub fn UCanvas.set_draw_color_1(mut this: UCanvas, arg0: u8, arg1: u8, arg2: u8, arg3: u8) {
+    this.draw_color_b = arg2
+    this.draw_color_g = arg1
+    this.draw_color_r = arg0
+    this.draw_color_a = arg3
+}
+
+/// @derived ShooterGame.exe UCanvas::SetDrawColor#2
+pub fn UCanvas.set_draw_color_2(mut this: UCanvas, arg0: FColor) {
+    this.draw_color_b = arg0.b
+    this.draw_color_g = arg0.g
+    this.draw_color_r = arg0.r
+    this.draw_color_a = arg0.a
+}
+
+/// @derived ShooterGame.exe UCanvas::SetLinearDrawColor
+pub fn UCanvas.set_linear_draw_color(mut this: UCanvas, arg0: FLinearColor, arg1: f32, mut heard: Heard) {
+    let v1 = ark_whole_32_32((std.f32.pow(arg0.b, 0.45454544f32) * 255.0f32))
+    let v2 = ark_whole_32_32((std.f32.pow(arg0.g, 0.45454544f32) * 255.0f32))
+    let v3 = ark_whole_32_32((std.f32.pow(arg0.r, 0.45454544f32) * 255.0f32))
+    let v4 = ark_whole_32_32((arg0.a * 255.0f32))
+    let v5 = ark_whole_32_32((arg1 * 255.0f32))
+    heard.call(">FColor::FColor(${"@stack65512;"},${heard.thing(ark_place(16, 0))})")
+    heard.call(">MSVCR120%21powf(${heard.f32(arg0.r)},${heard.f32(0.45454544f32)})")
+    heard.call(">MSVCR120%21powf(${heard.f32(arg0.g)},${heard.f32(0.45454544f32)})")
+    heard.call(">MSVCR120%21powf(${heard.f32(arg0.b)},${heard.f32(0.45454544f32)})")
+    if (v1.to_u32() & 0x80000000u32) != 0u32 {
+        this.draw_color_b = 0u8
+    } else {
+        if v1 < 255i32 {
+            this.draw_color_b = v1.to_u32().to_u8()
+        } else {
+            this.draw_color_b = 255u8
+        }
+    }
+    if (v2.to_u32() & 0x80000000u32) != 0u32 {
+        this.draw_color_g = 0u8
+    } else {
+        if v2 < 255i32 {
+            this.draw_color_g = v2.to_u32().to_u8()
+        } else {
+            this.draw_color_g = 255u8
+        }
+    }
+    if (v3.to_u32() & 0x80000000u32) != 0u32 {
+        this.draw_color_r = 0u8
+    } else {
+        if v3 < 255i32 {
+            this.draw_color_r = v3.to_u32().to_u8()
+        } else {
+            this.draw_color_r = 255u8
+        }
+    }
+    if (arg1 == (-1.0f32)) || std.f32.is_nan(arg1) {
+        if (v4.to_u32() & 0x80000000u32) != 0u32 {
+            this.draw_color_a = 0u8
+        } else {
+            if v4 < 255i32 {
+                this.draw_color_a = v4.to_u32().to_u8()
+            } else {
+                this.draw_color_a = 255u8
+            }
+        }
+    } else {
+        if (v5.to_u32() & 0x80000000u32) != 0u32 {
+            this.draw_color_a = 0u8
+        } else {
+            if v5 < 255i32 {
+                this.draw_color_a = v5.to_u32().to_u8()
+            } else {
+                this.draw_color_a = 255u8
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UGameInstance::GetLocalPlayerIterator
+pub fn UGameInstance.get_local_player_iterator(this: UGameInstance, mut heard: Heard) -> TIndexedContainerIterator_TArray_ULocalPlayer_TSizedDefaultAllocator_32_ULocalPlayer_int {
+    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(1, 56))},${"${0i32}"})")
+    TIndexedContainerIterator_TArray_ULocalPlayer_TSizedDefaultAllocator_32_ULocalPlayer_int { container: ark_place(1, 56), index: 0i32 }
 }
 
 /// @derived ShooterGame.exe UHUDActiveMissionWidget::GetActiveMissionWidget
@@ -1739,7 +2105,7 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, arg0_at: APl
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 107))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 112))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
@@ -1760,7 +2126,7 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, arg0_at: AP
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 107))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 112))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
@@ -1923,7 +2289,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
     round2 = 0u64
@@ -1946,7 +2312,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v11 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
     round3 = 0u64
@@ -1965,7 +2331,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v21 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
     round4 = 0u64
@@ -1984,7 +2350,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v27 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
     round5 = 0u64
@@ -2003,7 +2369,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v33 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
     round6 = 0u64
@@ -2022,7 +2388,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 108))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 113))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
     round7 = 0u64
@@ -2044,7 +2410,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
         heard.call(">folded%5bTClassCompiledInDefer<UImage%3e::Register/UImage::StaticClass%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 109))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 114))})")
     }
     if !v48 {
         if !v14 {
@@ -2182,13 +2548,13 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
         heard.call(">UCanvasPanelSlot::GetPosition(${heard.thing(arg0)},${"@stack65560;"})")
         heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(arg0)},${"(Vector2D X=${heard.f32(arg0_at.layout_data_offsets_left)},Y=${heard.f32(v2)})"})")
         if arg0_at.slot != 0u64 {
-            heard.call(">one of several functions with the same code()")
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bTAttribute<FMargin%3e::TAttribute<FMargin%3e<FMargin%3e/+3%5d(${"@stack65672;"},${heard.thing(arg0.wrapping_add(56u64))})")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65656;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v4)},${"@stack65656;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65656;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v4)},${heard.thing(0u64)})")
             if was_offset_attr_getter_delegate_instance != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(was_offset_attr_getter_delegate_instance)},${"${1u32}"})")
                 heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
                 heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_offset_attr_getter_delegate_instance)})")
             }
@@ -2214,8 +2580,8 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
 /// Holds where a `UHUDElementBarWidget` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 110))},${heard.name(0x8000020eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000224u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 115))},${heard.name(0x80000224u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")
@@ -2499,13 +2865,13 @@ pub fn UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this: UScriptS
 }
 
 /// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>
-pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state: AGameState, mut heard: Heard) -> u64 {
+pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state: AShooterGameState, mut heard: Heard) -> u64 {
     let v1 = this.game_state == 0u64
     heard.call(">Cast<AShooterGameState%3e(${heard.thing(this.game_state)})")
     if this.game_state != 0u64 {
         heard.call(">AShooterGameState::StaticClass()")
         heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 3))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 4))})")
     }
     (if v1 { 0u64 } else { (if heard.is_a(this_game_state.class, "AShooterGameState") { this.game_state } else { 0u64 }) })
 }

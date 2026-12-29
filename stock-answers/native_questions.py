@@ -31,8 +31,12 @@ def options():
     parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
     parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
+    parser.add_argument("--application", type=Path, help="with --slate, also boot input and the application with this private game config root")
     parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.application and not args.slate:
+        parser.error("--application also needs --slate")
+    return args
 
 
 if __name__ == "__main__":
@@ -48,7 +52,7 @@ from native_inputs import Samples, contents
 from native_ranges import byte_range, index_limits
 from native_results import returned_fields
 from native_shader_map import GlobalShaders
-from native_calls import Calls
+from native_calls import Calls, StackProbe
 from native_outside import Outside
 from script_questions import WHOLE, quoted
 
@@ -117,9 +121,15 @@ class Ask:
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
+        self.slate = None
         self.registry = getattr(self.a, "native_registry", None)
         self.event_depth = None
         if self.registry:
+            # The script host initializes these lists to empty. A native question
+            # can only use that value when registration really left the head null.
+            for kind, link in self.registry.incomplete:
+                off, n, *_ = self.a.layouts.field("UClass", link)
+                self.a.unfill(self.a.classes[kind] + off, n)
             from native_registry import event_startup
             self.event_depth = event_startup(p)
         self.default_errors = {}
@@ -133,6 +143,8 @@ class Ask:
         self.a.make_new = self.new
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
+        self.a.uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, self.trace.stack_access,
+                           begin=image.STACK, end=image.STACK+image.STACK_SIZE-1)
         self.a.uc.ctl_flush_tb()
         self.components = None
         self.referenced_parts = set()
@@ -207,6 +219,8 @@ class Ask:
                 self.budget = 5000000
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
+            elif self.slate and self.slate.factory(self.a, t):
+                obj = self.slate.construct(self, t)
             else:
                 if self.components is not None:
                     # Constructing every subobject can take as much work as the
@@ -268,15 +282,19 @@ class Ask:
             raise Unanswered("object too large " + kind)
         obj = a.alloc(n, kind)
         decorated = "@".join(reversed(kind.split("::")))
-        ctor = f"??0{decorated}@@QEAA@XZ"
+        # MSVC encodes access on a constructor. Friends and subclasses can
+        # construct receivers whose no-argument entry is not public.
+        ctors = [key for access in "QIA" if (key := f"??0{decorated}@@{access}EAA@XZ") in a.by_mangled]
         identity = kind + "::Identity"
         if identity in a.by_name and any(size == n and k == "data" for _, size, k, _ in a.by_name[identity]):
             at = BASE + a.rva(identity)
             if a.unset_from <= at < a.unset_to and not a.set_globals[at-a.data_from]:
                 a._initialise(image.UnsetGlobal(at, self.start, "unset " + identity))
             a.write(obj, a.read(at, n))
-        elif ctor in a.by_mangled:
-            a.call(ctor, obj)
+        elif ctors:
+            if len(ctors) != 1:
+                raise Unanswered("ambiguous default constructor for " + kind)
+            a.call(ctors[0], obj)
         elif a.default_at is None and kind+"::"+kind.rsplit("::", 1)[-1] in a.by_name:
             raise Unanswered("constructor needs arguments for " + kind)
         elif f"??_7{kind}@@6B@" in a.by_mangled:
@@ -323,6 +341,9 @@ class Ask:
                     r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
                 if self.p.constant_span(v, 1) and (number := self.p.constant_ids.get(v)):
                     return f"@constant{number};"
+                if self.a.data_from <= v < self.a.unset_to and (place := self.p.variable_at(v, 1, self.size)):
+                    number, offset, _ = place
+                    return f"@static{number}" + (f"+{offset}" if offset else "") + ";"
                 raise Unanswered("image pointer outside a named symbol")
             if symbol.endswith("::`vcall'"):
                 thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
@@ -432,7 +453,16 @@ class Ask:
                     matches = [name for name in self.p.layout_aliases.get(layout_key(kind), ()) if a.layouts.known(name)]
                     if len(matches) == 1:
                         kind = matches[0]
-                loc = self.make(kind)
+                if self.slate and kind.replace(" ", "") == "TSharedRef<SWidget,0>":
+                    # The borrowed reference and the caller's owning copy are
+                    # distinct. The callee can release the latter before return.
+                    loc = self.slate.parent if t.endswith("&") else self.slate.owned
+                    if loc in self.labels:
+                        raise Unanswered("repeated widget reference argument")
+                else:
+                    loc = self.make(kind)
+                    if self.slate and kind == "FPaintArgs":
+                        self.slate.paint_args(a, loc)
                 length = self.size(kind)
                 if not t.endswith("&") and length in (1, 2, 4, 8):
                     args.append(int.from_bytes(a.read(loc, length), "little"))
@@ -549,19 +579,21 @@ class Ask:
             return f"(Bytes Offset={self.offsets[i]},Data={value})"
         return value
 
-    def run(self, args):
+    def run(self, args, probe=False):
         """Unused registers and stack space are not inputs to a C++ function."""
         self.scratch(0)
-        first = self.observe(args)
+        first = self.observe(args, StackProbe(0) if probe else None)
         self.scratch(0x51)
         try:
-            second = self.observe(args)
+            second = self.observe(args, StackProbe(0x51) if probe else None)
         except image.UnmadeDefault:
             raise
         except FAULTS as e:
             raise Unanswered(f"changed scratch state: {e}") from e
         for what, left, right in zip(("inputs", "effects", "path"), first, second):
             if left != right:
+                if what == "effects" and not probe and first[2] == second[2]:
+                    return self.run(args, probe=True)
                 raise Unanswered(f"{what} depend on unused registers or stack")
         return first
 
@@ -621,7 +653,57 @@ class Ask:
             return f"(Container Data={value},Capacity={capacity},Storage={self.describe('void *', pointer)})"
         return value
 
-    def observe(self, args):
+    def static_change(self, at, size, changes):
+        """Reassemble split stores only for one complete, unambiguous PDB variable.
+        Each fragment is the final value captured before the emulator rolled back."""
+        place = self.p.variable_at(at, size, self.size)
+        if not place:
+            return
+        index, offset, kind = place
+        start, extent = at-offset, self.size(kind)
+        if not 0 < extent <= 256:
+            return
+        parts = set()
+        now, covered = bytearray(extent), bytearray(extent)
+        for (address, n), data in changes.items():
+            pos = address-start
+            if pos < extent and pos+n > 0:
+                if pos < 0 or pos+n > extent:
+                    return
+                parts.add((address, n))
+                now[pos:pos+n] = data
+                covered[pos:pos+n] = bytes([1])*n
+        if not all(covered):
+            return
+        old = self.a.read(start, extent)
+        if kind == "FString" or kind.startswith("TArray<"):
+            # A payload or spare capacity needs its own lifetime and identity.
+            if extent != 16 or any(old) or any(now):
+                return
+        elif not width(kind) and kind != "FName":
+            # No unions, bit padding, opaque tails or nested allocations.
+            end = 0
+            for _, pos, n, _, bits, t in sorted(self.fields(kind, 0, extent), key=lambda f: f[1]):
+                if pos != end or bits or SIZES.get(t) != n:
+                    return
+                end += n
+            if end != extent:
+                return
+
+        def value(data):
+            if kind.endswith(("*", "&")):
+                pointer = int.from_bytes(data, "little")
+                if self.p.constant_span(pointer, 1) and self.a.name_of(pointer) == "`string'":
+                    # The public name is shared by different string literals.
+                    if number := self.p.constant_ids.get(pointer):
+                        return f"@constant{number};"
+                    raise Unanswered("unnumbered literal in static storage")
+            return self.aggregate(kind, data)
+
+        name = self.p.scalars[start][0] if start in self.p.scalars else f"static{index}"
+        return parts, ".global."+name, value(old), value(bytes(now))
+
+    def observe(self, args, probe=None):
         a = self.a
         self.budget = 4096
         self.path, self.reads, self.last = set(), set(), 0
@@ -667,10 +749,12 @@ class Ask:
         # Capture writes to persistent allocations above the temporary arena as well.
         a.journal, a.began = {}, HEAP+HEAP_SIZE
         self.active = True
+        a.stack_probe = probe
         try:
             raw = a._call(self.start, given, "int", require_return=True)
             if any(self.outside.held.values()):
                 raise Unanswered("critical section still held after return")
+            self.trace.check_saved()
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
@@ -706,6 +790,7 @@ class Ask:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
+            a.stack_probe = None
             self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
@@ -725,7 +810,10 @@ class Ask:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         members = {i: set() for i in sparse}
         surrounding = set()
+        static_parts = set()
         for at, size in sorted(self.reads | written):
+            if (at, size) in static_parts:
+                continue
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
             if any(p <= at and at+size <= p+n for p, n in payloads):
@@ -745,6 +833,15 @@ class Ask:
                     before.append(f".global.{name}={old}")
                     if old != new:
                         writes.append(f".global.{name}={new}")
+                    continue
+            if a.data_from <= at < a.unset_to and (at, size) in written:
+                change = self.static_change(at, size, changes)
+                if change:
+                    parts, name, old, new = change
+                    static_parts.update(parts)
+                    before.append(f"{name}={old}")
+                    if old != new:
+                        writes.append(f"{name}={new}")
                     continue
             if self.registry and (at, size) not in written and (
                     self.registry.contains(at, size) or self.registry.registered_read(self, at, size)):
@@ -876,7 +973,7 @@ class Ask:
         building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
-            return self.batch(r, size, building)
+            placed = self.batch(r, size, building)
         except FAULTS as first:
             if building or not sig.member or self.kind not in a.class_flags and self.kind not in a.class_pointers:
                 raise
@@ -890,6 +987,29 @@ class Ask:
                 if str(first) == str(second):
                     raise
                 raise Unanswered(f"{first} / class default: {second}") from second
+
+        if not self.rpc or not sig.member or building or self.kind not in a.classes:
+            return placed
+        # A newly available placed actor must not displace its class-default
+        # questions. Both are constructed by ARK and can take different paths.
+        original = self.obj
+        try:
+            self.budget = 30000
+            self.obj = self.default(a.classes[self.kind])
+            if self.obj == original:
+                return placed
+            extra, edges, reached = self.batch(r, size, False)
+        except FAULTS:
+            # As in scenarios(), a different receiver may be unconstructible.
+            # Only edges actually traversed contribute to coverage.
+            return placed
+        finally:
+            self.obj = original
+        rows, expected, seen = placed
+        if edges != expected or any(k in rows and rows[k] != v for k, v in extra.items()):
+            raise Unanswered("inconsistent RPC batches for placed and default receivers")
+        rows.update(extra)
+        return rows, edges, seen | reached
 
     def batch(self, r, size, building):
         parts = self.components.get(self.obj) if self.components else None
@@ -1197,7 +1317,7 @@ def main(args, destination=None, fill=0):
         ask.graphics = start_graphics(ask)
     if args.slate:
         from native_style import start as start_style
-        start_style(ask, args.slate, fill)
+        start_style(ask, args.slate, fill, args.application)
     server = args.side == "server"
     family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
@@ -1278,9 +1398,35 @@ def main(args, destination=None, fill=0):
         print(n, cause)
 
 
+def stable_frames(first, second, output):
+    """Compare complete groups, including overloads, diagnostics and missed edges.
+    One unstable receiver must not discard the rest of a large batch."""
+    from itertools import groupby, zip_longest
+
+    def subject(line):
+        key = line.split("\t", 1)[0]
+        if key.startswith("%! "):
+            return re.sub(r"#\d+$", "", key[3:])
+        return key.removeprefix("%? ").removeprefix("% ").removeprefix("# ")
+
+    def groups(rows):
+        for key, lines in groupby(rows, subject):
+            yield key, list(lines)
+
+    rejected = 0
+    for left, right in zip_longest(groups(first), groups(second)):
+        if not left or not right or left[0] != right[0]:
+            raise Unanswered("different function order across application starts")
+        if left == right:
+            output.writelines(left[1])
+        else:
+            rejected += 1
+            print(f"%! {left[0]}\tclient results changed with initial style storage", file=output)
+    return rejected
+
+
 def repeat_style(args):
     """Never publish a result, trace or coverage claim that depends on uninitialized style storage."""
-    import filecmp
     import gc
     import tempfile
     if args.side != "client":
@@ -1290,9 +1436,12 @@ def repeat_style(args):
         main(args, first)
         gc.collect()
         main(args, second, 0xa5)
-        if not filecmp.cmp(first, second, shallow=False):
-            raise Unanswered("client results changed with initial style storage")
-        first.replace(args.output)
+        stable = Path(tmp) / "stable"
+        with first.open() as left, second.open() as right, stable.open("w") as out:
+            rejected = stable_frames(left, right, out)
+        if rejected:
+            print(f"{rejected} functions rejected after comparing initial style storage")
+        stable.replace(args.output)
 
 
 if __name__ == "__main__":

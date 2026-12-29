@@ -20,10 +20,11 @@ import ark_image as image
 import engine_calls
 import native_codeview
 from ark_image import BASE, Unanswered
-from native_calls import Calls
+from native_calls import Calls, spills_only
 from native_program import Signature, arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
 from native_registry import registrations
+from native_interfaces import registered_interfaces
 from script_questions import quoted
 
 sys.setrecursionlimit(20000)
@@ -150,6 +151,10 @@ def joined(parts):
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == q.op == "sext" and last.a[0] is q.a[0] and last.a[0].w == 1:
+                out[-1] = sext(q.a[0], last.w + q.w)
+            elif last is not None and q.op == "sext" and q.a[0] is ext(last, last.w - 1, 1):
+                out[-1] = sext(last, last.w + q.w)
             elif last is not None and last.op == "ext" and last.a[0].op == "named" and last.a[1] == 0 and last.w == 32 and q.op == "const" and q.w == 32:
                 out[-1] = node("named", 64, last.a[0].a[0], q.a[0])
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
@@ -432,6 +437,9 @@ def shift_left(a, k):
     return cat(const(0, k), ext(a, 0, a.w - k)) if k else a
 
 
+REGISTERED = frozenset(("class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc"))
+
+
 def same(a, b):
     """a == b"""
     if a is b and not a.hole:
@@ -440,7 +448,7 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
-    if a.op in ("class", "function", "property", "gmalloc") and b.op in ("class", "function", "property", "gmalloc", "const"):
+    if a.op in REGISTERED and (b.op in REGISTERED or b.op == "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
@@ -452,7 +460,7 @@ def same(a, b):
                 return ZERO
         for x, y in ((a, b), (b, a)):
             if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
-                    y.op in ("const", "class", "function", "property", "gmalloc")
+                    y.op == "const" or y.op in REGISTERED
                     or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
                 return ZERO
     if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr") or a.a[2].op in ("const", "ptr")):
@@ -802,6 +810,19 @@ class Ways:
         self.loops = {h: (body, frozenset(t for b in body for t in after[b] if t not in body)) for h, body in self.loops.items()}
 
 
+def has_put(told, base, idx, leaf):
+    """Whether any loop-body list write in `told` may write `(base, idx, leaf)`."""
+    for c in told:
+        if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
+            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+                return True
+        if len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
+            return True
+        if len(c) == 1 and has_put(c[0].calls, base, idx, leaf):
+            return True
+    return False
+
+
 def both_calls(c, a, b):
     """What is told on two ways: what they share, then each its own."""
     n = 0
@@ -877,17 +898,24 @@ class Events:
             yield kind
             kind = next((base for at, base in self.a.layouts.of(kind)[2] if at == 0), None)
 
+    @cached_property
+    def interfaces(self):
+        return image.cached("native-interface-order", registered_interfaces)
+
     def find(self, kind, name):
-        """Each map the engine looks in, as `(class, whether it holds any)`, and where it finds it: `(class, number in it)`."""
+        """UClass::FindFunctionByName tries each class, then its own interfaces, before its parent."""
         looked = []
-        for of in self.parents(kind):
-            if of not in self.classes:
+        for owner in self.parents(kind):
+            if owner not in self.interfaces:
                 raise NotPlain("an event of a class nobody registers")
-            names = [n for n, *_ in self.classes[of]]
-            looked.append((of, bool(names)))
-            # A name is the same however it is written.
-            if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
-                return looked, (of, at)
+            entries, _ = self.interfaces[owner]
+            for slot, of in enumerate([owner, *(row[0] for row in entries)]):
+                if of not in self.classes:
+                    raise NotPlain("an event of a class nobody registers")
+                names = [n for n, *_ in self.classes[of]]
+                looked.append((of, bool(names), slot != 0))
+                if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
+                    return looked, (of, at)
         return looked, None
 
     def values(self, of, at):
@@ -907,6 +935,54 @@ class Events:
             return node("function", 64, *self.find(above, self.classes[of][at][0])[1]) if above else const(0, 64)
         raise NotPlain(f"reads more of an event than its registration says: +{off:#x}")
 
+    @cached_property
+    def structures(self):
+        return image.cached("native-struct-links", lambda: registrations(True)[1:3])
+
+    def registered(self, what, off, n):
+        """Read a registered struct or one of its declared properties by index, never a heap address."""
+        structs, uses = self.structures
+        if what.op == "property_class":
+            kind, = what.a
+            values = {}
+            if kind in self.a.class_flags:
+                target = engine_calls.class_of(self.a, kind)
+                values = {key: self.a.get(target, "UClass", key) for key in ("ClassFlags", "ClassCastFlags")}
+            return self.member("UClass", values, off, n)
+        index = what.a[0]
+        _, table, fields, operation, parent, (links, children) = structs[index]
+        if what.op == "struct_ops":
+            vtable, values = operation
+            if 0 <= off and off + n <= 8:
+                return ext(const(vtable, 64), 8 * off, 8 * n)
+            return self.member("UScriptStruct::ICppStructOps", values, off, n)
+        if what.op == "struct":
+            if 0 <= off and off + n <= 8:
+                return ext(const(table, 64), 8 * off, 8 * n)
+            first = links["Children"]
+            values = dict(fields, CppStructOps=node("struct_ops", 64, index) if operation else 0,
+                          SuperStruct=node("struct", 64, parent) if parent is not None else 0,
+                          Children=node("child", 64, index, first) if first else 0)
+            return self.member("UScriptStruct", values, off, n)
+        i = what.a[1]
+        _, kind, table, data, chain = children[i - 1]
+        if 0 <= off and off + n <= 8:
+            return ext(const(table, 64), 8 * off, 8 * n)
+        values = dict(data, Class=node("property_class", 64, kind))
+        for key, link in chain.items():
+            values[key] = node("child", 64, index, link) if link else 0
+        if i - 1 in uses.get(index, {}):
+            values["Struct"] = node("struct", 64, uses[index][i - 1])
+        return self.member(kind, values, off, n)
+
+    def member(self, kind, values, off, n):
+        for key, value in values.items():
+            lo, size, *_ = self.a.layouts.field(kind, key)
+            if lo <= off and off + n <= lo + size:
+                v = const(value, 8 * size) if isinstance(value, int) else value
+                return ext(v, 8 * (off - lo), 8 * n)
+        raise NotPlain(f"unknown registration member of {kind} at {off:#x}")
+
     def property(self, what, off, n):
         """A number the registration left in one of an event's arguments."""
         of, at, i = what.a
@@ -918,6 +994,10 @@ class Events:
             if lo <= off and off + n <= lo + size:
                 v = (node("property", 64, of, at, value) if value else const(0, 64)) if key in chain else const(value, 8 * size)
                 return ext(v, 8 * (off - lo), 8 * n)
+        if kind == "UStructProperty" and (off, n) == self.a.layouts.field(kind, "Struct")[:2]:
+            owner = of + "::" + self.classes[of][at][0]
+            if i - 1 in self.structures[1].get(owner, {}):
+                return node("struct", 64, self.structures[1][owner][i - 1])
         raise NotPlain("reads more of an event's argument than its registration says")
 
     def handed(self, of, at):
@@ -1056,12 +1136,19 @@ class Reader:
         """The parts of the image nothing can write: constants lie there."""
         return [(BASE + rva, BASE + rva + size) for name, rva, size, *_ in self.a.sections if name in (".rdata", "_RDATA")]
 
-    def meaning(self, name):
+    def meaning(self, name, receiver=None):
         name, _, variant = name.partition("#")
         rva, size, sig = self.p.body(name, int(variant) if variant else None)
         kind = sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not self.a.layouts.known(kind):
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
+        # A derived receiver can use a different virtual table and event map
+        # even when the selected entry point belongs to its base class.
+        if receiver is not None:
+            if not sig.member or sig.constructor or (0, kind) not in self.a.layouts.of(receiver)[2]:
+                raise NotPlain("not a zero-offset base of " + receiver)
+            kind = receiver
+        self.receiver_dependent = False
         # What one function was worked out of is nothing to the next.
         Node.made = dict(FIRST_NODES)
         if len(self.bodies) > 1500:
@@ -1258,6 +1345,7 @@ class Reader:
                     kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
                     if not kind or off != 0:
                         raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                    self.receiver_dependent |= base == "this"
                     self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
                                      f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
                     res = const(0, 64)
@@ -1339,7 +1427,17 @@ class Reader:
             on.regs["rsp"] = at
             return on if is_const(ran, 1) else self.join(ran, on, s)
         else:
-            s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
+            call = ((">" + quoted(name), self.handed(sig, s, seen)),)
+            # A conditional receiver can identify a shared body only on the
+            # non-null path. A constant-return leaf also runs without a receiver.
+            receiver = self.reg(s, "rcx")
+            nullable = self.solid(receiver)[1] or receiver.op in ("leaf", "elem") and receiver.a[-1].kind == "obj"
+            if sig.member and rva in self.p.folded and nullable and not self.p.common_call(rva):
+                ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
+                shared = self.folded_slots(rva, ops, s)
+                if shared and not shared[1]:
+                    call = both_calls(same(receiver, const(0, 64)), (shared,), call)
+            s.calls += call
             owner = quoted(name).rpartition("::")[0]
             if sig.member and rva not in self.p.folded and self.is_object(owner):
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
@@ -1495,6 +1593,23 @@ class Reader:
                    memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
+    @cached_property
+    def lookup_slots(self):
+        """FindId receives separate result addresses for the class and interface maps."""
+        name = "UClass::FindFunctionByName"
+        depth = self.pushed(name)
+        slots = []
+        for ins in self.original_instructions(name):
+            if ins.mnemonic != "lea" or len(ins.operands) != 2:
+                continue
+            dst, src = ins.operands
+            if (dst.type == x86.X86_OP_REG and dst.reg == x86.X86_REG_RDX
+                    and src.type == x86.X86_OP_MEM and src.mem.base == x86.X86_REG_RSP and not src.mem.index):
+                slots.append(src.mem.disp - depth)
+        if len(set(slots)) != 2 or len(slots) != 2:
+            raise NotPlain("cannot locate both function map result slots")
+        return slots
+
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
         cls, name = self.reg(s, "rcx"), self.reg(s, "rdx")
@@ -1507,6 +1622,7 @@ class Reader:
             return self.join(cond, self.find_event(rva, a_s, last), self.find_event(rva, b_s, last))
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
+            self.receiver_dependent |= base == "this"
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
                              f"a `{self.kinds[base]}` is taken to be of that class itself: one of a class made from it may do something else")
             cls = node("class", 64, self.kinds[base])
@@ -1516,13 +1632,19 @@ class Reader:
         s.regs["rcx"] = cls
         entry = BASE + self.inside[-1]
         seen = 4 if last is None else forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
-        s.calls += ((">UClass::FindFunctionByName", self.handed(self.p.prototype(rva, *self.p.names[rva]), s, seen)),)
+        sig = self.p.prototype(rva, *self.p.names[rva])
+        # The x64 lookup reuses the third argument's home for FindId's
+        # result. An aggregate address left in R8 is not an include-super
+        # flag. Keep genuine enum arguments, including an explicit zero.
+        if sig.params == ("FName", "enum EIncludeSuperFlag::Type") and self.reg(s, "r8").op == "ptr":
+            seen = min(seen, 2)
+        s.calls += ((">UClass::FindFunctionByName", self.handed(sig, s, seen)),)
         looked, found = self.events.find(kind, name)
         key = quoted(name)
-        # The number found is put where the third argument was handed over.
-        out = f"@stack{0x10000 - (s.regs['rsp'].a[1] + 24)};"
         say = lambda what: s.calls.__add__(((">" + what, ()),))
-        for of, some in looked:
+        for of, some, interface in looked:
+            offset = self.lookup_slots[interface]
+            out = f"@stack{0x10000 - (s.regs['rsp'].a[1] + offset)};"
             s.calls = say(f"{self.FIND}(@map {of};,{out},n{key};)")
             if some:
                 s.calls = say(f"folded-low32(n{key};)")
@@ -1568,16 +1690,40 @@ class Reader:
         s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
         return s
 
+    def original_instructions(self, name):
+        (rva, size, _), = self.p.variants(name)
+        code = bytearray(self.a.read(BASE + rva, size))
+        if name in self.a.first_bytes:
+            first = self.a.first_bytes[name][1]
+            code[:len(first)] = first
+        return self.p.md.disasm(bytes(code), BASE + rva)
+
+    @cached_property
+    def invoke_returns(self):
+        """Calls between dispatch through UFunction::Func and returning to ProcessEvent."""
+        offset = self.a.layouts.field("UFunction", "Func")[0]
+        ops = self.original_instructions("UFunction::Invoke")
+        for ins in ops:
+            if ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_MEM and ins.disp == offset:
+                break
+        calls = []
+        for ins in ops:
+            if ins.mnemonic == "ret":
+                return tuple(calls)
+            if ins.mnemonic in ("nop", "mov", "xor", "add", "lea", "pop"):
+                continue
+            if (ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_IMM
+                    and self.p.names.get(ins.operands[0].imm - BASE, (None,))[0] == "__security_check_cookie"):
+                calls.append((">__security_check_cookie(@symbol __security_cookie;)", ()))
+                continue
+            raise NotPlain("unknown instruction returning from UFunction::Invoke")
+        raise NotPlain("could not locate the return from UFunction::Invoke")
+
     def pushed(self, name):
         """How far a function's own frame reaches down, the pushed registers and what it takes: before any of its calls."""
         if name not in self.deep:
-            (rva, size, _), = self.p.variants(name)
-            code = bytearray(self.a.read(BASE + rva, size))
-            if name in self.a.first_bytes:
-                first = self.a.first_bytes[name][1]
-                code[:len(first)] = first
             down = 0
-            for i in self.p.md.disasm(bytes(code), BASE + rva):
+            for i in self.original_instructions(name):
                 down += 8 * (i.mnemonic == "push")
                 if i.mnemonic == "sub" and i.op_str.startswith("rsp, "):
                     self.deep[name] = down + i.operands[1].imm
@@ -1592,12 +1738,7 @@ class Reader:
     @cached_property
     def frame_offset(self):
         """Offset of `FFrame` above `UObject::ProcessEvent`'s `sub rsp` frame base (`0x50` client, `0x40` server)."""
-        (rva, size, _), = self.p.variants("UObject::ProcessEvent")
-        code = bytearray(self.a.read(BASE + rva, size))
-        if "UObject::ProcessEvent" in self.a.first_bytes:
-            first = self.a.first_bytes["UObject::ProcessEvent"][1]
-            code[:len(first)] = first
-        insns = list(self.p.md.disasm(bytes(code), BASE + rva))
+        insns = list(self.original_instructions("UObject::ProcessEvent"))
         rbp_off, seen_sub = 0, False
         for ins in insns[:24]:
             if ins.mnemonic == "sub" and ins.op_str.startswith("rsp, "):
@@ -1647,9 +1788,18 @@ class Reader:
         if "unk" in (away.op, here.op):
             raise NotPlain("an event whose place to run is undefined")
         if not is_const(away, 0):
-            self.assumed.add("what is to go over the connection is told to whoever listens, not sent")
-            told = ((">" + through(0x1f0)[1], (*block, nothing, nothing)),)
-            s.calls += told if is_const(away, 1) else ((away, told, ()),)
+            # ProcessEvent calls the receiver's virtual CallRemoteFunction
+            # before local invocation. Its owner and world lookups, and any
+            # writes to the receiver, are part of the same ordered effect.
+            remote, send = through(0x1f0)
+            sent = self.where(s.copy(), away)
+            sent.calls += ((">" + send, (*block, nothing, nothing)),)
+            sent.regs.update(rcx=this, rdx=what, r8=given, r9=const(0, 64), rsp=node("ptr", 64, "stack", own - 8))
+            self.store(sent, "stack", own + 32, const(0, 64))
+            sent = self.whole(remote, sent, this)
+            if sent is None:
+                raise NotPlain("remote event has no return")
+            s = sent if is_const(away, 1) else self.join(away, sent, s)
         self.forget(s)
         s.regs["rsp"] = node("ptr", 64, "stack", top)
         if is_const(here, 0):
@@ -1693,7 +1843,9 @@ class Reader:
         back = [data["PropertyFlags"] & 0x500 for _, _, _, data, _ in props if data["PropertyFlags"] & 0x100]
         low -= 0x30 * len(back) if 0x100 in back else 0
         gives = values["ReturnValueOffset"]
-        result = ptr(block_at + gives) if block_at is not None else const(0, 64)
+        result = ptr(block_at + gives) if block_at is not None else const(gives, 64)
+        width = self.a.layouts.field("UFunction", "ReturnValueOffset")[1]
+        returned = ("nothing", result) if gives == (1 << (8 * width)) - 1 else void(result)
         for label in ("UFunction::Invoke", None):
             if label:
                 args = (("UFunction *", what), ("this *", this), void(ptr(frame)))
@@ -1701,10 +1853,11 @@ class Reader:
                 rva = values["Func"] - BASE if values["Func"] >= BASE else values["Func"]
                 label = f"{of}::exec{name}"
                 args = (("this *", this), void(ptr(frame)))
-            on.calls += ((">" + quoted(label), args + ((void(result),) if block_at is not None else (("nothing", const(0, 64)),))),)
+            on.calls += ((">" + quoted(label), args + (returned,)),)
         on.regs.update(rcx=this, rdx=ptr(frame), r8=result, rsp=ptr(low - 8 - self.pushed("UFunction::Invoke") - 8))
         self.frames[frame] = of, at, block_at
         on = self.whole(rva, on, this)
+        on.calls += self.invoke_returns
         say = lambda text: on.calls.__add__(((">" + text, ()),))
         on.calls = say(f"FFrame::~FFrame({stack(frame)})")
         on.calls = say(quoted("KERNEL32!GetCurrentThreadId") + "()")
@@ -1747,6 +1900,9 @@ class Reader:
         say = lambda text: s.calls.__add__(((">" + text, ()),))
         stack = lambda off: f"@stack{0x10000 - off};"
         s.calls = say(f"FFrame::StepExplicitProperty({stack(frame.a[1])},{stack(to.a[1]) if to.op == 'ptr' else '@;'},@property {label};)")
+        # For a by-value struct the virtual copy can traverse inherited fields.
+        if kind == "UStructProperty" and not data["PropertyFlags"] & 0x100:
+            return self.whole(self.a.rva("FFrame::StepExplicitProperty"), s, frame)
         off, size = data["Offset_Internal"], data["ElementSize"] * data["ArrayDim"]
         recent = frame.a[1] + self.a.layouts.field("FFrame", "MostRecentPropertyAddress")[0]
         if data["PropertyFlags"] & 0x100:
@@ -1841,9 +1997,28 @@ class Reader:
             return None
         if bounds:
             common, possible = bounds
-            if all(self.unused_slot(rva, i) for i in range(common, possible)):
-                args = self.handed(Signature(False, "void", ("void *",) * common), s)
-                return label, args + (("void *", node("unseen", 64)),) * (possible - common)
+            args = self.handed(Signature(False, "void", ("void *",) * common), s)
+            for i in range(common, possible):
+                if rva not in self.bodies:
+                    self.bodies[rva] = self.control(rva, self.sizes[rva])
+                fn = self.bodies[rva]
+                if isinstance(fn, str):
+                    return None
+                block, _ = fn.blocks[BASE + rva]
+                if not block:
+                    return None
+                size = block[-1].address + block[-1].size - (BASE + rva)
+                if self.call_slots.use(BASE + rva, size, i) == "read pointer width":
+                    args += (("void *", self.argument(s, i, "void *")),)
+                elif self.unused_slot(rva, i):
+                    args += (("void *", node("unseen", 64)),)
+                else:
+                    return None
+            return label, args
+        # A complete body that only saves incoming registers in their own
+        # x64 home slots consumes no argument. Retain the symbol group.
+        if spills_only(self.a.read(BASE + rva, self.sizes[rva])):
+            return label, ()
         return None
 
     def callee(self, r, s):
@@ -1861,7 +2036,12 @@ class Reader:
         if not kinds:
             # The one world, its level, its mode and the engine every question is asked in are of the game's own classes.
             some, off = linear(self.solid(this)[0])
-            if len(some) == 1 and (p := next(iter(some))).op in ("leaf", "elem") and p.a[-1].kind == "obj":
+            if len(some) == 1 and next(iter(some.values())) == 1:
+                # The field offset may have been added after the null checks.
+                p, _ = self.solid(next(iter(some)))
+            else:
+                p = None
+            if p is not None and p.op in ("leaf", "elem") and p.a[-1].kind == "obj":
                 to = self.to_level(p, p.a[-1].to)
                 own = [k for k in self.AT_HAND if to in self.p.above(k)]
                 if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
@@ -2195,19 +2375,48 @@ class Reader:
                 return self.merge(c, rest, out)
             at = meet
 
-    def slot(self, insn, s):
-        """The class table a call goes through and the place in it."""
+    def vtable_slot(self, insn, s, allow_upgrade=False):
+        """The class vtable RVA and slot offset for an indirect call, upgrading to a unique subclass if the slot overruns the base vtable."""
         op = insn.operands[0]
         if op.type != x86.X86_OP_MEM or not op.mem.base or op.mem.index or op.mem.disp < 0 or op.mem.disp % 8 or insn.reg_name(op.mem.base) in ("rsp", "rip"):
             return None
         table = self.reg(s, insn.reg_name(op.mem.base))
-        return (table.a[0] - BASE, op.mem.disp) if table.op == "const" and table.a[0] - BASE in self.a.names else None
+        if table.op != "const" or table.a[0] - BASE not in self.a.names:
+            return None
+        va, disp = table.a[0], op.mem.disp
+        sym = self.a.name_of(va)
+        if not sym.endswith("::`vftable'"):
+            return (va - BASE, disp)
+        if re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(va + disp)) == sym:
+            return (va - BASE, disp)
+        kind = sym.removesuffix("::`vftable'")
+        some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
+        top = [k for k in some if all(k in self.p.above(other) for other in some)]
+        if top:
+            tv = self.table_of(top[0])
+            if allow_upgrade:
+                self.assumed.add(f"a `{top[0]}` is taken to be of that class itself: one of a class made from it may do something else")
+            return (tv - BASE, disp)
+        if allow_upgrade:
+            raise NotPlain("calls what a table says")
+        return None
+
+    def slot(self, insn, s):
+        """The class table a call goes through and the place in it."""
+        return self.vtable_slot(insn, s, allow_upgrade=False)
 
     def target(self, insn, s, why):
         """Where a call goes. A virtual one goes to the version of the class the pointer names."""
         op = insn.operands[0]
         if op.type == x86.X86_OP_IMM:
             return op.imm
+        if (vt := self.vtable_slot(insn, s, allow_upgrade=True)) is not None:
+            table = self.reg(s, insn.reg_name(op.mem.base))
+            if BASE + vt[0] != table.a[0]:
+                v = self.fetch(const(BASE + vt[0] + vt[1], 64), 8, s)
+                if v.op != "const" or not v.a[0]:
+                    raise NotPlain(why)
+                return v.a[0]
         v = self.value(op, insn, s, 64)
         if v.op == "gmalloc_fn":
             return ("gmalloc", v.a[0])
@@ -2502,6 +2711,8 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
+                if has_put(s.calls, base, index, leaf):
+                    raise NotPlain("writes into a list")
                 self.unwritten(s, whole, leaf)
                 self.reads[base, leaf] = True
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
@@ -2522,12 +2733,8 @@ class Reader:
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
 
-    def table(self, base):
-        """The virtual functions of a thing's class, taken to be the class its pointer names."""
-        kind = self.kinds[base]
-        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
-        # A class with interfaces has a table for each. Its own, at its start, bears its engine parent's name; where that one is
-        # there, the table without a name is a later part's.
+    def table_of(self, kind):
+        """Primary vtable virtual address for `kind`, or `None` if unavailable."""
         if kind not in self.tables:
             head = f"??_7{kind}@@6B"
             if not self.table_names:
@@ -2541,14 +2748,39 @@ class Reader:
                     own.append(rva)
         own = self.tables[kind]
         try:
-            return const(BASE + (own[0] if len(own) == 1 else self.a.table_of(kind)), 64)
+            return BASE + (own[0] if len(own) == 1 else self.a.table_of(kind))
         except (KeyError, Unanswered):
-            return node("unk", 64)
+            return None
+
+    def table(self, base):
+        """The virtual functions of a thing's class, taken to be the class its pointer names."""
+        kind = self.kinds[base]
+        self.receiver_dependent |= base == "this"
+        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
+        va = self.table_of(kind)
+        return const(va, 64) if va is not None else node("unk", 64)
 
     def store(self, s, base, off, v):
         n = v.w // 8
-        if isinstance(base, tuple) and (self.looping or base[1].op == "pair" or not (base[0][0] == "*" or base[0] in self.lists and base[0].count("[]") == 1)):
-            raise NotPlain("writes into a list")
+        if isinstance(base, tuple):
+            if base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1):
+                raise NotPlain("writes into a list")
+            if self.looping:
+                start = 8 * off
+                for leaf, lo, hi in self.pieces(base[0], off, n):
+                    piece = ext(v, lo - start, hi - lo)
+                    if leaf is None:
+                        if piece.op == "unk":
+                            continue
+                        if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
+                                and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
+                            continue
+                        raise NotPlain(f"writes {self.kinds[base[0]]}+{lo // 8:#x}, which no field names")
+                    was = s.mem.get((base, leaf)) or self.initial(base, leaf)
+                    full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
+                        if hi - lo < leaf.width else piece
+                    s.calls += (("put", base[0], base[1], leaf, full),)
+                return
         if base == "stack":
             self.widths[off] = max(n, self.widths.get(off, 0)) if self.widths.get(off, 0) <= 8 else n
             for i in range(n):
@@ -2576,8 +2808,13 @@ class Reader:
     def solid(self, p):
         """A pointer without the ways on which it is nothing, for nobody reads through nothing, and what held where it was picked."""
         held = []
-        while p.op == "ite" and (is_const(p.a[1], 0) or is_const(p.a[2], 0)):
-            nothing = is_const(p.a[1], 0)
+        while p.op == "ite":
+            # Returning the tested register when it is zero is the same null
+            # edge as clearing a register. Only accept the exact comparison.
+            condition, yes, other = p.a
+            nothing = is_const(yes, 0) or (yes.op == "ite" and same(yes, const(0, yes.w)) is condition)
+            if not nothing and not is_const(other, 0):
+                break
             held.append(no(p.a[0]) if nothing else p.a[0])
             p = p.a[2 if nothing else 1]
         return p, held
@@ -2652,8 +2889,8 @@ class Reader:
         if kind == "UObjectBase" and (own := self.weak(p)) and kind in self.p.above(own):
             kind = own
         self.told = {}
-        for fact in (*held, *(s.facts if s else ())):
-            for one, is_a in self.tests(fact):
+        for fact in (*held, *(sorted(s.facts, key=lambda f: -f.n) if s else ())):
+            for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
                 if one is p and is_a != kind and kind in self.p.above(is_a):
                     kind = is_a
         return kind
@@ -2686,11 +2923,66 @@ class Reader:
         self.pointers[base] = p
         return base
 
+    @staticmethod
+    def const_cases(n, limit=16):
+        """When `n` can only take at most `limit` constant values via `ite`, returns `[(cond, value)]`, else `None`."""
+        def go(x):
+            if x.op == "const":
+                return [(ONE, x.a[0])]
+            if x.op == "ite":
+                a, b = go(x.a[1]), go(x.a[2])
+                if a is None or b is None or len(a) + len(b) > limit:
+                    return None
+                return [(both(x.a[0], c), v) for c, v in a] + [(both(no(x.a[0]), c), v) for c, v in b]
+            if x.op == "cat":
+                res, at = [(ONE, 0)], 0
+                for part in x.a:
+                    a = go(part)
+                    if a is None or len(res) * len(a) > limit:
+                        return None
+                    res = [(both(c1, c2), v1 | (v2 << at)) for c1, v1 in res for c2, v2 in a]
+                    at += part.w
+                return res
+            if x.op == "ext":
+                a = go(x.a[0])
+                return None if a is None else [(c, (v >> x.a[1]) & ((1 << x.w) - 1)) for c, v in a]
+            if x.op == "sext":
+                a = go(x.a[0])
+                if a is None:
+                    return None
+                sw = x.a[0].w
+                mask = (1 << x.w) - 1
+                return [(c, (v - (1 << sw) if v >> (sw - 1) else v) & mask) for c, v in a]
+            if x.op in ("add", "sub", "mul"):
+                a, b = go(x.a[0]), go(x.a[1])
+                if a is None or b is None or len(a) * len(b) > limit:
+                    return None
+                mask = (1 << x.w) - 1
+                fn = (lambda u, v: (u + v) & mask) if x.op == "add" else (lambda u, v: (u - v) & mask) if x.op == "sub" else (lambda u, v: (u * v) & mask)
+                return [(both(ca, cb), fn(va, vb)) for ca, va in a for cb, vb in b]
+            return None
+        res = go(n)
+        if not res:
+            return None
+        # Deduplicate identical offsets by combining their conditions.
+        by_val = {}
+        for c, v in res:
+            by_val[v] = either(by_val[v], c) if v in by_val else c
+        return [(c, v) for v, c in by_val.items()]
+
     def picks(self, p, n, s=None):
         """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
         some, off = linear(p)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
-        if len(holders) != 1 or len(some) < 2 or holders[0] is node("ptr", 64, "stack", 0):
+        if len(holders) != 1 or len(some) < 2:
+            return None
+        if holders[0] is node("ptr", 64, "stack", 0):
+            delta = const(off, 64)
+            for x, k in sorted(some.items(), key=lambda t: t[0].n):
+                if x is not holders[0]:
+                    delta = add(delta, x if k == 1 else mul(x, const(k, 64)))
+            if cases := self.const_cases(delta, limit=16):
+                return [(c, node("ptr", 64, "stack", (v + (1 << 63)) % (1 << 64) - (1 << 63))) for c, v in cases]
             return None
         holder, = holders
         kind = None if holder.op == "ptr" else holder.a[-1].to
@@ -2802,6 +3094,16 @@ class Reader:
     def to_level(self, p, kind):
         """What an actor lies in is a level: `AActor::GetLevel` takes it for one unasked."""
         actor = p.op in ("leaf", "elem") and p.a[-1].paths == (".Outer",) and "AActor" in self.p.receivers(self.kinds[p.a[0]], 0)
+        # AActor::GetWorldSettings uses the first actor of the persistent
+        # level. The question world installs its APrimalWorldSettings there.
+        if (p.op == "elem" and kind == "AActor" and is_const(p.a[1], 0)
+                and p.a[0].endswith(".PersistentLevel.Actors.Items.Data[]")):
+            return "APrimalWorldSettings"
+        # AGameMode::InitGameState installs its state in the world. Both
+        # pointers on the question level refer to the same constructed actor.
+        if (kind == "AGameState" and p.op == "leaf" and p.a[-1].paths == (".GameState",)
+                and self.p.above(self.kinds[p.a[0]]) & {"UWorld", "AGameMode"}):
+            return "AShooterGameState"
         if p.op == "leaf" and p.a[0] == "program.GEngine" and p.a[-1].paths == (".GameSingleton",):
             # The one thing ARK keeps for the whole game: every function that asks for it takes it for this, unasked.
             return "UPrimalGlobals"
@@ -2827,15 +3129,20 @@ class Reader:
 
     @staticmethod
     def split_ite(p):
-        """Peels outer `add`s to find an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
-        base_p, more = p, const(0, 64)
-        while base_p.op == "add":
-            if base_p.a[0].op == "ite":
-                return base_p.a[0], add(base_p.a[1], more)
-            if base_p.a[1].op == "ite":
-                return base_p.a[1], add(base_p.a[0], more)
-            base_p, more = base_p.a[0], add(base_p.a[1], more)
-        return (base_p, more) if base_p.op == "ite" else (None, None)
+        """Peels linear terms around an `ite` pointer, returning `(ite_node, offset)` or `(None, None)`."""
+        if p.op == "ite":
+            return p, const(0, 64)
+        if p.op != "add":
+            return None, None
+        some, off = linear(p)
+        found = next((x for x, k in some.items() if k == 1 and x.op == "ite"), None)
+        if found is None:
+            return None, None
+        more = const(off, 64)
+        for x, k in sorted(some.items(), key=lambda t: t[0].n):
+            if x is not found:
+                more = add(more, x if k == 1 else mul(x, const(k, 64)))
+        return found, more
 
     def fetch(self, p, n, s):
         if p.op == "const":
@@ -2874,6 +3181,11 @@ class Reader:
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
         base_p, more = self.split_ite(p)
         if base_p is not None:
+            # A return of the tested pointer on its own null branch is zero
+            # even if that pointer was itself chosen on several paths.
+            check, left, right = base_p.a
+            if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
+                return self.fetch(add(right, more), n, self.where(s, no(check)))
             if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
                 return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
             if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
@@ -2882,6 +3194,8 @@ class Reader:
         some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
+        if len(some) == 1 and next(iter(some)).op in ("struct", "struct_ops", "child", "property_class"):
+            return self.events.registered(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
             return self.events.property(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "gmalloc" and off == 0 and n == 8:
@@ -2893,6 +3207,27 @@ class Reader:
             for c, one in reversed(row[:-1]):
                 v = ite(c, self.fetch(one, n, s), v)
             return v
+        if len(some) == 1 and n in (1, 2, 4, 8):
+            (idx, stride), = some.items()
+            if stride > 0 and (sec := next(((lo, hi) for lo, hi in self.sections if lo <= off < hi), None)):
+                lo, hi = sec
+                bound = None
+                if idx.op == "cat" and len(idx.a) == 2 and idx.a[0].w <= 8 and is_const(idx.a[1], 0):
+                    bound = 1 << idx.a[0].w
+                elif idx.op == "and" and idx.a[1].op == "const" and 0 < idx.a[1].a[0] < 256:
+                    bound = idx.a[1].a[0] + 1
+                elif stride == n and n in (1, 2) and self.a.name_of(off) == "`string'":
+                    k = 0
+                    while k < 256 and off + (k + 1) * n <= hi:
+                        val = int.from_bytes(self.a.read(off + k * n, n), "little")
+                        k += 1
+                        if val == 0:
+                            bound = k
+                            break
+                if bound == 1 and int.from_bytes(self.a.read(off, n), "little") == 0:
+                    return const(0, 8 * n)
+                if bound and off + (bound - 1) * stride + n <= hi:
+                    return node("table", 8 * n, off, stride, bound, idx)
         base, off = self.deeper(*self.reach(p, s), n)
         return self.load(s, base, off, n)
 
@@ -2932,10 +3267,17 @@ class Reader:
         n = v.w // 8
         base_p, more = self.split_ite(at)
         if base_p is not None:
-            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
-                self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
-                self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+            # A return of the tested pointer on its own null branch is zero
+            # even if that pointer was itself chosen on several paths.
+            check, left, right = base_p.a
+            if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
+                self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                if not pointee(base_p):
+                    self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
+                    self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                    return
             if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
                 live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
                 self.write_at(add(live, more), v, self.where(s, fact), guard)

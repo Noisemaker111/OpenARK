@@ -1,0 +1,156 @@
+/// A use action can run locally or ask the server, which can send back ClientDoMultiUse.
+/// The actor and the player's controller must belong to this connection.
+namespace blood_ark_client
+
+enum UseRoute { Server, Local, Disabled }
+
+/// @derived ShooterGame.pdb FMultiUseEntry, AShooterPlayerController::ActivateMultiUseSelection
+fn actor_use_route(entries: Vec<blood_ark_bpvm.Value>, index: i32) -> UseRoute {
+    for entry in entries {
+        if entry.get_struct_field("ForComponent").as_object().is_some() { continue }
+        let .Int(number) = entry.get_struct_field("UseIndex") else { continue }
+        if number != index { continue }
+        if entry.get_struct_field("bDisableUse").as_bool() { return .Disabled }
+        if entry.get_struct_field("bClientSideOnly").as_bool() { return .Local }
+        return .Server
+    }
+    // The script returns its entries. The native selections of the window
+    // still go to the server when no script supplies that index.
+    .Server
+}
+
+/// @derived ShooterGame.pdb AShooterPlayerController::ClientDoMultiUse_Implementation, AActor::ClientMultiUse
+/// @runs AActor::ClientMultiUse
+fn ClientScripts.client_use(mut s: ClientScripts, controller: blood_ark_bpvm.ObjectId, guid: u32, index: i32) {
+    let target = s.actors.lookup(guid) ?? return
+    if !s.host.is_valid_object(controller) || !s.host.is_valid_object(target) || !s.host.is_a(controller, "ShooterPlayerController") { return }
+    if !s.host.is_a(target, "Actor") { return }
+    let _ = s.host.raise_if(target, "bBlueprintMultiUseEntries", "BPClientDoMultiUse", [.Object(.Some(controller)), .Int(index)])
+}
+
+/// @derived ShooterGame.pdb AShooterPlayerController::OnUsePress, APrimalCharacter::GetMultiUseEntries, AActor::GetMultiUseEntries
+/// @runs APrimalCharacter::bBlueprintMultiUseEntries APrimalBuff::bBlueprintMultiUseEntries APrimalStructure::bBlueprintMultiUseEntries
+fn ClientScripts.actor_use(mut s: ClientScripts, pc: u32, guid: u32, index: i32) -> UseRoute {
+    let controller = s.actors.lookup(pc) ?? return .Server
+    let target = s.actors.lookup(guid) ?? return .Server
+    if !s.host.is_valid_object(controller) || !s.host.is_valid_object(target) { return .Disabled }
+    if !s.host.is_a(controller, "ShooterPlayerController") || !s.host.is_a(target, "Actor") { return .Server }
+    let entries = s.host.script_picks(target, controller)
+    if !s.host.is_valid_object(target) || !s.host.is_valid_object(controller) { return .Disabled }
+    let route = actor_use_route(entries, index)
+    if route is .Local { s.client_use(controller, guid, index) }
+    route
+}
+
+/// True means we sent a packet. Local choices never predict a server mount or send a second request.
+fn LiveUdpSession.send_actor_use(mut sess: LiveUdpSession, guid: u32, index: i32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || guid == 0u32 { return false }
+    if std.mem.replace(mut sess.scripts, .None) is .Some(s) {
+        let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
+        let route = s.actor_use(pc, guid, index)
+        sess.scripts = .Some(move s)
+        if !(route is .Server) { return false }
+    }
+    let body = build_server_multi_use_rpc_bunch(guid, index)
+    sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, body)
+}
+
+/// An actor with a cooked use script can have no entry in the build palette.
+/// Keep the window's interaction distance and HUD cone. Use the current actor
+/// transform, including movement received since the channel opened.
+/// @derived ShooterGame.pdb AShooterPlayerController::GetAimedUseActor, OnUsePress
+/// @runs AActor::GetMultiUseEntries APrimalStructure::GetMultiUseEntries
+fn ClientScripts.aimed_menu(mut s: ClientScripts, pc: u32, at: math.Vec3, forward: math.Vec3) -> Option<ActorMenu> {
+    let player = s.actors.lookup(pc) ?? return .None
+    if !s.host.is_valid_object(player) || !s.host.is_a(player, "ShooterPlayerController") { return .None }
+    let pawn = s.host.get_controlled_pawn(player) ?? return .None
+    if !s.host.is_valid_object(pawn) || s.host.held(pawn, "bSetDeath").as_bool() { return .None }
+    let near = 202_500.0f32
+    let guid = 0u32
+    for key in s.actors.keys_view() {
+        let obj = s.actors.lookup(key) ?? continue
+        if !s.host.is_valid_object(obj) || !s.host.is_a(obj, "Actor") || obj == pawn || obj == player
+            || s.host.is_a(obj, "PrimalCharacter") || s.host.is_a(obj, "PrimalBuff")
+            || s.host.held(obj, "bHidden").as_bool() || !s.host.held(obj, "bBlueprintMultiUseEntries").as_bool() { continue }
+        let pos = s.host.get_actor_location(obj)
+        let (x, y, z) = (pos.x - at.x, pos.y - at.y, pos.z - at.z)
+        let d2 = x*x + y*y + z*z
+        if d2 <= 1.0f32 || d2 > near || (d2 == near && key >= guid) { continue }
+        if x*forward.x + y*forward.y + z*forward.z < 0.72f32 * std.f32.sqrt(d2) { continue }
+        let class = s.host.memory.get_class_name(obj) ?? continue
+        if !s.host.class_has_script(class, "BPGetMultiUseEntries") { continue }
+        near = d2
+        guid = key
+    }
+    if guid == 0u32 { return .None }
+    let actor = s.actors.lookup(guid) ?? return .None
+    let faults = s.host.script_faults.len()
+    let entries = s.host.script_picks(actor, player)
+    if s.host.script_faults.len() != faults || !s.host.is_valid_object(pawn) { return .None }
+    if !s.host.is_valid_object(actor) || !s.host.is_valid_object(player) || s.host.get_controlled_pawn(player) != .Some(pawn) { return .None }
+    .Some(ActorMenu { guid, entries: move entries })
+}
+
+struct ActorMenu {
+    guid: u32
+    entries: Vec<blood_ark_bpvm.Value>
+}
+
+/// A tap cannot choose among multiple actions, act on a component, hold a key
+/// for a timed entry or stand in for confirmation from the player.
+fn ActorMenu.instant(menu: ActorMenu) -> Option<i32> {
+    if menu.entries.len() != 1u64 { return .None }
+    let e = menu.entries[0]
+    let .Int(index) = e.get_struct_field("UseIndex") else { return .None }
+    if !(menu.offered(index) is .Local) { return .None }
+    for flag in ["bHideActivationKey", "bRepeatMultiUse", "bIsSecondaryUse"] {
+        if e.get_struct_field(flag).as_bool() { return .None }
+    }
+    .Some(index)
+}
+
+fn LiveUdpSession.actor_menu(mut sess: LiveUdpSession, at: math.Vec3, forward: math.Vec3) -> Option<ActorMenu> {
+    if sess.stage != 4u8 { return .None }
+    let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? return .None
+    let s = std.mem.replace(mut sess.scripts, .None) ?? return .None
+    let menu = s.aimed_menu(pc, at, forward)
+    sess.scripts = .Some(move s)
+    move menu
+}
+
+/// Selection is against this exact response. Re-asking here can change the
+/// choices, duplicate script side effects or redirect a local action to the server.
+fn ActorMenu.offered(menu: ActorMenu, index: i32) -> UseRoute {
+    let found = false
+    for e in menu.entries {
+        let .Int(i) = e.get_struct_field("UseIndex") else { continue }
+        if i != index || e.get_struct_field("ForComponent").as_object().is_some() { continue }
+        if found || e.get_struct_field("bHideFromUI").as_bool() || e.get_struct_field("EntryActivationTimer").as_f32() != 0.0f32
+            || e.get_struct_field("DefaultEntryActivationTimer").as_f32() != 0.0f32 { return .Disabled }
+        found = true
+    }
+    if found { actor_use_route(menu.entries, index) } else { .Disabled }
+}
+
+fn LiveUdpSession.choose_local(mut sess: LiveUdpSession, guid: u32, index: i32) -> bool {
+    let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? return false
+    let s = std.mem.replace(mut sess.scripts, .None) ?? return false
+    let ran = false
+    if s.actors.lookup(pc) is .Some(player) && s.actors.lookup(guid) is .Some(actor)
+        && s.host.memory.get_class_name(actor) is .Some(class) && s.host.class_has_script(class, "BPClientDoMultiUse")
+        && s.host.held(actor, "bBlueprintMultiUseEntries").as_bool() {
+        let faults = s.host.script_faults.len()
+        s.client_use(player, guid, index)
+        ran = s.host.script_faults.len() == faults
+    }
+    sess.scripts = .Some(move s)
+    ran
+}
+
+fn LiveUdpSession.local_actor_use(mut sess: LiveUdpSession, at: math.Vec3, forward: math.Vec3) -> bool {
+    let menu = sess.actor_menu(at, forward) ?? return false
+    if menu.instant() is .Some(index) { let _ = sess.choose_local(menu.guid, index) }
+    // Even a menu requiring a hold owns the press. Do not also mount a
+    // different actor or invite a nearby player.
+    !menu.entries.is_empty()
+}

@@ -110,6 +110,10 @@ fn Frame.held(mut f: Frame, path: str, n: u64) {
 
 /// Reads one value at `at` into pieces and gives the place behind it.
 fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
+    f.read_member(text, at, path, mut pieces, false)
+}
+
+priv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>, trans: bool) -> u64 {
     let i = at
     if i >= text.len() {
         f.odd = true
@@ -127,7 +131,18 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
             let eq = text.find_from("=", i) catch { NotFound => { f.odd = true; return text.len() } }
             let name = text[i..eq].clone()
             pieces.push(Piece { path: "", text: "$name=" })
-            i = f.read(text, eq + 1u64, "$path.$name", mut pieces)
+            // A populated native array names its storage as well as its elements.
+            // TTransArray retains the extra Items.Data level used by the reader.
+            let member = if !trans && text[at..begin] == "(Container " {
+                match name {
+                    "Data" => path.clone()
+                    "Capacity" => "$path#max"
+                    "Storage" => "$path#data"
+                    _ => "$path.$name"
+                }
+            } else { "$path.$name" }
+            let items = text[at..begin] == "(TransArray " && name == "Items"
+            i = f.read_member(text, eq + 1u64, member, mut pieces, items)
             if i < text.len() && text.byte(i) == ',' {
                 pieces.push(Piece { path: "", text: "," })
                 i += 1u64
@@ -223,7 +238,7 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
 
 /// How many things a list holds.
 fn Frame.count(f: Frame, path: str) -> u64 {
-    std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
+    std.num.parse_u64(f.values.lookup(f.resolve("$path#num") ?? return 0u64) ?? "0") catch { _ => 0u64 }
 }
 
 /// The place an argument points at: `arg1`, or `arg1+8` inside it.
@@ -370,6 +385,7 @@ pub fn run_live(function: str, frame: str) -> Option<str> { run_frame(function, 
 priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
     let parts = frame.split("|")
     // `^2` picks the second of several functions of one name.
+    let maths = Vec.new<str>()
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
@@ -381,7 +397,15 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
         // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which
         // thread it is on, and what the C library says of a number.
         if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].starts_with("!MSVCR120%21_isnan(") || parts[i].starts_with("!MSVCR120%21_finite(") { continue }
-        if parts[i].starts_with("!") { return .None }
+        // Generated Blood computes these imports. Check the recorded
+        // arguments against the calls it actually made, never use the supplied result.
+        if parts[i].starts_with("!") {
+            let eq = parts[i].find(")=") catch { NotFound => return .None }
+            let call = parts[i][1u64..eq + 1u64].clone()
+            if !native_math(call) { return .None }
+            maths.push(">$call")
+            continue
+        }
         if i == 1u64 && picked { continue }
         let label = "arg$n="
         let path = "arg$n"
@@ -410,7 +434,12 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
             continue
         }
         for k in 0..f.parts.len() {
-            if f.parts[k].was.ends_with("=@${who[1]};") {
+            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..f.parts[k].pieces.len() {
+                if f.parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {
                 f.values.insert(who[1].clone(), "@${who[1]};")
                 f.named.push(who[1].clone())
                 break
@@ -418,6 +447,16 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
         }
     }
     if f.odd || !tied(name, mut f) || f.odd { return .None }
+    if !maths.is_empty() {
+        let called = Vec.new<str>()
+        for k in 0..f.heard.said.len() {
+            let call = f.heard.said[k]
+            if call.starts_with(">MSVCR120%21") && native_math(call[1u64..call.len()].clone()) {
+                called.push(call.clone())
+            }
+        }
+        if called != maths { return .None }
+    }
     let changed: Vec<str> = []
     for i in 0..f.parts.len() {
         let now = f.parts[i].written()
@@ -428,4 +467,11 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
     for i in 0..changed.len() { out.push("|${changed[i]}") }
     for i in 0..f.heard.said.len() { out.push("|${f.heard.said[i]}") }
     .Some(out)
+}
+
+priv fn native_math(call: str) -> bool {
+    match call.split("(")[0] {
+        "MSVCR120%21acos" | "MSVCR120%21acosf" | "MSVCR120%21asin" | "MSVCR120%21asinf" | "MSVCR120%21atan" | "MSVCR120%21atan2" | "MSVCR120%21atan2f" | "MSVCR120%21atanf" | "MSVCR120%21ceil" | "MSVCR120%21cos" | "MSVCR120%21cosf" | "MSVCR120%21exp" | "MSVCR120%21expf" | "MSVCR120%21floor" | "MSVCR120%21floorf" | "MSVCR120%21fmod" | "MSVCR120%21fmodf" | "MSVCR120%21log" | "MSVCR120%21log10" | "MSVCR120%21log10f" | "MSVCR120%21logf" | "MSVCR120%21pow" | "MSVCR120%21powf" | "MSVCR120%21sin" | "MSVCR120%21sinf" | "MSVCR120%21sqrt" | "MSVCR120%21sqrtf" | "MSVCR120%21tan" | "MSVCR120%21tanf" => true
+        _ => false
+    }
 }
