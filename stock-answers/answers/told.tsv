@@ -12,15 +12,11 @@
 ! /Game/PrimalEarth/Test/DroppedItemGeneric_Gem	sleeps: read of ADroppedItem.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/PrimalEarth/Test/DroppedItemGeneric_HoneyLure	sleeps: read of ADroppedItem.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Missions/ModularMission/Maze/DroppedItemMission_EscapeRoomKey_ExGrab	sleeps: read of ADroppedItemMission.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
-! /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
-! /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
-! /Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
 ! /Game/Genesis/Dinos/MissionVariants/Retrieve/Arctic/Purlovia_Character_BP_Polar_Retrieve	sleeps: read of APrimalDinoCharacter.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Abyss/CoreBlueprints/Skins/Structures/EggIncubator_Aquatica	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Structures/EggIncubator/EggIncubator	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Structures/RemoteCamera/Structure_SecurityCamera	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Extinction/Structures/ItemBalloon/StorageBox_Balloon	sleeps: read of APrimalStructureMovingContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
-! /Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
 ! /Game/Mods/LethalReusable/Misc/DeliveryCrateStructure_LR	sleeps: read of APrimalStructureMovingContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Mods/StructuresPlusMod/Crafting/Fabricator/BP_FabricatorPlus	sleeps: read of class /Game/Mods/StructuresPlusMod/Crafting/Station/PrimalInventory_SPlusCraftingStation.ClassDefaultObject, which nothing filled, by UClass::GetDefaultObject+0x6
 ! /Game/Mods/StructuresPlusMod/Crafting/Smithy/BP_SmithyPlus	sleeps: read of class /Game/Mods/StructuresPlusMod/Crafting/Station/PrimalInventory_SPlusCraftingStation.ClassDefaultObject, which nothing filled, by UClass::GetDefaultObject+0x6
@@ -11845,6 +11841,54 @@ AActor::IsNetRelevantFor	/Game/PrimalEarth/Test/Note_Blueprint_MatineeTest	mine	
 AActor::IsNetRelevantFor	/Game/PrimalEarth/Test/Note_Blueprint_MatineeTest	player	4a000000
 AActor::IsNetRelevantFor	/Game/PrimalEarth/Test/Note_Blueprint_MatineeTest	made	4a000000
 & AActor::IsNetRelevantFor	/Game/PrimalEarth/Test/Note_Blueprint_MatineeTest	NetCullDistanceSquared NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	-	3f800000 3f800000 3f800000
+& AActor::PostInitProperties	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	-	3f800000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	bReplicateMovement bReplicateRotationHighQuality bReplicateVelocityHighQuality
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	free	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	dormant	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	asleep	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	solid	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	others	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	hangs	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	mine	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	player	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	made	4a000000
+& AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	-	3f800000 3f800000 3f800000
+& AActor::PostInitProperties	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	-	3f800000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	bReplicateMovement bReplicateRotationHighQuality bReplicateVelocityHighQuality
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	free	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	dormant	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	asleep	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	solid	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	others	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	hangs	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	mine	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	player	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	made	4a000000
+& AActor::IsNetRelevantFor	/Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	-	00000000 00000000 3f800000
+& AActor::PostInitProperties	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	NetDormancy bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	-	00000000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	bReplicateMovement
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	free	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	dormant	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	asleep	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	solid	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	others	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	hangs	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	mine	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	player	4a000000
+AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	made	4a000000
+& AActor::IsNetRelevantFor	/Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	-	00000000 00000000 3f800000
 & AActor::PostInitProperties	/Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	NetDormancy bReplicates bUseNetworkSpatialization
 AActor::PostInitializeComponents	/Game/Genesis/Environment/Bog/VFX/BP_AmbientPointLight	-	bf800000 bf800000
@@ -73425,6 +73469,22 @@ AActor::IsNetRelevantFor	/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyL
 AActor::IsNetRelevantFor	/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	player	4a000000
 AActor::IsNetRelevantFor	/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	made	4a000000
 & AActor::IsNetRelevantFor	/Game/PrimalEarth/CoreBlueprints/Lights/BP_DayTime_SkyLight_Base	NetCullDistanceSquared NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	-	00000000 00000000 3f800000
+& AActor::PostInitProperties	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	NetDormancy bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	-	00000000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	bReplicateMovement
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	free	bf800000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	dormant	bf800000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	asleep	46b3ae00
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	solid	46b3ae00
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	others	bf800000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	hangs	44bb6000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	mine	4a000000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	player	4a000000
+AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	made	4a000000
+& AActor::IsNetRelevantFor	/Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	NetCullDistanceSquared NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Genesis/Environment/VR/IBL/VR_Master_Easy	-	00000000 00000000 3f800000
 & AActor::PostInitProperties	/Game/Genesis/Environment/VR/IBL/VR_Master_Easy	NetDormancy bReplicates bUseNetworkSpatialization
 AActor::PostInitializeComponents	/Game/Genesis/Environment/VR/IBL/VR_Master_Easy	-	bf800000 bf800000

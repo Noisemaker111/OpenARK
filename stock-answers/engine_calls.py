@@ -828,3 +828,5 @@ def install(a):
     a.parts = a.alloc(8 * 512, note="an engine part's functions")
     a.write(a.parts, struct.pack("<Q", a._slot("a virtual function of an engine part")) * 512)
     a.handlers["a virtual function of an engine part"] = _part_function
+    a.set(class_of(a, "UCollisionProfile"), "UClass", "ClassDefaultObject", _profiles(a))
+    a.set(class_of(a, "UPhysicsSettings"), "UClass", "ClassDefaultObject", construct(a, "UPhysicsSettings"))
