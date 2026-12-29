@@ -136,8 +136,12 @@ enable flag and implementing event. Each timer also needs the frame hook. An inh
 once, even when many classes enable it. A missing flag, interval alone, unrelated class or absent hook
 supplies no start. A use menu requires a character, buff or recognized structure with the matching
 client hook. A use reply requires both the controller receiver and the actor dispatch. Neither path
-starts the server selection handler. Calls from a started handler follow the same typed graph as
-other scripts.
+starts the server selection handler.
+
+Jump bindings require a default control the window can send and the pawn input dispatch. The generator
+checks riding permission on dinosaurs and omits the inner press when the rider toggles flight.
+A movement or jump listener on a buff requires both the wearer connection and its event flag.
+Calls from a started handler follow the same typed graph as other scripts.
 
 ## HUD and inventory script objects
 
