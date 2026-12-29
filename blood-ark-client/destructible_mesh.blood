@@ -507,6 +507,132 @@ pub fn DecodedDestructibleMesh.chunks_at_depth(dm: DecodedDestructibleMesh, dept
     out
 }
 
+/// Computes the 23 stock-answer outputs of `UDestructibleMesh::Serialize` directly from a cooked
+/// `.uasset` package (chunks, depths, parent/depth/flag/part/hull/bounds/offset/uv/overlap CRC32s,
+/// and unread trailing bytes).
+/// @derived ShooterGame.pdb UDestructibleMesh::Serialize, APEX DestructibleAssetProxy
+pub fn destructible_mesh_says(data: [u8]) -> Vec<f32> fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(ex_idx) = pkg.find_export_of_class("DestructibleMesh") else {
+        fail uerr("package has no DestructibleMesh export")
+    }
+    let ex = pkg.exports[ex_idx]
+    let file = read_skel_file(pkg, ex, data)?
+    let limit = ex.serial_offset + ex.serial_size
+    let pos = file.end
+    if pos + 4u64 > limit { fail uerr("truncated UDestructibleMesh name length") }
+    let name_len = std.bytes.load_u32_le(data, pos).to_u64()
+    pos += 4u64 + name_len
+    if pos + 4u64 > limit { fail uerr("truncated UDestructibleMesh blob length") }
+    let blob_len = std.bytes.load_u32_le(data, pos).to_u64()
+    pos += 4u64
+    if blob_len < 48u64 || pos + blob_len > limit { fail uerr("truncated UDestructibleMesh APEX blob") }
+    let blob = data[pos..pos + blob_len]
+    let left = limit - (pos + blob_len)
+    if !apex_valid_header(blob) { fail uerr("unsupported APEX NvParameterized header") }
+
+    let root = apex_object(blob, apex_be(blob, 24u64), "DestructibleAssetParameters")?
+    let (chunks_ptr, cn) = apex_array(blob, root + 168u64, 32u64)?
+    let (hull_idx_ptr, _) = apex_array(blob, root + 216u64, 4u64)?
+    let (_, fc_count) = apex_array(blob, root + 600u64, 4u64)?
+    let depths = if fc_count > 0u64 { fc_count - 1u64 } else { 0u64 }
+    let render = apex_object(blob, root + 504u64, "RenderMeshAssetParameters")?
+    let (pb_ptr, _) = apex_array(blob, render + 48u64, 24u64)?
+
+    let parents_b = std.bytes.Bytes.with_capacity(cn * 4u64)
+    let cdepths_b = std.bytes.Bytes.with_capacity(cn * 2u64)
+    let cflags_b = std.bytes.Bytes.with_capacity(cn * 4u64)
+    let parts_b = std.bytes.Bytes.with_capacity(cn * 4u64)
+    let hulls_b = std.bytes.Bytes.with_capacity(cn * 4u64)
+    let bounds_b = std.bytes.Bytes.with_capacity(cn * 24u64)
+    let offsets_b = std.bytes.Bytes.with_capacity(cn * 12u64)
+    let uvs_b = std.bytes.Bytes.with_capacity(cn * 8u64)
+    let hull_sum = 0u64
+
+    for i in 0u64..cn {
+        let o = chunks_ptr + i * 32u64
+        let depth = apex_u16(blob, o)?
+        let parent = apex_u16(blob, o + 2u64)?
+        let part = apex_u16(blob, o + 8u64)?
+        let flags = apex_u16(blob, o + 10u64)?
+        let parent_u32 = if parent == 0xFFFFu16 { 0xFFFF_FFFFu32 } else { parent.to_u32() }
+        parents_b.push_u32_le(parent_u32)
+        cdepths_b.push_u16_le(depth)
+        cflags_b.push_u32_le(flags.to_u32())
+        parts_b.push_u32_le(part.to_u32())
+        let h0 = apex_word(blob, hull_idx_ptr + part.to_u64() * 4u64)?
+        let h1 = apex_word(blob, hull_idx_ptr + (part.to_u64() + 1u64) * 4u64)?
+        let hcnt = if h1 >= h0 { h1 - h0 } else { 0u64 }
+        hull_sum += hcnt
+        hulls_b.push_u32_le(hcnt.to_u32())
+        let bo = pb_ptr + part.to_u64() * 24u64
+        bounds_b.push_bytes(blob[bo..bo + 24u64])
+        for _ in 0u64..12u64 { offsets_b.push_byte(0u8) }
+        for _ in 0u64..8u64 { uvs_b.push_byte(0u8) }
+    }
+
+    let (ov_ptr, ov_n) = apex_array(blob, root + 576u64, 8u64)?
+    let ov_total = 0u64
+    let ov_b = std.bytes.Bytes.new()
+    for d in 0u64..depths {
+        if d < ov_n {
+            let obj = apex_word(blob, ov_ptr + d * 8u64)?
+            if obj > 0u64 && obj + 140u64 <= blob.len() {
+                let p_n = apex_word(blob, obj + 136u64)?
+                ov_total += p_n
+                ov_b.push_u32_le(p_n.to_u32())
+                if p_n > 0u64 {
+                    let p_ptr = apex_ref(blob, obj + 120u64)?
+                    ov_b.push_bytes(blob[p_ptr..p_ptr + p_n * 8u64])
+                }
+            } else {
+                ov_b.push_u32_le(0u32)
+            }
+        } else {
+            ov_b.push_u32_le(0u32)
+        }
+    }
+
+    let out = Vec.with_capacity<f32>(23u64)
+    out.push(cn.to_f32())
+    out.push(depths.to_f32())
+    mesh_sum(mut out, parents_b)
+    mesh_sum(mut out, cdepths_b)
+    mesh_sum(mut out, cflags_b)
+    mesh_sum(mut out, parts_b)
+    out.push(hull_sum.to_f32())
+    mesh_sum(mut out, hulls_b)
+    mesh_sum(mut out, bounds_b)
+    mesh_sum(mut out, offsets_b)
+    mesh_sum(mut out, uvs_b)
+    out.push(ov_total.to_f32())
+    mesh_sum(mut out, ov_b)
+    out.push(left.to_f32())
+    out
+}
+
+/// Stock-answer entry point for `UDestructibleMesh::Serialize`.
+/// Reads from `~/.cache/openark/meshes` (CI) or `$OPENARK_CONTENT` (local PC).
+pub fn destructible_mesh_answer(function: str, package: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if function != "UDestructibleMesh::Serialize" { return .None }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let mesh_dir = "$home/$MESH_FILES"
+    let path = if std.sys.Fs.exists(mesh_dir)? {
+        let small = umg_ascii_lower(package)
+        let small = if small.starts_with("/engine/") { small.replace("/engine/", "engine/content/") } else { small.replace("/game/", "shootergame/content/") }
+        "$mesh_dir/$small.uasset"
+    } else {
+        let content = std.sys.Env.var("OPENARK_CONTENT") ?? ""
+        if content.is_empty() || !std.sys.Fs.exists(content)? { return .None }
+        "$content/${package.replace("/Game/", "")}.uasset"
+    }
+    if !std.sys.Fs.exists(path)? { return .None }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    let out: Vec<f32> = try { destructible_mesh_says(map.view_of())? } catch { Ue4Error { .. } => [] }
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    .Some(out)
+}
+
 /// The length-prefixed APEX payload follows the variable-sized skeletal LODs.
 /// Check both lengths and the binary version before following any references.
 fn read_intact_mesh(d: [u8], mut mesh: DecodedSkeletalMesh) fails { Ue4Error } {

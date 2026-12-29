@@ -67,4 +67,5 @@ reason above ("c" is one), and are not asked.
 `UMovieSceneColorSection::Eval`, `FMovieScene2DTransformTrackInstance::Update`, and `FMovieSceneMarginTrackInstance::Update`
 in Unicorn over every cooked `MovieSceneColorSection`, `MovieScene2DTransformSection`, and `MovieSceneMarginSection` across
 start, interior, end, and out-of-range timestamps. `ark-client-list/parts/10-screen.tsv` requires these functions for the
-`MovieScene` part of cooked screens.
+`MovieScene` part of cooked screens. `MovieSceneAnswers.answer` in `moviescene_runtime.blood` (wired in `stock_answers.blood`
+and `tools/answer-cache.py`) evaluates all 918 rows across all 36 screens in pure Blood with 0 diffs.

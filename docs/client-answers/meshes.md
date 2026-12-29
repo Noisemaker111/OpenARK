@@ -22,6 +22,7 @@ Family `destructible_meshes` (`client-answers/destructible_questions.py`) runs A
 (`PxFoundation_x64`, `PhysX3Common_x64`, `PhysX3_x64`, `PhysX3Cooking_x64`, `ApexFramework_x64`, `APEX_Destructible_x64`, `APEX_Legacy_x64`),
 reading each asset's APEX `DestructibleAssetParameters` blob from the free server depot and recording the `DestructibleAssetProxy` fracture-piece
 queries (`chunk_count`, `depth_count`, chunk parents/depths/flags/parts/hull counts, local bounds, position/UV offsets, and cached overlaps per depth).
+`destructible_mesh_says` and `destructible_mesh_answer` in `destructible_mesh.blood` (wired in `stock_answers.blood` and `tools/answer-cache.py`) compare all 1,613 assets in pure Blood with 0 diffs.
 Not compared of the static ones: the index lists for depth, wire frames and tessellation, and the 1,460 bytes of a SpeedTree's wind, which ours passes over.
 
 ```

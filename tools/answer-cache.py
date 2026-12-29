@@ -10,9 +10,9 @@ from pathlib import Path
 CLIENT_STEAM_GROUPS = {
     "effects": {"effects.tsv", "drawn.tsv", "steps.tsv"},
     "materials": {"materials.tsv"},
-    "meshes": {"meshes.tsv", "skinned_meshes.tsv"},
+    "meshes": {"meshes.tsv", "skinned_meshes.tsv", "destructible_meshes.tsv"},
     "poses": {"poses.tsv", "slots.tsv", "spaces.tsv", "graphs.tsv", "graph_nodes.tsv"},
-    "screens": {"screens.tsv", "changes.tsv", "mouse.tsv", "keys.tsv"},
+    "screens": {"screens.tsv", "changes.tsv", "mouse.tsv", "keys.tsv", "movie_scenes.tsv"},
 }
 
 
