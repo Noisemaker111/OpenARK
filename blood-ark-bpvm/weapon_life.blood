@@ -34,7 +34,7 @@ pub fn ArkNativeHost.weapon_ticks(host: ArkNativeHost, weapon: ObjectId) -> bool
 
 /// Makes the weapon of `class` that `item` is, in the hands of `by`, and lets its scripts start.
 /// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify
-/// @runs AShooterWeapon::UserConstructionScript AShooterWeapon::BPPostInitializeComponents AShooterWeapon::ReceiveBeginPlay
+/// @runs AShooterWeapon::UserConstructionScript AShooterWeapon::BPPreInitializeComponents AShooterWeapon::BPPostInitializeComponents AShooterWeapon::ReceiveBeginPlay
 /// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify
 pub fn ArkNativeHost.wield_weapon(mut host: ArkNativeHost, class: str, at: Vec3, by: ObjectId, item: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
     let weapon = host.spawn_actor_at(class, at, .Some(by))
@@ -47,6 +47,7 @@ pub fn ArkNativeHost.wield_weapon(mut host: ArkNativeHost, class: str, at: Vec3,
     host.keep(item, "AssociatedWeapon", .Object(.Some(weapon)))
     host.show_weapon(weapon, facts)
     let _ = host.raise(weapon, "UserConstructionScript", [])
+    let _ = host.raise_if(weapon, "bBPPreInitializeComponents", "BPPreInitializeComponents", [])
     let _ = host.raise_if(weapon, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
     let _ = host.raise(weapon, "ReceiveBeginPlay", [])
     let _ = host.raise(weapon, "BPAppliedPrimalItemToWeapon", [])

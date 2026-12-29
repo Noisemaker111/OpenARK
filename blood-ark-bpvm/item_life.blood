@@ -106,14 +106,29 @@ pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, i
 /// @runs UPrimalItem::BPPreUseItem
 pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0)
-/// @runs UPrimalItem::BlueprintUsed
-pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BlueprintUsed", []) }
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), AActor::BPInventoryItemUsed (0x029fc330)
+/// @runs UPrimalItem::BlueprintUsed AActor::BPInventoryItemUsed
+pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
+    let _ = host.raise(item, "BlueprintUsed", [])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.get_owner(bag) is .Some(owner) {
+            let _ = host.raise(owner, "BPInventoryItemUsed", [.Object(.Some(item))])
+        }
+    }
+}
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame
-/// @runs UPrimalItem::BlueprintEquipped
-pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) { host.keep(item, "bEquippedItem", .Bool(true)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(again)]) }
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, APrimalCharacter::BPAddedAttachmentsForItem
+/// @runs UPrimalItem::BlueprintEquipped APrimalCharacter::BPAddedAttachmentsForItem
+pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
+    host.keep(item, "bEquippedItem", .Bool(true))
+    let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(again)])
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.get_owner(bag) is .Some(owner) && host.is_a(owner, "PrimalCharacter") {
+            let _ = host.raise(owner, "BPAddedAttachmentsForItem", [.Object(.Some(item))])
+        }
+    }
+}
 
 /// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications
 /// @runs UPrimalItem::BlueprintUnequipped

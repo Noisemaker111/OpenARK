@@ -23,7 +23,7 @@ pub fn ArkNativeHost.ready_start(mut host: ArkNativeHost, class: str) -> bool {
 /// Puts an actor in the world, once: it is constructed, set up, and begins play. One its class keeps off servers is gone before it
 /// begins. Whether it is still there.
 /// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, AActor::PreInitializeComponents (0x02473e20) bBPPreInitializeComponents, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay bPreventOnDedicatedServer, InitialLifeSpan, ReceiveBeginPlay
-/// @runs AActor::BPPreInitializeComponents except APrimalStructure AMissionType AMissionDispatcher AHordeCrateManager AShooterGameMode APlayerController APrimalRift
+/// @runs AActor::BPPreInitializeComponents except AMissionType AMissionDispatcher AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 /// @runs AActor::UserConstructionScript except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool {
     if !host.is_valid_object(who) { return false }
