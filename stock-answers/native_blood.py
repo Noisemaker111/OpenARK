@@ -1284,12 +1284,13 @@ class Unread:
         names = [n for n in names if n not in self.known]
         workers = min(4, os.cpu_count() or 2) if len(names) > 40 else 0
         children = []
-        for k in range(workers):
+        parts = [self.path.with_suffix(f".part{k}") for k in range(workers)]
+        for k, part in enumerate(parts):
             if pid := os.fork():
                 children.append(pid)
                 continue
             try:
-                with self.path.open("a", buffering=1) as out:
+                with part.open("w", buffering=1) as out:
                     for name in names[k::workers]:
                         made.add(name)
                         # Whether two types have one name hangs on what was read before.
@@ -1302,6 +1303,12 @@ class Unread:
                 os._exit(1)
         if any(os.waitpid(pid, 0)[1] for pid in children):
             raise SystemExit("reading the functions failed")
+        if parts:
+            with self.path.open("a") as out:
+                for part in parts:
+                    if part.exists():
+                        out.write(part.read_text())
+                        part.unlink()
         self.read()
 
 
