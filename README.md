@@ -2,7 +2,7 @@
 
 # OpenARK client: 4866 of 12877 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 06:12 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 06:13 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -35,3 +34,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
 - truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge that is being looked for
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
