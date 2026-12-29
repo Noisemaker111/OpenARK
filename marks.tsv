@@ -182,7 +182,7 @@ exact	animation	FAnimMontageInstance::GetCurrentSection
 exact	animation	FAnimMontageInstance::GetPlayRate
 there	animation	FAnimMontageInstance::HandleEvents
 exact	animation	FAnimMontageInstance::JumpToSectionName
-there	animation	FAnimMontageInstance::RefreshNextPrevSections
+exact	animation	FAnimMontageInstance::RefreshNextPrevSections
 there	animation	FAnimMontageInstance::SetNextSectionID
 there	animation	FAnimMontageInstance::Stop
 there	animation	FAnimMontageInstance::Terminate
@@ -2440,8 +2440,10 @@ exact	drawing	UBoxReflectionCaptureComponent::UpdatePreviewShape
 there	drawing	UGroundClutterComponent::CreateSceneProxy
 there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
 exact	drawing	UInterpGroupDirector::GetAudioMasterTrack
+exact	drawing	UInterpTrackInstFloatMaterialParam::SaveActorState
 exact	drawing	UInterpTrackInstFloatMaterialParam::TermTrackInst
 exact	drawing	UInterpTrackInstProperty::TermTrackInst
+exact	drawing	UInterpTrackInstVectorMaterialParam::SaveActorState
 exact	drawing	UInterpTrackInstVectorMaterialParam::TermTrackInst
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
 there	drawing	ULandscapeComponent::CreateSceneProxy
@@ -2584,6 +2586,7 @@ exact	drawing	UScriptStruct::TCppStructOps<FFunctionExpressionOutput>::Construct
 exact	drawing	UScriptStruct::TCppStructOps<FLayerBlendInput>::Construct
 exact	drawing	UScriptStruct::TCppStructOps<FLayerBlendInput>::Destruct
 exact	drawing	UScriptStruct::TCppStructOps<FSplineMeshParams>::Construct
+exact	drawing	USkeletalMeshComponent::AllocateTransformData
 there	drawing	USkeletalMeshComponent::CalcBounds
 exact	drawing	USkeletalMeshComponent::CanEditSimulatePhysics
 exact	drawing	USkeletalMeshComponent::DeallocateTransformData
@@ -2611,6 +2614,7 @@ exact	drawing	USkeletalMeshComponent::UnHideBone
 exact	drawing	USkeletalMeshComponent::UpdateHasValidBodies
 exact	drawing	USkeletalMeshSocket::GetSocketLocalTransform
 exact	drawing	USkinnedMeshComponent::AdditionalStatObject
+exact	drawing	USkinnedMeshComponent::AllocateTransformData
 exact	drawing	USkinnedMeshComponent::AnimUpdateRateSetParams
 there	drawing	USkinnedMeshComponent::CalcMeshBound
 exact	drawing	USkinnedMeshComponent::DeallocateTransformData
@@ -2642,6 +2646,7 @@ exact	drawing	USkinnedMeshComponent::TransformToBoneSpace
 exact	drawing	USkinnedMeshComponent::UnHideBone
 exact	drawing	USkinnedMeshComponent::UnHideBoneByName
 exact	drawing	USkinnedMeshComponent::UpdateLODStatus
+exact	drawing	USkinnedMeshComponent::UpdateMasterBoneMap
 exact	drawing	USplineMeshComponent::GetBodySetup
 exact	drawing	USplineMeshComponent::Modify
 exact	drawing	UStaticMeshComponent::DoesSocketExist
@@ -2871,6 +2876,8 @@ exact	particles	FParticleBeam2EmitterInstance::OnEmitterInstanceKilled
 exact	particles	FParticleBeam2EmitterInstance::RequiredBytes
 exact	particles	FParticleBeam2EmitterInstance::ResolveSource
 exact	particles	FParticleBeam2EmitterInstance::ResolveTarget
+exact	particles	FParticleBeam2EmitterInstance::SetupBeamModifierModules
+exact	particles	FParticleBeam2EmitterInstance::SetupBeamModules
 exact	particles	FParticleBeam2EmitterInstance::UpdateDynamicData
 exact	particles	FParticleBeamTrailVertexFactory::GetType
 there	particles	FParticleCurveTexture::AddCurve
@@ -6043,6 +6050,7 @@ exact	shared	UPaintingCache::IsSaving
 exact	shared	UPaintingTexture::DestroyTexture
 exact	shared	UPaintingTexture::GetSizeX
 exact	shared	UPaintingTexture::GetSizeY
+exact	shared	UPaintingTexture::Init
 exact	shared	UPanelWidget::ClearChildren
 exact	shared	UPanelWidget::GetChildIndex
 exact	shared	UPanelWidget::RemoveChildAt
@@ -7229,6 +7237,7 @@ there	widget	SScrollBarTrack::ComputeDesiredSize
 there	widget	SScrollBarTrack::OnArrangeChildren
 there	widget	SScrollBox::OnMouseWheel
 exact	widget	SScrollBox::OnPaint
+exact	widget	SScrollBox::SetOrientation
 there	widget	SScrollPanel::CalculateItemPosition
 exact	widget	SScrollPanel::CalculateWrappingAlignment
 there	widget	SScrollPanel::ComputeDesiredSize
