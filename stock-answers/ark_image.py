@@ -80,6 +80,10 @@ STARTS_ZERO = {
     "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
     "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
+    "GNPCNetworkStasisRangeScalePlayerCountStart": "a server option's count, zero until the command line sets it",
+    "GNPCNetworkStasisRangeScalePlayerCountEnd": "a server option's count, zero until the command line sets it",
+    "GIsSuperDetailMode": "a graphics quality setting, off on a dedicated server",
+    "USkyLightComponent::SkyCapturesToUpdate": "pending skylight captures, empty before any skylight registers",
 }
 
 

@@ -220,5 +220,109 @@ def record():
     (base / "answers/class_queries.tsv").write_text("\n".join(lines) + "\n", newline="\n")
 
 
+def refresh_reason(reason_substr):
+    """Re-record only `! <path>` rows in class_queries.tsv matching `reason_substr`."""
+    base = Path(__file__).parent
+    sheet_path = base / "answers/class_queries.tsv"
+    old_lines = sheet_path.read_text().splitlines()
+    retry = {}
+    cur_label = None
+    for idx, row in enumerate(old_lines):
+        if row.startswith("# "):
+            cur_label = row.partition("\t")[0][2:]
+        elif cur_label and row.startswith("! ") and reason_substr in row:
+            path, _, rest = row[2:].partition("\t")
+            field = rest.partition(":")[0]
+            retry.setdefault(cur_label, []).append((idx, path, field))
+    if not retry:
+        print(f"No `!` rows matching {reason_substr!r} in class_queries.tsv")
+        return
+    print(f"Refreshing {sum(len(v) for v in retry.values())} rows across {len(retry)} headers in class_queries.tsv", flush=True)
+    pairs = packages()
+    a = image.Ark()
+    program = Program(a)
+    made = Made(Reader(program))
+    methods = [made.add(label.removeprefix("class.")) for label in sorted(retry)]
+    wanted = {fn.m.name: {k.partition("::")[2]: k for k in touched(fn, a.layouts, pairs)} for fn in methods if fn}
+    content = cooked.Cooked()
+    content.read(sorted({path for items in retry.values() for _, path, _ in items}))
+    for package in content.packages:
+        content.all_here(package)
+    text_functions(a)
+    a.native_registry = Functions(a)
+    engine_calls.name_index(a, "None")
+    ask = ClassAsk(Program(a))
+    objects, counts, replacements = {}, Counter(), {}
+    for fn in methods:
+        if not fn:
+            continue
+        name = fn.m.name
+        label = "class." + name
+        ask.ask(name)
+        for line_idx, path, field in retry[label]:
+            key = wanted[name].get(field)
+            new_rows = []
+            if not key:
+                continue
+            found = False
+            for part, cls, props in subjects(content, path):
+                if (field, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
+                    continue
+                found = True
+                try:
+                    prop = props[field, 0]
+                    change_token, alternate = change(content, pairs, a, fn, key, prop)
+                    for target, (_, _, _, leaf, value) in sorted(targets(fn, kind, key, props, a.layouts, a).items()):
+                        member = target[1:].removesuffix("#num")
+                        typed = prop["type"]
+                        if member != field:
+                            typed = {"bool": "BoolProperty", "f32": "FloatProperty", "i32": "IntProperty"}[leaf.kind]
+                        changed = change_token if target.endswith("#num") else str(int(not value))
+                        read = False
+                        for values, given in arguments(fn, props):
+                            for extra, results, observed in trials(ask, objects, fn, kind, props, key, values, alternate, target):
+                                read |= observed
+                                args = [part or "-", cls, member, typed, changed, *given, *extra]
+                                if any(len(v.split()) != 1 or v.strip() != v for v in args):
+                                    raise image.Unanswered("not a single name")
+                                new_rows.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
+                                counts["asked"] += 1
+                                if results[1] != results[2]:
+                                    new_rows.append(f"& {label}\t{path}\t{field}")
+                                    counts["changed"] += 1
+                        if not read:
+                            raise image.Unanswered("no tested branch read the setting")
+                except FAULTS as e:
+                    new_rows.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
+                    counts["open"] += 1
+            if not found:
+                new_rows.append(f"! {path}\t{field}: no matching receiver")
+                counts["open"] += 1
+            replacements[line_idx] = new_rows
+    print(dict(counts), flush=True)
+    if not counts["asked"]:
+        return
+    out_lines = []
+    for idx, row in enumerate(old_lines):
+        if idx in replacements:
+            out_lines.extend(replacements[idx])
+        else:
+            out_lines.append(row)
+    attributed = {line.split("\t")[1] for line in out_lines if line.startswith("& ")}
+    files = set((base / "files/class_queries.txt").read_text().splitlines())
+    for p, pkg in content.packages.items():
+        if pkg is not None and p not in attributed and not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS):
+            files.add(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent).as_posix())
+    (base / "files/class_queries.txt").write_text("".join(p + "\n" for p in sorted(files)), newline="\n")
+    sheet_path.write_text("\n".join(out_lines) + "\n", newline="\n")
+
+
 if __name__ == "__main__":
-    record()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh-reason", help="re-record only `!` rows whose reason contains this substring")
+    args = parser.parse_args()
+    if args.refresh_reason:
+        refresh_reason(args.refresh_reason)
+    else:
+        record()
