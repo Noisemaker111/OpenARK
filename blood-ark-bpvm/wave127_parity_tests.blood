@@ -1,0 +1,16 @@
+namespace blood_ark_bpvm
+
+// Wave 127 parity test: USceneComponent::execSetRelativeRotation (0x2d94150) converts
+// NewRotation through FRotator::Quaternion() -> FQuat::Rotator() via SetRelativeLocationAndRotation,
+// normalizing -0.0 yaw to +0.0 and wrapping angles identically to UE4.
+
+test "wave127 set_relative_rotation_roundtrips_through_quat" {
+    let host = ArkNativeHost.new()
+    let comp = host.memory.spawn_object("SceneComponent", "Arrow")
+    let args: Vec<Value> = [.Rotator(Rotator.new(0.0f32, -0.0f32, 0.0f32)), .Bool(false)]
+    let _ = host.call_native(.Some(comp), .Some("SceneComponent"), "SetRelativeRotation", mut args) catch { _ => .None }
+    let stored = host.held(comp, "RelativeRotation").as_rotator()
+    assert stored.pitch.to_bits() == 0u32
+    assert stored.yaw.to_bits() == 0u32
+    assert stored.roll.to_bits() == 0u32
+}

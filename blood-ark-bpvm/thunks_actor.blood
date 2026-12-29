@@ -315,10 +315,18 @@ pub fn call_actor_thunk(
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "Offsets", arg_at(args, 0)) }
             .None
         }
+        // @derived ShooterGameServer.pdb USceneComponent::execSetRelativeRotation (0x2d94150), SetRelativeLocationAndRotation (0x266e780), MoveComponentImpl
         "setrelativerotation" | "k2_setrelativerotation" => {
             if target is .Some(id) {
-                host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(arg_at(args, 0).as_rotator()))
-                if host.is_a(id, "SceneComponent") { host.place_part(id) }
+                let prev = host.held(id, "RelativeRotation").as_rotator()
+                let next = quat_to_rotator(rotator_to_quat(arg_at(args, 0).as_rotator()))
+                if std.f32.abs(next.pitch - prev.pitch) > 1.0e-4f32
+                    || std.f32.abs(next.yaw - prev.yaw) > 1.0e-4f32
+                    || std.f32.abs(next.roll - prev.roll) > 1.0e-4f32
+                {
+                    host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(next))
+                    if host.is_a(id, "SceneComponent") { host.place_part(id) }
+                }
             }
             .None
         }
