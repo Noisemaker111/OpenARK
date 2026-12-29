@@ -1058,6 +1058,16 @@ class Objects(TestCase):
         self.assertEqual(pointee(p_this, kinds_map=kinds, above=ancestors.__getitem__), "APrimalCharacter")
         self.assertEqual(pointee(ite(c, p_this, p_other), kinds_map=kinds, above=ancestors.__getitem__), "AActor")
 
+    def test_both_and_given_facts_interval_implications(self):
+        from native_meaning import ONE, ZERO, add_fact, both, const, given_facts, less, no, node
+        x = node("leaf", 32, "ver")
+        lt260 = less("slt", x, const(260, 32))
+        lt405 = less("slt", x, const(405, 32))
+        ge405 = no(lt405)
+        self.assertIs(both(lt260, ge405), ZERO)
+        self.assertIs(given_facts(lt405, add_fact(frozenset(), lt260)), ONE)
+        self.assertIs(given_facts(lt260, add_fact(frozenset(), ge405)), ZERO)
+
 
 if __name__ == "__main__":
     main()

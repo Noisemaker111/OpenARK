@@ -378,6 +378,45 @@ def no(c):
     return node("not", 1, c)
 
 
+def _bound(p, signed):
+    """`(var, lo, hi)` inclusive interval for a constant comparison `p` (or `None`)."""
+    neg = p.op == "not"
+    q = p.a[0] if neg else p
+    op = q.op
+    if op == "eq" and not neg and q.a[1].op == "const" and not q.hole:
+        v = q.a[1].a[0]
+        if signed:
+            s = 1 << (q.a[0].w - 1)
+            v = (v + s) % (2 * s) - s
+        return q.a[0], v, v
+    if op != ("slt" if signed else "ult") or q.hole:
+        return None
+    w = q.a[0].w
+    lo, hi = (-(1 << (w - 1)), (1 << (w - 1)) - 1) if signed else (0, (1 << w) - 1)
+    def val(c):
+        v = c.a[0]
+        return v - (1 << w) if signed and (v >> (w - 1)) else v
+    if q.a[1].op == "const":
+        c = val(q.a[1])
+        return (q.a[0], c, hi) if neg else (q.a[0], lo, c - 1)
+    if q.a[0].op == "const":
+        c = val(q.a[0])
+        return (q.a[1], lo, c) if neg else (q.a[1], c + 1, hi)
+    return None
+
+
+def _disjoint_bounds(a, b):
+    """True when `a && b` is unsatisfiable by single-variable constant interval bounds (no Node allocation)."""
+    ao = a.a[0].op if a.op == "not" and a.a[0].op in ("slt", "ult") else a.op
+    bo = b.a[0].op if b.op == "not" and b.a[0].op in ("slt", "ult") else b.op
+    if ao in ("slt", "ult", "eq") and bo in ("slt", "ult", "eq") and (ao != "eq" or bo != "eq"):
+        if not ("slt" in (ao, bo) and "ult" in (ao, bo)):
+            signed = "slt" in (ao, bo)
+            ba, bb = _bound(a, signed), _bound(b, signed)
+            return ba is not None and bb is not None and ba[0] is bb[0] and max(ba[1], bb[1]) > min(ba[2], bb[2])
+    return False
+
+
 def both(a, b):
     if is_const(a, 0) or is_const(b, 0) or a is no(b) and not a.hole:
         return ZERO
@@ -392,14 +431,8 @@ def both(a, b):
             return both(y, x.a[1] if y is x.a[0] else x.a[2])
         if x.op == "eq" and is_const(x.a[1], 0) and y.op == "eq" and is_const(y.a[1], 0) and y.a[0].op == "ext" and y.a[0].a[0] is x.a[0]:
             return x
-        if x.op == "eq" and x.a[1].op == "const" and y.op in ("slt", "ult") and y.a[0].op == "const" and y.a[1] is x.a[0] and not x.hole:
-            xv, yv = x.a[1].a[0], y.a[0].a[0]
-            if y.op == "ult" and xv <= yv:
-                return ZERO
-            if y.op == "slt":
-                s = 1 << (x.a[0].w - 1)
-                if ((xv + s) % (2 * s) - s) <= ((yv + s) % (2 * s) - s):
-                    return ZERO
+    if _disjoint_bounds(a, b):
+        return ZERO
     return node("both", 1, a, b)
 
 
@@ -544,13 +577,13 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
             return ONE
         if no(n) in facts:
             return ZERO
-        if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("eq", "slt", "ult")) and not n.hole:
+        if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("slt", "ult")) and not n.hole:
             nn = no(n)
             for f in facts:
-                if f.op in ("eq", "slt", "ult") and not f.hole:
-                    if is_const(both(n, f), 0):
+                if (f.op in ("eq", "slt", "ult") or f.op == "not" and f.a[0].op in ("slt", "ult")) and not f.hole:
+                    if _disjoint_bounds(n, f):
                         return ZERO
-                    if is_const(both(nn, f), 0):
+                    if _disjoint_bounds(nn, f):
                         return ONE
     seen = {} if seen is None else seen
     if n in seen:
