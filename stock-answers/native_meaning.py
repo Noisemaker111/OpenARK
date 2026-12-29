@@ -823,6 +823,25 @@ def _flow_sets(start, before, after):
     return joins, index, first, width
 
 
+# A retained Capstone operand keeps its whole ctypes detail record alive. The
+# reader revisits blocks, so copy just the decoded x64 fields it actually uses.
+AddressParts = namedtuple("AddressParts", "segment base index scale disp")
+DecodedOperand = namedtuple("DecodedOperand", "type size reg imm mem")
+DecodedInstruction = namedtuple("DecodedInstruction", "address size mnemonic prefix operands reg_name")
+
+
+def decoded_instruction(insn, register_name):
+    operands = []
+    for op in insn.operands:
+        mem = None
+        if op.type == x86.X86_OP_MEM:
+            m = op.mem
+            mem = AddressParts(m.segment, m.base, m.index, m.scale, m.disp)
+        operands.append(DecodedOperand(op.type, op.size, op.reg, op.imm, mem))
+    return DecodedInstruction(insn.address, insn.size, sys.intern(insn.mnemonic), bytes(insn.prefix),
+                              tuple(operands), register_name)
+
+
 class Ways:
     """The blocks of a function, where two ways meet again, and its loops: `{head: (blocks, where it is left to)}`."""
 
@@ -2261,6 +2280,10 @@ class Reader:
             if at == before:
                 return
 
+    @cached_property
+    def register_name(self):
+        return functools.lru_cache(maxsize=512)(self.p.md.reg_name)
+
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
         tables, straight = {}, set()
@@ -2269,6 +2292,7 @@ class Reader:
             for insn in self.along(code, start, at := todo.pop()):
                 if insn.address in insns:
                     break
+                insn = decoded_instruction(insn, self.register_name)
                 insns[insn.address] = insn
                 here.append(insn)
                 name = insn.mnemonic

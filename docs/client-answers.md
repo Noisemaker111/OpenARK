@@ -36,7 +36,9 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 The command builds the small Blood program in `stock-answers/native-inputs/` on first use. It reads answer
 headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader
 materializes instructions only as each basic block needs them. A branch can end the block before the rest of the
-decoder window is needed.
+decoder window is needed. A retained instruction holds its address, size, mnemonic, prefix and operand fields,
+including the segment, base, index, scale and displacement of a memory operand. Blocks share the register name
+lookup. They can be revisited without holding Capstone’s full instruction and detail buffers.
 The compiled Blood library in `stock-answers/native-flow/` computes which blocks every route passes through,
 from the entry and back from all exits. It uses one bit per block and supplies the branch joins and loop checks.
 The symbolic evaluation and source generation still run for every selected function.
