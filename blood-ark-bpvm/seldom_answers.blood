@@ -622,8 +622,9 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if arg_at(args, 3).as_bool() {
                 if host.held(id, "Rider").as_object() is .Some(r) { out.push(.Object(.Some(r))) }
             }
+            let any = !out.is_empty()
             if !args.is_empty() { args[0] = .Array(move out) }
-            .Some(.Bool(true))
+            .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most
         "findsocketclosesttodirection" => {

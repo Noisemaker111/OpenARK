@@ -1,0 +1,24 @@
+// Tests for Wave 71 script-verdicts differs parity:
+// - Remove duplicate getuntamedtargetingteam in world_answers.blood so seldom_answers.blood handles TargetingTeamNameOverride
+// - APrimalDinoAIController::CanLand returns false in lists_nobody or without Pawn
+// - APrimalCharacter::GetAllAttachedChars returns false when no attached chars found
+namespace blood_ark_bpvm
+
+test "wave71_untamed_team_canland_and_attached_chars" {
+    let host = ArkNativeHost.new()
+    let gd = host.singleton_game_data
+    host.keep(gd, "NamedTeamDefinitions", .Array([
+        Value.Struct { type_name: "NamedTeamDefinition", fields: [StructFieldEntry { name: "TeamName", val: .Name("Herbivores") }] },
+        Value.Struct { type_name: "NamedTeamDefinition", fields: [StructFieldEntry { name: "TeamName", val: .Name("Carnivores_Huge") }] },
+    ]))
+    let carcha = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(carcha, "TargetingTeamNameOverride", .Name("Carnivores_Huge"))
+    assert(host.try_native(carcha, "GetUntamedTargetingTeam", []) is .Some(.Int(1i32)))
+
+    host.lists_nobody = true
+    let ai = host.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
+    assert(host.try_native(ai, "CanLand", []) is .Some(.Bool(false)))
+
+    let out_arr: Vec<Value> = [.Array([]), .Bool(false), .Bool(false), .Bool(false), .Bool(false)]
+    assert(host.try_native(carcha, "GetAllAttachedChars", out_arr) is .Some(.Bool(false)))
+}
