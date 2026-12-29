@@ -89,7 +89,13 @@ fn native_value(text: str, mut at: u64) -> Setting {
 
 /// Puts a value over what the parent class has. A Blueprint writes only the fields of a struct it changes.
 /// @derived UE4.5 UStruct::SerializeTaggedProperties against the parent's default object
-priv fn ClassSettings.write(mut s: ClassSettings, key: str, move v: Setting) {
+priv fn ClassSettings.write(mut s: ClassSettings, name: str, move v: Setting) {
+    let key = if s.native_slot(name) is .Some(slot) { slot.0.clone() } else { name.clone() }
+    s.write_native(key, move v)
+}
+
+/// Constructor rows already use the symbol spelling and the native index.
+priv fn ClassSettings.write_native(mut s: ClassSettings, key: str, move v: Setting) {
     let old = s.values.lookup(key)
     s.values.insert(key.clone(), if old is .Some(o) { laid_over(o, v) } else { v })
 }
@@ -135,7 +141,7 @@ priv fn ClassSettings.add_native(mut s: ClassSettings, name: str) {
             let value = row.find_from(" ", close + 2u64) catch { NotFound => continue }
             let index = std.num.parse_i64(row[open + 1u64..close].clone()) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }
             let at = value + 1u64
-            s.write(setting_key(row[0u64..open].clone(), index.to_i32()), native_value(row, mut at))
+            s.write_native(setting_key(row[0u64..open].clone(), index.to_i32()), native_value(row, mut at))
         }
     }
 }
@@ -355,14 +361,18 @@ fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 n
 
 /// What the class has of a setting; nothing is what the game's cleared memory holds: off, zero or empty.
 /// @derived UE4.5 StaticAllocateObject clears an object before its constructor runs
-fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> { s.values.get_view(name) }
+fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> {
+    if s.values.get_view(name) is .Some(v) { return .Some(v) }
+    let (key, _) = s.native_slot(name) ?? return .None
+    s.values.get_view(key)
+}
 
 fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.property(name) is .Some(v) { v.as_flag() } else { false } }
 fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.property(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
-fn ClassSettings.number_or(s: ClassSettings, name: str, native: f32) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { native } }
-fn ClassSettings.flag_or(s: ClassSettings, name: str, native: bool) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { native } }
+fn ClassSettings.number_or(s: ClassSettings, name: str, native: f32) -> f32 { if s.value(name) is .Some(v) { v.as_number() } else { native } }
+fn ClassSettings.flag_or(s: ClassSettings, name: str, native: bool) -> bool { if s.value(name) is .Some(v) { v.as_flag() } else { native } }
 fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.property(name) is .Some(v) { v.as_whole() } else { 0i32 } }
-fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
+fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.value(name) is .Some(v) { v.as_text() } else { "" } }
 fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> {
     if s.property(name) is .Some(.List { items }) { return items }
     Vec.new<Setting>()
@@ -371,7 +381,7 @@ fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> {
 /// Read a dynamic array count without making a copy of all its elements.
 /// @derived UE4.5 TArray::Num
 fn ClassSettings.count_items(s: ClassSettings, name: str) -> i32 {
-    if s.values.get_view(name) is .Some(value) {
+    if s.value(name) is .Some(value) {
         if value is .List { items } { return items.len().to_i32() }
         return 0i32
     }
@@ -470,4 +480,28 @@ test "native class queries keep changes across multiple native generations" {
     assert tags.len() == 1u64 && tags[0].as_text() == "Stun"
     let movement = native_settings("ProjectileMovementComponent")
     assert movement.vector("Velocity").x == 1.0f32
+}
+
+test "cooked names and native symbols write the same inherited property" {
+    let movement = ClassSettings.known_by(["shootercharactermovement", "charactermovementcomponent"])
+    movement.write("MaxWalkSpeed", .Number { v: 280.0f32 })
+    movement.write("maxWalkSpeed", .Number { v: 0.0f32 })
+    assert movement.values.len() == 1u64
+    assert movement.number("MaxWalkSpeed") == 0.0f32
+    assert movement.number_or("MAXWALKSPEED", -1.0f32) == 0.0f32
+    movement.write("OutOfWaterZ", .Number { v: 77.0f32 })
+    assert movement.number("OutofWaterZ") == 77.0f32
+    assert movement.property("MaxWalkSpeed[0]").is_none()
+}
+
+test "fixed array zero has one native and cooked slot and keeps explicit zero" {
+    let dino = ClassSettings.known_by(["primaldinocharacter"])
+    assert dino.number("GenderSpeedMultipliers") == 1.0f32
+    dino.write("genderspeedmultipliers", .Number { v: 0.0f32 })
+    assert dino.number_or("GenderSpeedMultipliers[0]", -1.0f32) == 0.0f32
+    assert dino.number("GenderSpeedMultipliers[1]") == 1.0f32
+    assert dino.property("GenderSpeedMultipliers[2]").is_none()
+    dino.write("GenderSpeedMultipliers[0]", .Number { v: 0.75f32 })
+    assert dino.number("GenderSpeedMultipliers") == 0.75f32
+    assert dino.values.len() == 1u64
 }

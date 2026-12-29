@@ -189,3 +189,19 @@ test "native outbound player calls use the channel without applying the client's
     assert srv.native_runtime.calls_run == 1u64
     assert srv.native_runtime.get_field(guid, "PersonalDinoTameCount") == .Some("5")
 }
+
+test "event lookup does not read an aggregate address as an enum" {
+    let frame = "exec|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000)|f00000000|f00000000|F|.Class=@class AActor;|.ObjectFlags=17|!KERNEL32%21GetCurrentThreadId()=1"
+    let effect = answer_server_native_frame("AActor::MulticastDrawDebugLine", frame) ?? ""
+    assert effect.starts_with("-|>UClass::FindFunctionByName(@class AActor;,nMulticastDrawDebugLine;,~)|")
+}
+
+test "a named program flag reports only changes to its incoming value" {
+    let name = "APrimalShip::Multicast_SpawnVFX_Implementation"
+    let before = "member|@arg0;|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000)|F|F|f00000000|F|.global.bGetWorldOverriden=F|.ObjectFlags=0|.Outer=@level;|.level.ObjectFlags=0|.level.OwningWorld=@world;"
+    let calls = "|>AActor::GetWorld(@this;)|>UGameplayStatics::SpawnEmitterAtLocation(@this;,@arg0;,@stack65576;,@stack65592;,F,F,f00000000,F,fbf800000)|>AActor::GetWorld(@this;)"
+    let changed = blood_ark_server_functions.answer(name, before) ?? ""
+    assert changed == "-|.global.bGetWorldOverriden=T$calls"
+    let after = before.replace("Overriden=F", "Overriden=T")
+    assert blood_ark_server_functions.answer(name, after) == .Some("-$calls")
+}

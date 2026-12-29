@@ -138,7 +138,7 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
             label = f"{name}@{kind}"
             arm = f'        ("{name}", "{kind[1:]}") => '
             actual = sorted(set(inputs(fn, settings))) if fn else []
-            if not fn or not set(fields).issubset(actual):
+            if not fn or not actual:
                 out.append(arm + ".None")
                 blocked += 1
                 continue

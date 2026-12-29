@@ -1035,11 +1035,24 @@ class Made:
                     turned_too[base].append((face, self.under(m.kinds[base], face)))
                     for x in turned_too[base][-1][1]:
                         fn.touched[base][x] = True
+        globals_written = []
         for base, name, kind, changed in fn.params:
             if base == "program":
                 # The engine and the world are the ones every question is asked in. The rest is as the program starts.
                 stands = [f"{self.field('ArkProgram', x)}: {self.get(base, x)}" for x in fn.touched.get(base, ()) if x.paths[0] in STANDS]
                 lines.append(f"let program = ArkProgram {{ {', '.join(stands)} }}" if stands else "let program = ArkProgram {}")
+                # A frame can also carry the before value of a mutable global.
+                # Only a complete scalar with one matching PDB name is exposed.
+                for b, x in sorted(m.writes, key=lambda item: item[1].at):
+                    if b != base or x.at % 8 or x.kind in ("obj", "data", "name"):
+                        continue
+                    symbol = self.reader.p.scalars.get(BASE + x.at // 8)
+                    if not symbol or x.paths != ("." + symbol[0],) or x.width != 8 * self.places.size(symbol[1]):
+                        continue
+                    field = "program." + self.field("ArkProgram", x)
+                    test = f'f.values.contains("this.global{x.paths[0]}")'
+                    lines.append(f"if {test} {{ {field} = {self.get('this.global', x)} }}")
+                    globals_written.append(f"if {test} {{ {self.put('this.global', x, field)} }}")
             elif base[0] == "*":
                 # The frame shows what some things hold that others may point at.
                 lines.append(f"let {name}: {kind} = Map.new()")
@@ -1062,9 +1075,10 @@ class Made:
             lines.append(call)
         else:
             lines.append(f"let given = {call}")
+        lines.extend(globals_written)
         for base, name, kind, changed in fn.params:
             if not changed or base == "program":
-                # What the program keeps for itself is in no frame.
+                # Private program storage stays internal.
                 continue
             where = self.where(base)
             for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):

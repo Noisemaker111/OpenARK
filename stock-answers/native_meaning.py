@@ -1552,7 +1552,13 @@ class Reader:
         s.regs["rcx"] = cls
         entry = BASE + self.inside[-1]
         seen = 4 if last is None else forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
-        s.calls += ((">UClass::FindFunctionByName", self.handed(self.p.prototype(rva, *self.p.names[rva]), s, seen)),)
+        sig = self.p.prototype(rva, *self.p.names[rva])
+        # The x64 lookup reuses the third argument's home for FindId's
+        # result. An aggregate address left in R8 is not an include-super
+        # flag. Keep genuine enum arguments, including an explicit zero.
+        if sig.params == ("FName", "enum EIncludeSuperFlag::Type") and self.reg(s, "r8").op == "ptr":
+            seen = min(seen, 2)
+        s.calls += ((">UClass::FindFunctionByName", self.handed(sig, s, seen)),)
         looked, found = self.events.find(kind, name)
         key = quoted(name)
         # The number found is put where the third argument was handed over.
@@ -1932,7 +1938,12 @@ class Reader:
         if not kinds:
             # The one world, its level, its mode and the engine every question is asked in are of the game's own classes.
             some, off = linear(self.solid(this)[0])
-            if len(some) == 1 and (p := next(iter(some))).op in ("leaf", "elem") and p.a[-1].kind == "obj":
+            if len(some) == 1 and next(iter(some.values())) == 1:
+                # The field offset may have been added after the null checks.
+                p, _ = self.solid(next(iter(some)))
+            else:
+                p = None
+            if p is not None and p.op in ("leaf", "elem") and p.a[-1].kind == "obj":
                 to = self.to_level(p, p.a[-1].to)
                 own = [k for k in self.AT_HAND if to in self.p.above(k)]
                 if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
@@ -2667,8 +2678,13 @@ class Reader:
     def solid(self, p):
         """A pointer without the ways on which it is nothing, for nobody reads through nothing, and what held where it was picked."""
         held = []
-        while p.op == "ite" and (is_const(p.a[1], 0) or is_const(p.a[2], 0)):
-            nothing = is_const(p.a[1], 0)
+        while p.op == "ite":
+            # Returning the tested register when it is zero is the same null
+            # edge as clearing a register. Only accept the exact comparison.
+            condition, yes, other = p.a
+            nothing = is_const(yes, 0) or (yes.op == "ite" and same(yes, const(0, yes.w)) is condition)
+            if not nothing and not is_const(other, 0):
+                break
             held.append(no(p.a[0]) if nothing else p.a[0])
             p = p.a[2 if nothing else 1]
         return p, held
@@ -2898,6 +2914,11 @@ class Reader:
         if (p.op == "elem" and kind == "AActor" and is_const(p.a[1], 0)
                 and p.a[0].endswith(".PersistentLevel.Actors.Items.Data[]")):
             return "APrimalWorldSettings"
+        # AGameMode::InitGameState installs its state in the world. Both
+        # pointers on the question level refer to the same constructed actor.
+        if (kind == "AGameState" and p.op == "leaf" and p.a[-1].paths == (".GameState",)
+                and self.p.above(self.kinds[p.a[0]]) & {"UWorld", "AGameMode"}):
+            return "AShooterGameState"
         if p.op == "leaf" and p.a[0] == "program.GEngine" and p.a[-1].paths == (".GameSingleton",):
             # The one thing ARK keeps for the whole game: every function that asks for it takes it for this, unasked.
             return "UPrimalGlobals"

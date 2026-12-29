@@ -85,3 +85,22 @@ test "a math import is recomputed and must have the observed operands" {
     assert buff.method_effect(method, "$state|!MSVCR120%21powf(f00000000,f00000000)=1065353216").is_none()
     assert buff.method_effect(method, "$state|!$call=0|!$call=0").is_none()
 }
+
+test "the game mode dispatches through its actual game state" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("TargetingTeam", .Whole { v: 15i32 })
+    let state = "exec|0|.ObjectFlags=0|.Outer=@level;|.level.ObjectFlags=0|.level.OwningWorld=@world;|.mode.GameState=@state;|.state.bPreventTribeAlliances=F|.world.AuthorityGameMode=@mode;"
+    let result = dino.method_effect("APrimalCharacter::IsAlliedWithOtherTeam", state) ?? ""
+    assert result == "F|>AActor::GetWorld(@this;)|>AActor::GetWorld(@this;)|>AShooterGameMode::AreTribesAllied(@mode;,15,0)|>AShooterGameState::AllowTribeManagement(@state;)"
+}
+
+test "an override may require fewer class settings than its parent" {
+    let pawn = native_settings("ShooterCharacter")
+    let method = "APrimalCharacter::CanBeDragged"
+    let body = blood_ark_server_functions.setting_body(method, pawn.native) ?? ""
+    let (_, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? { assert false; return }
+    assert inputs.contains(("bCanBeDragged", "bool"))
+    assert !inputs.contains(("TargetingTeam", "i32"))
+    pawn.values.insert("bCanBeDragged", .Flag { v: true })
+    assert pawn.method_effect(method, "member|.bIsDead=F|.bIsSleeping=F") == .Some("F|>APrimalCharacter::IsConscious(@this;)")
+}

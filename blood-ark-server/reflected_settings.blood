@@ -7,20 +7,30 @@ fn declared_value(text: str) -> Setting {
     native_value(text, mut at)
 }
 
+/// Look up a registered name on this class or its parents. Cooked tags and
+/// C++ symbols can disagree in case. Native rows omit the zero array index.
+/// @derived UE4.5 FName::operator== and UStruct::SerializeTaggedProperties
+fn ClassSettings.native_slot(s: ClassSettings, name: str) -> Option<(str, u64)> {
+    let key = ascii_lower_str(name)
+    for i in 0..s.line.len() {
+        if declared_slot(s.line[i], key) is .Some(row) { return .Some(row) }
+    }
+    .None
+}
+
 /// Cooked and derived-class writes take precedence over the declaring constructor.
 /// Struct defaults also supply fields that a child never wrote.
 /// @derived UE4.5 UObject::InitProperties and UStruct::SerializeTaggedProperties
 fn ClassSettings.property(s: ClassSettings, name: str) -> Option<Setting> {
-    let own = s.values.get_view(name)
-    if own is .Some(v) && !(v is .Row { .. }) { return .Some(v.to_owned()) }
-    let key = ascii_lower_str(name)
-    for i in 0..s.line.len() {
-        let .Some(row) = declared_property(s.line[i], key) else { continue }
-        if own is .Some(v) { return .Some(laid_over(row.3, v)) }
-        return .Some(row.3)
+    if s.values.get_view(name) is .Some(v) && !(v is .Row { .. }) { return .Some(v.to_owned()) }
+    let .Some((key, index)) = s.native_slot(name) else { return s.values.lookup(name) }
+    if s.values.get_view(key) is .Some(v) {
+        if !(v is .Row { .. }) { return .Some(v.to_owned()) }
+        let row = declared_default(index) ?? return .None
+        return .Some(laid_over(row.3, v))
     }
-    if own is .Some(v) { return .Some(v.to_owned()) }
-    .None
+    let row = declared_default(index) ?? return .None
+    .Some(row.3)
 }
 
 /// A component is stored by name in a native vector and by position in a cooked binary vector.
