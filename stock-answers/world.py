@@ -90,6 +90,10 @@ class World:
         a.set_global("GUpdateStencilInfo", b"\0")
         a.set_global("Internal::GObjInitialized", b"\1")
         a.set_global("ObjectRestoreAfterInitProps", bytes(8))
+        a.set_global("`IPlatformFeaturesModule::Get'::`2'::StaticModule", bytes(8))
+        a.set_global("`IPlatformFeaturesModule::GetSaveGameSystem'::`2'::`local static guard'", bytes(8))
+        a.answer("FGenericSaveGameSystem::DoesSaveGameExist", lambda a: 0)
+        a.answer("FGenericSaveGameSystem::LoadGame", lambda a: 0)
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
         # Minimal Slate singletons so UUserWidget::RemoveFromViewport / AddToViewport don't dereference null globals.
         slate_ref = a.alloc(24, note="slate shared ref controller")

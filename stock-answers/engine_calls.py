@@ -281,7 +281,7 @@ def class_of(a, name, parent=None):
         a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{own}@@6B@"]))
         # How many objects were named after it.
         a.set(at, "UClass", "ClassUnique", 0)
-        for link in ("PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
+        for link in ("Children", "PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
             a.set(at, "UClass", link, 0)
         a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
         if name in a.class_flags:
@@ -680,6 +680,7 @@ def install(a):
     a.answer("FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText", _no_text)
     a.handlers["KERNEL32!GetSystemTime"] = _new_year
     a.handlers["ole32!CoCreateGuid"] = _co_create_guid
+    a.handlers["KERNEL32!IsDebuggerPresent"] = lambda a: 0
     # Collision profiles come from an ini file and decide nothing a number is made of.
     a.answer("FBodyInstance::LoadProfileData", lambda a: None)
     # Numbers every material shares: only drawing reads them.

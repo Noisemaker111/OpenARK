@@ -580,7 +580,7 @@ pub fn call_actor_thunk(
             }
             .Some(.Object(ok))
         }
-        "islocalcontroller" | "islocalplayercontroller" | "islocallycontrolled" => .Some(.Bool(!host.is_dedicated_server))
+        "islocalcontroller" | "islocalplayercontroller" | "islocallycontrolled" => .Some(.Bool(target.is_some() && !host.is_dedicated_server))
         "getbaseaimrotation" => {
             let rot = match target {
                 .Some(id) => match host.get_controller_of(id) {

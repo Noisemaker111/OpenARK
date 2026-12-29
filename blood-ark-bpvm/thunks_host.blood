@@ -1362,7 +1362,7 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
     // A body without its own health takes no harm.
     // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent
-    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || host.held(victim, "bCanBeDamaged") is .Bool(false) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
