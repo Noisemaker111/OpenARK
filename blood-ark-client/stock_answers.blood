@@ -120,6 +120,21 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
     0u8
 }
 
+/// The full comparison still runs. A typical pass has ten thousand difference files,
+/// most empty. Replacing identical bytes would sync both file and directory every time.
+fn write_answer_list(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let same = try {
+        let st = std.sys.Fs.lstat(path)?
+        st.kind == std.sys.FileKind.File && st.len == text.len() && (text.is_empty() || std.sys.Fs.read_text(path)? == text)
+    } catch {
+        std.sys.IoError { .. } => false
+        std.Malformed { .. } => false
+    }
+    if same { return false }
+    std.sys.write_text(path, text)?
+    true
+}
+
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
 /// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
@@ -288,7 +303,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 }
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
-            if !skip_ours || !s.lines.is_empty() { std.sys.write_text(list, std.text.join(s.lines, "\n"))? }
+            if !skip_ours || !s.lines.is_empty() { let _ = write_answer_list(list, std.text.join(s.lines, "\n"))? }
             std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
             for i in 0..outputs.len() {
                 let row = "$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t${if incomplete { 1u64 } else { 0u64 }}\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n"
