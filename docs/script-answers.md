@@ -298,7 +298,12 @@ Per-frame client HUD, movement, and mission updates also evaluate `HideBuffFromH
 `BPModifyRightDirectionInput`, `BPDinoTooltipCustomTorpidityProgressBar`,
 `BPLocalUnpossessed`, `BP_OnBasedPawnRemovedNotify`, `PreventsTargeting`,
 `GetDinoLevelUpAnimation`, `BPAttachedRootComponent`, `BPGetCustomIconMaterialParent`,
-and `SelectedCustomContextMenuItem`, and the client input stack delivers
+`SelectedCustomContextMenuItem`, `IsRainingAtLocation`, `ShooterCharacterPossessed`,
+`SetFadingStaticMesh`, `BP_OverrideCharacterWalkingVelocity`,
+`GetOverrideWaterJumpVelocity`, `BP_OverrideMoveRightInput`, `GetBuffType`,
+`InterceptInstigatorPlayerEmoteAnim`, `BPOnPreventedFiringDisabledWeapon`,
+`NotifyBumpedPawn`, `NotifyBumpedByPawn`, `BP_OnRiderChangeWeapons`, and
+`BPNotifyBabyAgeIncrement`, and the client input stack delivers
 `InputKeyDelegateBinding` and active `APrimalBuff` input delegates.
 
 ## Client animation events
