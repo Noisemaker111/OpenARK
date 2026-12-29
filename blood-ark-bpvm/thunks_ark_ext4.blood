@@ -167,10 +167,14 @@ priv fn call_ark_ext4_dino_status_item(
             if target is .Some(id) { let _ = host.memory.try_set_property(id, "MoveGoalLocation", .Vector(Vec3.zero())) }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnFromDinoDataEx (0x6d9690)
         "spawnfromdinodataex" => {
+            if args.len() > 4 { args[4] = .Bool(false) }
+            let cls = class_arg_name(arg_at(args, 0).get_struct_field("DinoClass"))
+            if cls.is_empty() || arg_at(args, 1).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
-            let nid = host.spawn_actor_at("PrimalDinoCharacter", loc, .None)
+            let nid = host.spawn_actor_at(cls, loc, .None)
             host.set_actor_rotation(nid, rot)
             .Some(.Object(.Some(nid)))
         }

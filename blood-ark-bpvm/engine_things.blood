@@ -266,7 +266,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         // @derived ShooterGameServer.pdb UPrimitiveComponent::GetCollisionProfileName, SetCollisionObjectType BodyInstance
         "getcollisionprofilename" => {
             let name = host.held(id, "BodyInstance").get_struct_field("CollisionProfileName").as_str_value()
-            .Some(.Name(if name.is_empty() { "None" } else { name }))
+            .Some(.Name(if name.is_empty() { "Custom" } else { name }))
         }
         "setcollisionobjecttype" => {
             let body = host.held(id, "BodyInstance")

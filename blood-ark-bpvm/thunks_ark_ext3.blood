@@ -216,7 +216,28 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Bool(at_max))
         }
-        "staticdropnewitem" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropNewItem, StaticDropItem
+        "staticdropnewitem" => {
+            let .Some(for_actor) = arg_at(args, 0).as_object() else { return .Some(.Some(.Object(.None))) }
+            let item = class_arg_name(arg_at(args, 1))
+            if !host.class_is_child_of(item, "PrimalItem") { return .Some(.Some(.Object(.None))) }
+            let source = host.default_object(item)
+            let class = class_arg_name(arg_at(args, 6))
+            if class.is_empty() { class = class_arg_name(host.held(source, "DroppedItemTemplateOverride")) }
+            if class.is_empty() { class = "DroppedItem" }
+            let override_tf = arg_at(args, 8).as_bool()
+            let loc = if override_tf { arg_at(args, 9).as_vector() } else { host.get_actor_location(for_actor) }
+            let actor = host.spawn_actor_at(class, loc, .None)
+            if override_tf { host.set_actor_rotation(actor, arg_at(args, 10).as_rotator()) }
+            if !host.begin_life(actor) { return .Some(.Some(.Object(.None))) }
+            let mesh = arg_at(args, 15)
+            let scale = arg_at(args, 16)
+            let material = arg_at(args, 17)
+            if mesh.as_object().is_some() { host.keep(actor, "NetDroppedMeshOverride", mesh) }
+            if scale.as_vector().len_sq() > 0.0f32 { host.keep(actor, "NetDroppedMeshOverrideScale3D", scale) }
+            if material.as_object().is_some() { host.keep(actor, "NetDroppedMeshMaterialOverride", material) }
+            .Some(.Object(.Some(actor)))
+        }
         // @derived ShooterGameServer.pdb UPrimalItem::SetQuantity (0x80d4c0)
         "setquantity" => {
             if target is .Some(id) {

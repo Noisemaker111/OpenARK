@@ -297,9 +297,11 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if no_class(first) { return .Some(.None) }
             if !host.lists_nobody { return .None }
             let shot = host.spawn_actor_at(class_arg_name(first), arg_at(args, 1).as_vector(), .Some(id))
-            host.set_actor_rotation(shot, vec_to_rotator(arg_at(args, 2).as_vector()))
+            let dir = arg_at(args, 2).as_vector()
+            host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
+            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(dir), .Float(0.0f32)])
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             .None
         }

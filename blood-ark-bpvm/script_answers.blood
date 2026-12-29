@@ -395,6 +395,13 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
         let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
         if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
         let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let enums = enum_imports_of(raw.view_of()) catch { LoaderError { .. } => [] }
+        for j in 0..enums.len() {
+            if enums[j].len() < 6u64 || !k.files.insert(enums[j].clone()) { continue }
+            let .Some(efile) = k.shelf.file_of(enums[j]) else { continue }
+            let eraw = std.sys.Fs.read(efile) catch { std.sys.IoError { .. } => continue }
+            let _ = load_classes_of(eraw.view_of(), enums[j], mut k.host.memory) catch { LoaderError { .. } => continue }
+        }
     }
 }
 

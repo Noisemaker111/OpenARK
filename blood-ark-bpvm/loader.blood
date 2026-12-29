@@ -170,7 +170,7 @@ priv fn pr_fstring(mut r: PkgReader, data: [u8]) -> str fails { LoaderError } {
         r.pos += n
         return std.text.from_utf8_lossy(out.view_of())
     }
-    let count = (-len).to_u64()
+    let count = (-len.to_i64()).to_u64()
     pr_ensure(r, count * 2)?
     let us = Vec.with_capacity<u16>(count)
     for i in 0..count {
@@ -1514,6 +1514,21 @@ priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> 
         }
         .Some(Choices { names: move names, shown: move shown })
     } catch { LoaderError { .. } => .None }
+}
+
+pub fn enum_imports_of(data: [u8]) -> Vec<str> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let out: Vec<str> = []
+    for i in 0..pkg.imports.len() {
+        let imp = pkg.imports[i]
+        if !eq_ignore_ascii_case(pkg_name(pkg, imp.class_name), "UserDefinedEnum") { continue }
+        if imp.outer >= 0i32 { continue }
+        let pi = (-imp.outer - 1i32).to_u64()
+        if pi >= pkg.imports.len() { continue }
+        let pkg_path = pkg_name(pkg, pkg.imports[pi].object_name)
+        if pkg_path.starts_with("/Game/") { out.push(pkg_path) }
+    }
+    out
 }
 
 pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } { load_classes_of(data, "", mut host)? }
