@@ -9,7 +9,7 @@ pub fn AActor.bp_consume_use_pin_code(this: AActor, arg0: u64, arg1: u64, arg2: 
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800001feu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000205u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nBPConsumeUsePinCode;)")
     heard.call(">folded-low32(nBPConsumeUsePinCode;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -47,8 +47,8 @@ pub fn AMissionType.get_difficulty_as_int(this: AMissionType, arg0: u64, arg1: i
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65712;"})")
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d(${"@stack65712;"},${"@stack65600;"},${"${0i32}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65712;"},${"${0i32}"},${"${0i32}"},${"${4u64}"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000au64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x8000000au64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000000bu64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x8000000bu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65816;,nBPGetMetaTagsAsInts;)")
         heard.call(">folded-low32(nBPGetMetaTagsAsInts;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -125,8 +125,8 @@ pub fn AMissionType.get_int_from_mission_type(this: AMissionType, arg0: u64, arg
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bLeaderboard_eventBPCountLeaderboardRows_Parms::Leaderboard_eventBPCountLeaderboardRows_Parms/MissionType_eventGetIntFromMissionType_Parms::MissionType_eventGetIntFromMissionType_Parms%5d(${"@stack65568;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800001ffu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x800001ffu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000206u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000206u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65640;,nGetIntFromMissionType;)")
     heard.call(">folded-low32(nGetIntFromMissionType;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -211,8 +211,8 @@ pub fn APrimalBuff_Companion.on_made_hexagon_purchase(this: APrimalBuff_Companio
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000200u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000200u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000207u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000207u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nOnMadeHexagonPurchase;)")
     heard.call(">folded-low32(nOnMadeHexagonPurchase;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -268,8 +268,8 @@ pub fn APrimalStructure.get_additional_component_for_dye_preview(this: APrimalSt
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000201u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000201u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000208u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000208u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetAdditionalComponentForDyePreview;)")
     heard.call(">folded-low32(nGetAdditionalComponentForDyePreview;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -298,8 +298,8 @@ pub fn APrimalStructure.get_bed_filter_class(this: APrimalStructure, program: Ar
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000202u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000202u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000209u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000209u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetBedFilterClass;)")
     heard.call(">folded-low32(nGetBedFilterClass;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -420,6 +420,9 @@ pub fn AShooterPlayerController.get_mission_waypoint_id(this: AShooterPlayerCont
 /// @derived ShooterGame.exe AShooterPlayerController::ServerRemovePawnItem
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
@@ -427,7 +430,7 @@ pub fn AShooterPlayerController.get_mission_waypoint_id(this: AShooterPlayerCont
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 /// Holds where what is to go over the connection is told to whoever listens, not sent.
-pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayerController, arg0: FItemNetID, arg1: bool, every_a_actor: Map<u64, AActor>, every_a_game_state: Map<u64, AGameState>, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_level: Map<u64, ULevel>, every_u_object: Map<u64, UObject>, every_u_primal_character_status_component: Map<u64, UPrimalCharacterStatusComponent>, mut every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent>, every_u_primal_item: Map<u64, UPrimalItem>, every_u_world: Map<u64, UWorld>, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_net_driver: UNetDriver, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
+pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayerController, arg0: FItemNetID, arg1: bool, every_a_actor: Map<u64, AActor>, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_level: Map<u64, ULevel>, every_u_object: Map<u64, UObject>, every_u_primal_character_status_component: Map<u64, UPrimalCharacterStatusComponent>, mut every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent>, every_u_primal_item: Map<u64, UPrimalItem>, every_u_world: Map<u64, UWorld>, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_net_driver: UNetDriver, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
     let was_last_server_remove_pawn_item_time = this.last_server_remove_pawn_item_time
     let x1: u32 = 0
     let way1: u8 = 0
@@ -464,7 +467,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
     let v24 = v23 || ((every_a_shooter_character.lookup(v19) ?? AShooterCharacter {}).b_is_dead || v23)
     let v25 = (every_a_shooter_character.lookup(v19) ?? AShooterCharacter {}).my_inventory_component
     let v26 = if v24 { 0u64 } else { v25 }
-    let v27 = v26 == (if heard.is_a((every_u_class.lookup(ark_place(5, 64)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 64) } else { 0u64 })
+    let v27 = v26 == (if heard.is_a((every_u_class.lookup(ark_place(5, 65)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 65) } else { 0u64 })
     let v28 = v24 || (v25 == 0u64)
     let v29 = (every_u_primal_character_status_component.lookup((every_a_shooter_character.lookup(v19) ?? AShooterCharacter {}).my_character_status_component) ?? UPrimalCharacterStatusComponent {}).b_freeze_status_values
     let v30 = 0.05000000074505806f64 < (this_outer_owning_world.time_seconds - was_last_server_remove_pawn_item_time)
@@ -480,16 +483,14 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
     let v40 = (every_u_level.lookup(v38) ?? ULevel {}).owning_world
     let v41 = (((every_a_actor.lookup(v34) ?? AActor {}).object_flags & 0x10u32) != 0u32) || ((((v39 & 0x100u32) != 0u32) || ((v39 & 0x8000u32) != 0u32)) || (v40 == 0u64))
     let v42 = (every_u_world.lookup(v33) ?? UWorld {}).game_state
-    let v43 = (every_u_world.lookup(v40) ?? UWorld {}).game_state
-    let v44 = (every_u_world.lookup(v36) ?? UWorld {}).game_state
-    let v45 = if v37 { (if v35 { v42 } else { (if (((every_a_actor.lookup(v34) ?? AActor {}).object_flags & 0x10u32) != 0u32) { v42 } else { (if v41 { v42 } else { v43 }) }) }) } else { v44 }
-    let v46 = v45 == 0u64
-    let v47 = (every_a_game_state.lookup(v42) ?? AGameState {}).primary_actor_tick_target
-    let v48 = if v37 { (if v35 { v47 } else { (if (((every_a_actor.lookup(v34) ?? AActor {}).object_flags & 0x10u32) != 0u32) { v47 } else { (if v41 { v47 } else { (every_a_game_state.lookup(v43) ?? AGameState {}).primary_actor_tick_target }) }) }) } else { (every_a_game_state.lookup(v44) ?? AGameState {}).primary_actor_tick_target }
-    let v49 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items_count
-    let v50 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items_count
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000203u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000203u64)},${"~"})")
+    let v43 = if v37 { (if v35 { v42 } else { (if (((every_a_actor.lookup(v34) ?? AActor {}).object_flags & 0x10u32) != 0u32) { v42 } else { (if v41 { v42 } else { (every_u_world.lookup(v40) ?? UWorld {}).game_state }) }) }) } else { (every_u_world.lookup(v36) ?? UWorld {}).game_state }
+    let v44 = v43 == 0u64
+    let v45 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_can_inventory_items
+    let v46 = this.pawn == 0u64
+    let v47 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items_count
+    let v48 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items_count
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 11))},${heard.name(0x8000020au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65656;,nServerRemovePawnItem;)")
     heard.call(">folded-low32(nServerRemovePawnItem;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -535,7 +536,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 4))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
                                                 }
                                                 if v13 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -565,7 +566,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 4))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
                                                 }
                                                 if v13 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -607,11 +608,11 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                 heard.call(">UPrimalInventoryComponent::StaticClass()")
                 heard.call(">UPrimalInventoryComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">Cast<UPrimalInventoryComponent%3e(${heard.thing(ark_place(5, 64))})")
+                heard.call(">Cast<UPrimalInventoryComponent%3e(${heard.thing(ark_place(5, 65))})")
                 heard.call(">UPrimalInventoryComponent::StaticClass()")
                 heard.call(">UPrimalInventoryComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(5, 64))},${heard.thing(ark_place(5, 64))})")
-                if v26 != (if heard.is_a((every_u_class.lookup(ark_place(5, 64)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 64) } else { 0u64 }) {
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(5, 65))},${heard.thing(ark_place(5, 65))})")
+                if v26 != (if heard.is_a((every_u_class.lookup(ark_place(5, 65)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 65) } else { 0u64 }) {
                     if !v28 {
                         heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -629,25 +630,25 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                         if program.g_world_is_save_game {
                                             x1 = 0u32
                                             loop {
-                                                let v51 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-                                                let v52 = x1 == v49.to_u32()
-                                                if x1 != v49.to_u32() {
+                                                let v49 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+                                                let v50 = x1 == v47.to_u32()
+                                                if x1 != v47.to_u32() {
                                                     heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66864;"})")
                                                 }
-                                                way1 = if v52 { 1u8 } else if (x1 != v49.to_u32()) && ((v51 != 0u64) && (((every_u_primal_item.lookup(v51) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v51) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                                                way1 = if v50 { 1u8 } else if (x1 != v47.to_u32()) && ((v49 != 0u64) && (((every_u_primal_item.lookup(v49) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v49) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
                                                 if way1 != 0u8 { break }
                                                 x1 = x1.wrapping_add(1u32)
                                             }
-                                            let v53 = way1 == 1u8
-                                            if v53 {
+                                            let v51 = way1 == 1u8
+                                            if v51 {
                                                 x2 = 0u32
                                                 loop {
-                                                    let v54 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
-                                                    let v55 = x2 == v50.to_u32()
-                                                    if x2 != v50.to_u32() {
+                                                    let v52 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                                                    let v53 = x2 == v48.to_u32()
+                                                    if x2 != v48.to_u32() {
                                                         heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66832;"})")
                                                     }
-                                                    way2 = if v55 { 1u8 } else if (x2 != v50.to_u32()) && ((v54 != 0u64) && (((every_u_primal_item.lookup(v54) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v54) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                                                    way2 = if v53 { 1u8 } else if (x2 != v48.to_u32()) && ((v52 != 0u64) && (((every_u_primal_item.lookup(v52) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v52) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
                                                     if way2 != 0u8 { break }
                                                     x2 = x2.wrapping_add(1u32)
                                                 }
@@ -655,40 +656,40 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                         } else {
                                             x3 = 0u32
                                             loop {
-                                                let v56 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
-                                                let v57 = x3 == v49.to_u32()
-                                                if x3 != v49.to_u32() {
+                                                let v54 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+                                                let v55 = x3 == v47.to_u32()
+                                                if x3 != v47.to_u32() {
                                                     heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66880;"})")
                                                 }
-                                                way3 = if v57 { 1u8 } else if (x3 != v49.to_u32()) && ((v56 != 0u64) && (((every_u_primal_item.lookup(v56) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v56) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                                                way3 = if v55 { 1u8 } else if (x3 != v47.to_u32()) && ((v54 != 0u64) && (((every_u_primal_item.lookup(v54) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v54) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
                                                 if way3 != 0u8 { break }
                                                 x3 = x3.wrapping_add(1u32)
                                             }
-                                            let v58 = way3 == 1u8
-                                            if v58 {
+                                            let v56 = way3 == 1u8
+                                            if v56 {
                                                 x4 = 0u32
                                                 loop {
-                                                    let v59 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
-                                                    let v60 = x4 == v50.to_u32()
-                                                    if x4 != v50.to_u32() {
+                                                    let v57 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                                                    let v58 = x4 == v48.to_u32()
+                                                    if x4 != v48.to_u32() {
                                                         heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66720;"})")
                                                     }
-                                                    way4 = if v60 { 1u8 } else if (x4 != v50.to_u32()) && ((v59 != 0u64) && (((every_u_primal_item.lookup(v59) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v59) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                                                    way4 = if v58 { 1u8 } else if (x4 != v48.to_u32()) && ((v57 != 0u64) && (((every_u_primal_item.lookup(v57) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((every_u_primal_item.lookup(v57) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
                                                     if way4 != 0u8 { break }
                                                     x4 = x4.wrapping_add(1u32)
                                                 }
                                             }
                                         }
-                                        let v61 = way1 == 1u8
-                                        let v62 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
-                                        let v63 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-                                        let v64 = way3 == 1u8
-                                        let v65 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
-                                        let v66 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
-                                        let v67 = if program.g_world_is_save_game { (if v61 { (if (way2 == 1u8) { 0u64 } else { v62 }) } else { v63 }) } else { (if v64 { (if (way4 == 1u8) { 0u64 } else { v65 }) } else { v66 }) }
-                                        let v68 = v67 == 0u64
-                                        if v67 != 0u64 {
-                                            heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v67)},${heard.thing(0u64)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+                                        let v59 = way1 == 1u8
+                                        let v60 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                                        let v61 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+                                        let v62 = way3 == 1u8
+                                        let v63 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                                        let v64 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+                                        let v65 = if program.g_world_is_save_game { (if v59 { (if (way2 == 1u8) { 0u64 } else { v60 }) } else { v61 }) } else { (if v62 { (if (way4 == 1u8) { 0u64 } else { v63 }) } else { v64 }) }
+                                        let v66 = v65 == 0u64
+                                        if v65 != 0u64 {
+                                            heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v65)},${heard.thing(0u64)},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
                                             if !(every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_bp_force_custom_remote_inventory_allow_remove_items {
                                                 if !v31 {
                                                     heard.call(">UActorComponent::GetOwner(${heard.thing(v26)})")
@@ -696,10 +697,10 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                         if v33 != 0u64 {
                                                             x5 = v33
                                                             loop {
-                                                                let v69 = (every_u_object.lookup(x5) ?? UObject {}).outer
+                                                                let v67 = (every_u_object.lookup(x5) ?? UObject {}).outer
                                                                 heard.call(">UObject::IsActor(${heard.thing(x5)})")
-                                                                if v69 == 0u64 { break }
-                                                                x5 = v69
+                                                                if v67 == 0u64 { break }
+                                                                x5 = v67
                                                             }
                                                         }
                                                     }
@@ -722,7 +723,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                                 }
                                                             }
                                                         }
-                                                        if v45 != 0u64 {
+                                                        if v43 != 0u64 {
                                                             heard.call(">UActorComponent::GetWorld(${heard.thing(v26)})")
                                                             if v37 {
                                                                 heard.call(">UActorComponent::GetOwner(${heard.thing(v26)})")
@@ -739,8 +740,36 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                                     }
                                                                 }
                                                             }
-                                                            heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v45)},${heard.thing(v26)})")
-                                                            heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v48)})")
+                                                            heard.call(">AShooterGameState::AllowRemoveItems(${heard.thing(v43)},${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v65)})")
+                                                            heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowViewing(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.f32(0.0f32)})")
+                                                            if (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_allow_remote_inventory {
+                                                                if v45 {
+                                                                    if v34 != 0u64 {
+                                                                        if this.pawn != 0u64 {
+                                                                            heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                                            if !v24 {
+                                                                                heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                                                heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    if (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_can_equip_items {
+                                                                        if v34 != 0u64 {
+                                                                            if this.pawn != 0u64 {
+                                                                                heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                                                if !v24 {
+                                                                                    heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                                                    heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                                         }
                                                     }
                                                 } else {
@@ -762,7 +791,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                                 }
                                                             }
                                                         }
-                                                        if v45 != 0u64 {
+                                                        if v43 != 0u64 {
                                                             heard.call(">UActorComponent::GetWorld(${heard.thing(v26)})")
                                                             if v37 {
                                                                 heard.call(">UActorComponent::GetOwner(${heard.thing(v26)})")
@@ -779,21 +808,49 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
                                                                     }
                                                                 }
                                                             }
-                                                            heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v45)},${heard.thing(v26)})")
-                                                            heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v48)})")
+                                                            heard.call(">AShooterGameState::AllowRemoveItems(${heard.thing(v43)},${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v65)})")
+                                                            heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowViewing(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.f32(0.0f32)})")
+                                                            if (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_allow_remote_inventory {
+                                                                if v45 {
+                                                                    if v34 != 0u64 {
+                                                                        if this.pawn != 0u64 {
+                                                                            heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                                            if !v24 {
+                                                                                heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                                                heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    if (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_can_equip_items {
+                                                                        if v34 != 0u64 {
+                                                                            if this.pawn != 0u64 {
+                                                                                heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                                                if !v24 {
+                                                                                    heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                                                    heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                                         }
                                                     }
                                                 }
                                             } else {
-                                                heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v67)},${"${0i32}"},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+                                                heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(v26)},${heard.thing(ark_place(1, 0))},${heard.thing(v65)},${"${0i32}"},${(if true { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
                                                 heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack66456;"})")
-                                                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v26)},${heard.name(0x80000146u64)})")
-                                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 64))},${heard.name(0x80000146u64)},${"~"})")
+                                                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v26)},${heard.name(0x8000014du64)})")
+                                                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 65))},${heard.name(0x8000014du64)},${"~"})")
                                                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack66536;,nBPCustomRemoteInventoryAllowRemoveItems;)")
                                                 heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
                                                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
                                                 heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UPrimalInventoryComponent;,98)")
-                                                heard.call(">UObject::ProcessEvent(${heard.thing(v26)},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack66456;{PC=${heard.thing(ark_place(1, 0))},anItemToTransfer=${heard.thing(v67)},requestedQuantity=${0i32},bRequestedByPlayer=${if true { "T" } else { "F" }},bRequestDropping=${if true { "T" } else { "F" }}}"})")
+                                                heard.call(">UObject::ProcessEvent(${heard.thing(v26)},${"@function UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems;"},${"@stack66456;{PC=${heard.thing(ark_place(1, 0))},anItemToTransfer=${heard.thing(v65)},requestedQuantity=${0i32},bRequestedByPlayer=${if true { "T" } else { "F" }},bRequestDropping=${if true { "T" } else { "F" }}}"})")
                                                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                             }
                                         }
@@ -810,23 +867,23 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    let v70 = way1 == 1u8
-    let v71 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
-    let v72 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
-    let v73 = way3 == 1u8
-    let v74 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
-    let v75 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
-    let v76 = if program.g_world_is_save_game { (if v70 { (if (way2 == 1u8) { 0u64 } else { v71 }) } else { v72 }) } else { (if v73 { (if (way4 == 1u8) { 0u64 } else { v74 }) } else { v75 }) }
-    let v77 = v76 == 0u64
-    let v78 = if v24 { v31 } else { (if v29 { v31 } else { (if v2 { v31 } else { (if v30 { (if v77 { v31 } else { (!(every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_bp_force_custom_remote_inventory_allow_remove_items || v31) }) } else { v31 }) }) }) }
-    let v79 = if v27 { v31 } else { (if v28 { v31 } else { v78 }) }
+    let v68 = way1 == 1u8
+    let v69 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+    let v70 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v71 = way3 == 1u8
+    let v72 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).inventory_items__.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+    let v73 = (every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).equipped_items___.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    let v74 = if program.g_world_is_save_game { (if v68 { (if (way2 == 1u8) { 0u64 } else { v69 }) } else { v70 }) } else { (if v71 { (if (way4 == 1u8) { 0u64 } else { v72 }) } else { v73 }) }
+    let v75 = v74 == 0u64
+    let v76 = if v24 { v31 } else { (if v29 { v31 } else { (if v2 { v31 } else { (if v30 { (if v75 { v31 } else { (!(every_u_primal_inventory_component.lookup(v25) ?? UPrimalInventoryComponent {}).b_bp_force_custom_remote_inventory_allow_remove_items || v31) }) } else { v31 }) }) }) }
+    let v77 = if v27 { v31 } else { (if v28 { v31 } else { v76 }) }
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     let which1 = v25
-    let left1 = if v5 { (if ((this.object_flags & 0x4000u32) != 0u32) { v31 } else { (if v14 { v79 } else { v31 }) }) } else { v31 }
+    let left1 = if v5 { (if ((this.object_flags & 0x4000u32) != 0u32) { v31 } else { (if v14 { v77 } else { v31 }) }) } else { v31 }
     if v5 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
             if v14 {
-                if v26 != (if heard.is_a((every_u_class.lookup(ark_place(5, 64)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 64) } else { 0u64 }) {
+                if v26 != (if heard.is_a((every_u_class.lookup(ark_place(5, 65)) ?? UClass {}).class, "UPrimalInventoryComponent") { ark_place(5, 65) } else { 0u64 }) {
                     if !v28 {
                         if !v24 {
                             if !v29 {
@@ -852,6 +909,9 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
 /// @derived ShooterGame.exe AShooterPlayerController::ServerRequestInventoryUseItemWithActor
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AGameState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterGameState` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
@@ -859,7 +919,7 @@ pub fn AShooterPlayerController.server_remove_pawn_item(mut this: AShooterPlayer
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 /// Holds where what is to go over the connection is told to whoever listens, not sent.
-pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(this: AShooterPlayerController, arg0: u64, arg1: u64, arg2: FItemNetID, arg3: i32, every_u_object: Map<u64, UObject>, mut arg1_at: UPrimalInventoryComponent, arg1_at_cached_owner: AActor, arg1_at_cached_owner_outer: ULevel, arg1_at_cached_owner_outer_owning_world: UWorld, arg1_at_cached_owner_outer_owning_world_game_state: AGameState, arg1_at_outer: UWorld, arg1_at_outer_game_state: AGameState, arg1_at_world: UWorld, arg1_at_world_game_state: AGameState, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_net_driver: UNetDriver, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
+pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(this: AShooterPlayerController, arg0: u64, arg1: u64, arg2: FItemNetID, arg3: i32, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, mut arg1_at: UPrimalInventoryComponent, arg1_at_cached_owner: AActor, arg1_at_cached_owner_outer: ULevel, arg1_at_cached_owner_outer_owning_world: UWorld, arg1_at_outer: UWorld, arg1_at_world: UWorld, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_net_driver: UNetDriver, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
     let was_b_has_cached_owner = arg1_at.b_has_cached_owner
     let x1: u64 = 0
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
@@ -882,9 +942,19 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
     let v18 = ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) || ((((arg1_at_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((arg1_at_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (arg1_at_cached_owner_outer.owning_world == 0u64))
     let v19 = if v17 { (if v16 { arg1_at_outer.game_state } else { (if ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) { arg1_at_outer.game_state } else { (if v18 { arg1_at_outer.game_state } else { arg1_at_cached_owner_outer_owning_world.game_state }) }) }) } else { arg1_at_world.game_state }
     let v20 = v19 == 0u64
-    let v21 = if v17 { (if v16 { arg1_at_outer_game_state.primary_actor_tick_target } else { (if ((arg1_at_cached_owner.object_flags & 0x10u32) != 0u32) { arg1_at_outer_game_state.primary_actor_tick_target } else { (if v18 { arg1_at_outer_game_state.primary_actor_tick_target } else { arg1_at_cached_owner_outer_owning_world_game_state.primary_actor_tick_target }) }) }) } else { arg1_at_world_game_state.primary_actor_tick_target }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000204u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 10))},${heard.name(0x80000204u64)},${"~"})")
+    let v21 = this.pawn == 0u64
+    let v22 = this.last_controlled_player_character_object_index < program.gu_object_array_obj_objects_num_elements
+    let v23 = this.last_controlled_player_character_object_index.to_u32().wrapping_add((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v24 = program.gu_object_array_obj_objects_objects.get_cloned((v23 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v25 = v24.wrapping_add(((v23 & 0xffffu32).to_i32().wrapping_sub((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v26 = (every_fu_object_item.lookup(v25) ?? FUObjectItem {}).object
+    let v27 = v26 == 0u64
+    let v28 = (every_a_shooter_character.lookup(v26) ?? AShooterCharacter {}).object_flags
+    let v29 = if v22 { v25 } else { 0u64 }
+    let v30 = (((this.last_controlled_player_character_object_serial_number == 0i32) || ((this.last_controlled_player_character_object_index < 0i32) || (!v22 || (((every_fu_object_item.lookup(v25) ?? FUObjectItem {}).serial_number != this.last_controlled_player_character_object_serial_number) || (((v23 & 0xffffu32).to_i32().wrapping_sub((if (this.last_controlled_player_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v24) == 0u64))))) || ((v26 != 0u64) && ((v28 & 0x100u32) != 0u32))) || (((if (!v22 || (v25 == 0u64)) { v29 } else { (if v27 { v29 } else { (if (v27 || !((v28 & 0x4000u32) != 0u32)) { v29 } else { 0u64 }) }) }) == 0u64) || v27)
+    let v31 = v30 || ((every_a_shooter_character.lookup(v26) ?? AShooterCharacter {}).b_is_dead || v30)
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 11))},${heard.name(0x8000020bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65656;,nServerRequestInventoryUseItemWithActor;)")
     heard.call(">folded-low32(nServerRequestInventoryUseItemWithActor;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
@@ -930,7 +1000,7 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 4))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -960,7 +1030,7 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 4))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 5))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -1012,10 +1082,10 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
                                 if arg1_at.outer != 0u64 {
                                     x1 = arg1_at.outer
                                     loop {
-                                        let v22 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                                        let v32 = (every_u_object.lookup(x1) ?? UObject {}).outer
                                         heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                                        if v22 == 0u64 { break }
-                                        x1 = v22
+                                        if v32 == 0u64 { break }
+                                        x1 = v32
                                     }
                                 }
                             }
@@ -1055,8 +1125,36 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
                                             }
                                         }
                                     }
-                                    heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v19)},${heard.thing(arg1)})")
-                                    heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v21)})")
+                                    heard.call(">AShooterGameState::AllowRemoveItems(${heard.thing(v19)},${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+                                    heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowViewing(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.f32(0.0f32)})")
+                                    if arg1_at.b_allow_remote_inventory {
+                                        if arg1_at.b_can_inventory_items {
+                                            if arg1_at.cached_owner != 0u64 {
+                                                if this.pawn != 0u64 {
+                                                    heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                    if !v31 {
+                                                        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                        heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if arg1_at.b_can_equip_items {
+                                                if arg1_at.cached_owner != 0u64 {
+                                                    if this.pawn != 0u64 {
+                                                        heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                        if !v31 {
+                                                            heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                            heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 }
                             }
                         } else {
@@ -1095,16 +1193,44 @@ pub fn AShooterPlayerController.server_request_inventory_use_item_with_actor(thi
                                             }
                                         }
                                     }
-                                    heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(v19)},${heard.thing(arg1)})")
-                                    heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(v21)})")
+                                    heard.call(">AShooterGameState::AllowRemoveItems(${heard.thing(v19)},${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
+                                    heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowViewing(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.f32(0.0f32)})")
+                                    if arg1_at.b_allow_remote_inventory {
+                                        if arg1_at.b_can_inventory_items {
+                                            if arg1_at.cached_owner != 0u64 {
+                                                if this.pawn != 0u64 {
+                                                    heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                    if !v31 {
+                                                        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                        heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if arg1_at.b_can_equip_items {
+                                                if arg1_at.cached_owner != 0u64 {
+                                                    if this.pawn != 0u64 {
+                                                        heard.call(">AShooterPlayerController::GetPlayerCharacter(${heard.thing(ark_place(1, 0))})")
+                                                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2836))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                        if !v31 {
+                                                            heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.pawn)})")
+                                                            heard.call(">AActor::IsConscious(${heard.thing(this.pawn)})")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 }
                             }
                         }
                     } else {
                         heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(arg1)},${heard.thing(ark_place(1, 0))},${heard.thing(0u64)},${"${0i32}"},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                         heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${"@stack66488;"})")
-                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(arg1)},${heard.name(0x80000146u64)})")
-                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 64))},${heard.name(0x80000146u64)},${"~"})")
+                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(arg1)},${heard.name(0x8000014du64)})")
+                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 65))},${heard.name(0x8000014du64)},${"~"})")
                         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack66568;,nBPCustomRemoteInventoryAllowRemoveItems;)")
                         heard.call(">folded-low32(nBPCustomRemoteInventoryAllowRemoveItems;)")
                         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
@@ -1688,6 +1814,7 @@ pub fn UDataListEntryButton.get_tint_color(this: UDataListEntryButton, arg0: FLi
     let v29 = (every_u_object.lookup(v28) ?? UObject {}).object_flags
     let v30 = ((v29 & 0x100u32) != 0u32) || ((v29 & 0x4000u32) != 0u32)
     let v31 = (v28 != 0u64) && v30
+    let v32 = (every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface
     if this.b_use_data_provider_custom_color {
         if this.my_data_list_entry_widget != 0u64 {
             heard.call(">UDataListEntryWidget::GetMyDataListEntryInterface(${heard.thing(this.my_data_list_entry_widget)})")
@@ -1705,7 +1832,11 @@ pub fn UDataListEntryButton.get_tint_color(this: UDataListEntryButton, arg0: FLi
                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                 if !(((v22.to_u32() == 0u32) || (((v23.to_u32() & 0x80000000u32) != 0u32) || (!(v23 < program.gu_object_array_obj_objects_num_elements) || v27))) || v31) {
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v11)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing((every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface)},${heard.thing(0u64)},${"@stack65696;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    if v32 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing(v32)},${heard.thing(0u64)},${"@stack65696;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    }
                 }
             }
         }
@@ -1777,7 +1908,7 @@ pub fn UDataListEntryButton_DyeResources.set_item_icon(this: UDataListEntryButto
         heard.call(">folded%5bUImage::SetBrushFromMaterial/UImage::SetBrushFromTexture%5d(${heard.thing(this.item_icon)},${heard.thing(arg0)})")
         if this_item_icon.my_image_object != 0u64 {
             heard.call(">one of several functions with the same code()")
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65616;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65616;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65616;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
@@ -1891,6 +2022,7 @@ pub fn UDataListEntryButton_PrimalFolder.get_tint_color(this: UDataListEntryButt
     let v29 = (every_u_object.lookup(v28) ?? UObject {}).object_flags
     let v30 = ((v29 & 0x100u32) != 0u32) || ((v29 & 0x4000u32) != 0u32)
     let v31 = (v28 != 0u64) && v30
+    let v32 = (every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface
     heard.call(">UDataListEntryButton::GetTintColor(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(16, 0))})")
     if this.b_use_data_provider_custom_color {
         if this.my_data_list_entry_widget != 0u64 {
@@ -1909,7 +2041,11 @@ pub fn UDataListEntryButton_PrimalFolder.get_tint_color(this: UDataListEntryButt
                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                 if !(((v22.to_u32() == 0u32) || (((v23.to_u32() & 0x80000000u32) != 0u32) || (!(v23 < program.gu_object_array_obj_objects_num_elements) || v27))) || v31) {
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v11)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing((every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface)},${heard.thing(0u64)},${"@stack65744;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    if v32 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing(v32)},${heard.thing(0u64)},${"@stack65744;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    }
                 }
             }
         }
@@ -2061,7 +2197,7 @@ pub fn UDataListEntryButton_PrimalItem.get_pc(this: UDataListEntryButton_PrimalI
                     if v49 != 0u64 {
                         heard.call(">AShooterPlayerController::StaticClass()")
                         heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v49)},${heard.thing(ark_place(5, 10))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v49)},${heard.thing(ark_place(5, 11))})")
                     }
                 }
             }
@@ -2105,6 +2241,7 @@ pub fn UDataListEntryButton_PrimalItem.get_tint_color(this: UDataListEntryButton
     let v29 = (every_u_object.lookup(v28) ?? UObject {}).object_flags
     let v30 = ((v29 & 0x100u32) != 0u32) || ((v29 & 0x4000u32) != 0u32)
     let v31 = (v28 != 0u64) && v30
+    let v32 = (every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface
     heard.call(">UDataListEntryButton::GetTintColor(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(16, 0))})")
     if this.b_use_data_provider_custom_color {
         if this.my_data_list_entry_widget != 0u64 {
@@ -2123,7 +2260,11 @@ pub fn UDataListEntryButton_PrimalItem.get_tint_color(this: UDataListEntryButton
                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                 if !(((v22.to_u32() == 0u32) || (((v23.to_u32() & 0x80000000u32) != 0u32) || (!(v23 < program.gu_object_array_obj_objects_num_elements) || v27))) || v31) {
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v11)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing((every_u_data_list_panel.lookup(v17) ?? UDataListPanel {}).my_data_list_provider_interface)},${heard.thing(0u64)},${"@stack65744;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    if v32 == 0u64 {
+                        heard.call(">folded%5bCheckVA/+2502%5d()")
+                    } else {
+                        heard.call(">IDataListProviderInterface::GetEntryCustomColor(${heard.thing(v32)},${heard.thing(0u64)},${"@stack65744;"},${heard.thing((if this.b_use_custom_text_color { ark_place(1, 1352) } else { 0u64 }))})")
+                    }
                 }
             }
         }
@@ -2190,7 +2331,7 @@ pub fn UDataListEntryButton_PrimalItem.is_durability_bar_visible(this: UDataList
                         if arg0.egg_dino_class_to_spawn_class != 0u64 {
                             heard.call(">APrimalDinoCharacter::StaticClass()")
                             heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UStruct::IsChildOf(${heard.thing(arg0.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 13))})")
+                            heard.call(">UStruct::IsChildOf(${heard.thing(arg0.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 14))})")
                         }
                     }
                 }
@@ -2207,7 +2348,7 @@ pub fn UDataListEntryButton_PrimalItem.is_egg_incubation_bar_visible(this: UData
         if arg0.egg_dino_class_to_spawn_class != 0u64 {
             heard.call(">APrimalDinoCharacter::StaticClass()")
             heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(arg0.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 13))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(arg0.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 14))})")
         }
     }
     (arg0.b_is_egg && !(v1 || (!heard.is_a(arg0.egg_dino_class_to_spawn_class, "APrimalDinoCharacter") || v1)))
@@ -2500,7 +2641,7 @@ pub fn UDataListEntryWidget.get_pc(this: UDataListEntryWidget, every_a_player_co
                 if v48 != 0u64 {
                     heard.call(">AShooterPlayerController::StaticClass()")
                     heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v48)},${heard.thing(ark_place(5, 10))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v48)},${heard.thing(ark_place(5, 11))})")
                 }
             }
         }
@@ -2594,6 +2735,11 @@ pub fn UDataListPanel.get_button_for_entry(this: UDataListPanel, arg0: u64, ever
         }
     }
     (if v1 { 0u64 } else { (if (way1 == 1u8) { 0u64 } else { (this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_button }) })
+}
+
+/// @derived ShooterGame.exe UDataListPanel::GetCustomFolderBlueprint
+pub fn UDataListPanel.get_custom_folder_blueprint(this: UDataListPanel) -> TSubclassOf_UUserWidget {
+    TSubclassOf_UUserWidget { class: this.custom_folder_blueprint_class }
 }
 
 /// @derived ShooterGame.exe UDataListPanel::GetEngramListByLevel
@@ -3613,7 +3759,7 @@ pub fn UHexagonTradableOption.get_amount_in_inventory(this: UHexagonTradableOpti
                 if this.item_class_class != 0u64 {
                     heard.call(">UPrimalItem::StaticClass()")
                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UStruct::IsChildOf(${heard.thing(this.item_class_class)},${heard.thing(ark_place(5, 14))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(this.item_class_class)},${heard.thing(ark_place(5, 15))})")
                 }
                 if !v16 {
                     x1 = 0u32
@@ -3631,7 +3777,7 @@ pub fn UHexagonTradableOption.get_amount_in_inventory(this: UHexagonTradableOpti
                                 if this.item_class_class != 0u64 {
                                     heard.call(">UPrimalItem::StaticClass()")
                                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.item_class_class)},${heard.thing(ark_place(5, 14))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.item_class_class)},${heard.thing(ark_place(5, 15))})")
                                 }
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(v20)},${heard.thing(v18)})")
                                 if v22 != 0u64 {
@@ -4003,6 +4149,19 @@ pub fn UPaintingTexture.mark_for_saving(mut this: UPaintingTexture) {
     this.b_needs_saving = true
 }
 
+/// @derived ShooterGame.exe UPrimalGameData::ShouldHideSpawnRegionFromSpawnUI
+pub fn UPrimalGameData.should_hide_spawn_region_from_spawn_ui(this: UPrimalGameData, arg0: u64, arg1: u8, arg0_at_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, mut heard: Heard) -> bool {
+    let v1 = arg0 == 0u64
+    let v2 = arg1.to_u32().to_i32() < ark_row_APrimalWorldSettings(arg0_at_persistent_level_actors_items_data_each_at, 0u64).override_player_spawn_regions_hide_in_spawn_ui_count
+    if arg0 != 0u64 {
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(arg0)},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+        if v2 {
+            heard.call(">UWorld::GetWorldSettings(${heard.thing(arg0)},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
+        }
+    }
+    !(v1 || (!v2 || (ark_row_u8(ark_row_APrimalWorldSettings(arg0_at_persistent_level_actors_items_data_each_at, 0u64).override_player_spawn_regions_hide_in_spawn_ui, arg1.to_u64()) == 0u8)))
+}
+
 /// @derived ShooterGame.exe UPrimalItemInventoryToolTipWidget::InitToolTip
 /// Holds where a `IDataListEntryInterface` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalItemInventoryToolTipWidget.init_tool_tip(mut this: UPrimalItemInventoryToolTipWidget, arg0: u64, arg1: FString, arg2: u64, mut heard: Heard) {
@@ -4049,8 +4208,8 @@ pub fn UPrimalSubMenuUI.get_parent_hub(this: UPrimalSubMenuUI) -> u64 {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.added_to_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000205u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 38))},${heard.name(0x80000205u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 40))},${heard.name(0x8000020cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nAddedToViewport;)")
     heard.call(">folded-low32(nAddedToViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -4280,7 +4439,7 @@ pub fn UPrimalUI.get_pc(this: UPrimalUI, every_a_player_controller: Map<u64, APl
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     (if v19 { 0u64 } else { (if v15 { 0u64 } else { (if heard.is_a((every_a_player_controller.lookup(v14) ?? APlayerController {}).class, "AShooterPlayerController") { v14 } else { 0u64 }) }) })
@@ -4388,7 +4547,7 @@ pub fn UPrimalUI.get_pawn(this: UPrimalUI, every_a_pawn: Map<u64, APawn>, every_
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v20 {
@@ -4396,7 +4555,7 @@ pub fn UPrimalUI.get_pawn(this: UPrimalUI, every_a_pawn: Map<u64, APawn>, every_
         if v21 != 0u64 {
             heard.call(">APrimalCharacter::StaticClass()")
             heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v21)},${heard.thing(ark_place(5, 9))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v21)},${heard.thing(ark_place(5, 10))})")
         }
     }
     (if v20 { 0u64 } else { (if v22 { 0u64 } else { (if heard.is_a((every_a_pawn.lookup(v21) ?? APawn {}).class, "APrimalCharacter") { v21 } else { 0u64 }) }) })
@@ -4556,7 +4715,7 @@ pub fn UPrimalUI.get_player_state(this: UPrimalUI, every_a_player_controller: Ma
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v20 {
@@ -4564,7 +4723,7 @@ pub fn UPrimalUI.get_player_state(this: UPrimalUI, every_a_player_controller: Ma
         if v21 != 0u64 {
             heard.call(">AShooterPlayerState::StaticClass()")
             heard.call(">AShooterPlayerState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v21)},${heard.thing(ark_place(5, 30))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v21)},${heard.thing(ark_place(5, 32))})")
         }
     }
     (if v20 { 0u64 } else { (if v22 { 0u64 } else { (if heard.is_a((every_a_player_state.lookup(v21) ?? APlayerState {}).class, "AShooterPlayerState") { v21 } else { 0u64 }) }) })
@@ -4682,7 +4841,7 @@ pub fn UPrimalUI.get_shooter_hud(this: UPrimalUI, every_a_player_controller: Map
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v21 {
@@ -4733,8 +4892,8 @@ pub fn UPrimalUI.on_hold_select_button(mut this: UPrimalUI) {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.removed_from_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000206u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 38))},${heard.name(0x80000206u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 40))},${heard.name(0x8000020du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nRemovedFromViewport;)")
     heard.call(">folded-low32(nRemovedFromViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -5031,7 +5190,7 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v20 {
@@ -5103,7 +5262,7 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
             if v14 != 0u64 {
                 heard.call(">AShooterPlayerController::StaticClass()")
                 heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
             }
         }
         heard.call(">AShooterPlayerController::ShouldHideGameplayUI(${heard.thing((if v19 { 0u64 } else { (if v15 { 0u64 } else { (if heard.is_a((every_a_shooter_player_controller.lookup(v14) ?? AShooterPlayerController {}).class, "AShooterPlayerController") { v14 } else { 0u64 }) }) }))})")
@@ -5237,7 +5396,7 @@ pub fn USlider.set_value(mut this: USlider, arg0: f32, mut this_my_slider_object
     let v2 = this.my_slider_object.wrapping_add(656u64)
     if this.my_slider_object != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65568;"},${heard.thing(0u64)})")
         heard.call(">SSlider::SetValue(${heard.thing(this.my_slider_object)},${"@stack65576;"})")
         heard.call(">TBaseDelegate_RetVal_NoParams<float%3e::operator%3d(${heard.thing(v2)},${"@stack65568;"})")
         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65568;"})")
@@ -5467,7 +5626,7 @@ pub fn UTradeItemButtonWidget.set_item_image_brush_1(this: UTradeItemButtonWidge
         heard.call(">folded%5bUImage::SetBrushFromMaterial/UImage::SetBrushFromTexture%5d(${heard.thing(this.item_image)},${heard.thing(arg0)})")
         if this_item_image.my_image_object != 0u64 {
             heard.call(">one of several functions with the same code()")
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65616;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65616;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65616;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
@@ -5502,7 +5661,7 @@ pub fn UTradeItemButtonWidget.set_item_image_brush_2(this: UTradeItemButtonWidge
         heard.call(">folded%5bUImage::SetBrushFromMaterial/UImage::SetBrushFromTexture%5d(${heard.thing(this.item_image)},${heard.thing(arg0)})")
         if this_item_image.my_image_object != 0u64 {
             heard.call(">one of several functions with the same code()")
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65616;"},${heard.thing(0u64)})")
             heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v3)},${"@stack65616;"})")
             heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65616;"})")
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v3)},${heard.thing(0u64)})")
@@ -5620,7 +5779,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_panel_container.slot)},${"(Vector2D X=${heard.f32(this.intial_pos_x)},Y=${heard.f32(this.intial_pos_y)})"})")
                     if this_panel_container_slot.slot != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65768;"},${heard.thing(0u64)})")
                         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v12)},${"@stack65768;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65768;"})")
                         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v12)},${heard.thing(0u64)})")
@@ -5637,7 +5796,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_marker_default_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_marker_default_slot.layout_data_offsets_top)})"})")
                     if this_panel_container_slot.slot != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65768;"},${heard.thing(0u64)})")
                         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v12)},${"@stack65768;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65768;"})")
                         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v12)},${heard.thing(0u64)})")
@@ -5683,7 +5842,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_panel_container.slot)},${"(Vector2D X=${heard.f32(v6)},Y=${heard.f32(v4)})"})")
                     if this_panel_container_slot.slot != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65768;"},${heard.thing(0u64)})")
                         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v12)},${"@stack65768;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65768;"})")
                         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v12)},${heard.thing(0u64)})")
@@ -5700,7 +5859,7 @@ pub fn UUI_ChatBox.set_panel_location(this: UUI_ChatBox, arg0: bool, this_chat_m
                     heard.call(">UCanvasPanelSlot::SetPosition(${heard.thing(this_panel_container.slot)},${"(Vector2D X=${heard.f32(this_chat_marker_inventory_slot.layout_data_offsets_left)},Y=${heard.f32(this_chat_marker_inventory_slot.layout_data_offsets_top)})"})")
                     if this_panel_container_slot.slot != 0u64 {
                         heard.call(">one of several functions with the same code()")
-                        heard.call(">one of several functions with the same code()")
+                        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d(${"@stack65768;"},${heard.thing(0u64)})")
                         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::operator%3d/+52%5d(${heard.thing(v12)},${"@stack65768;"})")
                         heard.call(">folded%5bFModInfo::GetId/+10%5d(${"@stack65768;"})")
                         heard.call(">FDelegateBase<FWeakObjectPtr%3e::SetDelegateInstance(${heard.thing(v12)},${heard.thing(0u64)})")
@@ -5853,7 +6012,7 @@ pub fn UUI_Compass.should_be_visible(this: UUI_Compass, arg0: u64, every_u_class
         if this.buff_required_for_visibility_class != 0u64 {
             heard.call(">APrimalBuff::StaticClass()")
             heard.call(">APrimalBuff::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.buff_required_for_visibility_class)},${heard.thing(ark_place(5, 6))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.buff_required_for_visibility_class)},${heard.thing(ark_place(5, 7))})")
         }
         if !v4 {
             x1 = 0u32
@@ -5865,7 +6024,7 @@ pub fn UUI_Compass.should_be_visible(this: UUI_Compass, arg0: u64, every_u_class
                     if this.buff_required_for_visibility_class != 0u64 {
                         heard.call(">APrimalBuff::StaticClass()")
                         heard.call(">APrimalBuff::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(this.buff_required_for_visibility_class)},${heard.thing(ark_place(5, 6))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(this.buff_required_for_visibility_class)},${heard.thing(ark_place(5, 7))})")
                     }
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing((arg0_at.buffs__.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))},${heard.thing(v5)})")
                     if v7 != 0u64 {
@@ -5915,7 +6074,7 @@ pub fn UUI_Cooking.get_note_to_consume(this: UUI_Cooking, every_a_primal_structu
             if this.note_item_template_class != 0u64 {
                 heard.call(">UPrimalItem::StaticClass()")
                 heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
             }
             if !v11 {
                 x1 = 0u32
@@ -5934,13 +6093,13 @@ pub fn UUI_Cooking.get_note_to_consume(this: UUI_Cooking, every_a_primal_structu
                                 if this.note_item_template_class != 0u64 {
                                     heard.call(">UPrimalItem::StaticClass()")
                                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                 }
                             } else {
                                 if this.note_item_template_class != 0u64 {
                                     heard.call(">UPrimalItem::StaticClass()")
                                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                 }
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(v12)})")
                                 if v16 != 0u64 {
@@ -5958,7 +6117,7 @@ pub fn UUI_Cooking.get_note_to_consume(this: UUI_Cooking, every_a_primal_structu
                                     if this.note_item_template_class != 0u64 {
                                         heard.call(">UPrimalItem::StaticClass()")
                                         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                        heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                     }
                                 }
                             }
@@ -5967,13 +6126,13 @@ pub fn UUI_Cooking.get_note_to_consume(this: UUI_Cooking, every_a_primal_structu
                                 if this.note_item_template_class != 0u64 {
                                     heard.call(">UPrimalItem::StaticClass()")
                                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                 }
                             } else {
                                 if this.note_item_template_class != 0u64 {
                                     heard.call(">UPrimalItem::StaticClass()")
                                     heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                 }
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(v12)})")
                                 if v16 != 0u64 {
@@ -5991,7 +6150,7 @@ pub fn UUI_Cooking.get_note_to_consume(this: UUI_Cooking, every_a_primal_structu
                                     if this.note_item_template_class != 0u64 {
                                         heard.call(">UPrimalItem::StaticClass()")
                                         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 14))})")
+                                        heard.call(">UStruct::IsChildOf(${heard.thing(this.note_item_template_class)},${heard.thing(ark_place(5, 15))})")
                                     }
                                 }
                             }
@@ -6152,7 +6311,7 @@ pub fn UUI_DyeItem.get_target_dino_character(this: UUI_DyeItem, every_a_actor: M
         if !v13 {
             heard.call(">APrimalDinoCharacter::StaticClass()")
             heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 13))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 14))})")
         }
     }
     (if v10 { 0u64 } else { (if v13 { 0u64 } else { (if heard.is_a((every_a_actor.lookup(v7) ?? AActor {}).class, "APrimalDinoCharacter") { v14 } else { 0u64 }) }) })
@@ -6191,7 +6350,7 @@ pub fn UUI_DyeItem.is_target_character(this: UUI_DyeItem, every_a_actor: Map<u64
     if !v10 {
         heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1500))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 9))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 10))})")
     }
     (!v10 && heard.is_a((every_a_actor.lookup(v7) ?? AActor {}).class, "APrimalCharacter"))
 }
@@ -6212,7 +6371,7 @@ pub fn UUI_DyeItem.is_target_dino_character(this: UUI_DyeItem, every_a_actor: Ma
     if !v10 {
         heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1500))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 13))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 14))})")
     }
     (!v10 && heard.is_a((every_a_actor.lookup(v7) ?? AActor {}).class, "APrimalDinoCharacter"))
 }
@@ -6676,9 +6835,14 @@ pub fn UUI_Hub.is_sub_menu_loaded(this: UUI_Hub, arg0: u32, mut heard: Heard) ->
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalArkItemAdded
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUI_Hub.notify_inventory_primal_ark_item_added(this: UUI_Hub, this_active_sub_menu: UPrimalSubMenuUI, mut heard: Heard) {
+    let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
-            heard.call(">UPrimalUI::NotifyInventoryPrimalArkItemAdded(${heard.thing(this.active_sub_menu)})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">UPrimalUI::NotifyInventoryPrimalArkItemAdded(${heard.thing(this.active_sub_menu)})")
+            }
         }
     }
 }
@@ -6686,9 +6850,14 @@ pub fn UUI_Hub.notify_inventory_primal_ark_item_added(this: UUI_Hub, this_active
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemAdded
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUI_Hub.notify_inventory_primal_item_added(this: UUI_Hub, arg0: u64, arg1: u64, arg2: bool, this_active_sub_menu: UPrimalSubMenuUI, mut heard: Heard) {
+    let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
-            heard.call(">UPrimalUI::NotifyInventoryPrimalItemAdded(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${(if arg2 { "T" } else { "F" })})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">UPrimalUI::NotifyInventoryPrimalItemAdded(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${(if arg2 { "T" } else { "F" })})")
+            }
         }
     }
 }
@@ -6696,9 +6865,14 @@ pub fn UUI_Hub.notify_inventory_primal_item_added(this: UUI_Hub, arg0: u64, arg1
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemRemoved
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUI_Hub.notify_inventory_primal_item_removed(this: UUI_Hub, arg0: u64, arg1: u64, this_active_sub_menu: UPrimalSubMenuUI, mut heard: Heard) {
+    let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
-            heard.call(">UPrimalUI::NotifyInventoryPrimalItemRemoved(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">UPrimalUI::NotifyInventoryPrimalItemRemoved(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)})")
+            }
         }
     }
 }
@@ -6706,9 +6880,14 @@ pub fn UUI_Hub.notify_inventory_primal_item_removed(this: UUI_Hub, arg0: u64, ar
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemStatus
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUI_Hub.notify_inventory_primal_item_status(this: UUI_Hub, arg0: u64, arg1: u64, arg2: u64, arg3: bool, arg4: bool, arg5: bool, arg6: bool, arg7: bool, arg8: bool, arg9: bool, arg10: bool, this_active_sub_menu: UPrimalSubMenuUI, mut heard: Heard) {
+    let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
-            heard.call(">UPrimalUI::NotifyInventoryPrimalItemStatus(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${(if arg3 { "T" } else { "F" })},${(if arg4 { "T" } else { "F" })},${(if arg5 { "T" } else { "F" })},${(if arg6 { "T" } else { "F" })},${(if arg7 { "T" } else { "F" })},${(if arg8 { "T" } else { "F" })},${(if arg9 { "T" } else { "F" })},${(if arg10 { "T" } else { "F" })})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">UPrimalUI::NotifyInventoryPrimalItemStatus(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${heard.thing(arg2)},${(if arg3 { "T" } else { "F" })},${(if arg4 { "T" } else { "F" })},${(if arg5 { "T" } else { "F" })},${(if arg6 { "T" } else { "F" })},${(if arg7 { "T" } else { "F" })},${(if arg8 { "T" } else { "F" })},${(if arg9 { "T" } else { "F" })},${(if arg10 { "T" } else { "F" })})")
+            }
         }
     }
 }
@@ -6716,9 +6895,14 @@ pub fn UUI_Hub.notify_inventory_primal_item_status(this: UUI_Hub, arg0: u64, arg
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemSwapped
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UUI_Hub.notify_inventory_primal_item_swapped(this: UUI_Hub, arg0: u64, arg1: u64, arg2: u64, this_active_sub_menu: UPrimalSubMenuUI, mut heard: Heard) {
+    let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
-            heard.call(">UPrimalUI::NotifyInventoryPrimalItemSwapped(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${heard.thing(arg2)})")
+            if v1 {
+                heard.call(">folded%5bCheckVA/+2502%5d()")
+            } else {
+                heard.call(">UPrimalUI::NotifyInventoryPrimalItemSwapped(${heard.thing(this.active_sub_menu)},${heard.thing(arg0)},${heard.thing(arg1)},${heard.thing(arg2)})")
+            }
         }
     }
 }
@@ -6824,7 +7008,7 @@ pub fn UUI_Inventory.can_add_item_to_slot(this: UUI_Inventory, arg0: u64, every_
         if !v12 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 14))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 15))})")
         }
         if !v14 {
             heard.call(">UUI_Inventory::GetLocalInventoryComp(${heard.thing(ark_place(1, 0))})")
@@ -6891,14 +7075,14 @@ pub fn UUI_Inventory.can_remove_skin(this: UUI_Inventory, arg0: UDataListEntryWi
     if !v11 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 14))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 15))})")
     }
     if !v12 {
         if !v13 {
             if v14 != 0u64 {
                 heard.call(">UPrimalItem::StaticClass()")
                 heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(v14)},${heard.thing(ark_place(5, 14))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v14)},${heard.thing(ark_place(5, 15))})")
             }
         }
     }
@@ -6925,7 +7109,7 @@ pub fn UUI_Inventory.can_remove_weapon_accessory(this: UUI_Inventory, arg0: UDat
     if !v11 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 14))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 15))})")
     }
     !((v11 || (!heard.is_a((every_u_object.lookup(v5) ?? UObject {}).class, "UPrimalItem") || v11)) || ((v12 == 0u64) || (!(every_u_primal_item.lookup(v12) ?? UPrimalItem {}).b_consume_item_on_use || (every_u_primal_item.lookup(v12) ?? UPrimalItem {}).b_prevent_consume_item_on_drag)))
 }
@@ -6951,7 +7135,7 @@ pub fn UUI_Inventory.can_split_item(this: UUI_Inventory, arg0: u64, every_fu_obj
         if !v12 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 14))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 15))})")
         }
     }
     !(v1 || ((v12 || (!heard.is_a((every_u_object.lookup(v6) ?? UObject {}).class, "UPrimalItem") || v12)) || (!(1i32 < (every_u_primal_item.lookup(v6) ?? UPrimalItem {}).item_quantity) || ((every_u_primal_item.lookup(v6) ?? UPrimalItem {}).b_is_blueprint || (every_u_primal_item.lookup(v6) ?? UPrimalItem {}).b_is_engram))))
@@ -7054,7 +7238,7 @@ pub fn UUI_Inventory.equip_all_in_folder(this: UUI_Inventory, arg0: u64, every_a
             if !v33 {
                 heard.call(">APrimalCharacter::StaticClass()")
                 heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 9))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 10))})")
             }
             if !v35 {
                 if (every_a_primal_character.lookup(v31) ?? APrimalCharacter {}).controller != 0u64 {
@@ -7402,7 +7586,7 @@ pub fn UUI_Inventory.is_weapon_item_active(this: UUI_Inventory, arg0: UPrimalIte
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v21 {
@@ -7787,7 +7971,7 @@ pub fn UUI_ListCharacterData.wants_visible(this: UUI_ListCharacterData, every_a_
         if v14 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
         }
     }
     if !v20 {
@@ -7859,7 +8043,7 @@ pub fn UUI_ListCharacterData.wants_visible(this: UUI_ListCharacterData, every_a_
             if v14 != 0u64 {
                 heard.call(">AShooterPlayerController::StaticClass()")
                 heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 10))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 11))})")
             }
         }
         heard.call(">AShooterPlayerController::ShouldHideGameplayUI(${heard.thing((if v19 { 0u64 } else { (if v15 { 0u64 } else { (if heard.is_a((every_a_shooter_player_controller.lookup(v14) ?? AShooterPlayerController {}).class, "AShooterPlayerController") { v14 } else { 0u64 }) }) }))})")
@@ -8384,7 +8568,7 @@ pub fn UUI_PreviewWidget.force_lod0(this: UUI_PreviewWidget, arg0: u64, mut arg0
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         heard.call(">folded%5bUSkeletalMeshComponent::StaticClass/+3%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 43))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 44))})")
         heard.call(">folded%5bUStaticMeshComponent::StaticClass/+2%5d(${"~"})")
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 102))})")
     }
@@ -8514,8 +8698,8 @@ pub fn UUI_Spawn.saved_preset_list_button_selected(this: UUI_Spawn, arg0: u64, t
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000207u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x80000207u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x8000020eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnHideSubtitles;)")
     heard.call(">folded-low32(nOnHideSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -8528,8 +8712,8 @@ pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_show_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000208u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x80000208u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000020fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x8000020fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnShowSubtitles;)")
     heard.call(">folded-low32(nOnShowSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")

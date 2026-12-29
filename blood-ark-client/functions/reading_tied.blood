@@ -3249,8 +3249,8 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let this_lod_models_array_each_at: Vec<FStaticLODModel> = []
             for i in 0..f.count("this.LODModels.Array") {
                 let row2: Vec<FSkelMeshChunk> = []
-                for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
-                    row2.push(FSkelMeshChunk { max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
+                for i2 in 0..f.count("this.LODModels.Array.$i*.Chunks") {
+                    row2.push(FSkelMeshChunk { max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i2.MaxBoneInfluences"]).to_i32() })
                 }
                 this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
@@ -3267,8 +3267,8 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let this_lod_models_array_each_at: Vec<FStaticLODModel> = []
             for i in 0..f.count("this.LODModels.Array") {
                 let row2: Vec<FSkelMeshChunk> = []
-                for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
-                    row2.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i.BoneMap#num"]).to_i32(), max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
+                for i2 in 0..f.count("this.LODModels.Array.$i*.Chunks") {
+                    row2.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i2.BoneMap#num"]).to_i32(), max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i2.MaxBoneInfluences"]).to_i32() })
                 }
                 this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
@@ -4085,6 +4085,23 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = UWorld.allow_level_load_requests(this, program)
             f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::EvaluateWorldOriginLocation" => {
+            let this = UWorld { world_type: f.number(["this.WorldType"]).to_u8(), origin_location_x: f.number(["this.OriginLocation.X"]).to_i32(), origin_location_y: f.number(["this.OriginLocation.Y"]).to_i32(), origin_location_z: f.number(["this.OriginLocation.Z"]).to_i32(), requested_origin_location_x: f.number(["this.RequestedOriginLocation.X"]).to_i32(), requested_origin_location_y: f.number(["this.RequestedOriginLocation.Y"]).to_i32(), requested_origin_location_z: f.number(["this.RequestedOriginLocation.Z"]).to_i32() }
+            let arg0 = FSceneViewFamily { views_count: f.number(["arg0.Views#num"]).to_i32() }
+            let arg0_views_each_at: Vec<FSceneView> = []
+            for i in 0..f.count("arg0.Views") {
+                arg0_views_each_at.push(FSceneView { view_matrices_view_origin_x: f.f32(["arg0.Views.$i*.ViewMatrices.ViewOrigin.X"]), view_matrices_view_origin_y: f.f32(["arg0.Views.$i*.ViewMatrices.ViewOrigin.Y"]), view_matrices_view_origin_z: f.f32(["arg0.Views.$i*.ViewMatrices.ViewOrigin.Z"]) })
+            }
+            let this_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.PersistentLevel.Actors.Items.Data") {
+                this_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { b_enable_world_origin_rebasing: f.bool(["this.PersistentLevel.Actors.Items.Data.$i*.bEnableWorldOriginRebasing"]) })
+            }
+            UWorld.evaluate_world_origin_location(mut this, arg0, arg0_views_each_at, this_persistent_level_actors_items_data_each_at)
+            f.put(["this.RequestedOriginLocation.X"], "${this.requested_origin_location_x}")
+            f.put(["this.RequestedOriginLocation.Y"], "${this.requested_origin_location_y}")
+            f.put(["this.RequestedOriginLocation.Z"], "${this.requested_origin_location_z}")
+            f.give("-")
         }
         _ => return false
     }

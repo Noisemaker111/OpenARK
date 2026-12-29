@@ -412,6 +412,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimInstance.blueprint_initialize_animation(this, mut f.heard)
             f.give("-")
         }
+        "UAnimInstance::BlueprintTriggerAnimationEvent" => {
+            let this = UAnimInstance {  }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            UAnimInstance.blueprint_trigger_animation_event(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
         "UAnimInstance::BlueprintUpdateAnimation" => {
             let this = UAnimInstance {  }
             let arg0 = f.f32(["arg0"])
@@ -447,12 +454,12 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this_montage_instances_each_at_montage_at: Vec<UAnimMontage> = []
             for i in 0..f.count("this.MontageInstances") {
                 let row2: Vec<FSlotAnimationTrack> = []
-                for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks") {
+                for i2 in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks") {
                     let row3: Vec<FAnimSegment> = []
-                    for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
-                        row3.push(FAnimSegment { anim_reference: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i.AnimReference"]) })
+                    for i3 in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments") {
+                        row3.push(FAnimSegment { anim_reference: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments.$i3.AnimReference"]) })
                     }
-                    row2.push(FSlotAnimationTrack { slot_name: f.name(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.SlotName"]), anim_track_anim_segments: row3, anim_track_anim_segments_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
+                    row2.push(FSlotAnimationTrack { slot_name: f.name(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.SlotName"]), anim_track_anim_segments: row3, anim_track_anim_segments_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments#num"]).to_i32() })
                 }
                 this_montage_instances_each_at_montage_at.push(UAnimMontage { slot_anim_tracks: row2, slot_anim_tracks_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks#num"]).to_i32() })
             }
@@ -486,12 +493,12 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this_montage_instances_each_at_montage_at: Vec<UAnimMontage> = []
             for i in 0..f.count("this.MontageInstances") {
                 let row2: Vec<FSlotAnimationTrack> = []
-                for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks") {
+                for i2 in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks") {
                     let row3: Vec<FAnimSegment> = []
-                    for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
-                        row3.push(FAnimSegment { anim_reference: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i.AnimReference"]) })
+                    for i3 in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments") {
+                        row3.push(FAnimSegment { anim_reference: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments.$i3.AnimReference"]) })
                     }
-                    row2.push(FSlotAnimationTrack { slot_name: f.name(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.SlotName"]), anim_track_anim_segments: row3, anim_track_anim_segments_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
+                    row2.push(FSlotAnimationTrack { slot_name: f.name(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.SlotName"]), anim_track_anim_segments: row3, anim_track_anim_segments_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i2.AnimTrack.AnimSegments#num"]).to_i32() })
                 }
                 this_montage_instances_each_at_montage_at.push(UAnimMontage { outer: f.thing(["this.MontageInstances.$i*.Montage*.Outer"]), slot_anim_tracks: row2, slot_anim_tracks_data: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks#num"]).to_i32() })
             }
@@ -520,8 +527,8 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this_active_montages_map_pairs_elements_data_each_value_value_at_montage_at: Vec<UAnimMontage> = []
             for i in 0..f.count("this.ActiveMontagesMap.Pairs.Elements.Data") {
                 let row4: Vec<FCompositeSection> = []
-                for i in 0..f.count("this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections") {
-                    row4.push(FCompositeSection { section_name: f.name(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections.$i.SectionName"]), start_time: f.f32(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections.$i.StartTime"]) })
+                for i2 in 0..f.count("this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections") {
+                    row4.push(FCompositeSection { section_name: f.name(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections.$i2.SectionName"]), start_time: f.f32(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections.$i2.StartTime"]) })
                 }
                 this_active_montages_map_pairs_elements_data_each_value_value_at_montage_at.push(UAnimMontage { sequence_length: f.f32(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.SequenceLength"]), composite_sections__: row4, composite_sections_count: f.number(["this.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage*.CompositeSections#num"]).to_i32() })
             }
@@ -532,8 +539,8 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this_montage_instances_each_at_montage_at: Vec<UAnimMontage> = []
             for i in 0..f.count("this.MontageInstances") {
                 let row5: Vec<FCompositeSection> = []
-                for i in 0..f.count("this.MontageInstances.$i*.Montage*.CompositeSections") {
-                    row5.push(FCompositeSection { section_name: f.name(["this.MontageInstances.$i*.Montage*.CompositeSections.$i.SectionName"]), start_time: f.f32(["this.MontageInstances.$i*.Montage*.CompositeSections.$i.StartTime"]) })
+                for i2 in 0..f.count("this.MontageInstances.$i*.Montage*.CompositeSections") {
+                    row5.push(FCompositeSection { section_name: f.name(["this.MontageInstances.$i*.Montage*.CompositeSections.$i2.SectionName"]), start_time: f.f32(["this.MontageInstances.$i*.Montage*.CompositeSections.$i2.StartTime"]) })
                 }
                 this_montage_instances_each_at_montage_at.push(UAnimMontage { sequence_length: f.f32(["this.MontageInstances.$i*.Montage*.SequenceLength"]), composite_sections_: row5, composite_sections_count: f.number(["this.MontageInstances.$i*.Montage*.CompositeSections#num"]).to_i32() })
             }
@@ -686,8 +693,8 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let row1: Vec<FSlotAnimationTrack> = []
             for i in 0..f.count("this.SlotAnimTracks") {
                 let row2: Vec<FAnimSegment> = []
-                for i in 0..f.count("this.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
-                    row2.push(FAnimSegment { anim_reference: f.thing(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i.AnimReference"]) })
+                for i2 in 0..f.count("this.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
+                    row2.push(FAnimSegment { anim_reference: f.thing(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i2.AnimReference"]) })
                 }
                 row1.push(FSlotAnimationTrack { anim_track_anim_segments_: row2, anim_track_anim_segments_count: f.number(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
             }
@@ -758,16 +765,16 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let row1: Vec<FRawAnimSequenceTrack> = []
             for i in 0..f.count("arg0") {
                 let row2: Vec<FVector> = []
-                for i in 0..f.count("arg0.$i.PosKeys") {
-                    row2.push(FVector { x: f.f32(["arg0.$i.PosKeys.$i.X"]), y: f.f32(["arg0.$i.PosKeys.$i.Y"]), z: f.f32(["arg0.$i.PosKeys.$i.Z"]) })
+                for i2 in 0..f.count("arg0.$i.PosKeys") {
+                    row2.push(FVector { x: f.f32(["arg0.$i.PosKeys.$i2.X"]), y: f.f32(["arg0.$i.PosKeys.$i2.Y"]), z: f.f32(["arg0.$i.PosKeys.$i2.Z"]) })
                 }
                 let row3: Vec<FQuat> = []
-                for i in 0..f.count("arg0.$i.RotKeys") {
-                    row3.push(FQuat { x: f.f32(["arg0.$i.RotKeys.$i.X"]), y: f.f32(["arg0.$i.RotKeys.$i.Y"]), z: f.f32(["arg0.$i.RotKeys.$i.Z"]), w: f.f32(["arg0.$i.RotKeys.$i.W"]) })
+                for i2 in 0..f.count("arg0.$i.RotKeys") {
+                    row3.push(FQuat { x: f.f32(["arg0.$i.RotKeys.$i2.X"]), y: f.f32(["arg0.$i.RotKeys.$i2.Y"]), z: f.f32(["arg0.$i.RotKeys.$i2.Z"]), w: f.f32(["arg0.$i.RotKeys.$i2.W"]) })
                 }
                 let row4: Vec<FVector> = []
-                for i in 0..f.count("arg0.$i.ScaleKeys") {
-                    row4.push(FVector { x: f.f32(["arg0.$i.ScaleKeys.$i.X"]), y: f.f32(["arg0.$i.ScaleKeys.$i.Y"]), z: f.f32(["arg0.$i.ScaleKeys.$i.Z"]) })
+                for i2 in 0..f.count("arg0.$i.ScaleKeys") {
+                    row4.push(FVector { x: f.f32(["arg0.$i.ScaleKeys.$i2.X"]), y: f.f32(["arg0.$i.ScaleKeys.$i2.Y"]), z: f.f32(["arg0.$i.ScaleKeys.$i2.Z"]) })
                 }
                 row1.push(FRawAnimSequenceTrack { pos_keys: row2, pos_keys_count: f.number(["arg0.$i.PosKeys#num"]).to_i32(), rot_keys: row3, rot_keys_count: f.number(["arg0.$i.RotKeys#num"]).to_i32(), scale_keys: row4, scale_keys_count: f.number(["arg0.$i.ScaleKeys#num"]).to_i32() })
             }
@@ -809,11 +816,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimSequence.is_valid_to_play(this)
             f.give(if given { "T" } else { "F" })
         }
-        "UBlendSpace1D::GetAxisToScale" => {
-            let this = UBlendSpace1D { b_scale_animation: f.bool(["this.bScaleAnimation"]) }
-            let given = UBlendSpace1D.get_axis_to_scale(this)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -821,6 +823,11 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UBlendSpace1D::GetAxisToScale" => {
+            let this = UBlendSpace1D { b_scale_animation: f.bool(["this.bScaleAnimation"]) }
+            let given = UBlendSpace1D.get_axis_to_scale(this)
+            f.give("${given}")
+        }
         "UBlendSpace::GetAxisToScale" => {
             let this = UBlendSpace { axis_to_scale_animation: f.number(["this.AxisToScaleAnimation"]).to_u8() }
             let given = UBlendSpace.get_axis_to_scale(this)

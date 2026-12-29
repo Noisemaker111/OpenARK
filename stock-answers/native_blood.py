@@ -1294,16 +1294,18 @@ class Unread:
                     self.known[name] = why
 
     def find(self, made, names):
-        """Reads those nobody read yet, two at a time."""
+        """Reads those nobody read yet, in parallel."""
         names = [n for n in names if n not in self.known]
+        workers = min(4, os.cpu_count() or 2) if len(names) > 40 else 0
         children = []
-        for k in range(2 if len(names) > 40 else 0):
+        parts = [self.path.with_suffix(f".part{k}") for k in range(workers)]
+        for k, part in enumerate(parts):
             if pid := os.fork():
                 children.append(pid)
                 continue
             try:
-                with self.path.open("a", buffering=1) as out:
-                    for name in names[k::2]:
+                with part.open("w", buffering=1) as out:
+                    for name in names[k::workers]:
                         made.add(name)
                         # Whether two types have one name hangs on what was read before.
                         if not (why := made.why.get(name, "")).startswith("two types"):
@@ -1315,6 +1317,12 @@ class Unread:
                 os._exit(1)
         if any(os.waitpid(pid, 0)[1] for pid in children):
             raise SystemExit("reading the functions failed")
+        if parts:
+            with self.path.open("a") as out:
+                for part in parts:
+                    if part.exists():
+                        out.write(part.read_text())
+                        part.unlink()
         self.read()
 
 
@@ -1347,7 +1355,7 @@ def main():
     families, count, all_names, unread = {}, 0, {}, Unread()
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+                 if (c := line.split("\t"))[0] == family and c[1] in asked and args.only in c[1]]
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])

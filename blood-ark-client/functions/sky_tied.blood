@@ -149,6 +149,26 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             ADayCycleManager.bp_post_draw_spawn_map(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "ADayCycleManager::GetDeepWaterStartZ_Implementation" => {
+            let this = ADayCycleManager {  }
+            let arg0 = FVector {  }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { default_deep_water_start_z: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.DefaultDeepWaterStartZ"]) })
+            }
+            let given = ADayCycleManager.get_deep_water_start_z_implementation(this, arg0, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "ADayCycleManager::GetWaterLineStartZ_Implementation" => {
+            let this = ADayCycleManager {  }
+            let arg0 = FVector {  }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { default_water_line_start_z: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.DefaultWaterLineStartZ"]) })
+            }
+            let given = ADayCycleManager.get_water_line_start_z_implementation(this, arg0, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "ADayCycleManager::GreaterRiftActivated" => {
             let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
