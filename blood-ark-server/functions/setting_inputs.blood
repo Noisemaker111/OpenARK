@@ -590,6 +590,8 @@ pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> {
         "UPrimalItem::GetItemQualityColor" => .Some(("PrimalItem", 0u64, [("bNameForceNoStatQualityRank", "bool"), ("bUseItemStats", "bool")]))
         "UPrimalItem::GetItemQuantity" => .Some(("PrimalItem", 0u64, [("ItemQuantity", "i32")]))
         "UPrimalItem::GetItemStatModifier" => .Some(("PrimalItem", 1u64, [("bPreventModifyArmorValue", "bool")]))
+        "UPrimalItem::GetItemSubtypeString" => .Some(("PrimalItem", 0u64, [("MyEquipmentType", "u8"), ("WeaponTemplate", "class")]))
+        "UPrimalItem::GetItemTypeString" => .Some(("PrimalItem", 0u64, [("MyItemType", "u8")]))
         "UPrimalItem::GetItemWeight" => .Some(("PrimalItem", 2u64, [("BaseItemWeight", "f32"), ("BlueprintWeight", "f32"), ("ItemQuantity", "i32"), ("bIsBlueprint", "bool")]))
         "UPrimalItem::GetRemainingCooldownTime" => .Some(("PrimalItem", 0u64, [("MinimumUseInterval", "f32"), ("OverrideCooldownTimeItemClass", "class")]))
         "UPrimalItem::GetRepairingPercent" => .Some(("PrimalItem", 0u64, [("MaxDurabiltiyOverride", "f32"), ("TimeForFullRepair", "f32"), ("bUseBPGetItemDurabilityPercentage", "bool")]))
@@ -679,7 +681,9 @@ pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> {
         "USphereComponent::CalcBounds" => .Some(("SphereComponent", 1u64, [("SphereRadius", "f32")]))
         "USphereComponent::GetCollisionShape" => .Some(("SphereComponent", 1u64, [("SphereRadius", "f32")]))
         "USphereComponent::IsZeroExtent" => .Some(("SphereComponent", 0u64, [("SphereRadius", "f32")]))
+        "USplineMeshComponent::CalcBounds" => .Some(("SplineMeshComponent", 1u64, [("ForwardAxis", "u8"), ("StaticMesh", "asset")]))
         "UStaticMeshComponent::AdditionalStatObject" => .Some(("StaticMeshComponent", 0u64, [("StaticMesh", "asset")]))
+        "UStaticMeshComponent::CalcBounds" => .Some(("StaticMeshComponent", 1u64, [("BoundsScale", "f32"), ("StaticMesh", "asset")]))
         "UStaticMeshComponent::CanEditSimulatePhysics" => .Some(("StaticMeshComponent", 0u64, [("StaticMesh", "asset")]))
         "UStaticMeshComponent::DoesSocketExist" => .Some(("StaticMeshComponent", 1u64, [("StaticMesh", "asset")]))
         "UStaticMeshComponent::GetBodySetup" => .Some(("StaticMeshComponent", 0u64, [("StaticMesh", "asset")]))
@@ -869,6 +873,12 @@ pub fn setting_enum(owner: str, field: str, label: str) -> Option<str> {
             "AlwaysTickPoseAndRefreshBones" => .Some("0")
             "LocalControlTickPoseAndRefreshBones" => .Some("3")
             "OnlyTickPoseWhenRendered" => .Some("2")
+            _ => .None
+        }
+        ("SplineMeshComponent", "ForwardAxis") => match label {
+            "X" => .Some("0")
+            "Y" => .Some("1")
+            "Z" => .Some("2")
             _ => .None
         }
         ("StaticMeshComponent", "Mobility") => match label {

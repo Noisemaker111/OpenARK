@@ -570,3 +570,45 @@ class Wave6Simplifications(TestCase):
         w.as_kind.side_effect = lambda v, leaf: leaf.paths[0][1:].lower()
         got = fn.shown_struct(w, "FColor", nm.const(0x11223344, 32))
         self.assertEqual(got, '"(Color B=${b},G=${g},R=${r},A=${a})"')
+
+    def test_function_oversized_rejects_deep_let_nesting(self):
+        import native_blood as nb
+        fn = nb.Function.__new__(nb.Function)
+        fn.variables = {}
+        fn.text = "\n".join(f"let v{i} = {i}" for i in range(901))
+        self.assertTrue(fn.oversized())
+        fn.text = "\n".join(f"let v{i} = {i}" for i in range(100))
+        self.assertFalse(fn.oversized())
+
+    def test_copy_into_heap_and_array_copy_across_cond_heap_ite(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            flag = nm.node("leaf", 1, "this", nm.Leaf(0, 1, "bool", (".Flag",), ""))
+            dst = nm.ite(flag, nm.node("ptr", 64, "heap0", 0), nm.node("ptr", 64, "heap1", 0))
+            src = nm.node("leaf", 64, "this", nm.Leaf(16, 64, "data", (".Items#data",), ""))
+            n = nm.const(24, 64)
+            s = nm.State()
+            s.regs, s.mem, s.stack, s.flags, s.calls = {}, {}, {}, None, ()
+            s.freed, s.tls = frozenset(), {}
+            s.heap = {}
+            s.cond_heap = {
+                "heap0": (flag, {}, None, None),
+                "heap1": (nm.no(flag), {}, None, None),
+            }
+            s.heap_copy = {}
+            s.facts = frozenset()
+            self.assertTrue(r.copy_into_heap(s, dst, src, n))
+            self.assertEqual(s.cond_heap["heap0"][2], (src, n))
+            self.assertEqual(s.cond_heap["heap1"][2], (src, n))
+            r.kinds, r.lists = {}, {}
+            r.flush_array_mem = lambda st, at: None
+            to_arr = nm.node("leaf", 64, "this", nm.Leaf(32, 64, "data", (".Out#data",), ""))
+            r.array_op_index = lambda ptr, bc, st: (
+                (to_arr, "this.Out[]", "int", 4, nm.const(0, 32), nm.const(6, 32)) if ptr is to_arr else
+                (src, "this.Items[]", "int", 4, nm.const(0, 32), nm.const(6, 32)) if ptr is src else None
+            )
+            s.facts = frozenset({flag})
+            self.assertEqual(
+                r.array_copy_op(s, to_arr, dst, n),
+                ("copy", "this.Out[]", nm.const(0, 32), "this.Items[]", nm.const(0, 32), nm.const(6, 32)),
+            )

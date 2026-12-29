@@ -3124,6 +3124,8 @@ pub struct AShooterGameMode {
 pub struct AShooterGameState {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
     pub role: u8 = 0
     pub network_time: f64 = 0.0
     pub b_is_official_server: bool = false
@@ -4278,6 +4280,52 @@ pub struct FItemNetInfo {
     pub egg_dino_ancestors_male_count: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb FKBoxElem
+pub struct FKBoxElem {
+    pub center_x: f32 = 0.0
+    pub center_y: f32 = 0.0
+    pub center_z: f32 = 0.0
+    pub orientation_x: f32 = 0.0
+    pub orientation_y: f32 = 0.0
+    pub orientation_z: f32 = 0.0
+    pub orientation_w: f32 = 0.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FKConvexElem
+pub struct FKConvexElem {
+    pub elem_box_min_x: f32 = 0.0
+    pub elem_box_min_y: f32 = 0.0
+    pub elem_box_min_z: f32 = 0.0
+    pub elem_box_max_x: f32 = 0.0
+    pub elem_box_max_y: f32 = 0.0
+    pub elem_box_max_z: f32 = 0.0
+    pub elem_box_is_valid: u8 = 0
+}
+
+/// @derived ShooterGameServer.pdb FKSphereElem
+pub struct FKSphereElem {
+    pub center_x: f32 = 0.0
+    pub center_y: f32 = 0.0
+    pub center_z: f32 = 0.0
+    pub radius: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb FKSphylElem
+pub struct FKSphylElem {
+    pub center_x: f32 = 0.0
+    pub center_y: f32 = 0.0
+    pub center_z: f32 = 0.0
+    pub orientation_x: f32 = 0.0
+    pub orientation_y: f32 = 0.0
+    pub orientation_z: f32 = 0.0
+    pub orientation_w: f32 = 0.0
+    pub radius: f32 = 0.0
+    pub length: f32 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb FLevelExperienceRamp
 pub struct FLevelExperienceRamp {
     pub experience_points_for_level: Vec<f32> = []
@@ -4795,6 +4843,7 @@ pub struct TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {
 
 /// @derived ShooterGameServer.pdb TArray<FItemCraftQueueEntry,TSizedDefaultAllocator<32>>
 pub struct TArray_FItemCraftQueueEntry_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<FItemCraftQueueEntry> = []
     pub count: i32 = 0
 }
@@ -4826,6 +4875,7 @@ pub struct TArray_FMultiUseEntry_TSizedDefaultAllocator_32 {}
 
 /// @derived ShooterGameServer.pdb TArray<FName,TSizedDefaultAllocator<32>>
 pub struct TArray_FName_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<u64> = []
     pub count: i32 = 0
 }
@@ -4861,12 +4911,14 @@ pub struct TArray_UMaterialInterface_TSizedDefaultAllocator_32 {
 
 /// @derived ShooterGameServer.pdb TArray<double,TSizedDefaultAllocator<32>>
 pub struct TArray_double_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<f64> = []
     pub count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb TArray<float,TSizedDefaultAllocator<32>>
 pub struct TArray_float_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<f32> = []
     pub items_: Vec<f32> = []
     pub items__: Vec<f32> = []
@@ -4875,6 +4927,7 @@ pub struct TArray_float_TSizedDefaultAllocator_32 {
 
 /// @derived ShooterGameServer.pdb TArray<int,TSizedDefaultAllocator<32>>
 pub struct TArray_int_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<i32> = []
     pub count: i32 = 0
 }
@@ -4884,6 +4937,7 @@ pub struct TArray_unsigned_char_TSizedDefaultAllocator_32 {}
 
 /// @derived ShooterGameServer.pdb TArray<unsigned int,TSizedDefaultAllocator<32>>
 pub struct TArray_unsigned_int_TSizedDefaultAllocator_32 {
+    pub data: u64 = 0
     pub items: Vec<u32> = []
     pub count: i32 = 0
 }
@@ -5229,9 +5283,17 @@ pub struct UBillboardComponent {
 /// @derived ShooterGameServer.pdb UBodySetup
 pub struct UBodySetup {
     pub object_flags: u32 = 0
+    pub agg_geom_sphere_elems: Vec<FKSphereElem> = []
+    pub agg_geom_sphere_elems_data: u64 = 0
     pub agg_geom_sphere_elems_count: i32 = 0
+    pub agg_geom_box_elems: Vec<FKBoxElem> = []
+    pub agg_geom_box_elems_data: u64 = 0
     pub agg_geom_box_elems_count: i32 = 0
+    pub agg_geom_sphyl_elems: Vec<FKSphylElem> = []
+    pub agg_geom_sphyl_elems_data: u64 = 0
     pub agg_geom_sphyl_elems_count: i32 = 0
+    pub agg_geom_convex_elems: Vec<FKConvexElem> = []
+    pub agg_geom_convex_elems_data: u64 = 0
     pub agg_geom_convex_elems_count: i32 = 0
     pub bone_name: u64 = 0
     pub physics_type: u8 = 0
@@ -6698,6 +6760,48 @@ pub struct UPrimalGameData {
     pub status_state_definitions_8_status_value_type: u8 = 0
     pub status_state_definitions_8_status_value_threshold_index: i32 = 0
     pub status_state_definitions_8_b_used: bool = false
+    pub item_type_definitions_0_item_type_name_data: u64 = 0
+    pub item_type_definitions_0_item_type_name_count: i32 = 0
+    pub item_type_definitions_1_item_type_name_data: u64 = 0
+    pub item_type_definitions_1_item_type_name_count: i32 = 0
+    pub item_type_definitions_2_item_type_name_data: u64 = 0
+    pub item_type_definitions_2_item_type_name_count: i32 = 0
+    pub item_type_definitions_3_item_type_name_data: u64 = 0
+    pub item_type_definitions_3_item_type_name_count: i32 = 0
+    pub item_type_definitions_4_item_type_name_data: u64 = 0
+    pub item_type_definitions_4_item_type_name_count: i32 = 0
+    pub item_type_definitions_5_item_type_name_data: u64 = 0
+    pub item_type_definitions_5_item_type_name_count: i32 = 0
+    pub item_type_definitions_6_item_type_name_data: u64 = 0
+    pub item_type_definitions_6_item_type_name_count: i32 = 0
+    pub item_type_definitions_7_item_type_name_data: u64 = 0
+    pub item_type_definitions_7_item_type_name_count: i32 = 0
+    pub item_type_definitions_8_item_type_name_data: u64 = 0
+    pub item_type_definitions_8_item_type_name_count: i32 = 0
+    pub equipment_type_definitions_0_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_0_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_1_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_1_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_2_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_2_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_3_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_3_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_4_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_4_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_5_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_5_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_6_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_6_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_7_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_7_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_8_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_8_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_9_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_9_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_10_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_10_equipment_type_name_count: i32 = 0
+    pub equipment_type_definitions_11_equipment_type_name_data: u64 = 0
+    pub equipment_type_definitions_11_equipment_type_name_count: i32 = 0
     pub master_item_list_data: u64 = 0
     pub master_item_list: Vec<TSubclassOf_UPrimalItem> = []
     pub master_item_list_: Vec<TSubclassOf_UPrimalItem> = []
@@ -7816,6 +7920,28 @@ pub struct USplineComponent {
     pub duration: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb USplineMeshComponent
+pub struct USplineMeshComponent {
+    pub static_mesh: u64 = 0
+    pub spline_params_start_pos_x: f32 = 0.0
+    pub spline_params_start_pos_y: f32 = 0.0
+    pub spline_params_start_pos_z: f32 = 0.0
+    pub spline_params_start_tangent_x: f32 = 0.0
+    pub spline_params_start_tangent_y: f32 = 0.0
+    pub spline_params_start_tangent_z: f32 = 0.0
+    pub spline_params_start_scale_x: f32 = 0.0
+    pub spline_params_start_scale_y: f32 = 0.0
+    pub spline_params_end_pos_x: f32 = 0.0
+    pub spline_params_end_pos_y: f32 = 0.0
+    pub spline_params_end_pos_z: f32 = 0.0
+    pub spline_params_end_tangent_x: f32 = 0.0
+    pub spline_params_end_tangent_y: f32 = 0.0
+    pub spline_params_end_tangent_z: f32 = 0.0
+    pub spline_params_end_scale_x: f32 = 0.0
+    pub spline_params_end_scale_y: f32 = 0.0
+    pub forward_axis: u8 = 0
+}
+
 /// @derived ShooterGameServer.pdb USpotLightComponent
 pub struct USpotLightComponent {
     pub component_to_world_rotation_x: f32 = 0.0
@@ -7907,6 +8033,7 @@ pub struct UStaticMeshComponent {
     pub mobility: u8 = 0
     pub attach_socket_name: u64 = 0
     pub b_light_as_if_static: bool = false
+    pub bounds_scale: f32 = 0.0
     pub materials: Vec<u64> = []
     pub materials_count: i32 = 0
     pub static_mesh: u64 = 0
@@ -8122,6 +8249,14 @@ priv fn ark_row_FIKLegInfo(items: Vec<FIKLegInfo>, i: u64) -> FIKLegInfo { items
 priv fn ark_row_FItemAttachmentInfo(items: Vec<FItemAttachmentInfo>, i: u64) -> FItemAttachmentInfo { items.get_cloned(i) ?? FItemAttachmentInfo {} }
 
 priv fn ark_row_FItemMultiplier(items: Vec<FItemMultiplier>, i: u64) -> FItemMultiplier { items.get_cloned(i) ?? FItemMultiplier {} }
+
+priv fn ark_row_FKBoxElem(items: Vec<FKBoxElem>, i: u64) -> FKBoxElem { items.get_cloned(i) ?? FKBoxElem {} }
+
+priv fn ark_row_FKConvexElem(items: Vec<FKConvexElem>, i: u64) -> FKConvexElem { items.get_cloned(i) ?? FKConvexElem {} }
+
+priv fn ark_row_FKSphereElem(items: Vec<FKSphereElem>, i: u64) -> FKSphereElem { items.get_cloned(i) ?? FKSphereElem {} }
+
+priv fn ark_row_FKSphylElem(items: Vec<FKSphylElem>, i: u64) -> FKSphylElem { items.get_cloned(i) ?? FKSphylElem {} }
 
 priv fn ark_row_FLevelExperienceRamp(items: Vec<FLevelExperienceRamp>, i: u64) -> FLevelExperienceRamp { items.get_cloned(i) ?? FLevelExperienceRamp {} }
 

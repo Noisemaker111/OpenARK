@@ -425,7 +425,7 @@ class Function:
         self.text = self.write()
 
     def oversized(self):
-        return self.text.count("if ") > 700 or self.text.count("\n") > 2500 or len(self.variables) > 100
+        return self.text.count("if ") > 700 or self.text.count("\n") > 2500 or self.text.count("let ") > 900 or len(self.variables) > 100
 
     def base_name(self, base):
         if base == "this":

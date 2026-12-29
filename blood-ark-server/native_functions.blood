@@ -421,6 +421,7 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("MultiSetParticleSystemActive", ["AMissionDispatcher", "AActor"]),
         ("MultiMissionPhaseEnded", ["AMissionType", "AActor"]),
         ("MultiMissionPhaseStarted", ["AMissionType", "AActor"]),
+        ("SetMissionMusic", ["AMissionType", "AActor"]),
         ("MultiMissionSpawnCosmetic", ["AMissionType_ModularMissionBase", "AMissionType", "AActor"]),
         ("ClientReservationResponse", ["APartyBeaconClient", "AActor"]),
         ("ClientMessage", ["APlayerController", "AActor"]),
@@ -482,10 +483,12 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("ClientProcessItemNetExecCommandBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientProcessItemNetExecCommandUnreliableBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientReceiveActiveMissionTags", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientReceiveDinoCharStats", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientResetRespawningFlag", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerNotification", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerNotificationSingle", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientServerSOTFNotificationCustom", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientUpdateInventoryCraftQueue", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("ClientUpdateItemWeaponClipAmmo", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("Client_ReceivePing", ["AShooterPlayerController", "APlayerController", "AActor"]),
         ("Client_ReceivePingResponse", ["AShooterPlayerController", "APlayerController", "AActor"]),
@@ -502,6 +505,8 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("SimulateInstantHit", ["AShooterWeapon_Instant", "AShooterWeapon", "AActor"]),
         ("ClientShowTransponders", ["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"]),
         ("ClientPing", ["ATestBeaconClient", "AActor"]),
+        ("ClientSyncMaxStatusValues", ["UPrimalCharacterStatusComponent"]),
+        ("NetSyncMaxStatusValues", ["UPrimalCharacterStatusComponent"]),
         ("ClientUpdateFreeCraftingMode", ["UPrimalInventoryComponent"]),
         ("Multicast_UpdateAbilityState", ["UPrimalShipAbilityComponent"]),
         ("ClientPaint", ["UStructurePaintingComponent"]),
@@ -566,6 +571,18 @@ pub fn ArkServer.schedule_world_buff_tick(mut srv: ArkServer, buff_guid: Network
     srv.schedule_native_timer(buff_guid, "UPrimalWorldBuffCustomImplement::Tick", delay_secs)
 }
 
+/// Schedules a flamethrower's end-FX delay callback.
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::EndFXDelay
+pub fn ArkServer.schedule_flamethrower_end_fx_delay(mut srv: ArkServer, weapon_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(weapon_guid, "AShooterWeapon_FlameThrower::EndFXDelay", delay_secs)
+}
+
+/// Schedules a structure painting component's extra painting retry callback.
+/// @derived ShooterGameServer.pdb UStructurePaintingComponent::TryPaintExtraPaintingComponent
+pub fn ArkServer.schedule_try_paint_extra_painting_component(mut srv: ArkServer, comp_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(comp_guid, "UStructurePaintingComponent::TryPaintExtraPaintingComponent", delay_secs)
+}
+
 /// Whether `function` belongs to an actor/component class whose runtime path on
 /// `ArkServer` actually invokes `blood_ark_server_functions`.
 /// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC, FTimerManager::Tick
@@ -626,6 +643,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UInstancedStaticMeshComponent::",
         "UPaintingStreamingComponent::",
         "UPawnAction_BlueprintBase::",
+        "UPrimalCharacterStatusComponent::",
         "UPrimalInventoryComponent::",
         "UPrimalShipAbilityComponent::",
         "UPrimalWorldBuffCustomImplement::",

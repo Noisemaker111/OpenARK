@@ -1870,7 +1870,16 @@ class Events:
         self._structures = registered[1:3]
         self._interfaces = registered[4]
         # The emulator answers these itself unless their own code is put back.
-        for name in ("UObject::FindFunctionChecked", "AActor::ProcessEvent", "USceneComponent::UpdateBounds"):
+        for name in (
+            "UObject::FindFunctionChecked",
+            "AActor::ProcessEvent",
+            "USceneComponent::UpdateBounds",
+            "UStaticMeshComponent::CalcBounds",
+            "USplineMeshComponent::CalcBounds",
+            "USkeletalMeshComponent::CalcBounds",
+            "UBillboardComponent::CalcBounds",
+            "UTextRenderComponent::CalcBounds",
+        ):
             if name in self.a.first_bytes:
                 r, first = self.a.first_bytes[name]
                 self.a.uc.mem_write(BASE + r, first[:5])
@@ -2956,13 +2965,28 @@ class Reader:
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
     def copy_into_heap(self, s, to, what, count):
-        """Record a symbolic-length copy of a caller TArray/FString/literal into a fresh temporary heap block."""
-        live_to, _ = self.solid(to)
-        if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
-                and not s.heap[live_to.a[0]]):
+        """Record a symbolic-length copy of a caller TArray/FString/literal into fresh temporary heap block(s)."""
+        def dst_heaps(v, depth=0):
+            if depth > 12:
+                return None
+            if is_const(v, 0):
+                return set()
+            if v.op == "ptr" and v.a[1] == 0:
+                if v.a[0] in s.heap and not s.heap[v.a[0]]:
+                    return {v.a[0]}
+                if v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                    return {v.a[0]}
+                return None
+            if v.op == "ite":
+                la, ra = dst_heaps(v.a[1], depth + 1), dst_heaps(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return la | ra
+            return None
+        targets = dst_heaps(to)
+        if not targets:
             return False
         def resolve_src(v, depth=0):
-            if depth > 6:
+            if depth > 12:
                 return None
             if is_const(v, 0):
                 return v
@@ -2974,11 +2998,21 @@ class Reader:
                 return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
+            if v.op == "ptr" and v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                if s.cond_heap[v.a[0]][2] is not None:
+                    return add(s.cond_heap[v.a[0]][2][0], const(v.a[1], 64))
+                if is_const(given_facts(s.cond_heap[v.a[0]][0], s.facts), 0):
+                    return const(0, 64)
             if v.op == "add":
                 left = resolve_src(v.a[0], depth + 1)
                 if left is not None:
                     return add(left, v.a[1])
             if v.op == "ite":
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return resolve_src(v.a[1], depth + 1)
+                if is_const(cond, 0):
+                    return resolve_src(v.a[2], depth + 1)
                 la, ra = resolve_src(v.a[1], depth + 1), resolve_src(v.a[2], depth + 1)
                 if la is not None and ra is not None:
                     return ite(v.a[0], la, ra)
@@ -2986,7 +3020,12 @@ class Reader:
         resolved = resolve_src(what)
         if resolved is None:
             return False
-        s.heap_copy[live_to.a[0]] = (resolved, count)
+        for base in targets:
+            if base in s.heap:
+                s.heap_copy[base] = (resolved, count)
+            elif base in s.cond_heap:
+                lc, ldata, _, lhn = s.cond_heap[base]
+                s.cond_heap[base] = (lc, ldata, (resolved, count), lhn)
         return True
 
     def unwrap_array_ptr(self, v, s=None, depth=0):
@@ -3089,9 +3128,33 @@ class Reader:
         dst = self.array_op_index(to, byte_cnt, s)
         if dst is None:
             return None
-        live_wh, _ = self.solid(what)
-        if live_wh.op == "ptr" and live_wh.a[0] in s.heap_copy and not s.heap.get(live_wh.a[0]):
-            what = add(s.heap_copy[live_wh.a[0]][0], const(live_wh.a[1], 64))
+        def resolve_heap_copy(v, depth=0):
+            if depth > 12:
+                return None
+            if is_const(v, 0):
+                return set()
+            if v.op == "ptr":
+                if v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
+                    return {add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))}
+                if v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                    if s.cond_heap[v.a[0]][2] is not None:
+                        return {add(s.cond_heap[v.a[0]][2][0], const(v.a[1], 64))}
+                    if is_const(given_facts(s.cond_heap[v.a[0]][0], s.facts), 0):
+                        return set()
+                return None
+            if v.op == "ite":
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return resolve_heap_copy(v.a[1], depth + 1)
+                if is_const(cond, 0):
+                    return resolve_heap_copy(v.a[2], depth + 1)
+                la, ra = resolve_heap_copy(v.a[1], depth + 1), resolve_heap_copy(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return la | ra
+            return None
+        resolved = resolve_heap_copy(what)
+        if resolved and len(resolved) == 1:
+            what = next(iter(resolved))
         src = self.array_op_index(what, byte_cnt, s)
         if src is None:
             return None
@@ -4943,7 +5006,7 @@ class Reader:
                 if key in b_ch:
                     bc, bdata, bhc, bhn = b_ch[key]
                     merged = {i: lv if lv is (rv := bdata[i]) else ite(c, lv, rv) for i, lv in adata.items() if i in bdata}
-                    mhc = ahc if ahc == bhc else ((ite(c, ahc[0], bhc[0]), ite(c, ahc[1], bhc[1])) if ahc and bhc else None)
+                    mhc = ahc if ahc == bhc else ((ite(c, ahc[0], bhc[0]), ite(c, ahc[1], bhc[1])) if ahc and bhc else (ahc if ahc and not bdata else (bhc if bhc and not adata else None)))
                     mhn = ahn if ahn is bhn else (ite(c, ahn, bhn) if ahn is not None and bhn is not None else None)
                     s_ch[key] = (ite(c, ac, bc), merged, mhc, mhn)
                 else:
