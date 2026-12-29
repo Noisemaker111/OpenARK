@@ -781,9 +781,10 @@ priv fn call_ark_ext2_game_ai_ui(
         }
         "touobject" => .Some(.Object(target))
         // @derived ShooterGame.pdb UVictoryCore::GetAllLocalPlayerCameraManagers
+        // @derived ShooterGameServer.pdb UVictoryCore::GetAllLocalPlayerCameraManagers (0x128c960) BaseGetAllShooterControllers
         "getalllocalplayercameramanagers" => {
             let out: Vec<Value> = []
-            if !host.lists_nobody || arg_at(args, 0).as_object().is_some() {
+            if !host.lists_nobody {
                 for raw in host.memory.objects.keys_view() {
                     let id = ObjectId { id: raw }
                     if host.is_valid_object(id) && host.is_a(id, "PlayerCameraManager") { out.push(.Object(.Some(id))) }
