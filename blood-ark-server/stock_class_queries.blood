@@ -52,9 +52,9 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
             let items = saved.clone()
             if items.len() != 3u64 || at + 1u64 != path.len() { return .None }
             let index = match path[at] {
-                "X" => 0u64
-                "Y" => 1u64
-                "Z" => 2u64
+                "X" | "Pitch" => 0u64
+                "Y" | "Yaw" => 1u64
+                "Z" | "Roll" => 2u64
                 _ => return .None
             }
             let old = items[index].clone()
@@ -67,7 +67,7 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
     }
 }
 
-priv fn ClassSettings.query_write(mut s: ClassSettings, path: Vec<str>, replacement: Setting) -> Option<Setting> {
+fn ClassSettings.query_write(mut s: ClassSettings, path: Vec<str>, replacement: Setting) -> Option<Setting> {
     let value = s.values.lookup(path[0]) ?? return .None
     let previous = query_member(mut value, path, 1u64, replacement) ?? return .None
     s.values.insert(path[0].clone(), move value)

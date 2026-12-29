@@ -10,6 +10,9 @@ class SettingEffects(unittest.TestCase):
     def test_link_rows(self):
         self.audit("setting_links.tsv", ("class", "asset", "name", "count"))
 
+    def test_member_rows(self):
+        self.audit("setting_members.tsv", ("bool", "i32", "f32", "asset"))
+
     def audit(self, sheet, kinds):
         path = Path(__file__).with_name("answers") / sheet
         label, pending = None, None
@@ -34,7 +37,9 @@ class SettingEffects(unittest.TestCase):
             name, package, args, effects = cells
             self.assertEqual(name, label)
             part, cls, field, kind, change, first, second, third, *control = args.split(" ")
-            self.assertEqual(name.rsplit(".", 1)[1], field)
+            root = field.partition(".")[0]
+            self.assertEqual(field.count("."), int(sheet == "setting_members.tsv"))
+            self.assertEqual(name.split(".", 3)[3], field)
             self.assertIn(kind, kinds)
             tested.add(kind)
             if sheet == "setting_links.tsv":
@@ -54,31 +59,34 @@ class SettingEffects(unittest.TestCase):
                 if arguments is None:
                     arguments = given
                 self.assertEqual(given, arguments)
-                forbidden = tuple("." + field + suffix for suffix in ("=", ".Class=", "#num="))
+                forbidden = ("." + root + "=", "." + root + ".", "." + root + "#num=")
                 self.assertFalse(any(s.startswith(forbidden) for s in fields))
             default, cooked, changed = effects.split(" ")
             self.assertTrue(default and cooked and changed)
             # A guard trial must keep the native constructor and arguments.
             key = name, package, part, cls, field, kind, change, arguments
             if control:
-                self.assertEqual(len(control), 1)
-                other, value = control[0].split("=")
-                self.assertRegex(other, r"^\w+$")
-                self.assertNotEqual(other, field)
-                self.assertRegex(value, r"^(?:T|F|i-?[0-9]+|f[0-9a-f]{8})$")
+                guards = set()
+                for word in control:
+                    other, value = word.split("=")
+                    self.assertRegex(other, r"^\w+$")
+                    self.assertNotEqual(other, root)
+                    self.assertNotIn(other, guards)
+                    guards.add(other)
+                    self.assertRegex(value, r"^(?:T|F|i-?[0-9]+|f[0-9a-f]{8})$")
+                    for frame in (first, second, third):
+                        self.assertNotIn("|." + other + "=", frame)
                 self.assertIn(key, starts)
                 self.assertNotEqual(cooked, changed)
                 self.assertNotIn(key, branches)
                 branches.add(key)
-                for frame in (first, second, third):
-                    self.assertNotIn("|." + other + "=", frame)
             self.assertEqual(starts.setdefault(key, (first, default)), (first, default))
             if cooked != changed:
-                pending = ["& " + label, package, field]
+                pending = ["& " + label, package, root]
                 seen.add(label)
         self.assertIsNone(pending)
         self.assertTrue(seen)
-        if sheet == "setting_links.tsv":
+        if sheet != "setting_effects.tsv":
             self.assertEqual(tested, set(kinds))
         else:
             self.assertTrue(branches)
