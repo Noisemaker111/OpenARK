@@ -52,6 +52,8 @@ Run `/var/tmp/stock-answers/venv/bin/python stock-answers/lifetime_questions.py`
 
 The questioner flips each listed boolean in a word that the native function reads on a creature class. A word can contain unrelated flags. Only a change in the registered properties is evidence for that flag. For every switch with at least one observed effect, the sheet retains the other tested classes too, including changes that did nothing.
 
+The same base function runs on the native receiver of each creature subclass, including rafts and bots. Only the base portion of the layout is under test. If a second cooked override closes the branch, an additional `isolated` trial keeps only the original tagged flag on that native class. It appears alongside the complete cooked trial when it exposes a change.
+
 Both sides independently find the full set of handles added or removed by the flip. For that set, each returns the active handles in wire order under the native defaults, the cooked settings and the changed settings. A dash means none. Array elements inside a dynamic array have their own numbering and only their parent handle belongs to the class. Each element of a fixed array has its own handle. Blood reads the class from disk, checks the original bit, changes the most derived override and runs the server's class filter. The comparison checks activation. The separate sender questions check recipients and bits.
 
 ## Tick inputs

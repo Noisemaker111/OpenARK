@@ -15,8 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class Lifetime:
     """Ask the same native body with each class's inherited receiver inputs."""
 
-    def __init__(self, a, kind):
+    def __init__(self, a, kind, owner=None):
         self.a, self.kind = a, kind
+        self.owner = owner or kind
+        if self.owner != kind and (0, self.owner) not in a.layouts.of(kind)[2]:
+            raise Unanswered("incompatible lifetime receiver " + kind)
         self.cls = a.call("Z_Construct_UClass_" + kind)
         a.classes[kind] = self.cls
         self.obj = construct(a, kind)
@@ -59,7 +62,7 @@ class Lifetime:
     def ask(self):
         a = self.a
         a.write(self.out, bytes(16))
-        a.call(self.kind + "::GetLifetimeReplicatedProps", self.obj, self.out)
+        a.call(self.owner + "::GetLifetimeReplicatedProps", self.obj, self.out)
         ptr, n = struct.unpack("<Qi", a.read(self.out, 12))
         step = a.layouts.size("FLifetimeProperty")
         out = {}
