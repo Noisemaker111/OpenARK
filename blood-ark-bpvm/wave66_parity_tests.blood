@@ -34,4 +34,11 @@ test "wave66_get_detailed_description_and_project_point_to_nav" {
 
     let ad_args: Vec<Value> = [.Object(.Some(host.singleton_world)), .Int(50001i32), .Int(50001i32), .Bool(true)]
     assert(call_primal_thunk(mut host, .None, "allowdamage", mut ad_args) is .Some(.Some(.Bool(false))))
+
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    assert(host.try_native(pc, "IsEmoteUnlocked", [.Name("Emote_Mjolnir")]) is .Some(.Bool(true)))
+
+    let smc = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
+    assert(host.try_native(smc, "SetStaticMesh", [.Str("/Game/Test/SM_River.SM_River")]) is .Some(.Bool(true)))
+    assert(host.try_native(smc, "SetStaticMesh", [.Str("/Game/Test/SM_River.SM_River")]) is .Some(.Bool(false)))
 }

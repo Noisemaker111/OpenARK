@@ -383,7 +383,31 @@ priv fn call_ark_ext4_dino_status_item(
         }
         "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
-        "isemoteunlocked" | "characteriscarriedaspassenger" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsEmoteUnlocked (0xeb9620): null PlayerState => true
+        "isemoteunlocked" => {
+            let unlocked = match target {
+                .Some(id) => {
+                    if host.held(id, "PlayerState").as_object().is_none() {
+                        true
+                    } else {
+                        let want = arg_at(args, 0).as_str_value()
+                        let ok = false
+                        if host.held(id, "UnlockedEmotes") is .Array(arr) {
+                            for i in 0..arr.len() {
+                                if eq_ignore_ascii_case(arr[i].as_str_value(), want) { ok = true; break }
+                            }
+                        }
+                        ok
+                    }
+                }
+                .None => false
+            }
+            .Some(.Bool(unlocked))
+        }
+        "characteriscarriedaspassenger" => {
+            let carried = match target { .Some(id) => host.held_flag(id, "bIsCarriedAsPassenger"), .None => false }
+            .Some(.Bool(carried))
+        }
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsInTribe (0xeafe80)
         "isintribe" => {
             let in_t = match target {

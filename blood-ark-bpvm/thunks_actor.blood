@@ -705,7 +705,9 @@ pub fn call_actor_thunk(
         "setstaticmesh" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             let to = arg_at(args, 0)
-            if host.held(id, "StaticMesh").as_object() == to.as_object() { return .Some(.Some(.Bool(false))) }
+            let cur = host.held(id, "StaticMesh")
+            if !(cur is .None) && cur.ue_eq(to) { return .Some(.Some(.Bool(false))) }
+            if cur is .None && (to is .None || to is .Object(.None)) { return .Some(.Some(.Bool(false))) }
             host.keep(id, "StaticMesh", to.clone())
             .Some(.Bool(true))
         }
