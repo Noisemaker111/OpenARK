@@ -1,8 +1,8 @@
-# OpenARK server: 708 of 811 recorded features match
+# OpenARK server: 707 of 811 recorded features match
 
 # OpenARK client: 5226 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`5536dd4e2`](https://github.com/Noisemaker111/OpenARK/commit/5536dd4e28e7a56d7f41327fe01110d269052fce), 2026-12-29 14:55 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`330b16e60`](https://github.com/Noisemaker111/OpenARK/commit/330b16e603923c9a6124a4423377ead604f1f961), 2026-12-29 14:58 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -13,11 +13,19 @@ Written by the merge queue from the locked scorer's own output at [`5536dd4e2`](
 | mentions | 15 of 15 |
 | sends | 11 of 15 |
 | shows | 93 of 113 |
-| state | 426 of 478 |
+| state | 425 of 478 |
 | walks | 6 of 15 |
 
 Trunk is missing, and still expected to have:
 
+- truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
+- truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
+- truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
+- truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
+- truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
+- truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
+- truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 72 more, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -28,11 +36,4 @@ Trunk is missing, and still expected to have:
 - answers ServerStopAltFire (crafting), every request reaches its target (rejoin-after), every request reaches its target (save-after), sends nothing unreadable (save), shows Lystro_Character_BP_C, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (crafting), shows no other thing stock never shows (rejoin), shows no other thing stock never shows (save) and 6 more, since a merge that is being looked for
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
-- truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge nobody can name
-- truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
-- truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
-- truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
-- truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
-- truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
-- truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 72 more, since a merge that is being looked for
-- tests: the Blood tests that read the game's files, since #542
+- state Iguanodon_Character_BP_C, since a merge that is being looked for
