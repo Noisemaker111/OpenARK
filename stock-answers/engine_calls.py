@@ -2,6 +2,7 @@
 import ctypes
 import itertools
 import math
+import os
 import re
 import struct
 from decimal import ROUND_HALF_UP, Context, Decimal
@@ -10,7 +11,7 @@ from unicorn import x86_const as X
 
 from ark_image import BASE, HEAP, Double, GoOn, Unanswered, UnsetGlobal
 
-M = ctypes.CDLL("libm.so.6")
+M = ctypes.CDLL("ucrtbase") if os.name == "nt" else ctypes.CDLL("libm.so.6")
 # FMalloc's virtual functions, from the jumps of FMemory::Malloc, Realloc and Free.
 MALLOC_AT, REALLOC_AT, FREE_AT = 0x18, 0x20, 0x28
 

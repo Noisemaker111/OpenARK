@@ -1,6 +1,9 @@
 """Bind the native server reader's full effects to reflected class inputs."""
 from collections import Counter, defaultdict
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 from functools import lru_cache
 import gc
 import io
@@ -194,7 +197,8 @@ def extend(made, groups):
     if new_unread:
         cache.path.parent.mkdir(parents=True, exist_ok=True)
         with cache.path.open("a") as out:
-            fcntl.flock(out, fcntl.LOCK_EX)
+            if fcntl is not None:
+                fcntl.flock(out, fcntl.LOCK_EX)
             for name, why in new_unread:
                 out.write(name + "\t" + re.sub(r"\s+", " ", why) + "\n")
         cache.read()

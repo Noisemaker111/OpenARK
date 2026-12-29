@@ -140,9 +140,12 @@ class Blueprints:
             at = KEEP / "scripts" / hashlib.sha256(key.encode()).hexdigest()
             paths.append(package)
             if at.exists():
-                ready[package] = pickle.loads(at.read_bytes())
-            else:
-                fresh.append((package, str(f), at))
+                try:
+                    ready[package] = pickle.loads(at.read_bytes())
+                    continue
+                except (PermissionError, EOFError, OSError):
+                    pass
+            fresh.append((package, str(f), at))
         if fresh:
             args = [arg for package, file, _ in fresh for arg in (package, file)]
             run = subprocess.run([str(self.reader), "script-inputs", *args], capture_output=True, text=True)
@@ -167,7 +170,10 @@ class Blueprints:
                 ready[package] = libraries, nearby, lines
                 part = at.with_suffix(f".{os.getpid()}")
                 part.write_bytes(pickle.dumps(ready[package]))
-                part.replace(at)
+                try:
+                    part.replace(at)
+                except PermissionError:
+                    part.unlink(missing_ok=True)
         for package in paths:
             yield package, ready[package]
 

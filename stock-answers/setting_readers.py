@@ -1,6 +1,7 @@
 """Find setting inputs in translated server functions, by typed receiver and property."""
 import argparse
 import csv
+import os
 from collections import defaultdict
 from pathlib import Path
 from native_blood import Made, Reader, Program, ROOT, image, native_flow
@@ -215,7 +216,7 @@ def readers(settings, owners, stops, queries=False, sites=None):
     else:
         names = list(candidates(p, settings, owners))
     results = (_parallel_read(p, reader, settings, names, queries)
-               if len(names) > 40 else _read_batch(p, reader, settings, names, queries))
+               if len(names) > 40 and hasattr(os, "fork") else _read_batch(p, reader, settings, names, queries))
     for kind, name, payload in results:
         if kind == "stop":
             print(name, payload, sep="\t", file=stops)

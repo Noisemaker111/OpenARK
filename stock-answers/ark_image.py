@@ -88,8 +88,9 @@ class Unanswered(Exception):
 
 
 def tool():
-    here = HOME / ".local/bin/binary-decompile"
-    return str(here) if here.exists() else "binary-decompile"
+    name = "binary-decompile.exe" if os.name == "nt" else "binary-decompile"
+    here = HOME / ".local/bin" / name
+    return str(here) if here.exists() else name
 
 
 def cached(name, make):

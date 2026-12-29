@@ -214,7 +214,7 @@ def record():
         raise ValueError("no questions")
     print(len(wanted), "methods", dict(counts))
     base = Path(__file__).parent
-    files = sorted(str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
+    files = sorted(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent).as_posix()
                    for p in dependencies if not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS))
     (base / "files/class_queries.txt").write_text("".join(p + "\n" for p in files))
     (base / "answers/class_queries.tsv").write_text("\n".join(lines) + "\n")

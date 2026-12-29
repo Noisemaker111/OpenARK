@@ -12,8 +12,6 @@
 ! /Game/PrimalEarth/Test/DroppedItemGeneric_Gem	sleeps: read of ADroppedItem.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/PrimalEarth/Test/DroppedItemGeneric_HoneyLure	sleeps: read of ADroppedItem.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Missions/ModularMission/Maze/DroppedItemMission_EscapeRoomKey_ExGrab	sleeps: read of ADroppedItemMission.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
-! /Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	no file of /Game/Genesis2/Missions/MissonSpline_Spawner in the cooked content here
-! /Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	no file of /Game/Genesis2/Missions/MissonSpline_Spawner in the cooked content here
 ! /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
 ! /Game/Genesis2/Environment/Hazards/Dynamic_PhysicsVolume_Hazard_Acid	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
 ! /Game/PrimalEarth/Utilities/WaterTool/Volumes/BP_WaterPhysics_Base	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
@@ -21,12 +19,6 @@
 ! /Game/Abyss/CoreBlueprints/Skins/Structures/EggIncubator_Aquatica	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Structures/EggIncubator/EggIncubator	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Genesis2/Structures/RemoteCamera/Structure_SecurityCamera	sleeps: read of APrimalStructureItemContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
-! /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	sleeps: access of 0x3333300000000 by FTimerManager::FindTimerInList+0x3f
-! /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	sleeps: access of 0xccccd00000000 by FTimerManager::FindTimerInList+0x3f
-! /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	sleeps: access of 0x3f800000 by FTimerManager::FindTimerInList+0x3f
-! /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	sleeps: read of 0x20357838, which nothing filled, by TScriptDelegate<FWeakObjectPtr>::IsBound_Internal<UObject>+0x35
-! /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	sleeps: access of 0xf400000000000 by FTimerManager::FindTimerInList+0x3f
-! /Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	sleeps: access of 0x3005f0065006b by FTimerManager::FindTimerInList+0x3f
 ! /Game/Extinction/Structures/ItemBalloon/StorageBox_Balloon	sleeps: read of APrimalStructureMovingContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
 ! /Game/Abyss/CoreBlueprints/Items/Structures/WaterAirBubble/BP_SpherePhysicsVolume2	read of class UPhysicsSettings.ClassDefaultObject, which nothing filled, by APhysicsVolume::APhysicsVolume+0x1ea
 ! /Game/Mods/LethalReusable/Misc/DeliveryCrateStructure_LR	sleeps: read of APrimalStructureMovingContainer.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue
@@ -4813,6 +4805,38 @@ AActor::IsNetRelevantFor	/Game/Genesis/Missions/Sports/DodoBall/MissionSpline_Ba
 AActor::IsNetRelevantFor	/Game/Genesis/Missions/Sports/DodoBall/MissionSpline_BasketballCourt	player	4a000000
 AActor::IsNetRelevantFor	/Game/Genesis/Missions/Sports/DodoBall/MissionSpline_BasketballCourt	made	4a000000
 & AActor::IsNetRelevantFor	/Game/Genesis/Missions/Sports/DodoBall/MissionSpline_BasketballCourt	NetCullDistanceSquared NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	-	00000000 00000000 3f800000
+& AActor::PostInitProperties	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	NetDormancy bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	-	00000000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	bReplicateMovement
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	free	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	dormant	46c73600
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	asleep	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	solid	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	others	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	hangs	44bb6000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	mine	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	player	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	made	4a000000
+& AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup	NetCullDistanceSquared NetCullDistanceSquaredDormant NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
+AActor::PostInitProperties	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	-	00000000 00000000 3f800000
+& AActor::PostInitProperties	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	NetDormancy bReplicates bUseNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	-	bf800000 bf800000
+& AActor::PostInitializeComponents	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	NetworkAndStasisRangeMultiplier bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
+AActor::PreReplication	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	-	00000000 00000000 00000000 00000000
+& AActor::PreReplication	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	bReplicateMovement
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	free	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	dormant	46c73600
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	asleep	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	solid	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	others	46b3ae00
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	hangs	44bb6000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	mine	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	player	4a000000
+AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	made	4a000000
+& AActor::IsNetRelevantFor	/Game/Genesis2/Missions/ModularMission/Shmup/MissonSpline_Spawner_Shmup_BulkFormation	NetCullDistanceSquared NetCullDistanceSquaredDormant NetDormancy NetworkAndStasisRangeMultiplier bAlwaysRelevant bForceHiddenReplication bHidden bNetUseOwnerRelevancy bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Genesis/Missions/MissionTrigger_SpawningCheckpoint	-	00000000 00000000 3f800000
 & AActor::PostInitProperties	/Game/Genesis/Missions/MissionTrigger_SpawningCheckpoint	NetDormancy bReplicates bUseNetworkSpatialization
 AActor::PostInitializeComponents	/Game/Genesis/Missions/MissionTrigger_SpawningCheckpoint	-	bf800000 bf800000
@@ -60187,8 +60211,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	free	4a000000
@@ -60203,8 +60228,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Easy	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	free	4a000000
@@ -60219,8 +60245,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Hard	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	free	4a000000
@@ -60235,8 +60262,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Legendary	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	free	4a000000
@@ -60251,8 +60279,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Base_Horde_Medium	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	
-& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	free	4a000000
@@ -60267,8 +60296,9 @@ AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate
 & AActor::IsNetRelevantFor	/Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	bAlwaysRelevant bForceHiddenReplication bHidden bOnlyRelevantToOwner
 AActor::PostInitProperties	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	-	3f800000 3f800000 00000000
 & AActor::PostInitProperties	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	NetDormancy bOnlyRelevantToOwner bReplicates bUseNetworkSpatialization
-& AActor::PostInitializeComponents	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	
-& AActor::PostInitializeComponents	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	bForceNetworkSpatialization
+AActor::PostInitializeComponents	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	-	41800000 44804000
+& AActor::PostInitializeComponents	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	InternalOctreeMask Name
+& AActor::PostInitializeComponents	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	DefaultStasisComponentOctreeFlags NetDormancy NetworkAndStasisRangeMultiplier OverrideStasisComponentRadius bAutoStasis bForceNetworkSpatialization bUseNetworkSpatialization
 AActor::PreReplication	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	-	00000000 00000000 00000000 00000000
 & AActor::PreReplication	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	bReplicateMovement
 AActor::IsNetRelevantFor	/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	free	4a000000

@@ -22,7 +22,7 @@ def missing():
         return True
 
     def of(*patterns):
-        return sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for pattern in patterns for p in CONTENT.rglob(pattern))
+        return sorted("/Game/" + p.relative_to(CONTENT).as_posix()[:-7] for pattern in patterns for p in CONTENT.rglob(pattern))
 
     items = of("PrimalItemStructure*.uasset")
     every = of("*_Character_BP*.uasset", "PrimalItem*.uasset", "DmgType*.uasset") + things_that_act()

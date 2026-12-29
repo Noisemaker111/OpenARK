@@ -26,7 +26,13 @@ def member_paths(bound, field):
     return sorted(path for path, kind in bound.items() if path.startswith(field + ".") and kind in ("bool", "i32", "f32", "asset"))
 
 
-def bindings(program, pairs, linked=False, members=False):
+def prod_methods():
+    """Return all setting method names already emitted in blood-ark-server/functions/setting_inputs.blood."""
+    txt = (ROOT / "blood-ark-server/functions/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
+    return sorted(set(re.findall(r'"([A-Za-z0-9_]+::[A-Za-z0-9_~]+)"', txt)))
+
+
+def bindings(program, pairs, linked=False, members=False, only=None):
     """Discover loaded members from the symbols and code, without consulting a verdict."""
     fields = bound_inputs if members else method_inputs if linked else inputs
     made = Made(Reader(program))
@@ -37,7 +43,10 @@ def bindings(program, pairs, linked=False, members=False):
             if kind and not why and category != "script":
                 receivers.setdefault(path, set()).add(kind)
     reserved = actions(program)
-    names = [n for n, _ in discover(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
+    if only is not None:
+        names = [n for n in only if "#" not in n and n not in reserved]
+    else:
+        names = [n for n, _ in discover(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
     cache = Unread()
     cache.find(made, names)
     for i, name in enumerate(names):
@@ -297,7 +306,7 @@ def questions_for(fn, bound, keys, members, prior):
                 yield key, root, field, label
 
 
-def record(linked=False, members=False, new=False):
+def record(linked=False, members=False, new=False, only=None):
     sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
     base = Path(__file__).parent
     prior = set()
@@ -307,7 +316,7 @@ def record(linked=False, members=False, new=False):
     pairs = packages()
     a = image.Ark()
     methods = []
-    for fn, bound, keys, variants in bindings(Program(a), pairs, linked, members):
+    for fn, bound, keys, variants in bindings(Program(a), pairs, linked, members, only=only):
         questions = list(questions_for(fn, bound, keys, members, prior))
         if questions:
             methods.append((fn, bound, questions, variants))
@@ -370,7 +379,7 @@ def record(linked=False, members=False, new=False):
     if not new and not counts["changed"]:
         raise ValueError("no setting effects")
     dependencies = set(content.packages) - {l.split("\t")[1] for l in lines if l.startswith("& ")}
-    files = {str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
+    files = {cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent).as_posix()
              for p in dependencies if content.packages[p] is not None and
              not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS)}
     publish(base, lines, files, sheet, new)
@@ -387,8 +396,144 @@ def publish(base, lines, files, sheet, new=False):
         for dependency in (base / f"files/{sheet}.txt").read_text().splitlines():
             if dependency.removesuffix(".uasset").replace("ShooterGame/Content/", "/Game/") not in attributed:
                 files.add(dependency)
-    (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)))
-    path.write_text("\n".join(lines) + "\n")
+    (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)), newline="\n")
+    path.write_text("\n".join(lines) + "\n", newline="\n")
+
+
+def refresh_reason(reason_substr, linked=False, members=False):
+    """Re-record only `! <path>` rows whose failure reason contains `reason_substr`."""
+    sheet = "setting_members" if members else "setting_links" if linked else "setting_effects"
+    base = Path(__file__).parent
+    sheet_path = base / f"answers/{sheet}.tsv"
+    old_lines = sheet_path.read_text().splitlines()
+    # Map (label, path) -> line index for every matching `! ` row.
+    retry = {}
+    cur_label = None
+    for idx, row in enumerate(old_lines):
+        if row.startswith("# "):
+            cur_label = row.partition("\t")[0][2:]
+        elif cur_label and row.startswith("! ") and reason_substr in row:
+            path = row[2:].partition("\t")[0]
+            retry.setdefault(cur_label, {})[path] = idx
+    if not retry:
+        print(f"No `!` rows matching {reason_substr!r} in {sheet}.tsv")
+        return
+    print(f"Refreshing {sum(len(v) for v in retry.values())} rows across {len(retry)} headers in {sheet}.tsv", flush=True)
+    fields = bound_inputs if members else method_inputs if linked else inputs
+    pairs = packages()
+    a = image.Ark()
+    program = Program(a)
+    made = Made(Reader(program))
+    receivers = {}
+    for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
+        if not line.startswith("#"):
+            category, path, kind, _, why, _ = line.split("\t")
+            if kind and not why and category != "script":
+                receivers.setdefault(path, set()).add(kind)
+    by_method = {}
+    for label in sorted(retry):
+        method, _, field = label.removeprefix("class.effect.").partition(".")
+        by_method.setdefault(method, []).append((label, field))
+    methods = []
+    for method, items in by_method.items():
+        fn = made.add(method)
+        if not fn:
+            print("Cannot translate:", method, made.why.get(method, ""))
+            continue
+        bound = dict(fields(fn, pairs))
+        roots = bound_roots(bound)
+        keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in roots)
+        variants = {}
+        if made.reader.receiver_dependent:
+            kinds = {kind for key in keys for path in pairs[key] for kind in receivers.get(path, ())}
+            for kind in sorted(kinds):
+                if kind == fn.m.kind or fn.m.kind not in made.reader.events.parents(kind):
+                    continue
+                derived = made.add(method, receiver=kind)
+                if not derived:
+                    continue
+                actual = dict(fields(derived, pairs))
+                if bound.items() <= actual.items():
+                    variants[kind] = derived, actual
+                    roots = bound_roots(actual)
+                    keys.extend(k for k in sorted(touched(derived, program.a.layouts, pairs))
+                                if k not in keys and k.partition("::")[2] in roots)
+        key_by_root = {k.partition("::")[2]: k for k in keys}
+        qs = []
+        for label, field in items:
+            root = field.partition(".")[0]
+            if root in key_by_root:
+                qs.append((key_by_root[root], root, field, label))
+        if qs:
+            methods.append((fn, bound, qs, variants))
+    content = cooked.Cooked()
+    all_paths = sorted({p for label_paths in retry.values() for p in label_paths})
+    content.read(all_paths)
+    if linked:
+        from setting_links import alternate_asset, check_registration
+    ask = setting_asker(a, content)
+    objects, counts, alternatives = {}, Counter(), {}
+    replacements = {}
+    for fn, bound, qs, variants in methods:
+        name = fn.m.name
+        ask.counts = ()
+        print(name, dict(counts), flush=True)
+        try:
+            ask.ask(name)
+        except FAULTS as e:
+            print(name, str(e)[:140])
+            counts["unavailable"] += 1
+            continue
+        for key, root, field, label in qs:
+            for path, line_idx in sorted(retry[label].items()):
+                new_rows = []
+                try:
+                    if linked:
+                        check_registration(a.layouts, key, bound[field])
+                    found = False
+                    for part, cls, props in subjects(content, path):
+                        if (root, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
+                            continue
+                        body, required = variants.get(kind, (fn, bound))
+                        if field not in required:
+                            continue
+                        found = True
+                        if linked and required[field] == "asset" and props[field, 0]["value"] is None and key not in alternatives:
+                            alternatives[key] = alternate_asset(content, a, pairs[key], key)
+                        rows = trials(ask, objects, body, required, kind, props, key,
+                                      alternate=alternatives.get(key), member=field if members else None)
+                        for change, frames, effects in rows:
+                            args = [token(part or "-"), cls, field, required[field], change, *frames]
+                            new_rows.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(effects)}")
+                            counts["asked"] += 1
+                            if effects[1] != effects[2]:
+                                new_rows.append(f"& {label}\t{path}\t{root}")
+                                counts["changed"] += 1
+                    if not found:
+                        raise image.Unanswered("no matching receiver")
+                except FAULTS as e:
+                    new_rows.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
+                    counts["open"] += 1
+                replacements[line_idx] = new_rows
+    print(dict(counts), flush=True)
+    if not counts["asked"]:
+        print("No refreshed trials produced. Keeping existing sheet.")
+        for reason, count in Counter(row.partition("\t")[2] for rows in replacements.values() for row in rows if row.startswith("! ")).most_common(12):
+            print(count, reason)
+        return
+    out_lines = []
+    for idx, row in enumerate(old_lines):
+        if idx in replacements:
+            out_lines.extend(replacements[idx])
+        else:
+            out_lines.append(row)
+    attributed = {line.split("\t")[1] for line in out_lines if line.startswith("& ")}
+    files = set((base / f"files/{sheet}.txt").read_text().splitlines())
+    for p, pkg in content.packages.items():
+        if pkg is not None and p not in attributed and not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS):
+            files.add(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent).as_posix())
+    (base / f"files/{sheet}.txt").write_text("".join(p + "\n" for p in sorted(files)), newline="\n")
+    sheet_path.write_text("\n".join(out_lines) + "\n", newline="\n")
 
 
 if __name__ == "__main__":
@@ -397,5 +542,12 @@ if __name__ == "__main__":
     sheets.add_argument("--members", action="store_true", help="ask fields inside registered structs")
     sheets.add_argument("--links", action="store_true", help="ask references, names and array counts")
     parser.add_argument("--new", action="store_true", help="append newly discovered method/field batches only")
+    parser.add_argument("--from-prod", action="store_true", help="restrict discovery to methods emitted in blood-ark-server/functions/setting_inputs.blood")
+    parser.add_argument("--method", action="append", help="restrict discovery to specific Class::Method name(s)")
+    parser.add_argument("--refresh-reason", help="re-record only `!` rows whose reason contains this substring")
     args = parser.parse_args()
-    record(args.links, args.members, args.new)
+    if args.refresh_reason:
+        refresh_reason(args.refresh_reason, args.links, args.members)
+    else:
+        only = args.method if args.method else (prod_methods() if args.from_prod else None)
+        record(args.links, args.members, args.new, only=only)
