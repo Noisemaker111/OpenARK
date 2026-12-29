@@ -547,12 +547,25 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
             return ZERO
         if (n.op in ("eq", "slt", "ult") or n.op == "not" and n.a[0].op in ("eq", "slt", "ult")) and not n.hole:
             nn = no(n)
+            neg = n.op == "not"
+            eq = n.a[0] if neg else n
+            eq_xc = (eq.a[0], eq.a[1].a[0]) if eq.op == "eq" and eq.a[1].op == "const" else None
             for f in facts:
                 if f.op in ("eq", "slt", "ult") and not f.hole:
                     if is_const(both(n, f), 0):
                         return ZERO
                     if is_const(both(nn, f), 0):
                         return ONE
+                    if eq_xc is not None and f.op in ("slt", "ult"):
+                        x, k = eq_xc
+                        if f.a[1].op == "const" and f.a[0].op == "cat" and len(f.a[0].a) == 2 and f.a[0].a[0] is x and is_const(f.a[0].a[1], 0):
+                            m = f.a[1].a[0]
+                            if (f.op == "ult" or not (m >> (f.a[1].w - 1))) and k >= m:
+                                return ONE if neg else ZERO
+                        elif f.a[0].op == "const" and f.a[1].op == "cat" and len(f.a[1].a) == 2 and f.a[1].a[0] is x and is_const(f.a[1].a[1], 0):
+                            m = f.a[0].a[0]
+                            if (f.op == "ult" or not (m >> (f.a[0].w - 1))) and k <= m:
+                                return ONE if neg else ZERO
     seen = {} if seen is None else seen
     if n in seen:
         return seen[n]
@@ -4629,8 +4642,13 @@ class Reader:
                 self.set_up(fn, asks, other, yes, s, inside)
                 at = yes
                 continue
-            if s.facts and (c.op == "ite" or c.op == "not" and c.a[0].op == "ite"):
-                c = given_facts(c, s.facts)
+            if s.facts and c.op not in ("const", "unk"):
+                if c in s.facts:
+                    c = ONE
+                elif no(c) in s.facts:
+                    c = ZERO
+                elif c.op in ("ite", "eq", "slt", "ult") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult"):
+                    c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue

@@ -658,3 +658,13 @@ class Wave6Simplifications(TestCase):
                 nm.both(nm.no(nm.same(v, nm.const(0, 64))), nm.node("isa", 1, v, "UProperty")),
             ]
             self.assertEqual(r.really(v, "UField", (), None), "UProperty")
+
+    def test_given_facts_prunes_zext_bound_contradictions(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            role = nm.node("leaf", 8, "this", nm.Leaf(2432, 8, "u8", (".Role",), ""))
+            lt3 = nm.less("slt", nm.cat(role, nm.const(0, 24)), nm.const(3, 32))
+            eq3 = nm.same(role, nm.const(3, 8))
+            self.assertIs(nm.given_facts(eq3, frozenset({lt3})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.no(eq3), frozenset({lt3})), nm.ONE)
+            eq2 = nm.same(role, nm.const(2, 8))
+            self.assertIs(nm.given_facts(eq2, frozenset({lt3})), eq2)
