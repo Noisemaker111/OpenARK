@@ -79,6 +79,8 @@ exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>
 exact	HUD	TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS>
 there	HUD	UCanvas::DrawTextCentered
 there	HUD	UCanvas::DrawTextWrapped
+exact	HUD	UCanvas::K2_DrawBoxEx
+exact	HUD	UCanvas::K2_DrawTexture
 exact	HUD	UCanvas::MakeIcon
 there	HUD	UCanvas::MeasureStringInternal
 there	HUD	UCanvas::WrappedPrintReal
@@ -3847,10 +3849,11 @@ exact	screen	UComboBoxString::GetOptionsCount
 exact	screen	UComboBoxString::GetSelectedIndex
 exact	screen	UContextMenu::GetActiveItem
 exact	screen	UContextMenu::InitializeMe
+exact	screen	UContextMenuItem::GetSubmenuEnabled
 exact	screen	UCustomButtonWidget::GetParentScrollBox
 there	screen	UDataListEntryButton::CanBeClicked
 there	screen	UDataListEntryButton::DrawWidget
-exact	screen	UDataListEntryButton::GetTintColor
+there	screen	UDataListEntryButton::GetTintColor
 exact	screen	UDataListEntryButton_HostSession::GetButton
 exact	screen	UDataListEntryButton_HostSession::GetSaveDataButton
 exact	screen	UDataListEntryButton_HostSession::GetServerDataButton
@@ -3861,9 +3864,7 @@ exact	screen	UDataListEntryButton_MainMenu::GetButton
 exact	screen	UDataListEntryButton_PrimalFolder::DrawWidget
 exact	screen	UDataListEntryButton_PrimalFolder::DrawWidget_NewPath
 there	screen	UDataListEntryButton_PrimalFolder::DrawWidget_OldPath
-exact	screen	UDataListEntryButton_PrimalFolder::GetTintColor
 exact	screen	UDataListEntryButton_PrimalItem::DrawWidget
-exact	screen	UDataListEntryButton_PrimalItem::GetTintColor
 exact	screen	UDataListEntryEngramList::GetEngramLevel
 exact	screen	UDataListEntryEngramList::IsFull
 exact	screen	UDataListEntryWidget::AllowDragging
@@ -4986,7 +4987,6 @@ exact	shared	FArchive::IsCloseComplete
 exact	shared	FArchive::IsSaveData
 exact	shared	FArchive::IsSaveGame
 exact	shared	FArchive::SerializeInt
-exact	shared	FArchive::SerializeIntPacked
 exact	shared	FArchive::TotalSize
 exact	shared	FArchiveAsync::Seek
 exact	shared	FArchiveAsync::Tell
@@ -5331,6 +5331,7 @@ exact	shared	UClass::GetSuperClass
 there	shared	UClass::Link
 exact	shared	UCollisionProfile::ReturnChannelNameFromContainerIndex
 exact	shared	UContentWidget::GetContentSlot
+exact	shared	UContextMenuItem::OnActiveMenuItemChanged
 exact	shared	UCustomButtonWidget::GetToggledState
 exact	shared	UCustomButtonWidget::SetParentScrollBox
 exact	shared	UCustomButtonWidget::SetToggledState
@@ -6563,12 +6564,12 @@ exact	widget	UButtonSlot::SetPadding
 exact	widget	UCanvasPanel::SynchronizeProperties
 there	widget	UComboBoxString::RebuildWidget
 exact	widget	UComboBoxString::RefreshOptions
+exact	widget	UContextMenuItem_Spinner::GetValue
 exact	widget	UCustomButtonWidget::SynchronizeProperties
-exact	widget	UCustomCanvasWidget::DrawBoxTile
-exact	widget	UCustomCanvasWidget::DrawTileFromBrush
+there	widget	UCustomCanvasWidget::DrawBoxTile
+there	widget	UCustomCanvasWidget::DrawTileFromBrush
 exact	widget	UCustomCanvasWidget::DrawWidget
 there	widget	UCustomCanvasWidget::RebuildWidget
-exact	widget	UCustomCanvasWidget::TintColor
 exact	widget	UDataListEntryButton_PrimalItem::DrawItemPart_Background
 there	widget	UDataListEntryButton_PrimalItem::DrawItemPart_DisplayString
 exact	widget	UDataListEntryButton_PrimalItem::SynchronizeProperties
