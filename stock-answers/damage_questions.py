@@ -190,6 +190,7 @@ def struck(w, rows):
     hit = Hit(w, rows)
     # No part of the map is one where structures are kept out: what a server allows there is a setting.
     a.answer("AStructurePreventionZoneVolume::IsWithinAnyVolume", lambda a: 0)
+    a.answer("AShooterGameMode::AreTribesAllied", lambda a: 0)
 
     def one(package):
         as_they_were()
