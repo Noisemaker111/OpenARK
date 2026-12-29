@@ -408,6 +408,7 @@ exact	animation	USkeleton::GetRefLocalPoses
 exact	animation	USkeleton::GetSlotGroupName
 exact	animation	UVertexAnimBase::TermEval
 exact	answering	AAIAttackCoordinator::AddAttacker
+there	answering	AActor::ActorPlaySound
 exact	answering	AActor::AllowGrappling
 exact	answering	AActor::BPChangedActorTeam
 exact	answering	AActor::ClientMultiUse
@@ -418,6 +419,8 @@ exact	answering	AActor::GetComponents<UMovementComponent>
 exact	answering	AActor::GetInstigatorController
 exact	answering	AActor::GetMultiUseCenterText
 there	answering	AActor::GetMultiUseEntries
+exact	answering	AActor::NetAttachRootComponentTo_Implementation
+exact	answering	AActor::NetDetachRootComponentFromAny_Implementation
 there	answering	AActor::OnRep_ReplicatedMovement
 exact	answering	AActor::PerformanceThrottledTick
 there	answering	AActor::PostNetInit
@@ -426,10 +429,13 @@ exact	answering	AActor::SetActorRelativeRotation
 exact	answering	AActor::ThrottledTick
 there	answering	AActor::Tick
 exact	answering	AActor::TryMultiUse
+exact	answering	ACharacter::NetTeleportSucceeded_Implementation
 exact	answering	ACharacter::OnRep_RootMotion
 exact	answering	ADroppedItem::IsAllowedToPickupItem
+exact	answering	ADroppedItemEgg::NetSpawnDinoEmitter_Implementation
 exact	answering	AFadingDestructibleActor::SetupFade
 exact	answering	AGameState::OnRep_MatchState
+exact	answering	AHazardTrigger::ClientActivation_Implementation
 exact	answering	AHazardTrigger::Deactivate
 exact	answering	AHazardTrigger::OnActivated
 exact	answering	AHazardTrigger::OnCharacterEnter
@@ -439,6 +445,7 @@ exact	answering	AHazardTrigger::OnTriggerBeginOverlap
 exact	answering	AHazardTrigger::OnTriggerEndOverlap
 exact	answering	AHazardTrigger_Slide::CanActivate
 exact	answering	AHazardTrigger_Slide::OnCharacterExit
+exact	answering	AHazardTrigger_Slide::SpawnProjectile_Implementation
 exact	answering	AHexagonVFXActor::BeginMovingDirectlyToActor
 exact	answering	AHexagonVFXActor::HoverThenAttract
 exact	answering	AHexagonVFXActor::SetVolume
@@ -463,17 +470,33 @@ exact	answering	APartyBeaconHost::GetPartyBeaconHostClass
 exact	answering	APartyBeaconHost::InitFromBeaconState
 exact	answering	APartyBeaconHost::NewPlayerAdded
 exact	answering	APawn::PostNetReceiveVelocity
+exact	answering	APlayerController::ClientCapBandwidth_Implementation
+exact	answering	APlayerController::ClientClearCameraLensEffects_Implementation
+exact	answering	APlayerController::ClientFlushLevelStreaming_Implementation
+exact	answering	APlayerController::ClientGameEnded_Implementation
 exact	answering	APlayerController::ClientIgnoreLookInput_Implementation
 exact	answering	APlayerController::ClientIgnoreMoveInput_Implementation
+exact	answering	APlayerController::ClientPlayCameraAnim_Implementation
+exact	answering	APlayerController::ClientPlayCameraShake_Implementation
+exact	answering	APlayerController::ClientPlayForceFeedback_Implementation
+exact	answering	APlayerController::ClientPrestreamTextures_Implementation
 exact	answering	APlayerController::ClientProcessNetExecCommandBP_Implementation
 exact	answering	APlayerController::ClientProcessNetExecCommandUnreliable_Implementation
 exact	answering	APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation
 exact	answering	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation
 exact	answering	APlayerController::ClientRepObjRef_Implementation
+exact	answering	APlayerController::ClientRetryClientRestart_Implementation
+exact	answering	APlayerController::ClientReturnToMainMenu_Implementation
 exact	answering	APlayerController::ClientSetBlockOnAsyncLoading_Implementation
 exact	answering	APlayerController::ClientSetCameraFade_Implementation
 exact	answering	APlayerController::ClientSetCameraMode_Implementation
+exact	answering	APlayerController::ClientSetCinematicMode_Implementation
 exact	answering	APlayerController::ClientSetForceMipLevelsToBeResident_Implementation
+exact	answering	APlayerController::ClientSetViewTarget_Implementation
+exact	answering	APlayerController::ClientSpawnCameraLensEffect_Implementation
+exact	answering	APlayerController::ClientStopCameraAnim_Implementation
+exact	answering	APlayerController::ClientStopCameraShake_Implementation
+exact	answering	APlayerController::ClientStopForceFeedback_Implementation
 exact	answering	APlayerController::ClientVoiceHandshakeComplete_Implementation
 exact	answering	APlayerController::IsPrimaryPlayer
 exact	answering	APrimalBotAIController::GetBotRidingComponent
@@ -492,8 +515,9 @@ exact	answering	APrimalBuff::BPInstigatorDied
 exact	answering	APrimalBuff::BPOverrideValuesToAddPerSecond
 exact	answering	APrimalBuff::BuffTickClient
 exact	answering	APrimalBuff::BuffTickServer
+exact	answering	APrimalBuff::ClientReceiveRelatedMissionData_Implementation
 exact	answering	APrimalBuff::InstigatorDie
-there	answering	APrimalBuff::NetDeactivate_Implementation
+exact	answering	APrimalBuff::NetDeactivate_Implementation
 exact	answering	APrimalBuff::NetResetBuffStart_Implementation
 exact	answering	APrimalBuff::ProcessStaticPathing
 exact	answering	APrimalBuff_Companion::ClientAllowVRTeleport_Implementation
@@ -502,6 +526,10 @@ exact	answering	APrimalBuff_Companion::OnCompanionStateChanged
 exact	answering	APrimalBuff_Companion::OnRep_CompanionState
 there	answering	APrimalBuff_Companion::Tick_UpdateCompanionTransform
 exact	answering	APrimalBuff_Grappled::ShouldReturnToIdleGrappleState
+exact	answering	APrimalBuff_MissionData::ClientMissionEligibilityResponse_Implementation
+exact	answering	APrimalBuff_MissionData::ClientSendMissionAlert_Implementation
+exact	answering	APrimalBuff_MissionData::ClientSendMissionNotification_Implementation
+exact	answering	APrimalBuff_MissionData::ClientSpawnEmitter_Implementation
 exact	answering	APrimalCharacter::BPNotifyDroppedItemPickedUp
 exact	answering	APrimalCharacter::BPOnAttachmentReplication
 exact	answering	APrimalCharacter::BPPlayDying
@@ -511,11 +539,18 @@ exact	answering	APrimalCharacter::CanIgnoreImmobilizationTrap
 exact	answering	APrimalCharacter::ClientDidPoop_Implementation
 exact	answering	APrimalCharacter::ClientFailedPoop_Implementation
 exact	answering	APrimalCharacter::ClientMultiUse
-there	answering	APrimalCharacter::ClientPlayAnimation_Implementation
-there	answering	APrimalCharacter::ClientStopAnimation_Implementation
+exact	answering	APrimalCharacter::ClientOrderedAttackTarget_Implementation
+exact	answering	APrimalCharacter::ClientOrderedMoveTo_Implementation
+exact	answering	APrimalCharacter::ClientPlayAnimation_Implementation
+exact	answering	APrimalCharacter::ClientStopAnimation_Implementation
+exact	answering	APrimalCharacter::ClientSyncAnimation_Implementation
 there	answering	APrimalCharacter::GetMultiUseEntries
 exact	answering	APrimalCharacter::GetNearestBoneIndexForDrag
 exact	answering	APrimalCharacter::HasBuffPreventTargetting
+exact	answering	APrimalCharacter::NetDidLand_Implementation
+exact	answering	APrimalCharacter::NetPlaySoundOnCharacter_Implementation
+exact	answering	APrimalCharacter::NetSetCharacterMovementVelocity_Implementation
+exact	answering	APrimalCharacter::NetStopAllAnimMontage_Implementation
 there	answering	APrimalCharacter::PlayDying
 exact	answering	APrimalCharacter::UseFastTurretTargeting
 exact	answering	APrimalDinoCharacter::BPAllowClaiming
@@ -529,8 +564,11 @@ exact	answering	APrimalDinoCharacter::BPSentKilledNotification
 exact	answering	APrimalDinoCharacter::BP_OnPostNetReplication
 exact	answering	APrimalDinoCharacter::BlueprintOverrideWantsToRun
 exact	answering	APrimalDinoCharacter::BlueprintPlayDying
+exact	answering	APrimalDinoCharacter::ClientInterruptLanding_Implementation
+there	answering	APrimalDinoCharacter::CopySettingsToOtherDino
 exact	answering	APrimalDinoCharacter::FedWakingTameDino
 exact	answering	APrimalDinoCharacter::HasSelfBuried
+exact	answering	APrimalDinoCharacter::MulticastUpdateAllColorSets_Implementation
 there	answering	APrimalDinoCharacter::OnRep_CarriedCharacter
 there	answering	APrimalDinoCharacter::OnRep_PassengerPerSeat
 there	answering	APrimalDinoCharacter::OnRep_Rider
@@ -542,6 +580,9 @@ there	answering	APrimalDinoCharacter::Tick
 there	answering	APrimalDinoCharacter::TryMultiUse
 exact	answering	APrimalProjectileBoomerang::AddToHitHurtList
 exact	answering	APrimalRaft::BPAllowMovementSound
+exact	answering	APrimalShip::Multicast_ChangeLightColor_Implementation
+exact	answering	APrimalShip::Multicast_SpawnAudioAtLocation_Implementation
+exact	answering	APrimalShip::Multicast_SpawnAudioAttached_Implementation
 exact	answering	APrimalShip::OnRep_CurrentGear
 exact	answering	APrimalStructure::BPGetAmmoBoxReloadPercent
 exact	answering	APrimalStructure::BPStructurePreGetMultiUseEntries
@@ -555,14 +596,17 @@ there	answering	APrimalStructure::TryMultiUse
 exact	answering	APrimalStructureBearTrap::AllowPickupForItem
 exact	answering	APrimalStructureBearTrap::BPNotifyImmobilizedCharacterIsDeadOrInConscious
 exact	answering	APrimalStructureBearTrap::IsTrapPrepared
+exact	answering	APrimalStructureBearTrap::NetGotoTrapState_Implementation
 exact	answering	APrimalStructureBearTrap::TriggerTouched
+exact	answering	APrimalStructureDoor::NetGotoDoorState_Implementation
 there	answering	APrimalStructureDoor::OnRep_DoorOpenState
 there	answering	APrimalStructureDoor::TryMultiUse
 exact	answering	APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation
 exact	answering	APrimalStructureElevatorTrack::ClientHasPlatform_Implementation
 exact	answering	APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation
 exact	answering	APrimalStructureItemContainer::BPPreGetMultiUseEntries
-there	answering	APrimalStructureItemContainer::NetSetContainerActive_Implementation
+exact	answering	APrimalStructureItemContainer::NetSetContainerActive_Implementation
+exact	answering	APrimalStructureItemContainer::NetSetFuelEmitter_Implementation
 exact	answering	APrimalStructureItemContainer::NetUpdateBoxName_Implementation
 there	answering	APrimalStructureItemContainer::TryMultiUse
 exact	answering	APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals
@@ -573,13 +617,17 @@ exact	answering	APrimalStructureTripwire::NetUpdateBoxName_Implementation
 exact	answering	APrimalStructureTurret::BPCopyCustomSettingsFromTurret
 exact	answering	APrimalStructureTurret::BPTurretPreventsTargeting
 exact	answering	APrimalStructureTurret::CanFire
+exact	answering	APrimalStructureTurret::ClientsFireProjectile_Implementation
 exact	answering	APrimalStructureTurret::FinishWarning
 exact	answering	APrimalStructureTurret::GetSkeletalMeshComponent
 exact	answering	APrimalStructureTurret::IsTurretFastTargetingAutoEnabled
 exact	answering	APrimalStructureTurret::UseTurretFastTargeting
+exact	answering	APrimalStructureTurretBallista::ClientsFireProjectile_Implementation
+exact	answering	APrimalStructureTurretBallista::ClientsPlayFireAnim_Implementation
 exact	answering	APrimalStructureUnderwaterBase::ChangedCompartmentFloodState
 exact	answering	APrimalTargetableActor::BPHitEffect
 exact	answering	APrimalTargetableActor::BPSupressImpactEffects
+exact	answering	APrimalTargetableActor::NetUpdatedHealth_Implementation
 exact	answering	APrimalTargetableActor::OnRep_ReplicatedHealth
 exact	answering	APrimalTargetableActor::OverrideDestroyedMeshTextures
 there	answering	APrimalWeaponBow::Tick
@@ -590,9 +638,14 @@ exact	answering	ASOTFNotification::GetDefaultDisplayInterval
 exact	answering	ASOTFNotification::IsAnyVictoryNotificationInQueue
 exact	answering	ASOTFNotification::IsNotificationActive
 exact	answering	AShooterCharacter::ClientClearTribeRequest_Implementation
+exact	answering	AShooterCharacter::ClientInviteToAlliance_Implementation
+exact	answering	AShooterCharacter::ClientNetEndClimbingLadder_Implementation
 exact	answering	AShooterCharacter::ClientNotifyLevelUp_Implementation
+exact	answering	AShooterCharacter::ClientPlayHarvestAnim_Implementation
 exact	answering	AShooterCharacter::ClientReceiveNextWeaponID_Implementation
 exact	answering	AShooterCharacter::ClientSetExpectedBase_Implementation
+exact	answering	AShooterCharacter::ClientsSpawnHexagonVFX_Implementation
+exact	answering	AShooterCharacter::NetSimulatedForceUpdateAimedActors_Implementation
 exact	answering	AShooterCharacter::PlayeReloadBallistaAnimation
 there	answering	AShooterCharacter::TryMultiUse
 exact	answering	AShooterGameState::NetUpdateOfflinePvPExpiringTeams_Implementation
@@ -601,36 +654,104 @@ exact	answering	AShooterGameState::UpdateFunctionExpense
 exact	answering	AShooterPlayerController::Clear3DValuesAreDirty
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
 exact	answering	AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation
+exact	answering	AShooterPlayerController::ClientChatMessage_Implementation
+exact	answering	AShooterPlayerController::ClientCollectedAchievementItem_Implementation
+exact	answering	AShooterPlayerController::ClientDisplayNotificationDialog_Implementation
 exact	answering	AShooterPlayerController::ClientDoMultiUse_Implementation
+exact	answering	AShooterPlayerController::ClientDrawUndermeshSphere_Implementation
+exact	answering	AShooterPlayerController::ClientFailedRemoveSaddle_Implementation
 exact	answering	AShooterPlayerController::ClientFinishedLoadArkItems_Implementation
+exact	answering	AShooterPlayerController::ClientFinishedReceivingActorItems_Implementation
 exact	answering	AShooterPlayerController::ClientGetMessageOfTheDay_Implementation
+exact	answering	AShooterPlayerController::ClientHUDNotificationTypeParams_Implementation
+exact	answering	AShooterPlayerController::ClientLoadArkItems_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyAdmin_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyCantHarvest_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyCantHitHarvest_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyDefeatedDino_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyDinoDeath_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyDinoKill_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyEditText_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyHitHarvest_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyLevelUp_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyListenServerOutOfRange_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyMessageOfTheDay_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyPaintFinished_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyPlayerDeathReason_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyPlayerDeath_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyPlayerKill_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyRemotePlayerDeath_Implementation
+exact	answering	AShooterPlayerController::ClientNotifySummonedDino_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyTamedDino_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyTribeXP_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyUnlockHairStyleOrEmote_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyUnlockedEngram_Implementation
+exact	answering	AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory_Implementation
+exact	answering	AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter_Implementation
+exact	answering	AShooterPlayerController::ClientPlayLocalSound_Implementation
 exact	answering	AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveDinoCharStats_Implementation
+exact	answering	AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor_Implementation
+exact	answering	AShooterPlayerController::ClientRefreshSteamInventoryFinished_Implementation
+exact	answering	AShooterPlayerController::ClientRemoveActorItem_Implementation
+exact	answering	AShooterPlayerController::ClientRemoveItemFromArk_Implementation
+exact	answering	AShooterPlayerController::ClientRemoveItemFromSteamInventory_Implementation
+exact	answering	AShooterPlayerController::ClientRequestSpectatorLocationAndRotation_Implementation
 exact	answering	AShooterPlayerController::ClientResetRespawningFlag_Implementation
 exact	answering	AShooterPlayerController::ClientSendFolderData_Implementation
+exact	answering	AShooterPlayerController::ClientServerChatDirectMessage_Implementation
+exact	answering	AShooterPlayerController::ClientServerChatMessage_Implementation
+exact	answering	AShooterPlayerController::ClientServerNotificationSingle_Implementation
+exact	answering	AShooterPlayerController::ClientServerNotification_Implementation
+exact	answering	AShooterPlayerController::ClientServerSOTFNotificationCustom_Implementation
+exact	answering	AShooterPlayerController::ClientServerSOTFNotification_Implementation
 exact	answering	AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation
+exact	answering	AShooterPlayerController::ClientSetSpectatorLocation_Implementation
+exact	answering	AShooterPlayerController::ClientShowCharacterCreationUI_Implementation
+exact	answering	AShooterPlayerController::ClientShowLeaderboard_Implementation
+exact	answering	AShooterPlayerController::ClientShowPaintingUI_Implementation
+exact	answering	AShooterPlayerController::ClientShowSpawnUI_Implementation
+exact	answering	AShooterPlayerController::ClientStartReceivingActorItems_Implementation
 exact	answering	AShooterPlayerController::ClientStartReceivingTribeLog_Implementation
 exact	answering	AShooterPlayerController::ClientStopLocalSound_Implementation
+exact	answering	AShooterPlayerController::ClientSwapActorItems_Implementation
+exact	answering	AShooterPlayerController::ClientTeleportSpectator_Implementation
 exact	answering	AShooterPlayerController::ClientUpdateInventoryCraftQueue_Implementation
 exact	answering	AShooterPlayerController::ClientUpdateItemDurability_Implementation
+exact	answering	AShooterPlayerController::ClientUpdateItemQuantity_Implementation
 exact	answering	AShooterPlayerController::ClientUpdateItemWeaponClipAmmo_Implementation
+exact	answering	AShooterPlayerController::ClientUsedActorItem_Implementation
+exact	answering	AShooterPlayerController::Client_ReceiveBuffFromDayCycle_Implementation
+exact	answering	AShooterPlayerController::Client_ReceivePingResponse_Implementation
+exact	answering	AShooterPlayerController::Client_ReceivePing_Implementation
 exact	answering	AShooterPlayerController::Get3DValuesAreDirty
 exact	answering	AShooterPlayerController::RPCStayAlive
-there	answering	AShooterProjectile::ClientNetExplode_Implementation
+exact	answering	AShooterPlayerState::ClientGetAlivePlayerConnectedData_Implementation
+exact	answering	AShooterPlayerState::ClientGetAllPlayerNamesAndLocations_Implementation
+exact	answering	AShooterProjectile::ClientNetDestroy_Implementation
+exact	answering	AShooterProjectile::ClientNetExplode_Implementation
 exact	answering	AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity
 exact	answering	AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
 exact	answering	AShooterProjectile_Swarm::TimeSinceProjectileSpawn
 exact	answering	AShooterWeapon::ClientSetClipAmmo_Implementation
+exact	answering	AShooterWeapon::ClientSimulateWeaponFire_Implementation
 exact	answering	AShooterWeapon::ClientSpawnMeleeEffects_Implementation
+exact	answering	AShooterWeapon::ClientStartMuzzleFX_Implementation
+exact	answering	AShooterWeapon::ClientStartReload_Implementation
+exact	answering	AShooterWeapon::ClientStopSimulatingWeaponFire_Implementation
 exact	answering	AShooterWeapon::OnRep_CurrentAmmoInClip
 exact	answering	AShooterWeapon_Activated::ClientActivateWeapon_Implementation
 exact	answering	AShooterWeapon_Activated::ClientHandleActivation_Implementation
+exact	answering	AShooterWeapon_ChainSaw::ClientSimulateChangeFireAnim_Implementation
+exact	answering	AShooterWeapon_Climb::ClientNotifyNoClimbSurface_Implementation
+exact	answering	AShooterWeapon_FlameThrower::ClientSpawnHarvestFX_Implementation
 exact	answering	AShooterWeapon_MeleeLock::OnRep_LockValue
 exact	answering	AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
+exact	answering	AShooterWeapon_Projectile::ClientsFireProjectileEx_Implementation
+exact	answering	AShooterWeapon_Projectile::ClientsFireProjectile_Implementation
 exact	answering	AWaterVolumeWithFlow::UpdateGridSize
 exact	answering	FAIMessageObserver::OnMessage
 exact	answering	FAvoidanceArea::GetAvoidanceDirection
@@ -692,6 +813,7 @@ exact	answering	ULevel::IsPersistentLevel
 exact	answering	UNavMovementComponent::UpdateNavAgent
 exact	answering	UNavigationSystem::OnActorRegistered
 exact	answering	UPaintingCache::GetNumStreamerActiveJobs
+exact	answering	UPaintingStreamingComponent::ClientBeginStreamingJob_Implementation
 exact	answering	UPaintingStreamingComponent::GetClientPendingJob
 exact	answering	UPartyBeaconState::DoesReservationFit
 exact	answering	UPartyBeaconState::IsBeaconFull
@@ -714,13 +836,16 @@ exact	answering	UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoint
 exact	answering	UPrimalGameData::GetDinoGestationSetup
 exact	answering	UPrimalGameData::TickedWorld
 exact	answering	UPrimalInventoryComponent::ClientItemMessageNotification_Implementation
+exact	answering	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded_Implementation
 exact	answering	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+exact	answering	UPrimalInventoryComponent::NetAddItemToSlot_Implementation
 exact	answering	URCONServer::Tick
 exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct
 exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Destruct
 exact	answering	UScriptStruct::TCppStructOps<FPartyReservation>::Construct
 exact	answering	UScriptStruct::TCppStructOps<FSlideData>::Destruct
 exact	answering	UShooterGameInstance::GetCharacterFromVivoxUsername
+exact	answering	UStructurePaintingComponent::ClientPaint_Implementation
 exact	answering	UStructurePaintingComponent::InitForDinos
 exact	answering	UTickingHelperComponent::SetComponentTickGroup
 exact	answering	UVictoryCore::CalculateInterceptPosition
@@ -731,11 +856,11 @@ exact	answering	UVictoryCore::TimeSeconds
 exact	answering	UVictoryCore::VTraceAgainstActorExpensive
 exact	answering	UWheeledVehicleMovementComponent::SetSteeringInput
 exact	answering	UWorld::GetGameState<AGameState>
-partly	call it answers	AActor::ActorPlaySound
-partly	call it answers	AActor::ActorPlaySoundUnreliable
-partly	call it answers	AActor::NetAttachRootComponentTo
-partly	call it answers	AActor::NetDetachRootComponentFromAny
-partly	call it answers	AActor::PropertyServerToClients
+exact	call it answers	AActor::ActorPlaySound
+exact	call it answers	AActor::ActorPlaySoundUnreliable
+exact	call it answers	AActor::NetAttachRootComponentTo
+exact	call it answers	AActor::NetDetachRootComponentFromAny
+exact	call it answers	AActor::PropertyServerToClients
 partly	call it answers	ABasePlayerController::ClientEndOnlineGame
 partly	call it answers	ABasePlayerController::ClientGameStarted
 partly	call it answers	ABasePlayerController::ClientSendRoundEndEvent
@@ -744,23 +869,23 @@ partly	call it answers	ABasePlayerController::ClientStartOnlineGame
 partly	call it answers	ACharacter::ClientCheatFly
 partly	call it answers	ACharacter::ClientCheatGhost
 partly	call it answers	ACharacter::ClientCheatWalk
-partly	call it answers	ACharacter::NetTeleportSucceeded
+exact	call it answers	ACharacter::NetTeleportSucceeded
 partly	call it answers	AController::ClientSetLocation
 partly	call it answers	AController::ClientSetRotation
-partly	call it answers	ADroppedItemEgg::NetSpawnDinoEmitter
-partly	call it answers	AHazardTrigger::ClientActivation
-partly	call it answers	AHazardTrigger_Slide::SpawnProjectile
+exact	call it answers	ADroppedItemEgg::NetSpawnDinoEmitter
+exact	call it answers	AHazardTrigger::ClientActivation
+exact	call it answers	AHazardTrigger_Slide::SpawnProjectile
 partly	call it answers	AHazardTrigger_Slide::SpawnWarningFX
-partly	call it answers	AMissionDispatcher::MultiActivateMissionActors
-partly	call it answers	AMissionDispatcher::MultiDeactivateMissionActors
-partly	call it answers	AMissionDispatcher::MultiSetParticleSystemActive
-partly	call it answers	AMissionType::MultiMissionPhaseEnded
-partly	call it answers	AMissionType::MultiMissionPhaseStarted
+exact	call it answers	AMissionDispatcher::MultiActivateMissionActors
+exact	call it answers	AMissionDispatcher::MultiDeactivateMissionActors
+exact	call it answers	AMissionDispatcher::MultiSetParticleSystemActive
+exact	call it answers	AMissionType::MultiMissionPhaseEnded
+exact	call it answers	AMissionType::MultiMissionPhaseStarted
 partly	call it answers	AMissionType::MultiMissionStateChange
-partly	call it answers	AMissionType::MultiResetMissionTimer
-partly	call it answers	AMissionType::SendMissionAlertToAllPlayers
-partly	call it answers	AMissionType::SendMissionAlertToPlayer
-partly	call it answers	AMissionType::SetMissionMusic
+exact	call it answers	AMissionType::MultiResetMissionTimer
+exact	call it answers	AMissionType::SendMissionAlertToAllPlayers
+exact	call it answers	AMissionType::SendMissionAlertToPlayer
+exact	call it answers	AMissionType::SetMissionMusic
 partly	call it answers	AMissionType_ModularMissionBase::MultiActivateWarmerColderHUD
 partly	call it answers	AMissionType_ModularMissionBase::MultiDeactivateWarmerColderHUD
 partly	call it answers	AMissionType_ModularMissionBase::MultiFireProjectiles
@@ -769,63 +894,63 @@ partly	call it answers	AOnlineBeaconClient::ClientOnConnected
 exact	call it answers	APartyBeaconClient::ClientReservationResponse
 partly	call it answers	APlayerController::ClientAddTextureStreamingLoc
 partly	call it answers	APlayerController::ClientCancelPendingMapChange
-partly	call it answers	APlayerController::ClientCapBandwidth
-partly	call it answers	APlayerController::ClientClearCameraLensEffects
+exact	call it answers	APlayerController::ClientCapBandwidth
+exact	call it answers	APlayerController::ClientClearCameraLensEffects
 partly	call it answers	APlayerController::ClientCommitMapChange
 partly	call it answers	APlayerController::ClientEnableNetworkVoice
-partly	call it answers	APlayerController::ClientFlushLevelStreaming
+exact	call it answers	APlayerController::ClientFlushLevelStreaming
 partly	call it answers	APlayerController::ClientForceGarbageCollection
-partly	call it answers	APlayerController::ClientGameEnded
+exact	call it answers	APlayerController::ClientGameEnded
 partly	call it answers	APlayerController::ClientGotoState
 exact	call it answers	APlayerController::ClientIgnoreLookInput
 exact	call it answers	APlayerController::ClientIgnoreMoveInput
 partly	call it answers	APlayerController::ClientMessage
 partly	call it answers	APlayerController::ClientMutePlayer
 partly	call it answers	APlayerController::ClientNetGUIDActorDeletion
-partly	call it answers	APlayerController::ClientNotifyReconnected
-partly	call it answers	APlayerController::ClientNotifyRespawned
-partly	call it answers	APlayerController::ClientPlayCameraAnim
-partly	call it answers	APlayerController::ClientPlayCameraShake
-partly	call it answers	APlayerController::ClientPlayForceFeedback
+exact	call it answers	APlayerController::ClientNotifyReconnected
+exact	call it answers	APlayerController::ClientNotifyRespawned
+exact	call it answers	APlayerController::ClientPlayCameraAnim
+exact	call it answers	APlayerController::ClientPlayCameraShake
+exact	call it answers	APlayerController::ClientPlayForceFeedback
 partly	call it answers	APlayerController::ClientPlaySound
 partly	call it answers	APlayerController::ClientPlaySoundAtLocation
 partly	call it answers	APlayerController::ClientPrepareMapChange
-partly	call it answers	APlayerController::ClientPrestreamTextures
-partly	call it answers	APlayerController::ClientProcessNetExecCommand
+exact	call it answers	APlayerController::ClientPrestreamTextures
+exact	call it answers	APlayerController::ClientProcessNetExecCommand
 exact	call it answers	APlayerController::ClientProcessNetExecCommandBP
 exact	call it answers	APlayerController::ClientProcessNetExecCommandUnreliable
-partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableBP
+exact	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableBP
 exact	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
 exact	call it answers	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP
 partly	call it answers	APlayerController::ClientReceiveLocalizedMessage
 exact	call it answers	APlayerController::ClientRepObjRef
 partly	call it answers	APlayerController::ClientReset
 partly	call it answers	APlayerController::ClientRestart
-partly	call it answers	APlayerController::ClientRetryClientRestart
-partly	call it answers	APlayerController::ClientReturnToMainMenu
+exact	call it answers	APlayerController::ClientRetryClientRestart
+exact	call it answers	APlayerController::ClientReturnToMainMenu
 exact	call it answers	APlayerController::ClientSetBlockOnAsyncLoading
 exact	call it answers	APlayerController::ClientSetCameraFade
 exact	call it answers	APlayerController::ClientSetCameraMode
-partly	call it answers	APlayerController::ClientSetCinematicMode
+exact	call it answers	APlayerController::ClientSetCinematicMode
 exact	call it answers	APlayerController::ClientSetForceMipLevelsToBeResident
 partly	call it answers	APlayerController::ClientSetHUD
-partly	call it answers	APlayerController::ClientSetViewTarget
-partly	call it answers	APlayerController::ClientSpawnCameraLensEffect
-partly	call it answers	APlayerController::ClientStopCameraAnim
-partly	call it answers	APlayerController::ClientStopCameraShake
-partly	call it answers	APlayerController::ClientStopForceFeedback
+exact	call it answers	APlayerController::ClientSetViewTarget
+exact	call it answers	APlayerController::ClientSpawnCameraLensEffect
+exact	call it answers	APlayerController::ClientStopCameraAnim
+exact	call it answers	APlayerController::ClientStopCameraShake
+exact	call it answers	APlayerController::ClientStopForceFeedback
 partly	call it answers	APlayerController::ClientTeamMessage
-partly	call it answers	APlayerController::ClientTeleportSucceeded
+exact	call it answers	APlayerController::ClientTeleportSucceeded
 partly	call it answers	APlayerController::ClientTravelInternal
 partly	call it answers	APlayerController::ClientUnmutePlayer
-partly	call it answers	APlayerController::ClientUpdateLevelStreamingStatus
+exact	call it answers	APlayerController::ClientUpdateLevelStreamingStatus
 exact	call it answers	APlayerController::ClientVoiceHandshakeComplete
 partly	call it answers	APlayerController::ClientWasKicked
-partly	call it answers	APlayerController::CopyStringToClipboard
+exact	call it answers	APlayerController::CopyStringToClipboard
 partly	call it answers	APlayerController::NetSpawnActorAtLocation
-partly	call it answers	APrimalBuff::ClientReceiveRelatedMissionData
+exact	call it answers	APrimalBuff::ClientReceiveRelatedMissionData
 partly	call it answers	APrimalBuff::Multi_SyncBuffLifetime
-partly	call it answers	APrimalBuff::NetDeactivate
+exact	call it answers	APrimalBuff::NetDeactivate
 exact	call it answers	APrimalBuff::NetResetBuffStart
 exact	call it answers	APrimalBuff_Companion::ClientAllowVRTeleport
 partly	call it answers	APrimalBuff_Companion::ClientOutputAsyncLoadedFiles
@@ -833,40 +958,40 @@ exact	call it answers	APrimalBuff_Companion::ClientToggleForceMonologue
 partly	call it answers	APrimalBuff_Companion::Client_AddCompanionReaction
 partly	call it answers	APrimalBuff_Companion::SetCompaionHiddenSetting
 partly	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLength
-partly	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLengths
+exact	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLengths
 partly	call it answers	APrimalBuff_MissionData::ClientLoadMissionLevels
-partly	call it answers	APrimalBuff_MissionData::ClientMissionEligibilityResponse
+exact	call it answers	APrimalBuff_MissionData::ClientMissionEligibilityResponse
 partly	call it answers	APrimalBuff_MissionData::ClientMissionEvent
-partly	call it answers	APrimalBuff_MissionData::ClientSendMissionAlert
-partly	call it answers	APrimalBuff_MissionData::ClientSendMissionNotification
-partly	call it answers	APrimalBuff_MissionData::ClientSpawnEmitter
+exact	call it answers	APrimalBuff_MissionData::ClientSendMissionAlert
+exact	call it answers	APrimalBuff_MissionData::ClientSendMissionNotification
+exact	call it answers	APrimalBuff_MissionData::ClientSpawnEmitter
 partly	call it answers	APrimalBuff_MissionData::ClientUnloadMissionLevels
-partly	call it answers	APrimalBuff_MissionData::MultiClearParticleIndicator
-partly	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Bool
-partly	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Int
+exact	call it answers	APrimalBuff_MissionData::MultiClearParticleIndicator
+exact	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Bool
+exact	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Int
 exact	call it answers	APrimalCharacter::ClientDidPoop
 partly	call it answers	APrimalCharacter::ClientEndRagdollUpdate
 exact	call it answers	APrimalCharacter::ClientFailedPoop
 exact	call it answers	APrimalCharacter::ClientNotifyLevelUp
-partly	call it answers	APrimalCharacter::ClientOrderedAttackTarget
-partly	call it answers	APrimalCharacter::ClientOrderedMoveTo
-partly	call it answers	APrimalCharacter::ClientPlayAnimation
+exact	call it answers	APrimalCharacter::ClientOrderedAttackTarget
+exact	call it answers	APrimalCharacter::ClientOrderedMoveTo
+exact	call it answers	APrimalCharacter::ClientPlayAnimation
 partly	call it answers	APrimalCharacter::ClientRagdollUpdate
-partly	call it answers	APrimalCharacter::ClientStopAnimation
-partly	call it answers	APrimalCharacter::ClientSyncAnimation
+exact	call it answers	APrimalCharacter::ClientStopAnimation
+exact	call it answers	APrimalCharacter::ClientSyncAnimation
 partly	call it answers	APrimalCharacter::DeathHarvestingFadeOut
 partly	call it answers	APrimalCharacter::DidTeleport
 partly	call it answers	APrimalCharacter::LocalUnpossessed
 partly	call it answers	APrimalCharacter::NetAddCharacterMovementImpulse
-partly	call it answers	APrimalCharacter::NetDidLand
+exact	call it answers	APrimalCharacter::NetDidLand
 partly	call it answers	APrimalCharacter::NetForceUpdateAimedCharacters
 partly	call it answers	APrimalCharacter::NetOnJumped
-partly	call it answers	APrimalCharacter::NetPlaySoundOnCharacter
-partly	call it answers	APrimalCharacter::NetSetCharacterMovementVelocity
+exact	call it answers	APrimalCharacter::NetPlaySoundOnCharacter
+exact	call it answers	APrimalCharacter::NetSetCharacterMovementVelocity
 partly	call it answers	APrimalCharacter::NetSetMovementModeSimulatedInternal
-partly	call it answers	APrimalCharacter::NetStopAllAnimMontage
+exact	call it answers	APrimalCharacter::NetStopAllAnimMontage
 partly	call it answers	APrimalCharacter::NetUpdateTribeName
-partly	call it answers	APrimalCharacter::OnBeginDrag
+exact	call it answers	APrimalCharacter::OnBeginDrag
 partly	call it answers	APrimalCharacter::OnEndDrag
 partly	call it answers	APrimalCharacter::PlayDyingGeneric
 partly	call it answers	APrimalCharacter::PlayDyingPoint
@@ -875,33 +1000,33 @@ partly	call it answers	APrimalCharacter::PlayHitEffectGeneric
 partly	call it answers	APrimalCharacter::PlayHitEffectPoint
 partly	call it answers	APrimalCharacter::PlayHitEffectRadial
 partly	call it answers	APrimalDinoCharacter::AddedImprintingQuality
-partly	call it answers	APrimalDinoCharacter::ClientInterruptLanding
+exact	call it answers	APrimalDinoCharacter::ClientInterruptLanding
 partly	call it answers	APrimalDinoCharacter::ClientShouldNotifyLanded
 partly	call it answers	APrimalDinoCharacter::ClientStartLanding
-partly	call it answers	APrimalDinoCharacter::CopySettingsToOtherDino
-partly	call it answers	APrimalDinoCharacter::DinoFireProjectileEx
-partly	call it answers	APrimalDinoCharacter::DoNeuter
+exact	call it answers	APrimalDinoCharacter::CopySettingsToOtherDino
+exact	call it answers	APrimalDinoCharacter::DinoFireProjectileEx
+exact	call it answers	APrimalDinoCharacter::DoNeuter
 exact	call it answers	APrimalDinoCharacter::FedWakingTameDino
-partly	call it answers	APrimalDinoCharacter::FireMultipleProjectiles
-partly	call it answers	APrimalDinoCharacter::FireMultipleProjectilesEx
-partly	call it answers	APrimalDinoCharacter::FireProjectile
-partly	call it answers	APrimalDinoCharacter::ForceUpdateColorSets
-partly	call it answers	APrimalDinoCharacter::Multi_OnCryo
+exact	call it answers	APrimalDinoCharacter::FireMultipleProjectiles
+exact	call it answers	APrimalDinoCharacter::FireMultipleProjectilesEx
+exact	call it answers	APrimalDinoCharacter::FireProjectile
+exact	call it answers	APrimalDinoCharacter::ForceUpdateColorSets
+exact	call it answers	APrimalDinoCharacter::Multi_OnCryo
 partly	call it answers	APrimalDinoCharacter::MulticastSetMovementSpeedVariables
-partly	call it answers	APrimalDinoCharacter::MulticastUpdateAllColorSets
+exact	call it answers	APrimalDinoCharacter::MulticastUpdateAllColorSets
 partly	call it answers	APrimalDinoCharacter::NetUpdateDinoNameStrings
 partly	call it answers	APrimalDinoCharacter::NetUpdateDinoOwnerData
 exact	call it answers	APrimalDinoCharacter::NotifyClientsEmbryoTerminated
 exact	call it answers	APrimalDinoCharacter::PlayHardEndChargingShake
-partly	call it answers	APrimalDinoCharacter::ServerToClientsPlayAttackAnimation
-partly	call it answers	APrimalDinoCharacter::UpdateBabyCuddling
+exact	call it answers	APrimalDinoCharacter::ServerToClientsPlayAttackAnimation
+exact	call it answers	APrimalDinoCharacter::UpdateBabyCuddling
 partly	call it answers	APrimalDinoCharacter::UpdateImprintingDetails
 partly	call it answers	APrimalDinoCharacter::UpdateImprintingQuality
 partly	call it answers	APrimalDinoCharacter::UpdateTribeGroupRanks
 partly	call it answers	APrimalShip::MulticastBeginDeathSink
-partly	call it answers	APrimalShip::Multicast_ChangeLightColor
-partly	call it answers	APrimalShip::Multicast_SpawnAudioAtLocation
-partly	call it answers	APrimalShip::Multicast_SpawnAudioAttached
+exact	call it answers	APrimalShip::Multicast_ChangeLightColor
+exact	call it answers	APrimalShip::Multicast_SpawnAudioAtLocation
+exact	call it answers	APrimalShip::Multicast_SpawnAudioAttached
 partly	call it answers	APrimalShip::Multicast_SpawnVFX
 partly	call it answers	APrimalShip::Multicast_StopAllAudioWithCrossfade
 partly	call it answers	APrimalStructure::BPNetRefreshStructureColors
@@ -918,26 +1043,26 @@ partly	call it answers	APrimalStructure::NetUpdateOriginalOwnerNameAndID
 partly	call it answers	APrimalStructure::NetUpdateTeamAndOwnerName
 partly	call it answers	APrimalStructure::SetEnabledPrimarySnappedStructureParent
 partly	call it answers	APrimalStructure::UpdateTribeGroupStructureRank
-partly	call it answers	APrimalStructureBearTrap::NetGotoTrapState
-partly	call it answers	APrimalStructureDoor::NetGotoDoorState
+exact	call it answers	APrimalStructureBearTrap::NetGotoTrapState
+exact	call it answers	APrimalStructureDoor::NetGotoDoorState
 exact	call it answers	APrimalStructureElevatorTrack::ClientHasPlatform
 exact	call it answers	APrimalStructureExplosive::NetIgnoreDestructionEvents
 partly	call it answers	APrimalStructureExplosiveTransGPS::NetSetLocation
-partly	call it answers	APrimalStructureItemContainer::NetSetContainerActive
-partly	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
+exact	call it answers	APrimalStructureItemContainer::NetSetContainerActive
+exact	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
 exact	call it answers	APrimalStructureItemContainer::NetUpdateBoxName
 partly	call it answers	APrimalStructureItemContainer::NetUpdateLocation
 partly	call it answers	APrimalStructureItemContainer::UpdateTribeGroupInventoryRank
 exact	call it answers	APrimalStructureTripwire::DisconnectMe
 exact	call it answers	APrimalStructureTripwire::NetUpdateBoxName
-partly	call it answers	APrimalStructureTurret::ClientsFireProjectile
-partly	call it answers	APrimalStructureTurretBallista::ClientsFireProjectile
-partly	call it answers	APrimalStructureTurretBallista::ClientsPlayFireAnim
-partly	call it answers	APrimalStructureUnderwaterBase::MultiSetPortholeStates
+exact	call it answers	APrimalStructureTurret::ClientsFireProjectile
+exact	call it answers	APrimalStructureTurretBallista::ClientsFireProjectile
+exact	call it answers	APrimalStructureTurretBallista::ClientsPlayFireAnim
+exact	call it answers	APrimalStructureUnderwaterBase::MultiSetPortholeStates
 partly	call it answers	APrimalStructureUnderwaterBase::SetPortholeLocked
-partly	call it answers	APrimalStructureUnderwaterBase::SetPortholeState
-partly	call it answers	APrimalStructureUnderwaterBase::UpdateCurrentPinCodes
-partly	call it answers	APrimalTargetableActor::NetUpdatedHealth
+exact	call it answers	APrimalStructureUnderwaterBase::SetPortholeState
+exact	call it answers	APrimalStructureUnderwaterBase::UpdateCurrentPinCodes
+exact	call it answers	APrimalTargetableActor::NetUpdatedHealth
 partly	call it answers	APrimalTargetableActor::PlayDyingGeneric
 partly	call it answers	APrimalTargetableActor::PlayDyingPoint
 partly	call it answers	APrimalTargetableActor::PlayDyingRadial
@@ -948,26 +1073,26 @@ partly	call it answers	APrimalWeaponElectronicBinoculars::ClientSetActivateNight
 partly	call it answers	APrimalWheeledVehicleCharacter::NetHonk
 partly	call it answers	AShooterCharacter::AttachToLadder
 exact	call it answers	AShooterCharacter::ClientClearTribeRequest
-partly	call it answers	AShooterCharacter::ClientInviteToAlliance
-partly	call it answers	AShooterCharacter::ClientNetEndClimbingLadder
+exact	call it answers	AShooterCharacter::ClientInviteToAlliance
+exact	call it answers	AShooterCharacter::ClientNetEndClimbingLadder
 partly	call it answers	AShooterCharacter::ClientNotifyTribeRequest
-partly	call it answers	AShooterCharacter::ClientPlayHarvestAnim
+exact	call it answers	AShooterCharacter::ClientPlayHarvestAnim
 exact	call it answers	AShooterCharacter::ClientReceiveNextWeaponID
 exact	call it answers	AShooterCharacter::ClientSetExpectedBase
 partly	call it answers	AShooterCharacter::ClientUpdateTranspondersInfo
-partly	call it answers	AShooterCharacter::ClientsSpawnHexagonVFX
+exact	call it answers	AShooterCharacter::ClientsSpawnHexagonVFX
 partly	call it answers	AShooterCharacter::DetachFromLadder
-partly	call it answers	AShooterCharacter::DetachGrapHookCable
-partly	call it answers	AShooterCharacter::GameStateHandleEvent
+exact	call it answers	AShooterCharacter::DetachGrapHookCable
+exact	call it answers	AShooterCharacter::GameStateHandleEvent
 partly	call it answers	AShooterCharacter::NetSetFacialHairPercent
 partly	call it answers	AShooterCharacter::NetSetHeadHairPercent
 partly	call it answers	AShooterCharacter::NetSetOverrideFacialHairColor
 partly	call it answers	AShooterCharacter::NetSetOverrideHeadHairColor
-partly	call it answers	AShooterCharacter::NetSimulatedForceUpdateAimedActors
-partly	call it answers	AShooterCharacter::RenamePlayer
-partly	call it answers	AShooterCharacter::ServerToClientsPlayFireBallistaAnimation
+exact	call it answers	AShooterCharacter::NetSimulatedForceUpdateAimedActors
+exact	call it answers	AShooterCharacter::RenamePlayer
+exact	call it answers	AShooterCharacter::ServerToClientsPlayFireBallistaAnimation
 partly	call it answers	AShooterCharacter::SyncGrapHookDistance
-partly	call it answers	AShooterGameState::Multi_SpawnCosmeticActor
+exact	call it answers	AShooterGameState::Multi_SpawnCosmeticActor
 exact	call it answers	AShooterGameState::NetUpdateOfflinePvPExpiringTeams
 exact	call it answers	AShooterGameState::NetUpdateOfflinePvPLiveTeams
 partly	call it answers	AShooterPlayerController::ClientAddActorItem
@@ -976,125 +1101,125 @@ partly	call it answers	AShooterPlayerController::ClientAddFloatingDamageText
 partly	call it answers	AShooterPlayerController::ClientAddFloatingText
 exact	call it answers	AShooterPlayerController::ClientAddFolderToInventoryComponent
 partly	call it answers	AShooterPlayerController::ClientAddItemToArk
-partly	call it answers	AShooterPlayerController::ClientChatMessage
-partly	call it answers	AShooterPlayerController::ClientCollectedAchievementItem
+exact	call it answers	AShooterPlayerController::ClientChatMessage
+exact	call it answers	AShooterPlayerController::ClientCollectedAchievementItem
 partly	call it answers	AShooterPlayerController::ClientDataSetRPC
-partly	call it answers	AShooterPlayerController::ClientDisplayNotificationDialog
+exact	call it answers	AShooterPlayerController::ClientDisplayNotificationDialog
 exact	call it answers	AShooterPlayerController::ClientDoMultiUse
 partly	call it answers	AShooterPlayerController::ClientDownloadDinoRequestFinished
 partly	call it answers	AShooterPlayerController::ClientDownloadPlayerCharacterRequestFinished
 partly	call it answers	AShooterPlayerController::ClientDrawBrushComponentInGame
-partly	call it answers	AShooterPlayerController::ClientDrawUndermeshSphere
+exact	call it answers	AShooterPlayerController::ClientDrawUndermeshSphere
 partly	call it answers	AShooterPlayerController::ClientEndReceivingTribeLog
-partly	call it answers	AShooterPlayerController::ClientFailedRemoveSaddle
+exact	call it answers	AShooterPlayerController::ClientFailedRemoveSaddle
 partly	call it answers	AShooterPlayerController::ClientFailedToAddItemFromArkInventory
 exact	call it answers	AShooterPlayerController::ClientFinishedLoadArkItems
-partly	call it answers	AShooterPlayerController::ClientFinishedReceivingActorItems
+exact	call it answers	AShooterPlayerController::ClientFinishedReceivingActorItems
 exact	call it answers	AShooterPlayerController::ClientGetMessageOfTheDay
-partly	call it answers	AShooterPlayerController::ClientHUDNotificationTypeParams
+exact	call it answers	AShooterPlayerController::ClientHUDNotificationTypeParams
 partly	call it answers	AShooterPlayerController::ClientInsertActorItem
 partly	call it answers	AShooterPlayerController::ClientJoinVivoxChannel
-partly	call it answers	AShooterPlayerController::ClientLoadArkItems
+exact	call it answers	AShooterPlayerController::ClientLoadArkItems
 partly	call it answers	AShooterPlayerController::ClientLoginToVivox
 exact	call it answers	AShooterPlayerController::ClientNotifyAdmin
-partly	call it answers	AShooterPlayerController::ClientNotifyCantHarvest
-partly	call it answers	AShooterPlayerController::ClientNotifyCantHitHarvest
-partly	call it answers	AShooterPlayerController::ClientNotifyDefeatedDino
-partly	call it answers	AShooterPlayerController::ClientNotifyDinoDeath
-partly	call it answers	AShooterPlayerController::ClientNotifyDinoKill
-partly	call it answers	AShooterPlayerController::ClientNotifyEditText
-partly	call it answers	AShooterPlayerController::ClientNotifyHitHarvest
-partly	call it answers	AShooterPlayerController::ClientNotifyLevelUp
-partly	call it answers	AShooterPlayerController::ClientNotifyListenServerOutOfRange
-partly	call it answers	AShooterPlayerController::ClientNotifyMessageOfTheDay
+exact	call it answers	AShooterPlayerController::ClientNotifyCantHarvest
+exact	call it answers	AShooterPlayerController::ClientNotifyCantHitHarvest
+exact	call it answers	AShooterPlayerController::ClientNotifyDefeatedDino
+exact	call it answers	AShooterPlayerController::ClientNotifyDinoDeath
+exact	call it answers	AShooterPlayerController::ClientNotifyDinoKill
+exact	call it answers	AShooterPlayerController::ClientNotifyEditText
+exact	call it answers	AShooterPlayerController::ClientNotifyHitHarvest
+exact	call it answers	AShooterPlayerController::ClientNotifyLevelUp
+exact	call it answers	AShooterPlayerController::ClientNotifyListenServerOutOfRange
+exact	call it answers	AShooterPlayerController::ClientNotifyMessageOfTheDay
 exact	call it answers	AShooterPlayerController::ClientNotifyPaintFinished
-partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeath
-partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeathReason
-partly	call it answers	AShooterPlayerController::ClientNotifyPlayerKill
-partly	call it answers	AShooterPlayerController::ClientNotifyRemotePlayerDeath
-partly	call it answers	AShooterPlayerController::ClientNotifySummonedDino
-partly	call it answers	AShooterPlayerController::ClientNotifyTamedDino
+exact	call it answers	AShooterPlayerController::ClientNotifyPlayerDeath
+exact	call it answers	AShooterPlayerController::ClientNotifyPlayerDeathReason
+exact	call it answers	AShooterPlayerController::ClientNotifyPlayerKill
+exact	call it answers	AShooterPlayerController::ClientNotifyRemotePlayerDeath
+exact	call it answers	AShooterPlayerController::ClientNotifySummonedDino
+exact	call it answers	AShooterPlayerController::ClientNotifyTamedDino
 exact	call it answers	AShooterPlayerController::ClientNotifyTorpidityIncrease
-partly	call it answers	AShooterPlayerController::ClientNotifyTribeXP
-partly	call it answers	AShooterPlayerController::ClientNotifyUnlockHairStyleOrEmote
-partly	call it answers	AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes
-partly	call it answers	AShooterPlayerController::ClientNotifyUnlockedEngram
-partly	call it answers	AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory
+exact	call it answers	AShooterPlayerController::ClientNotifyTribeXP
+exact	call it answers	AShooterPlayerController::ClientNotifyUnlockHairStyleOrEmote
+exact	call it answers	AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes
+exact	call it answers	AShooterPlayerController::ClientNotifyUnlockedEngram
+exact	call it answers	AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory
 partly	call it answers	AShooterPlayerController::ClientOnCurrentCharacterAndItemsUploaded
 partly	call it answers	AShooterPlayerController::ClientOnDropAllNotReadyForUploadItemsFinished
 partly	call it answers	AShooterPlayerController::ClientOnEndDownloadTransferredPlayerCharacter
-partly	call it answers	AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter
+exact	call it answers	AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter
 partly	call it answers	AShooterPlayerController::ClientPermaAttachConfirmationDialog
-partly	call it answers	AShooterPlayerController::ClientPlayLocalSound
+exact	call it answers	AShooterPlayerController::ClientPlayLocalSound
 partly	call it answers	AShooterPlayerController::ClientPlayerIsValidToDownload
 exact	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
-partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
+exact	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
 exact	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
 partly	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
 exact	call it answers	AShooterPlayerController::ClientReceiveDinoCharStats
 partly	call it answers	AShooterPlayerController::ClientReceiveMyTribeOnlineList
 partly	call it answers	AShooterPlayerController::ClientReceiveOriginalHairColor
-partly	call it answers	AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor
+exact	call it answers	AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor
 partly	call it answers	AShooterPlayerController::ClientReceiveTamingInfoList
 partly	call it answers	AShooterPlayerController::ClientReceiveTribeLog
-partly	call it answers	AShooterPlayerController::ClientRefreshSteamInventoryFinished
-partly	call it answers	AShooterPlayerController::ClientRemoveActorItem
-partly	call it answers	AShooterPlayerController::ClientRemoveItemFromArk
-partly	call it answers	AShooterPlayerController::ClientRemoveItemFromSteamInventory
-partly	call it answers	AShooterPlayerController::ClientRequestSpectatorLocationAndRotation
+exact	call it answers	AShooterPlayerController::ClientRefreshSteamInventoryFinished
+exact	call it answers	AShooterPlayerController::ClientRemoveActorItem
+exact	call it answers	AShooterPlayerController::ClientRemoveItemFromArk
+exact	call it answers	AShooterPlayerController::ClientRemoveItemFromSteamInventory
+exact	call it answers	AShooterPlayerController::ClientRequestSpectatorLocationAndRotation
 exact	call it answers	AShooterPlayerController::ClientResetRespawningFlag
 partly	call it answers	AShooterPlayerController::ClientRunLocalConsoleCommand
 partly	call it answers	AShooterPlayerController::ClientSendArkDataPayload
 partly	call it answers	AShooterPlayerController::ClientSendArkDataPayloadBegin
 partly	call it answers	AShooterPlayerController::ClientSendArkDataPayloadEnd
 exact	call it answers	AShooterPlayerController::ClientSendFolderData
-partly	call it answers	AShooterPlayerController::ClientServerChatDirectMessage
-partly	call it answers	AShooterPlayerController::ClientServerChatMessage
-partly	call it answers	AShooterPlayerController::ClientServerNotification
-partly	call it answers	AShooterPlayerController::ClientServerNotificationSingle
-partly	call it answers	AShooterPlayerController::ClientServerSOTFNotification
-partly	call it answers	AShooterPlayerController::ClientServerSOTFNotificationCustom
+exact	call it answers	AShooterPlayerController::ClientServerChatDirectMessage
+exact	call it answers	AShooterPlayerController::ClientServerChatMessage
+exact	call it answers	AShooterPlayerController::ClientServerNotification
+exact	call it answers	AShooterPlayerController::ClientServerNotificationSingle
+exact	call it answers	AShooterPlayerController::ClientServerSOTFNotification
+exact	call it answers	AShooterPlayerController::ClientServerSOTFNotificationCustom
 partly	call it answers	AShooterPlayerController::ClientSetArkTributeLimits
 partly	call it answers	AShooterPlayerController::ClientSetControlRotation
 partly	call it answers	AShooterPlayerController::ClientSetHUDAndInitUIScenes
 exact	call it answers	AShooterPlayerController::ClientSetPersonalDinoTameCount
-partly	call it answers	AShooterPlayerController::ClientSetSpectatorLocation
-partly	call it answers	AShooterPlayerController::ClientShowCharacterCreationUI
-partly	call it answers	AShooterPlayerController::ClientShowLeaderboard
-partly	call it answers	AShooterPlayerController::ClientShowPaintingUI
-partly	call it answers	AShooterPlayerController::ClientShowSpawnUI
+exact	call it answers	AShooterPlayerController::ClientSetSpectatorLocation
+exact	call it answers	AShooterPlayerController::ClientShowCharacterCreationUI
+exact	call it answers	AShooterPlayerController::ClientShowLeaderboard
+exact	call it answers	AShooterPlayerController::ClientShowPaintingUI
+exact	call it answers	AShooterPlayerController::ClientShowSpawnUI
 partly	call it answers	AShooterPlayerController::ClientShowSpawnUIForTransferringPlayer
 partly	call it answers	AShooterPlayerController::ClientShowTransferredPlayerConfirmationDialog
-partly	call it answers	AShooterPlayerController::ClientStartReceivingActorItems
+exact	call it answers	AShooterPlayerController::ClientStartReceivingActorItems
 exact	call it answers	AShooterPlayerController::ClientStartReceivingTribeLog
 partly	call it answers	AShooterPlayerController::ClientStartSurfaceCameraForPassenger
 exact	call it answers	AShooterPlayerController::ClientStopLocalSound
-partly	call it answers	AShooterPlayerController::ClientSwapActorItems
-partly	call it answers	AShooterPlayerController::ClientTeleportSpectator
+exact	call it answers	AShooterPlayerController::ClientSwapActorItems
+exact	call it answers	AShooterPlayerController::ClientTeleportSpectator
 partly	call it answers	AShooterPlayerController::ClientUnlockAchievement
 partly	call it answers	AShooterPlayerController::ClientUnlockExplorerNote
 exact	call it answers	AShooterPlayerController::ClientUpdateInventoryCraftQueue
 partly	call it answers	AShooterPlayerController::ClientUpdateItemCustomData
 exact	call it answers	AShooterPlayerController::ClientUpdateItemDurability
-partly	call it answers	AShooterPlayerController::ClientUpdateItemQuantity
+exact	call it answers	AShooterPlayerController::ClientUpdateItemQuantity
 exact	call it answers	AShooterPlayerController::ClientUpdateItemWeaponClipAmmo
-partly	call it answers	AShooterPlayerController::ClientUploadDino
+exact	call it answers	AShooterPlayerController::ClientUploadDino
 partly	call it answers	AShooterPlayerController::ClientUploadedCharactersLoaded
 partly	call it answers	AShooterPlayerController::ClientUploadedDinosLoaded
-partly	call it answers	AShooterPlayerController::ClientUsedActorItem
-partly	call it answers	AShooterPlayerController::Client_ReceiveBuffFromDayCycle
-partly	call it answers	AShooterPlayerController::Client_ReceivePing
-partly	call it answers	AShooterPlayerController::Client_ReceivePingResponse
-partly	call it answers	AShooterPlayerController::NotifyTribeWarStatus
-partly	call it answers	AShooterPlayerController::OnDisableSpectator
+exact	call it answers	AShooterPlayerController::ClientUsedActorItem
+exact	call it answers	AShooterPlayerController::Client_ReceiveBuffFromDayCycle
+exact	call it answers	AShooterPlayerController::Client_ReceivePing
+exact	call it answers	AShooterPlayerController::Client_ReceivePingResponse
+exact	call it answers	AShooterPlayerController::NotifyTribeWarStatus
+exact	call it answers	AShooterPlayerController::OnDisableSpectator
 partly	call it answers	AShooterPlayerController::PlayHitMarkerCharacter
 partly	call it answers	AShooterPlayerController::PlayHitMarkerStructure
 partly	call it answers	AShooterPlayerController::PlayHitMarkerStructureAlly
 exact	call it answers	AShooterPlayerController::RPCStayAlive
-partly	call it answers	AShooterPlayerController::TryToForceUploadCharacter
+exact	call it answers	AShooterPlayerController::TryToForceUploadCharacter
 partly	call it answers	AShooterPlayerState::BroadcastDeath
-partly	call it answers	AShooterPlayerState::ClientGetAlivePlayerConnectedData
-partly	call it answers	AShooterPlayerState::ClientGetAllPlayerNamesAndLocations
+exact	call it answers	AShooterPlayerState::ClientGetAlivePlayerConnectedData
+exact	call it answers	AShooterPlayerState::ClientGetAllPlayerNamesAndLocations
 partly	call it answers	AShooterPlayerState::ClientGetPlayerBannedData
 partly	call it answers	AShooterPlayerState::ClientGetPlayerConnectedData
 partly	call it answers	AShooterPlayerState::ClientGetPlayerWhiteListedData
@@ -1102,70 +1227,70 @@ partly	call it answers	AShooterPlayerState::ClientGetServerOptions
 partly	call it answers	AShooterPlayerState::ClientNotifyLevelUpAvailable
 partly	call it answers	AShooterPlayerState::ClientReceiveSpawnPoints
 partly	call it answers	AShooterPlayerState::ClientRefreshDinoOrderGroup
-partly	call it answers	AShooterPlayerState::NotifyPlayerJoined
-partly	call it answers	AShooterPlayerState::NotifyPlayerJoinedTribe
-partly	call it answers	AShooterPlayerState::NotifyPlayerLeft
-partly	call it answers	AShooterPlayerState::NotifyPlayerLeftTribe
-partly	call it answers	AShooterPlayerState::NotifyTribememberJoined
-partly	call it answers	AShooterPlayerState::NotifyTribememberLeft
-partly	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloadAllowed
-partly	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloaded
+exact	call it answers	AShooterPlayerState::NotifyPlayerJoined
+exact	call it answers	AShooterPlayerState::NotifyPlayerJoinedTribe
+exact	call it answers	AShooterPlayerState::NotifyPlayerLeft
+exact	call it answers	AShooterPlayerState::NotifyPlayerLeftTribe
+exact	call it answers	AShooterPlayerState::NotifyTribememberJoined
+exact	call it answers	AShooterPlayerState::NotifyTribememberLeft
+exact	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloadAllowed
+exact	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloaded
 partly	call it answers	AShooterPlayerState::SendTribeInviteData
-partly	call it answers	AShooterProjectile::ClientNetDestroy
-partly	call it answers	AShooterProjectile::ClientNetExplode
+exact	call it answers	AShooterProjectile::ClientNetDestroy
+exact	call it answers	AShooterProjectile::ClientNetExplode
 partly	call it answers	AShooterProjectile::ClientNetImpactFX
 partly	call it answers	AShooterProjectile::ClientOnImpact
 partly	call it answers	AShooterProjectile::NetResetTransformAndVelocity
 partly	call it answers	AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed
-partly	call it answers	AShooterProjectile_Swarm::MultiSyncSwarm
+exact	call it answers	AShooterProjectile_Swarm::MultiSyncSwarm
 partly	call it answers	AShooterWeapon::ClientPlayShieldHitAnim
 exact	call it answers	AShooterWeapon::ClientSetClipAmmo
-partly	call it answers	AShooterWeapon::ClientSimulateWeaponFire
+exact	call it answers	AShooterWeapon::ClientSimulateWeaponFire
 exact	call it answers	AShooterWeapon::ClientSpawnMeleeEffects
-partly	call it answers	AShooterWeapon::ClientStartMuzzleFX
-partly	call it answers	AShooterWeapon::ClientStartReload
-partly	call it answers	AShooterWeapon::ClientStopSimulatingWeaponFire
+exact	call it answers	AShooterWeapon::ClientStartMuzzleFX
+exact	call it answers	AShooterWeapon::ClientStartReload
+exact	call it answers	AShooterWeapon::ClientStopSimulatingWeaponFire
 partly	call it answers	AShooterWeapon::PlayUseHarvestAnimation
 partly	call it answers	AShooterWeapon::PlayWeaponBreakAnimation
 partly	call it answers	AShooterWeapon::StartUnequip
 exact	call it answers	AShooterWeapon_Activated::ClientActivateWeapon
 exact	call it answers	AShooterWeapon_Activated::ClientHandleActivation
-partly	call it answers	AShooterWeapon_ChainSaw::ClientSimulateChangeFireAnim
-partly	call it answers	AShooterWeapon_Climb::ClientNotifyNoClimbSurface
-partly	call it answers	AShooterWeapon_Climb::SetClimbingAnchorPoint
-partly	call it answers	AShooterWeapon_FlameThrower::BeginShootFX
-partly	call it answers	AShooterWeapon_FlameThrower::ClientSpawnHarvestFX
-partly	call it answers	AShooterWeapon_FlameThrower::StopShootFX
-partly	call it answers	AShooterWeapon_FlameThrower::TickShootFX
+exact	call it answers	AShooterWeapon_ChainSaw::ClientSimulateChangeFireAnim
+exact	call it answers	AShooterWeapon_Climb::ClientNotifyNoClimbSurface
+exact	call it answers	AShooterWeapon_Climb::SetClimbingAnchorPoint
+exact	call it answers	AShooterWeapon_FlameThrower::BeginShootFX
+exact	call it answers	AShooterWeapon_FlameThrower::ClientSpawnHarvestFX
+exact	call it answers	AShooterWeapon_FlameThrower::StopShootFX
+exact	call it answers	AShooterWeapon_FlameThrower::TickShootFX
 partly	call it answers	AShooterWeapon_Instant::NetSimulateForceShot
 partly	call it answers	AShooterWeapon_Instant::SimulateInstantHit
 exact	call it answers	AShooterWeapon_PlacerTransGPS::ClientShowTransponders
-partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectile
-partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectileEx
-partly	call it answers	ATestBeaconClient::ClientPing
-partly	call it answers	UCharacterMovementComponent::ClientAckGoodMove
+exact	call it answers	AShooterWeapon_Projectile::ClientsFireProjectile
+exact	call it answers	AShooterWeapon_Projectile::ClientsFireProjectileEx
+exact	call it answers	ATestBeaconClient::ClientPing
+exact	call it answers	UCharacterMovementComponent::ClientAckGoodMove
 partly	call it answers	UCharacterMovementComponent::ClientAdjustPosition
-partly	call it answers	UCharacterMovementComponent::ClientAdjustRootMotionPosition
-partly	call it answers	UCharacterMovementComponent::ClientVeryShortAdjustPosition
+exact	call it answers	UCharacterMovementComponent::ClientAdjustRootMotionPosition
+exact	call it answers	UCharacterMovementComponent::ClientVeryShortAdjustPosition
 exact	call it answers	UInstancedStaticMeshComponent::MulticastHideInstance
 exact	call it answers	UInstancedStaticMeshComponent::MulticastShowInstance
 partly	call it answers	UInstancedStaticMeshComponent::MulticastShowInstances
-partly	call it answers	UPaintingStreamingComponent::ClientBeginStreamingJob
+exact	call it answers	UPaintingStreamingComponent::ClientBeginStreamingJob
 partly	call it answers	UPaintingStreamingComponent::ClientCancelSteamingJob
 partly	call it answers	UPaintingStreamingComponent::ClientEndStreamingJob
 partly	call it answers	UPaintingStreamingComponent::ClientRecieveChunk
 partly	call it answers	UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues
 partly	call it answers	UPrimalCharacterStatusComponent::NetSyncMaxStatusValues
 exact	call it answers	UPrimalInventoryComponent::ClientItemMessageNotification
-partly	call it answers	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded
+exact	call it answers	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded
 exact	call it answers	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
-partly	call it answers	UPrimalInventoryComponent::NetAddItemToSlot
+exact	call it answers	UPrimalInventoryComponent::NetAddItemToSlot
 exact	call it answers	UPrimalInventoryComponent::SetNextItemConsumptionID
 exact	call it answers	UPrimalInventoryComponent::SetNextItemSpoilingID
 exact	call it answers	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
 partly	call it answers	UPrimalShipAbilityComponent::Multicast_UpdateAbilityState
-partly	call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility
-partly	call it answers	UStructurePaintingComponent::ClientPaint
+exact	call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility
+exact	call it answers	UStructurePaintingComponent::ClientPaint
 exact	call it sends	ABasePlayerController::ServerCheat
 exact	call it sends	APartyBeaconClient::ServerCancelReservationRequest
 exact	call it sends	APartyBeaconClient::ServerReservationRequest
@@ -1552,20 +1677,74 @@ exact	change it shows	UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxS
 exact	change it shows	UPrimalCharacterStatusComponent::OnRep_GlobalCurrentStatusValues
 exact	change it shows	UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues
 exact	change it shows	UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
+exact	clouds	Base2DCloudRenderer::CreateNoiseTexture
+exact	clouds	Base2DCloudRenderer::EnsureCorrectIlluminationTextureSizes
+exact	clouds	Base2DCloudRenderer::EnsureIlluminationTexturesAreUpToDate
+exact	clouds	Base2DCloudRenderer::RenderAuxiliaryTextures
 there	clouds	Base2DCloudRenderer::SetDetail2DCloudConstants
+exact	clouds	BaseAtmosphericsRenderer::GetInfraRed
 exact	clouds	BaseAtmosphericsRenderer::GetOrdinalOfInfraRed
 exact	clouds	BaseAtmosphericsRenderer::GetOrdinalOfShowGodrays
-there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsConstants
+exact	clouds	BaseAtmosphericsRenderer::GetScatteringVolume
+exact	clouds	BaseAtmosphericsRenderer::GetShowGodrays
+exact	clouds	BaseAtmosphericsRenderer::InitInfraRed
+exact	clouds	BaseAtmosphericsRenderer::InitShowGodrays
+exact	clouds	BaseAtmosphericsRenderer::InitializePropertiesDefinition
+exact	clouds	BaseAtmosphericsRenderer::RecompileShaders
+exact	clouds	BaseAtmosphericsRenderer::SetAtmosphericsConstants
 there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsPerViewConstants
+exact	clouds	BaseAtmosphericsRenderer::SetCloudOriginAndScale
+exact	clouds	BaseAtmosphericsRenderer::SetFogDensity
+exact	clouds	BaseAtmosphericsRenderer::SetFogHeightKm
+exact	clouds	BaseAtmosphericsRenderer::SetFogScaleHeightKm
+exact	clouds	BaseAtmosphericsRenderer::SetIlluminationTexture
+exact	clouds	BaseAtmosphericsRenderer::SetInfraRed
+exact	clouds	BaseAtmosphericsRenderer::SetLossAndInscatterTextures
+exact	clouds	BaseAtmosphericsRenderer::SetMaxFadeDistanceKm
+exact	clouds	BaseAtmosphericsRenderer::SetOvercastFactor
+exact	clouds	BaseAtmosphericsRenderer::SetShowGodrays
+exact	clouds	BaseAtmosphericsRenderer::SetSkyInterface
+exact	clouds	BaseCloudRenderer::ClearIterators
 there	clouds	BaseCloudRenderer::Create3DNoiseTexture
+exact	clouds	BaseCloudRenderer::CreateNoiseTexture
+exact	clouds	BaseCloudRenderer::EnsureCorrectIlluminationTextureSizes
+exact	clouds	BaseCloudRenderer::EnsureIlluminationTexturesAreUpToDate
+exact	clouds	BaseCloudRenderer::GetBaseGpuCloudGenerator
+exact	clouds	BaseCloudRenderer::GetCloudKeyframer
 there	clouds	BaseCloudRenderer::GetCloudShadowTexture
+exact	clouds	BaseCloudRenderer::GetInfraRed
 exact	clouds	BaseCloudRenderer::GetOrdinalOfInfraRed
 exact	clouds	BaseCloudRenderer::GetOrdinalOfRaytrace
 exact	clouds	BaseCloudRenderer::GetOrdinalOfShouldRenderCloudShadowTexture
 exact	clouds	BaseCloudRenderer::GetOrdinalOfUseSimulationTime
+exact	clouds	BaseCloudRenderer::GetOvercastCallback
+exact	clouds	BaseCloudRenderer::GetRandomTexture3D
+exact	clouds	BaseCloudRenderer::GetRaytrace
+exact	clouds	BaseCloudRenderer::GetShouldRenderCloudShadowTexture
+exact	clouds	BaseCloudRenderer::GetSunOcclusion
+exact	clouds	BaseCloudRenderer::GetUseSimulationTime
+exact	clouds	BaseCloudRenderer::InitInfraRed
+exact	clouds	BaseCloudRenderer::InitRaytrace
+exact	clouds	BaseCloudRenderer::InitShouldRenderCloudShadowTexture
+exact	clouds	BaseCloudRenderer::InitUseSimulationTime
+exact	clouds	BaseCloudRenderer::InitializePropertiesDefinition
+exact	clouds	BaseCloudRenderer::RecompileShaders
+exact	clouds	BaseCloudRenderer::Render
+exact	clouds	BaseCloudRenderer::SetAtmosphereDensityInterface
 there	clouds	BaseCloudRenderer::SetCloudConstants
 there	clouds	BaseCloudRenderer::SetCloudPerViewConstants
 there	clouds	BaseCloudRenderer::SetCloudShadowPerViewConstants
+exact	clouds	BaseCloudRenderer::SetEnableStorms
+exact	clouds	BaseCloudRenderer::SetIlluminationTexture
+exact	clouds	BaseCloudRenderer::SetInfraRed
+exact	clouds	BaseCloudRenderer::SetLightTableTexture
+exact	clouds	BaseCloudRenderer::SetLossAndInscatterTextures
+exact	clouds	BaseCloudRenderer::SetMaxFadeAltitudeKm
+exact	clouds	BaseCloudRenderer::SetMaxFadeDistanceKm
+exact	clouds	BaseCloudRenderer::SetRaytrace
+exact	clouds	BaseCloudRenderer::SetShouldRenderCloudShadowTexture
+exact	clouds	BaseCloudRenderer::SetSkyInterface
+exact	clouds	BaseCloudRenderer::SetUseSimulationTime
 there	clouds	BaseGpuCloudGenerator::FillDensityGrid
 there	clouds	BaseGpuCloudGenerator::GPUTransferDataToTexture
 exact	clouds	BaseGpuCloudGenerator::GetEnabled
@@ -1592,8 +1771,22 @@ exact	clouds	BaseKeyframe::GetPropertiesChecksum
 exact	clouds	BaseKeyframe::HasInt
 exact	clouds	BaseKeyframe::SetColour
 exact	clouds	BaseKeyframe::SetInt
+exact	clouds	BaseKeyframer::CalcChecksum
+exact	clouds	BaseKeyframer::DeleteKeyframe
+exact	clouds	BaseKeyframer::DeleteKeyframeByUniqueId
 exact	clouds	BaseKeyframer::FractionalPart
-there	clouds	BaseKeyframer::GetKeyframeInterpolation
+exact	clouds	BaseKeyframer::GetCurrentSubdivision
+exact	clouds	BaseKeyframer::GetDayLoop
+exact	clouds	BaseKeyframer::GetFloat
+exact	clouds	BaseKeyframer::GetGlobalChecksum
+exact	clouds	BaseKeyframer::GetKeyframe
+exact	clouds	BaseKeyframer::GetKeyframeAtTime
+exact	clouds	BaseKeyframer::GetKeyframeByUniqueId
+exact	clouds	BaseKeyframer::GetKeyframeInterpolation
+exact	clouds	BaseKeyframer::GetKeyframeTime
+exact	clouds	BaseKeyframer::GetKeyframes
+exact	clouds	BaseKeyframer::GetLoopRange
+exact	clouds	BaseKeyframer::GetLoopStart
 exact	clouds	BaseKeyframer::GetMaximumOfNumSubdivisions
 exact	clouds	BaseKeyframer::GetMaximumOfSubdivisionMethod
 exact	clouds	BaseKeyframer::GetMaximumOfSubdivisionRealTimeInterval
@@ -1602,6 +1795,8 @@ exact	clouds	BaseKeyframer::GetMinimumOfNumSubdivisions
 exact	clouds	BaseKeyframer::GetMinimumOfSubdivisionMethod
 exact	clouds	BaseKeyframer::GetMinimumOfSubdivisionRealTimeInterval
 exact	clouds	BaseKeyframer::GetMinimumOfSubdivisionTimeInterval
+exact	clouds	BaseKeyframer::GetNumKeyframes
+exact	clouds	BaseKeyframer::GetNumSubdivisions
 exact	clouds	BaseKeyframer::GetOrdinalOfDayLoop
 exact	clouds	BaseKeyframer::GetOrdinalOfLoopRange
 exact	clouds	BaseKeyframer::GetOrdinalOfLoopStart
@@ -1610,8 +1805,45 @@ exact	clouds	BaseKeyframer::GetOrdinalOfRecalculationMode
 exact	clouds	BaseKeyframer::GetOrdinalOfSubdivisionMethod
 exact	clouds	BaseKeyframer::GetOrdinalOfSubdivisionRealTimeInterval
 exact	clouds	BaseKeyframer::GetOrdinalOfSubdivisionTimeInterval
+exact	clouds	BaseKeyframer::GetRecalculationMode
+exact	clouds	BaseKeyframer::GetSelectedKeyframes
 there	clouds	BaseKeyframer::GetSubdivision
 there	clouds	BaseKeyframer::GetSubdivisionInterpolation
+exact	clouds	BaseKeyframer::GetSubdivisionMethod
+exact	clouds	BaseKeyframer::GetSubdivisionRealTimeInterval
+exact	clouds	BaseKeyframer::GetSubdivisionTimeInterval
+exact	clouds	BaseKeyframer::GetTextureCycle
+exact	clouds	BaseKeyframer::HasFloat
+exact	clouds	BaseKeyframer::InitDayLoop
+exact	clouds	BaseKeyframer::InitLoopRange
+exact	clouds	BaseKeyframer::InitLoopStart
+exact	clouds	BaseKeyframer::InitNumSubdivisions
+exact	clouds	BaseKeyframer::InitRecalculationMode
+exact	clouds	BaseKeyframer::InitSubdivisionMethod
+exact	clouds	BaseKeyframer::InitSubdivisionRealTimeInterval
+exact	clouds	BaseKeyframer::InitSubdivisionTimeInterval
+exact	clouds	BaseKeyframer::InitializePropertiesDefinition
+exact	clouds	BaseKeyframer::KeyframesChanged
+exact	clouds	BaseKeyframer::RecalculationModeChanged
+exact	clouds	BaseKeyframer::ResetChecksums
+exact	clouds	BaseKeyframer::SetDayLoop
+exact	clouds	BaseKeyframer::SetFloat
+exact	clouds	BaseKeyframer::SetLoopRange
+exact	clouds	BaseKeyframer::SetLoopStart
+exact	clouds	BaseKeyframer::SetNumSubdivisions
+exact	clouds	BaseKeyframer::SetRecalculationMode
+exact	clouds	BaseKeyframer::SetSubdivisionMethod
+exact	clouds	BaseKeyframer::SetSubdivisionRealTimeInterval
+exact	clouds	BaseKeyframer::SetSubdivisionTimeInterval
+exact	clouds	BaseKeyframer::SortKeyframes
+exact	clouds	BaseKeyframer::SubdivisionMethodChanged
+exact	clouds	BaseKeyframer::Update
+exact	clouds	BaseLightningRenderer::InitializePropertiesState
+exact	clouds	BaseLightningRenderer::RecompileShaders
+exact	clouds	BaseLightningRenderer::StreamInAutoPropertiesState
+exact	clouds	BasePrecipitationRenderer::GetAspect
+exact	clouds	BasePrecipitationRenderer::GetFallSpeed
+exact	clouds	BasePrecipitationRenderer::GetIntensity
 exact	clouds	BasePrecipitationRenderer::GetMaximumOfAspect
 exact	clouds	BasePrecipitationRenderer::GetMaximumOfFallSpeed
 exact	clouds	BasePrecipitationRenderer::GetMaximumOfIntensity
@@ -1636,7 +1868,46 @@ exact	clouds	BasePrecipitationRenderer::GetOrdinalOfRainWindEffect
 exact	clouds	BasePrecipitationRenderer::GetOrdinalOfReverseDepth
 exact	clouds	BasePrecipitationRenderer::GetOrdinalOfUseSimulationTime
 exact	clouds	BasePrecipitationRenderer::GetOrdinalOfWaver
+exact	clouds	BasePrecipitationRenderer::GetPhase
+exact	clouds	BasePrecipitationRenderer::GetRainTextureRepeat
+exact	clouds	BasePrecipitationRenderer::GetRainToSnow
+exact	clouds	BasePrecipitationRenderer::GetRainWindEffect
+exact	clouds	BasePrecipitationRenderer::GetReverseDepth
+exact	clouds	BasePrecipitationRenderer::GetUseSimulationTime
+exact	clouds	BasePrecipitationRenderer::GetWaver
+exact	clouds	BasePrecipitationRenderer::InitAspect
+exact	clouds	BasePrecipitationRenderer::InitFallSpeed
+exact	clouds	BasePrecipitationRenderer::InitIntensity
+exact	clouds	BasePrecipitationRenderer::InitPhase
+exact	clouds	BasePrecipitationRenderer::InitRainTextureRepeat
+exact	clouds	BasePrecipitationRenderer::InitRainToSnow
+exact	clouds	BasePrecipitationRenderer::InitRainWindEffect
+exact	clouds	BasePrecipitationRenderer::InitReverseDepth
+exact	clouds	BasePrecipitationRenderer::InitUseSimulationTime
+exact	clouds	BasePrecipitationRenderer::InitWaver
+exact	clouds	BasePrecipitationRenderer::InitializePropertiesDefinition
+exact	clouds	BasePrecipitationRenderer::MakeMesh
+exact	clouds	BasePrecipitationRenderer::PreRenderUpdate
+exact	clouds	BasePrecipitationRenderer::RecompileShaders
+exact	clouds	BasePrecipitationRenderer::Render
+exact	clouds	BasePrecipitationRenderer::RestoreDeviceObjects
+exact	clouds	BasePrecipitationRenderer::SetAspect
+exact	clouds	BasePrecipitationRenderer::SetBaseSkyInterface
+exact	clouds	BasePrecipitationRenderer::SetCubemapTexture
+exact	clouds	BasePrecipitationRenderer::SetFallSpeed
+exact	clouds	BasePrecipitationRenderer::SetIntensity
+exact	clouds	BasePrecipitationRenderer::SetPhase
+exact	clouds	BasePrecipitationRenderer::SetRainTextureRepeat
+exact	clouds	BasePrecipitationRenderer::SetRainToSnow
+exact	clouds	BasePrecipitationRenderer::SetRainWindEffect
+exact	clouds	BasePrecipitationRenderer::SetRandomTexture3D
+exact	clouds	BasePrecipitationRenderer::SetReverseDepth
+exact	clouds	BasePrecipitationRenderer::SetUseSimulationTime
+exact	clouds	BasePrecipitationRenderer::SetWaver
+exact	clouds	BasePrecipitationRenderer::SetWind
+exact	clouds	BasePrecipitationRenderer::TextureRepeatChanged
 exact	clouds	BaseSky::AtmosphereThicknessChanged
+exact	clouds	BaseSky::AzimuthElevationToDirection
 exact	clouds	BaseSky::BeginOrdinalOfCategoryMoonPosition
 exact	clouds	BaseSky::BeginOrdinalOfCategorySunPosition
 exact	clouds	BaseSky::EndOrdinalOfCategoryMoonPosition
@@ -1644,8 +1915,12 @@ exact	clouds	BaseSky::EndOrdinalOfCategorySunPosition
 exact	clouds	BaseSky::GetAmbientLight
 exact	clouds	BaseSky::GetAtmosphereThickness
 exact	clouds	BaseSky::GetDistanceToAltitude
+exact	clouds	BaseSky::GetDistanceToEarth
+exact	clouds	BaseSky::GetDistanceToSpace
 exact	clouds	BaseSky::GetHazeFactorAtAltitude
+exact	clouds	BaseSky::GetHazeFactorOpticalLength
 exact	clouds	BaseSky::GetLocalMoonIrradiance
+exact	clouds	BaseSky::GetLongestDistanceToAltitude
 exact	clouds	BaseSky::GetMaximumOfAtmosphereThickness
 exact	clouds	BaseSky::GetMaximumOfMoonRadiusArcMinutes
 exact	clouds	BaseSky::GetMaximumOfPlanetRadius
@@ -1666,6 +1941,7 @@ exact	clouds	BaseSky::GetOrdinalOfSunRadiusArcMinutes
 exact	clouds	BaseSky::GetOvercastAtAltitude
 exact	clouds	BaseSky::GetOvercastAtAltitudeRange
 exact	clouds	BaseSky::GetPlanetRadius
+exact	clouds	BaseSky::GetShortestDistanceToAltitude
 exact	clouds	BaseSky::GetSteps
 exact	clouds	BaseSky::GetSunIrradiance
 exact	clouds	BaseSky::GetSunRadiusArcMinutes
@@ -1685,18 +1961,58 @@ exact	clouds	BaseSky::SetSunIrradiance
 exact	clouds	BaseSky::StepsChanged
 exact	clouds	BaseSky::SunIrradianceChanged
 there	clouds	BaseSkyRenderer::BuildStarsBuffer
+exact	clouds	BaseSkyRenderer::CalcSunOcclusion
+exact	clouds	BaseSkyRenderer::ClearIterators
+exact	clouds	BaseSkyRenderer::CycleTexturesForward
+exact	clouds	BaseSkyRenderer::EnableMoon
+exact	clouds	BaseSkyRenderer::FillFadeTextureBlocks
+exact	clouds	BaseSkyRenderer::GetBaseGpuSkyGenerator
+exact	clouds	BaseSkyRenderer::GetBaseSkyInterface
+exact	clouds	BaseSkyRenderer::GetIlluminationTexture
+exact	clouds	BaseSkyRenderer::GetInfraRed
+exact	clouds	BaseSkyRenderer::GetLightTableTexture
 exact	clouds	BaseSkyRenderer::GetOrdinalOfInfraRed
-there	clouds	BaseSkyRenderer::RenderFades
+exact	clouds	BaseSkyRenderer::GetSkyKeyframer
+exact	clouds	BaseSkyRenderer::GetSunOcclusion
+exact	clouds	BaseSkyRenderer::InitInfraRed
+exact	clouds	BaseSkyRenderer::InitializePropertiesDefinition
+exact	clouds	BaseSkyRenderer::IsMoonEnabled
+exact	clouds	BaseSkyRenderer::RecompileShaders
+exact	clouds	BaseSkyRenderer::Render2DFades
+exact	clouds	BaseSkyRenderer::RenderBackgroundCubemap
+exact	clouds	BaseSkyRenderer::RenderFades
 there	clouds	BaseSkyRenderer::RenderPlanet
 there	clouds	BaseSkyRenderer::RenderPointStars
 there	clouds	BaseSkyRenderer::RenderSun
+exact	clouds	BaseSkyRenderer::SaveTextures
+exact	clouds	BaseSkyRenderer::SetBackgroundTexture
 there	clouds	BaseSkyRenderer::SetConstantsForPlanet
 there	clouds	BaseSkyRenderer::SetIlluminationConstants
+exact	clouds	BaseSkyRenderer::SetInfraRed
 there	clouds	BaseWeatherRenderer::CompositeCloudsToScreen
+exact	clouds	BaseWeatherRenderer::ConnectInterfaces
+exact	clouds	BaseWeatherRenderer::CreatePrecipitationRenderer
+exact	clouds	BaseWeatherRenderer::EnableSky
+exact	clouds	BaseWeatherRenderer::GetBase2DCloudRenderer
+exact	clouds	BaseWeatherRenderer::GetBaseAtmosphericsRenderer
+exact	clouds	BaseWeatherRenderer::GetBaseCloudRenderer
+exact	clouds	BaseWeatherRenderer::GetBasePrecipitationRenderer
+exact	clouds	BaseWeatherRenderer::GetBaseSkyRenderer
+exact	clouds	BaseWeatherRenderer::GetCelestialDisplay
+exact	clouds	BaseWeatherRenderer::GetCloudKeyframer
+exact	clouds	BaseWeatherRenderer::GetDownscale
+exact	clouds	BaseWeatherRenderer::GetEnvironment
+exact	clouds	BaseWeatherRenderer::GetFogAmbientBrightness
+exact	clouds	BaseWeatherRenderer::GetFogLightBrightness
+exact	clouds	BaseWeatherRenderer::GetInfraRed
+exact	clouds	BaseWeatherRenderer::GetMaxSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::GetMaxSimpleCloudShadowingDistance
 exact	clouds	BaseWeatherRenderer::GetMaximumOfDownscale
 exact	clouds	BaseWeatherRenderer::GetMaximumOfMaxSimpleCloudShadowing
 exact	clouds	BaseWeatherRenderer::GetMaximumOfMinSimpleCloudShadowing
 exact	clouds	BaseWeatherRenderer::GetMaximumOfSimpleCloudShadowSharpness
+exact	clouds	BaseWeatherRenderer::GetMinSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::GetMinSimpleCloudShadowingDistance
 exact	clouds	BaseWeatherRenderer::GetMinimumOfDownscale
 exact	clouds	BaseWeatherRenderer::GetMinimumOfMaxSimpleCloudShadowing
 exact	clouds	BaseWeatherRenderer::GetMinimumOfMinSimpleCloudShadowing
@@ -1722,7 +2038,70 @@ exact	clouds	BaseWeatherRenderer::GetOrdinalOfShowRainTextures
 exact	clouds	BaseWeatherRenderer::GetOrdinalOfShowSky
 exact	clouds	BaseWeatherRenderer::GetOrdinalOfSimpleCloudShadowSharpness
 exact	clouds	BaseWeatherRenderer::GetOrdinalOfUseSimulationTime
+exact	clouds	BaseWeatherRenderer::GetShow2DCloudTextures
+exact	clouds	BaseWeatherRenderer::GetShowAtmospherics
+exact	clouds	BaseWeatherRenderer::GetShowCloudCrossSections
+exact	clouds	BaseWeatherRenderer::GetShowCompositing
+exact	clouds	BaseWeatherRenderer::GetShowFades
+exact	clouds	BaseWeatherRenderer::GetShowPlanets
+exact	clouds	BaseWeatherRenderer::GetShowQueries
+exact	clouds	BaseWeatherRenderer::GetShowRain
+exact	clouds	BaseWeatherRenderer::GetShowRainTextures
+exact	clouds	BaseWeatherRenderer::GetShowSky
+exact	clouds	BaseWeatherRenderer::GetSimpleCloudShadowSharpness
+exact	clouds	BaseWeatherRenderer::GetSkyKeyframer
+exact	clouds	BaseWeatherRenderer::GetUseSimulationTime
+exact	clouds	BaseWeatherRenderer::InitCelestialDisplay
+exact	clouds	BaseWeatherRenderer::InitDownscale
+exact	clouds	BaseWeatherRenderer::InitFogAmbientBrightness
+exact	clouds	BaseWeatherRenderer::InitFogLightBrightness
+exact	clouds	BaseWeatherRenderer::InitInfraRed
+exact	clouds	BaseWeatherRenderer::InitMaxSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::InitMaxSimpleCloudShadowingDistance
+exact	clouds	BaseWeatherRenderer::InitMinSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::InitMinSimpleCloudShadowingDistance
+exact	clouds	BaseWeatherRenderer::InitShow2DCloudTextures
+exact	clouds	BaseWeatherRenderer::InitShowAtmospherics
+exact	clouds	BaseWeatherRenderer::InitShowCloudCrossSections
+exact	clouds	BaseWeatherRenderer::InitShowCompositing
+exact	clouds	BaseWeatherRenderer::InitShowFades
+exact	clouds	BaseWeatherRenderer::InitShowPlanets
+exact	clouds	BaseWeatherRenderer::InitShowQueries
+exact	clouds	BaseWeatherRenderer::InitShowRain
+exact	clouds	BaseWeatherRenderer::InitShowRainTextures
+exact	clouds	BaseWeatherRenderer::InitShowSky
+exact	clouds	BaseWeatherRenderer::InitSimpleCloudShadowSharpness
+exact	clouds	BaseWeatherRenderer::InitUseSimulationTime
+exact	clouds	BaseWeatherRenderer::InitializePropertiesDefinition
+exact	clouds	BaseWeatherRenderer::RecompileShaders
+exact	clouds	BaseWeatherRenderer::ReloadTextures
+exact	clouds	BaseWeatherRenderer::RenderCelestialBackground
+exact	clouds	BaseWeatherRenderer::RenderLightning
 there	clouds	BaseWeatherRenderer::RenderMixedResolution
+exact	clouds	BaseWeatherRenderer::SetCelestialDisplay
+exact	clouds	BaseWeatherRenderer::SetCubemapTexture
+exact	clouds	BaseWeatherRenderer::SetDownscale
+exact	clouds	BaseWeatherRenderer::SetFogAmbientBrightness
+exact	clouds	BaseWeatherRenderer::SetFogLightBrightness
+exact	clouds	BaseWeatherRenderer::SetInfraRed
+exact	clouds	BaseWeatherRenderer::SetMaxSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::SetMaxSimpleCloudShadowingDistance
+exact	clouds	BaseWeatherRenderer::SetMinSimpleCloudShadowing
+exact	clouds	BaseWeatherRenderer::SetMinSimpleCloudShadowingDistance
+exact	clouds	BaseWeatherRenderer::SetShow2DCloudTextures
+exact	clouds	BaseWeatherRenderer::SetShowAtmospherics
+exact	clouds	BaseWeatherRenderer::SetShowCloudCrossSections
+exact	clouds	BaseWeatherRenderer::SetShowCompositing
+exact	clouds	BaseWeatherRenderer::SetShowFades
+exact	clouds	BaseWeatherRenderer::SetShowPlanets
+exact	clouds	BaseWeatherRenderer::SetShowQueries
+exact	clouds	BaseWeatherRenderer::SetShowRain
+exact	clouds	BaseWeatherRenderer::SetShowRainTextures
+exact	clouds	BaseWeatherRenderer::SetShowSky
+exact	clouds	BaseWeatherRenderer::SetSimpleCloudShadowSharpness
+exact	clouds	BaseWeatherRenderer::SetUseSimulationTime
+exact	clouds	BaseWeatherRenderer::UpdateSkyAndCloudHookup
+exact	clouds	BaseWeatherRenderer::UseSimulationTimeChanged
 exact	clouds	CellularCloudGrid::BeginOrdinalOfCategoryDetail
 exact	clouds	CellularCloudGrid::BeginOrdinalOfCategoryGeneration
 exact	clouds	CellularCloudGrid::EndOrdinalOfCategoryDetail
@@ -1872,28 +2251,84 @@ exact	clouds	CellularCloudNode::SetRecalculate
 exact	clouds	CellularCloudNode::SetRelight
 exact	clouds	CellularCloudNode::SetThinLayer
 exact	clouds	CellularCloudNode::SetUseCUDA
+exact	clouds	CellularCloudNode::StateStreamIn
 exact	clouds	ChunkInputOutput::data
 exact	clouds	ChunkInputOutput::good
 exact	clouds	ChunkInputOutput::size
+exact	clouds	Cloud2DGeometryHelper::GetGrid
+exact	clouds	Cloud2DGeometryHelper::GetQuadStrips
+exact	clouds	Cloud2DGeometryHelper::GetVertices
+exact	clouds	CloudGeometryHelper::GenerateSphereVertices
+exact	clouds	CloudGeometryHelper::GetDetailFadeStrength
+exact	clouds	CloudGeometryHelper::GetDetailPersistence
+exact	clouds	CloudGeometryHelper::GetDetailScaleWithAltitude
 exact	clouds	CloudGeometryHelper::GetEffectiveEarthRadiusToMeetHorizon
+exact	clouds	CloudGeometryHelper::GetGrid
+exact	clouds	CloudGeometryHelper::GetMaxCloudDistance
+exact	clouds	CloudGeometryHelper::GetMaxDistanceKm
+exact	clouds	CloudGeometryHelper::GetMaxLayers
 exact	clouds	CloudGeometryHelper::GetMaximumOfDetailPersistence
 exact	clouds	CloudGeometryHelper::GetMaximumOfDetailScaleWithAltitude
+exact	clouds	CloudGeometryHelper::GetMemoryUsage
 exact	clouds	CloudGeometryHelper::GetMinimumOfDetailPersistence
 exact	clouds	CloudGeometryHelper::GetMinimumOfDetailScaleWithAltitude
+exact	clouds	CloudGeometryHelper::GetNoiseRotation
+exact	clouds	CloudGeometryHelper::GetOffset
 exact	clouds	CloudGeometryHelper::GetOrdinalOfDetailPersistence
 exact	clouds	CloudGeometryHelper::GetOrdinalOfDetailScaleWithAltitude
 exact	clouds	CloudGeometryHelper::GetOrdinalOfOverridePositionDirection
+exact	clouds	CloudGeometryHelper::GetOverridePositionDirection
+exact	clouds	CloudGeometryHelper::GetSlices
+exact	clouds	CloudGeometryHelper::GetVerticalShiftDueToCurvature
+exact	clouds	CloudGeometryHelper::InitDetailPersistence
+exact	clouds	CloudGeometryHelper::InitDetailScaleWithAltitude
+exact	clouds	CloudGeometryHelper::InitOverridePositionDirection
+exact	clouds	CloudGeometryHelper::Initialize
+exact	clouds	CloudGeometryHelper::InitializePropertiesDefinition
+exact	clouds	CloudGeometryHelper::MakeLayerGeometry
+exact	clouds	CloudGeometryHelper::SetAdjustCurvature
+exact	clouds	CloudGeometryHelper::SetChurn
+exact	clouds	CloudGeometryHelper::SetCurvedEarth
+exact	clouds	CloudGeometryHelper::SetDetailFadeStrength
+exact	clouds	CloudGeometryHelper::SetDetailPersistence
+exact	clouds	CloudGeometryHelper::SetDetailScaleWithAltitude
+exact	clouds	CloudGeometryHelper::SetMaxLayers
+exact	clouds	CloudGeometryHelper::SetNearCloudFade
+exact	clouds	CloudGeometryHelper::SetNoFrustumLimit
+exact	clouds	CloudGeometryHelper::SetOverridePositionDirection
 exact	clouds	CloudKeyframe::GetOffsetX
 exact	clouds	CloudKeyframe::GetOffsetY
 exact	clouds	CloudKeyframe::Reset
+exact	clouds	CloudKeyframer::ApplyCloudKeyframe
 exact	clouds	CloudKeyframer::CalcOffsets
+exact	clouds	CloudKeyframer::DeleteStorm
+exact	clouds	CloudKeyframer::FillIlluminationTexture
+exact	clouds	CloudKeyframer::FindProgressCallback
+exact	clouds	CloudKeyframer::GetCloudGridInterface
+exact	clouds	CloudKeyframer::GetCloudInterface
+exact	clouds	CloudKeyframer::GetCloudProperties
+exact	clouds	CloudKeyframer::GetCloudShadowRange
+exact	clouds	CloudKeyframer::GetDefaultNumSlices
+exact	clouds	CloudKeyframer::GetEdgeNoiseFrequency
+exact	clouds	CloudKeyframer::GetEdgeNoiseOctaves
+exact	clouds	CloudKeyframer::GetEdgeNoisePersistence
+exact	clouds	CloudKeyframer::GetEdgeNoiseTextureSize
+exact	clouds	CloudKeyframer::GetExplicitOffsets
+exact	clouds	CloudKeyframer::GetGodraysSteps
 there	clouds	CloudKeyframer::GetGpuCloudsParameters
+exact	clouds	CloudKeyframer::GetInterpolatedKeyframe
+exact	clouds	CloudKeyframer::GetMake2DTextures
+exact	clouds	CloudKeyframer::GetMaxCloudDistanceKm
 exact	clouds	CloudKeyframer::GetMaximumOfEdgeNoiseOctaves
 exact	clouds	CloudKeyframer::GetMaximumOfMaxCloudDistanceKm
 exact	clouds	CloudKeyframer::GetMaximumOfOvercastEffect
+exact	clouds	CloudKeyframer::GetMeetHorizon
 exact	clouds	CloudKeyframer::GetMinimumOfEdgeNoiseOctaves
 exact	clouds	CloudKeyframer::GetMinimumOfMaxCloudDistanceKm
 exact	clouds	CloudKeyframer::GetMinimumOfOvercastEffect
+exact	clouds	CloudKeyframer::GetNumKeyframes
+exact	clouds	CloudKeyframer::GetNumLightningBolts
+exact	clouds	CloudKeyframer::GetOffsetChecksum
 exact	clouds	CloudKeyframer::GetOrdinalOfCloudShadowRange
 exact	clouds	CloudKeyframer::GetOrdinalOfDefaultNumSlices
 exact	clouds	CloudKeyframer::GetOrdinalOfEdgeNoiseFrequency
@@ -1914,8 +2349,63 @@ exact	clouds	CloudKeyframer::GetOrdinalOfVisible
 exact	clouds	CloudKeyframer::GetOrdinalOfWindHeadingDegrees
 exact	clouds	CloudKeyframer::GetOrdinalOfWindSpeed
 there	clouds	CloudKeyframer::GetOvercastData
+exact	clouds	CloudKeyframer::GetOvercastEffect
+exact	clouds	CloudKeyframer::GetOverrideRain
+exact	clouds	CloudKeyframer::GetOverrideWind
+exact	clouds	CloudKeyframer::GetShadowTextureSize
+exact	clouds	CloudKeyframer::GetStorm
+exact	clouds	CloudKeyframer::GetSubdivisionKeyframe
+exact	clouds	CloudKeyframer::GetTimeFactor
+exact	clouds	CloudKeyframer::GetVisible
+exact	clouds	CloudKeyframer::GetWindHeadingDegrees
+exact	clouds	CloudKeyframer::GetWindSpeed
+exact	clouds	CloudKeyframer::InitCloudShadowRange
+exact	clouds	CloudKeyframer::InitDefaultNumSlices
+exact	clouds	CloudKeyframer::InitEdgeNoiseFrequency
+exact	clouds	CloudKeyframer::InitEdgeNoiseOctaves
+exact	clouds	CloudKeyframer::InitEdgeNoisePersistence
+exact	clouds	CloudKeyframer::InitEdgeNoiseTextureSize
+exact	clouds	CloudKeyframer::InitExplicitOffsets
+exact	clouds	CloudKeyframer::InitGodraysSteps
+exact	clouds	CloudKeyframer::InitMake2DTextures
+exact	clouds	CloudKeyframer::InitMaxCloudDistanceKm
+exact	clouds	CloudKeyframer::InitMeetHorizon
+exact	clouds	CloudKeyframer::InitOvercastEffect
+exact	clouds	CloudKeyframer::InitOverrideRain
+exact	clouds	CloudKeyframer::InitOverrideWind
+exact	clouds	CloudKeyframer::InitShadowTextureSize
+exact	clouds	CloudKeyframer::InitTimeFactor
+exact	clouds	CloudKeyframer::InitVisible
+exact	clouds	CloudKeyframer::InitializePropertiesDefinition
 there	clouds	CloudKeyframer::InterpKeyframe
 exact	clouds	CloudKeyframer::InterpolateKeyframe
+exact	clouds	CloudKeyframer::IsKeyframeInUse
+exact	clouds	CloudKeyframer::PrecalculatedGammaChanged
+exact	clouds	CloudKeyframer::SetCloudShadowRange
+exact	clouds	CloudKeyframer::SetCloudinessScaler
+exact	clouds	CloudKeyframer::SetDefaultNumSlices
+exact	clouds	CloudKeyframer::SetEdgeNoiseFrequency
+exact	clouds	CloudKeyframer::SetEdgeNoiseOctaves
+exact	clouds	CloudKeyframer::SetEdgeNoisePersistence
+exact	clouds	CloudKeyframer::SetEdgeNoiseTextureSize
+exact	clouds	CloudKeyframer::SetExplicitOffsets
+exact	clouds	CloudKeyframer::SetGodraysSteps
+exact	clouds	CloudKeyframer::SetLightDirForKeyframe
+exact	clouds	CloudKeyframer::SetLoopWind
+exact	clouds	CloudKeyframer::SetMake2DTextures
+exact	clouds	CloudKeyframer::SetMaxCloudDistanceKm
+exact	clouds	CloudKeyframer::SetMeetHorizon
+exact	clouds	CloudKeyframer::SetOvercastEffect
+exact	clouds	CloudKeyframer::SetOverrideRain
+exact	clouds	CloudKeyframer::SetOverrideWind
+exact	clouds	CloudKeyframer::SetRecalculate
+exact	clouds	CloudKeyframer::SetShadowTextureSize
+exact	clouds	CloudKeyframer::SetSkyInterface
+exact	clouds	CloudKeyframer::SetTimeFactor
+exact	clouds	CloudKeyframer::SetVisible
+exact	clouds	CloudKeyframer::SetWindHeadingDegrees
+exact	clouds	CloudKeyframer::SetWindSpeed
+exact	clouds	CloudKeyframer::UpdateLightning
 exact	clouds	CpuCloudGenerator::FillDensityGrid
 exact	clouds	CpuCloudGenerator::GPUTransferDataToTexture
 exact	clouds	CpuCloudGenerator::Make3DNoiseTexture
@@ -1926,6 +2416,8 @@ there	clouds	CpuSkyGenerator::Make1DDensityImage
 there	clouds	CpuSkyGenerator::Make2DSkyLookupTexture
 exact	clouds	CpuSkyGenerator::RecompileShaders
 exact	clouds	CpuSkyGenerator::RestoreDeviceObjects
+exact	clouds	FastCloudNode::StateStreamIn
+exact	clouds	FastCloudNode::StreamIn
 exact	clouds	FillState::Restart
 exact	clouds	KeyframeInUse::GetKeyframe
 exact	clouds	KeyframeInUse::Restart
@@ -1989,7 +2481,7 @@ exact	clouds	Sky::GetSunlightFactor
 exact	clouds	Sky::GetTablesChecksum
 exact	clouds	Sky::GetTemperatureKelvins
 exact	clouds	Sky::GetThreadSafety
-there	clouds	Sky::HenyeyGreenstein
+exact	clouds	Sky::HenyeyGreenstein
 exact	clouds	Sky::InitAutoUpdateTables
 exact	clouds	Sky::InitEmissivity
 exact	clouds	Sky::InitLookupTableSize
@@ -2017,8 +2509,39 @@ exact	clouds	SkyKeyframe::Reset
 exact	clouds	SkyKeyframe::SetColour
 there	clouds	SkyKeyframer::CalcBrightnessForKeyframe
 exact	clouds	SkyKeyframer::DaytimeToClockTime
-there	clouds	SkyKeyframer::DaytimeToEpochTime
+exact	clouds	SkyKeyframer::DaytimeToEpochTime
+exact	clouds	SkyKeyframer::EpochTimeToDaytime
+exact	clouds	SkyKeyframer::GetAmbientLight
+exact	clouds	SkyKeyframer::GetAnisotropicInscatterFactor
+exact	clouds	SkyKeyframer::GetAtmosphereDensityInterface
+exact	clouds	SkyKeyframer::GetAutomaticMoonPosition
+exact	clouds	SkyKeyframer::GetAutomaticSunPosition
+exact	clouds	SkyKeyframer::GetBackgroundBrightness
+exact	clouds	SkyKeyframer::GetBackgroundTexture
+exact	clouds	SkyKeyframer::GetBlackbodyInscatter
+exact	clouds	SkyKeyframer::GetBrightnessPower
+exact	clouds	SkyKeyframer::GetColourWavelengthsNm
+exact	clouds	SkyKeyframer::GetCurrentOvercastState
+exact	clouds	SkyKeyframer::GetDaytime
+exact	clouds	SkyKeyframer::GetDaytimeForTime
+exact	clouds	SkyKeyframer::GetDirectionToMoon
+exact	clouds	SkyKeyframer::GetDirectionToSun
+exact	clouds	SkyKeyframer::GetEarthTest
+exact	clouds	SkyKeyframer::GetEmissivity
 there	clouds	SkyKeyframer::GetGpuSkyParameters
+exact	clouds	SkyKeyframer::GetInterpolatedKeyframe
+exact	clouds	SkyKeyframer::GetIsotropicColourLossFactor
+exact	clouds	SkyKeyframer::GetIsotropicInscatter
+exact	clouds	SkyKeyframer::GetKeyframeHorizonColour
+exact	clouds	SkyKeyframer::GetKeyframeSunlightColour
+exact	clouds	SkyKeyframer::GetKeyframeZenithColour
+exact	clouds	SkyKeyframer::GetLatitudeRadians
+exact	clouds	SkyKeyframer::GetLightingState
+exact	clouds	SkyKeyframer::GetLinkKeyframeTimeAndDaytime
+exact	clouds	SkyKeyframer::GetLongitudeRadians
+exact	clouds	SkyKeyframer::GetMaxAltitudeKm
+exact	clouds	SkyKeyframer::GetMaxDistanceKm
+exact	clouds	SkyKeyframer::GetMaxStarMagnitude
 exact	clouds	SkyKeyframer::GetMaximumOfBackgroundBrightness
 exact	clouds	SkyKeyframer::GetMaximumOfBrightnessPower
 exact	clouds	SkyKeyframer::GetMaximumOfEmissivity
@@ -2029,6 +2552,8 @@ exact	clouds	SkyKeyframer::GetMaximumOfMaxDistanceKm
 exact	clouds	SkyKeyframer::GetMaximumOfNumDistances
 exact	clouds	SkyKeyframer::GetMaximumOfNumElevations
 exact	clouds	SkyKeyframer::GetMaximumOfStarBrightness
+exact	clouds	SkyKeyframer::GetMieEccentricity
+exact	clouds	SkyKeyframer::GetMieRayleighRatio
 exact	clouds	SkyKeyframer::GetMinimumOfBackgroundBrightness
 exact	clouds	SkyKeyframer::GetMinimumOfBrightnessPower
 exact	clouds	SkyKeyframer::GetMinimumOfEmissivity
@@ -2040,6 +2565,9 @@ exact	clouds	SkyKeyframer::GetMinimumOfNumDistances
 exact	clouds	SkyKeyframer::GetMinimumOfNumElevations
 exact	clouds	SkyKeyframer::GetMinimumOfStarBrightness
 there	clouds	SkyKeyframer::GetMoonBrightness
+exact	clouds	SkyKeyframer::GetMoonTexture
+exact	clouds	SkyKeyframer::GetNumDistances
+exact	clouds	SkyKeyframer::GetNumElevations
 exact	clouds	SkyKeyframer::GetOrdinalOfAutomaticMoonPosition
 exact	clouds	SkyKeyframer::GetOrdinalOfAutomaticSunPosition
 exact	clouds	SkyKeyframer::GetOrdinalOfBackgroundBrightness
@@ -2067,11 +2595,71 @@ exact	clouds	SkyKeyframer::GetOrdinalOfStartDayNumber
 exact	clouds	SkyKeyframer::GetOrdinalOfSunTexture
 exact	clouds	SkyKeyframer::GetOrdinalOfTimezoneHours
 exact	clouds	SkyKeyframer::GetOrdinalOfUrsaMajor
+exact	clouds	SkyKeyframer::GetOvercastCallback
+exact	clouds	SkyKeyframer::GetOvercastEffectStrength
+exact	clouds	SkyKeyframer::GetRayleigh
+exact	clouds	SkyKeyframer::GetRecalculateAtNextFrame
+exact	clouds	SkyKeyframer::GetShowEarthShadow
+exact	clouds	SkyKeyframer::GetSiderealSkyInterface
+exact	clouds	SkyKeyframer::GetSkyInterface
+exact	clouds	SkyKeyframer::GetStarBrightness
+exact	clouds	SkyKeyframer::GetStarlight
+exact	clouds	SkyKeyframer::GetStartDate
+exact	clouds	SkyKeyframer::GetStartDayNumber
+exact	clouds	SkyKeyframer::GetSubdivisionKeyframe
+exact	clouds	SkyKeyframer::GetSunTexture
+exact	clouds	SkyKeyframer::GetTime
+exact	clouds	SkyKeyframer::GetTimezoneHours
+exact	clouds	SkyKeyframer::GetUrsaMajor
+exact	clouds	SkyKeyframer::GetUseStates
+exact	clouds	SkyKeyframer::InitBackgroundBrightness
+exact	clouds	SkyKeyframer::InitColourWavelengthsNm
+exact	clouds	SkyKeyframer::InitEmissivity
+exact	clouds	SkyKeyframer::InitLatitudeRadians
+exact	clouds	SkyKeyframer::InitLinkKeyframeTimeAndDaytime
+exact	clouds	SkyKeyframer::InitLongitudeRadians
+exact	clouds	SkyKeyframer::InitRecalculateAtNextFrame
+exact	clouds	SkyKeyframer::InitShowEarthShadow
+exact	clouds	SkyKeyframer::InitStarBrightness
+exact	clouds	SkyKeyframer::InitStartDayNumber
+exact	clouds	SkyKeyframer::InitTimezoneHours
+exact	clouds	SkyKeyframer::InitializePropertiesDefinition
 there	clouds	SkyKeyframer::InterpolateKeyframe
 there	clouds	SkyKeyframer::SetAltitudeRangeKm
+exact	clouds	SkyKeyframer::SetBackgroundBrightness
+exact	clouds	SkyKeyframer::SetColourWavelengthsNm
+exact	clouds	SkyKeyframer::SetEarthTest
+exact	clouds	SkyKeyframer::SetEmissivity
+exact	clouds	SkyKeyframer::SetLatitudeRadians
+exact	clouds	SkyKeyframer::SetLinkKeyframeTimeAndDaytime
+exact	clouds	SkyKeyframer::SetLongitudeRadians
+exact	clouds	SkyKeyframer::SetOvercastCallback
+exact	clouds	SkyKeyframer::SetRayleigh
+exact	clouds	SkyKeyframer::SetRecalculateAtNextFrame
+exact	clouds	SkyKeyframer::SetShowEarthShadow
+exact	clouds	SkyKeyframer::SetSkyInterface
+exact	clouds	SkyKeyframer::SetStarBrightness
+exact	clouds	SkyKeyframer::SetStarlight
+exact	clouds	SkyKeyframer::SetStartDate
+exact	clouds	SkyKeyframer::SetStartDayNumber
+exact	clouds	SkyKeyframer::SetTime
+exact	clouds	SkyKeyframer::SetTimezoneHours
+exact	clouds	SkyKeyframer::SetUrsaMajor
+exact	clouds	Stars::GetConstellations
+exact	clouds	Stars::GetDirection
 there	clouds	Stars::GetNumVisibleStars
+exact	clouds	Stars::Load
+exact	clouds	Stars::Save
 exact	clouds	SubdivInterpolation::isValid
+exact	clouds	Texture3D4::CalcChecksum
+exact	clouds	Texture3D4::GetChecksum
+exact	clouds	Texture3D4::GetDataPointer
+exact	clouds	Texture3D4::GetLayerPointer
+exact	clouds	Texture3D4::GetSizes
+exact	clouds	Texture3D4::Setup
+exact	clouds	Texture3D4::Zero
 exact	clouds	TextureGenerator::Partial2DCloudTextureFill
+exact	clouds	TextureGenerator::SetBits
 exact	clouds	TimedNoise3D::SetInitialGridHeight
 exact	clouds	TimedNoise3D::SetTime
 exact	clouds	TrueSkyRenderer::GetMaximumOfPerformanceTest
@@ -3227,9 +3815,11 @@ exact	movement	UCharacterMovementComponent::CanProneInCurrentState
 exact	movement	UCharacterMovementComponent::CanStopPathFollowing
 exact	movement	UCharacterMovementComponent::CanWalkOffLedges
 there	movement	UCharacterMovementComponent::ClientAckGoodMove
-there	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
+exact	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
 there	movement	UCharacterMovementComponent::ClientAdjustPosition
 there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
+exact	movement	UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation
+exact	movement	UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation
 exact	movement	UCharacterMovementComponent::ComputeAnalogInputModifier
 exact	movement	UCharacterMovementComponent::ComputeOrientToMovementRotation
 exact	movement	UCharacterMovementComponent::ComputeSlideVector
@@ -3882,13 +4472,16 @@ exact	player	AShooterCharacter::OnWeaponUnequipped
 there	player	AShooterCharacter::SetCurrentWeapon
 there	player	AShooterPlayerController::ClientAddActorItem
 exact	player	AShooterPlayerController::ClientNotifyTorpidityIncrease
+there	player	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
 there	player	AShooterPlayerController::ClientRemoveActorItem
+there	player	AShooterPlayerController::ClientUsedActorItem
 exact	player	AShooterPlayerController::ForceCraftPressed
 exact	player	AShooterPlayerController::ForceCraftReleased
 exact	player	AShooterPlayerController::LookInput
 exact	player	AShooterPlayerController::LookUpAtRate
 exact	player	AShooterPlayerController::OnAddItemFinished
 exact	player	AShooterPlayerController::OnConsumeItemFinished
+exact	player	AShooterPlayerController::OnDisableSpectator_Implementation
 there	player	AShooterPlayerController::OnExtendedInfoPress
 there	player	AShooterPlayerController::OnExtendedInfoRelease
 exact	player	AShooterPlayerController::OnPingDown
@@ -4047,10 +4640,14 @@ exact	player	AShooterWeapon_Climb::IsClimbing
 exact	player	AShooterWeapon_Climb::ReleaseClimbingAnchor
 exact	player	AShooterWeapon_Climb::ServerRequestClimbMove_Implementation
 exact	player	AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation
+exact	player	AShooterWeapon_Climb::SetClimbingAnchorPoint_Implementation
 exact	player	AShooterWeapon_Climb::ShouldOverrideOpenInventory
 exact	player	AShooterWeapon_Climb::ShouldShowTargetingArray
+exact	player	AShooterWeapon_FlameThrower::BeginShootFX_Implementation
 exact	player	AShooterWeapon_FlameThrower::EndFXDelay
 exact	player	AShooterWeapon_FlameThrower::IsPointInCone
+exact	player	AShooterWeapon_FlameThrower::StopShootFX_Implementation
+exact	player	AShooterWeapon_FlameThrower::TickShootFX_Implementation
 exact	player	AShooterWeapon_Instant::BPGetCurrentSpread
 exact	player	AShooterWeapon_Instant::BPKillImpactEffects
 exact	player	AShooterWeapon_Instant::BPPostSpawnTrailEffect
@@ -4186,6 +4783,7 @@ exact	player	UPrimalInventoryComponent::CanGrindItem
 exact	player	UPrimalInventoryComponent::CanGrindItems
 exact	player	UPrimalInventoryComponent::CanInventoryItems
 exact	player	UPrimalInventoryComponent::ClientFinishReceivingItems
+there	player	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded
 exact	player	UPrimalInventoryComponent::ConsumeArmorDurability
 exact	player	UPrimalInventoryComponent::ConsumeResources
 exact	player	UPrimalInventoryComponent::FindArkTributeItem
@@ -5902,6 +6500,7 @@ exact	shared	AMatineeActor::FindGroupInst
 there	shared	AMatineeActor::UpdateInterp
 exact	shared	AMissionDispatcher::BPCanSpawnMission
 exact	shared	AMissionDispatcher::BPOnMissionStarted
+there	shared	AMissionDispatcher::MultiSetParticleSystemActive
 exact	shared	AMissionType::AddPlayerToMission
 exact	shared	AMissionType::BPAllowPlayerToLeaveMission
 exact	shared	AMissionType::BPOnMissionActivated
@@ -6069,6 +6668,7 @@ exact	shared	APrimalDinoCharacter::ResetCurrentAttackIndex
 there	shared	APrimalDinoCharacter::ServerRequestAttack
 exact	shared	APrimalDinoCharacter::SetBabyAge
 exact	shared	APrimalDinoCharacter::UpdateAttackTargets
+there	shared	APrimalDinoCharacter::UpdateBabyCuddling
 exact	shared	APrimalRift::IsCurrentWaveCleared
 exact	shared	APrimalRift::RefreshActiveTime
 exact	shared	APrimalShip::BPHandleDeathSink
@@ -6108,6 +6708,7 @@ exact	shared	APrimalStructureTurretBallista::CanReload
 exact	shared	APrimalStructureTurretBallista::GetAmmoAmount
 exact	shared	APrimalStructureTurretBallista::GetCurrentAmmoType
 exact	shared	APrimalStructureUnderwaterBase::IsInsideBase
+there	shared	APrimalStructureUnderwaterBase::SetPortholeState
 exact	shared	APrimalStructureWaterPipe::BPOnWaterStateChange
 exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
 exact	shared	APrimalTargetableActor::IsInvincible
@@ -6121,6 +6722,7 @@ exact	shared	AShooterCharacter::BPGetPlayerHexagonCount
 exact	shared	AShooterCharacter::BPSetFirstPersonMasterPoseComponent
 exact	shared	AShooterCharacter::CanEquipWeapons
 exact	shared	AShooterCharacter::ClearSpawnAnim
+there	shared	AShooterCharacter::DetachGrapHookCable
 exact	shared	AShooterCharacter::GetActualTargetingFOV
 exact	shared	AShooterCharacter::GetControlledTurretBallista
 exact	shared	AShooterCharacter::GetCurrentVoiceMode
