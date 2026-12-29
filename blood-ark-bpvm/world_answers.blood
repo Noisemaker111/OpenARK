@@ -11,7 +11,8 @@ fn has_world_answer(lower: str) -> bool {
         | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
         | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
-        | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid" => true
+        | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
+        | "vtraceshapebp" | "getdinosetupgroup_byname" | "netaddfloatingtext" | "multifireprojectiles" => true
         _ => false
     }
 }
@@ -298,8 +299,45 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UGameplayStatics::GetStreamingLevel UWorld StreamingLevels
         "getstreaminglevel" => .Some(.Object(.None))
         // Drawn only where somebody looks.
-        // @derived ShooterGameServer.pdb UVictoryCore::execVisualLog_Location, UKismetSystemLibrary::DrawDebugConeInDegrees, DrawDebugCapsule
-        "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule" | "drawdebuglinetracehitresult" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::execVisualLog_Location, UKismetSystemLibrary::DrawDebugConeInDegrees, DrawDebugCapsule, AShooterGameState::NetAddFloatingText
+        "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule" | "drawdebuglinetracehitresult" | "netaddfloatingtext" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::VTraceShapeBP (0x128eac0): nothing stands in an empty world
+        "vtraceshapebp" => {
+            if !host.lists_nobody { return .None }
+            if args.len() > 3u64 {
+                args[3u64] = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+            }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDinoSetupGroup_ByName (0x12b0580)
+        "getdinosetupgroup_byname" => {
+            let want = first.as_str_value()
+            let groups = match arg_at(args, 1) { .Array(v) => v, _ => [] }
+            for i in 0..groups.len() {
+                if eq_ignore_ascii_case(groups[i].get_struct_field("GroupName").as_str_value(), want) {
+                    if args.len() > 2u64 { args[2u64] = groups[i].clone() }
+                    return .Some(.Some(.Bool(true)))
+                }
+            }
+            if args.len() > 2u64 { args[2u64] = .Struct { type_name: "DinoSetupGroup", fields: [] } }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::MultiFireProjectiles_Implementation (0x3a8d40)
+        "multifireprojectiles" => {
+            let cls = class_arg_name(first)
+            if cls.is_empty() || !host.class_is_child_of(cls, "ShooterProjectile") { return .Some(.None) }
+            let loc = arg_at(args, 1).as_vector()
+            let vel = arg_at(args, 2).as_vector()
+            let firing = arg_at(args, 4).as_object()
+            let shot = host.spawn_actor_at(cls, loc, firing)
+            host.set_actor_rotation(shot, vec_to_rotator(vel))
+            if firing is .Some(by) {
+                host.keep(shot, "Instigator", .Object(.Some(by)))
+                host.keep(shot, "DamageCauser", .Object(.Some(by)))
+            }
+            let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(vel), .Float(0.0f32)])
+            .None
+        }
         // @derived ShooterGameServer.pdb UVictoryCore::DeactivateMissionForPlayerCharacter, AMissionType::GetMissionDataForCharacter
         "deactivatemissionforplayercharacter" => {
             if first.as_object() is .Some(who) {
