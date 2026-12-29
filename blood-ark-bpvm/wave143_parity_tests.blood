@@ -1,0 +1,14 @@
+namespace blood_ark_bpvm
+
+// Wave 143 parity test: USplineComponent::UpdateSpline (0x26d3360) leaves SplineReparamTable
+// untouched when Points.Num() < 2, so SetSplineWorldPoints([]) on a fresh spline preserves
+// the constructor's default 100.0 length.
+
+test "wave143 set_spline_world_points_empty_preserves_default_length" {
+    let host = ArkNativeHost.new()
+    let sp = host.spawn_actor_at("SplineComponent", Vec3.zero(), .None)
+    let set_args: Vec<Value> = [.Array([])]
+    let _ = host.call_native(.Some(sp), .Some("SplineComponent"), "SetSplineWorldPoints", mut set_args) catch { _ => .None }
+    let len_args: Vec<Value> = []
+    assert (host.call_native(.Some(sp), .Some("SplineComponent"), "GetSplineLength", mut len_args) catch { _ => .None }) == .Some(.Float(100.0f32))
+}
