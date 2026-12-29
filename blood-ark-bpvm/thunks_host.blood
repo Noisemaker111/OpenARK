@@ -1548,6 +1548,15 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
         }
     }
+    if dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
+        let imp_ev = Value.Struct { type_name: "DamageEvent", fields: [
+            StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
+            StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
+            StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
+            StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+        ] }
+        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), imp_ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
+    }
     if next_hp <= 0.0f32 && dmg > 0.0f32 && (host.is_a(victim, "PrimalCharacter") || host.is_a(victim, "PrimalTargetableActor")) && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
         if role == 3i32 {
@@ -1593,14 +1602,6 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])
             if host.is_a(victim, "PrimalDinoCharacter") { let _ = host.try_native(victim, "ClearCarriedCharacter", []) }
         }
-    } else if dmg > 0.0f32 && next_hp > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
-        let ev = Value.Struct { type_name: "DamageEvent", fields: [
-            StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
-            StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
-            StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
-            StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
-        ] }
-        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
     }
     dmg
 }

@@ -43,7 +43,7 @@ fn has_world_answer(lower: str) -> bool {
         | "showmissionalert" | "hideitem"
         | "playweightedattackanimation" | "dealmeleedamage" | "dofireprojectilecustom"
         | "tameddinocheckautoimprint" | "getplacementorigin" | "allowgrappling"
-        | "bpishidden" | "interruptlatching" | "dinoshouldermountedlaunch"
+        | "bpishidden" | "interruptlatching"
         | "applyskin" | "removeskin" | "craftitem" | "useitemontoitem" | "addbufftogiveownercharacter"
         | "handlebedfasttravel" | "bpturretpreventstargeting" | "adjustharvestingdamage"
         | "canbebaseforcharacter" | "cantargetcorpse" | "getdragsocketdinoname"
@@ -562,11 +562,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             } else {
                 (-400000.0f32, 800.0f32, -400000.0f32, 800.0f32)
             }
-            let raw_y = if lat_scale != 0.0f32 { ((pos.y - lat_orig) / lat_scale).to_i32() } else { 0i32 }
-            let raw_x = if lon_scale != 0.0f32 { ((pos.x - lon_orig) / lon_scale).to_i32() } else { 0i32 }
-            let y = if raw_y < 0i32 { 0i32 } else if raw_y < 999i32 { raw_y } else { 999i32 }
-            let x = if raw_x < 0i32 { 0i32 } else if raw_x < 999i32 { raw_x } else { 999i32 }
-            .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(x) }, StructFieldEntry { name: "Y", val: .Int(y) }] })
+            // @derived ShooterGameServer.pdb UVictoryCore::CalculateGPSCoordinates (0x12ecbf0): IntPoint.X = Lat (WorldPos.Y), IntPoint.Y = Lon (WorldPos.X)
+            let raw_lat = if lat_scale != 0.0f32 { ((pos.y - lat_orig) / lat_scale).to_i32() } else { 0i32 }
+            let raw_lon = if lon_scale != 0.0f32 { ((pos.x - lon_orig) / lon_scale).to_i32() } else { 0i32 }
+            let lat = if raw_lat < 0i32 { 0i32 } else if raw_lat < 999i32 { raw_lat } else { 999i32 }
+            let lon = if raw_lon < 0i32 { 0i32 } else if raw_lon < 999i32 { raw_lon } else { 999i32 }
+            .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(lat) }, StructFieldEntry { name: "Y", val: .Int(lon) }] })
         }
         // @derived ShooterGameServer.pdb UVictoryCore::StaticCheckForCommand (0x12860b0)
         "staticcheckforcommand" => .Some(.Bool(false))
@@ -1455,14 +1456,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoShoulderMountedLaunch
-        // @runs APrimalDinoCharacter::DinoShoulderMountedLaunch
-        "dinoshouldermountedlaunch" => {
-            if target is .Some(id) {
-                let _ = host.raise(id, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
-            }
-            .None
-        }
         // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, BPPreventUseOntoItem (0x01366cb0), AddBuffToGiveOwnerCharacter
         // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPPreventUseOntoItem UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
@@ -1818,10 +1811,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             if target is .Some(id) { host.keep(id, "bIsMating", .Bool(true)) }
             .None
         }
+        // @derived ShooterGameServer.pdb AShooterCharacter::LaunchMountedDino -> APrimalDinoCharacter::DinoShoulderMountedLaunch
+        // @runs APrimalDinoCharacter::DinoShoulderMountedLaunch
         "launchmounteddino" => {
             if target is .Some(id) {
                 if host.held(id, "MountedDino").as_object() is .Some(d) {
-                    let _ = host.try_native(d, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
+                    let _ = host.raise(d, "DinoShoulderMountedLaunch", [first.clone(), arg_at(args, 1)])
                 }
             }
             .None

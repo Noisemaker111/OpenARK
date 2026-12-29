@@ -223,9 +223,10 @@ pub fn call_primal_thunk(
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0), PlayDying (0x4c5600)
         // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BP_OnSetDeath APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying
+        // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), CanDie (0x4c33f0): guards bIsDead, RF_PendingKill, Role == 3
         "die" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
-            if host.held_flag(id, "bIsDead") { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsDead") || host.pending_kill.contains(id.id) { return .Some(.Some(.Bool(false))) }
             let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
             if role != 3i32 { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bUseBPOnLethalDamage") {
@@ -1516,7 +1517,7 @@ pub fn call_primal_thunk(
                     host_set_prop_quiet(mut host, dino_id, "bWasBaby", .Bool(true))
                     host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(true))
                     let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
-                } else if had_been_baby || was_baby {
+                } else if had_been_baby {
                     host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(false))
                     let _ = host.raise(dino_id, "BPBecomeAdult", [])
                     let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])

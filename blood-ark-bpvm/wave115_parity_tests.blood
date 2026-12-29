@@ -1,0 +1,13 @@
+namespace blood_ark_bpvm
+
+// Wave 115 parity test: UVictoryCore::GetGPSCoords (0x1286620)
+// returns ((X - LongitudeOrigin) / LongitudeScale, (Y - LatitudeOrigin) / LatitudeScale, 0),
+// defaulting to origin -400000.0 and scale 800.0 (500.0, 500.0, 0.0 at world origin).
+
+test "wave115 get_gps_coords_exact_formula" {
+    let host = ArkNativeHost.new()
+    let world = host.spawn_actor_at("World", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(world)), .Vector(Vec3.zero())]
+    let out = host.call_native(.None, .Some("VictoryCore"), "GetGPSCoords", mut args) catch { _ => .None }
+    assert out == .Some(.Vector(Vec3.new(500.0f32, 500.0f32, 0.0f32)))
+}
