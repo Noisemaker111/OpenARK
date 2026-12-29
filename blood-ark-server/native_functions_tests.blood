@@ -110,9 +110,10 @@ test "native outbound RPCs and scheduled timers execute generated server Blood" 
     assert srv.native_runtime.get_field(weap_guid, "bDoMeleeSwing") == .Some("F")
     assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("T")
 
-    // Unwired classes are refused by the native frame comparer bridge.
-    assert !is_server_wired_native("ATestBeaconClient::ServerPong_Implementation")
-    assert answer_server_native_frame("ATestBeaconClient::ServerPong_Implementation", "member").is_none()
+    // Newly wired beacon class is accepted, while unwired classes are refused.
+    assert is_server_wired_native("ATestBeaconClient::ServerPong_Implementation")
+    assert !is_server_wired_native("UUnwiredTestClass::DoThing")
+    assert answer_server_native_frame("UUnwiredTestClass::DoThing", "member").is_none()
 }
 
 test "registered RPC arguments preserve field names, array order and escaped text" {

@@ -153,6 +153,7 @@ priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, 
 }
 
 /// Picks a place to wander to and puts it on the blackboard.
+/// @node BTTask_GetRandomWanderDestination UBTTask_GetRandomWanderDestination::ExecuteTask
 /// @derived ShooterGameServer.pdb UBTTask_GetRandomWanderDestination::ExecuteTask (0x207bb0), APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
 priv fn ArkServer.pick_wander_place(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> u8 {
     let i = srv.creature_trees.row
@@ -192,6 +193,7 @@ priv fn ArkServer.tree_roll(mut srv: ArkServer) -> Option<f32> {
 }
 
 /// Starts or goes on with a walk to the vector on the blackboard.
+/// @node BTTask_MoveDirectlyToward UBTTask_MoveDirectlyToward::ExecuteTask
 /// @derived ShooterGameServer.pdb UBTTask_MoveDirectlyToward::ExecuteTask (0x02277380): a zero vector fails
 priv fn ArkServer.walk_toward(mut srv: ArkServer, node: u64, starts: bool) -> u8 {
     let i = srv.creature_trees.row
@@ -341,12 +343,47 @@ impl BtHost for ArkServer {
     }
 
     fn condition(mut h: ArkServer, tree: BehaviorTree, node: u64) -> bool {
+        let cls = tree.nodes[node].class
+        if cls == "BTDecorator_CompareBBEntries" {
+            let a: Option<blood_ark_bpvm.Value> = if !tree.nodes[node].keys.is_empty() { h.tree_key(tree.nodes[node].keys[0].clone()) } else { .None }
+            let b: Option<blood_ark_bpvm.Value> = if tree.nodes[node].keys.len() > 1u64 { h.tree_key(tree.nodes[node].keys[1].clone()) } else { .None }
+            return bt_compare_bb_entries(tree.nodes[node].operation == 0u8, a, b)
+        }
+        if cls == "BTDecorator_ConditionalLoop" {
+            let cond = h.tree_event(tree, node, "ReceiveConditionCheck", .None) == .Some(BT_SUCCEEDED)
+            return bt_conditional_loop_continues(cond, false)
+        }
+        if cls == "BTDecorator_ReachedMoveGoal" {
+            let i = h.creature_trees.row
+            let pos = if i < h.actors.len() { Vec3.new(h.actors.px[i], h.actors.py[i], h.actors.pz[i]) } else { Vec3.zero() }
+            let goal = if i < h.gameplay.goal_x.len() { Vec3.new(h.gameplay.goal_x[i], h.gameplay.goal_y[i], h.gameplay.goal_z[i]) } else { pos }
+            let flying = i < h.actors.mode.len() && h.actors.mode[i] == MODE_FLYING
+            let aquatic = i < h.actors.mode.len() && h.actors.mode[i] == MODE_SWIMMING
+            return bt_reached_move_goal(DinoMindRules.native(), pos, goal, tree.nodes[node].value, flying, aquatic)
+        }
         h.tree_event(tree, node, "ReceiveConditionCheck", .None) == .Some(BT_SUCCEEDED)
     }
 
     fn execute(mut h: ArkServer, tree: BehaviorTree, node: u64) -> u8 {
-        if tree.nodes[node].class == "BTTask_GetRandomWanderDestination" { return h.pick_wander_place(tree, node) }
-        if tree.nodes[node].class == "BTTask_MoveDirectlyToward" { return h.walk_toward(node, true) }
+        let cls = tree.nodes[node].class
+        if cls == "BTTask_GetRandomWanderDestination" { return h.pick_wander_place(tree, node) }
+        if cls == "BTTask_MoveDirectlyToward" { return h.walk_toward(node, true) }
+        if cls == "BTTask_AttackTarget" {
+            let i = h.creature_trees.row
+            let has_target = i < h.gameplay.target_actor_idx.len() && h.gameplay.target_actor_idx[i] >= 0i32
+            return bt_task_attack_target_valid(has_target, false)
+        }
+        if cls == "BTTask_MoveTo" {
+            let i = h.creature_trees.row
+            let pos = if i < h.actors.len() { Vec3.new(h.actors.px[i], h.actors.py[i], h.actors.pz[i]) } else { Vec3.zero() }
+            let goal = if i < h.gameplay.goal_x.len() { Vec3.new(h.gameplay.goal_x[i], h.gameplay.goal_y[i], h.gameplay.goal_z[i]) } else { pos }
+            let flying = i < h.actors.mode.len() && h.actors.mode[i] == MODE_FLYING
+            let aquatic = i < h.actors.mode.len() && h.actors.mode[i] == MODE_SWIMMING
+            return bt_task_move_to_result(DinoMindRules.native(), pos, goal, tree.nodes[node].value, flying, aquatic)
+        }
+        if cls == "BTTask_RotateToFaceBBEntry" {
+            return bt_task_rotate_to_face_done(0.0f32, tree.nodes[node].value)
+        }
         h.tree_event(tree, node, "ReceiveExecute", .None) ?? BT_RUNNING
     }
 

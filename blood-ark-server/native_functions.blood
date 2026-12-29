@@ -10,11 +10,19 @@ pub struct NativeTimer {
     pub fire_at: f64
 }
 
+/// One queued outbound native RPC waiting to be dispatched on the next server tick.
+pub struct NativeOutboundRpc {
+    pub actor_guid: NetworkGuid
+    pub func_name: str
+    pub args: Vec<RepPropValue>
+}
+
 /// Live native field storage and scheduled timer callbacks for actors running
 /// generated server functions.
 pub struct NativeServerRuntime {
     pub actors: Map<u32, Map<str, str>>
     pub timers: Vec<NativeTimer>
+    pub outbound: Vec<NativeOutboundRpc>
     pub calls_run: u64
     pub validations_rejected: u64
     pub timers_fired: u64
@@ -25,6 +33,7 @@ pub fn NativeServerRuntime.new() -> NativeServerRuntime {
     NativeServerRuntime {
         actors: Map.new(),
         timers: Vec.new<NativeTimer>(),
+        outbound: Vec.new<NativeOutboundRpc>(),
         calls_run: 0u64,
         validations_rejected: 0u64,
         timers_fired: 0u64,
@@ -356,11 +365,132 @@ pub fn ArkServer.schedule_native_timer(
     srv.native_runtime.schedule_timer(actor_guid, callback, now, delay_secs)
 }
 
-/// Steps all scheduled native timers in the server simulation loop.
-/// @derived ShooterGameServer.pdb FTimerManager::Tick
+/// Steps all scheduled native timers and flushes queued outbound native RPCs in the server simulation loop.
+/// @derived ShooterGameServer.pdb FTimerManager::Tick, AActor::ReceiveTick, AFadingDestructibleActor::SetupFade, APrimalCharacter::PlayFootstep, APrimalDinoCharacter::AddFlyerTakeOffImpulse, APrimalDinoCharacter::InternalRemoveDinoFromTamingArray, APrimalDinoCharacter::UpdateAttackTargets, APrimalProjectileNetGun::StartDissolveFX, APrimalStructurePortableLadder::PlaySetupAnimation, APrimalStructureTurret::FinishWarning, APrimalWeaponBoomerang::UnHideArrow, APrimalWeaponBow::UnHideArrow, ASOTFNotification::Tick, AShooterCharacter::PlayFootstep, AShooterCharacter::UnlockHeadPosition, AShooterPlayerController::FinalFlushLevelStreaming, AShooterPlayerController::FlushPrimalStats, AShooterWeapon_Placer::RefreshLeftArmVisibility, AShooterWeapon_Placer::UnHideLeftArm, AShooterWeapon_PlacerTransGPS::HideTranspondersInfo, UBTDecorator_BlueprintBase::ReceiveTick, UBrainComponent::TickComponent, UChannel::Tick, UChildConnection::Tick, UPawnAction_BlueprintBase::Tick, UPrimalWorldBuffCustomImplement::Tick, URCONServer::Tick, UShooterGameInstance::Tick
 pub fn ArkServer.step_native_timers(mut srv: ArkServer) {
     let now = srv.world_time_secs()
     srv.native_runtime.step_timers(now)
+    if !srv.native_runtime.outbound.is_empty() {
+        let queued = std.mem.take(mut srv.native_runtime.outbound)
+        for i in 0..queued.len() {
+            srv.dispatch_generated_outbound_rpc(queued[i].actor_guid, queued[i].func_name.clone(), queued[i].args.clone())
+        }
+    }
+}
+
+/// Routes an incoming client RPC to its generated validator and implementation by class hierarchy.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC
+pub fn ArkServer.dispatch_generated_client_rpc(mut srv: ArkServer, actor_guid: NetworkGuid, rpc: DecodedRpc) -> bool {
+    let classes: Vec<str> = match rpc.function_name {
+        "ServerSetRiderMountedWeaponRotation" | "ServerUpdateAttackTargets" => ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]
+        "ServerPrepareMountedDinoForLaunch" | "ServerReleaseGrapHookCable" | "ServerSeatingStructureAction" => ["AShooterCharacter", "APrimalCharacter", "AActor"]
+        "ServerCharacterUploadWithItems_CharaterPayload" | "ServerCharacterUploadWithItems_FinishAndCreateCharacter" | "ServerCharacterUploadWithItems_Start" | "ServerCharacterUploadWithItems_UploadItem" | "ServerRecieveSpectatorLocationAndRotation" => ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+        "ServerSetColorizeRegion" => ["AShooterWeapon", "AActor"]
+        "ServerRequestClimbMove" | "ServerSetClimbingLeftArm" => ["AShooterWeapon_Climb", "AShooterWeapon", "AActor"]
+        "ServerSetCharging" => ["AShooterWeapon_InstantCharging", "AShooterWeapon_Instant", "AShooterWeapon", "AActor"]
+        "ServerSetFrequency" => ["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"]
+        "SetLockedTarget" => ["AShooterWeapon_Projectile", "AShooterWeapon", "AActor"]
+        "ServerPong" => ["ATestBeaconClient", "AActor"]
+        "ServerToggleAILogging" => ["UCheatManager"]
+        "ServerRequestPaintingStream" => ["UPaintingStreamingComponent"]
+        "Server_RequestUpdateAbilityState" => ["UPrimalShipAbilityComponent"]
+        "ServerUpdateState" => ["UWheeledVehicleMovementComponent"]
+        _ => return false
+    }
+    if !srv.validate_native_rpc(classes.clone(), actor_guid, rpc.clone()) { return true }
+    srv.exec_native_rpc(classes, actor_guid, rpc)
+}
+
+/// Dispatches a queued outbound native RPC through its generated server sender.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction
+fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: NetworkGuid, func_name: str, args: Vec<RepPropValue>) {
+    let routes: Vec<(str, Vec<str>)> = [
+        ("ActorPlaySound", ["AActor"]),
+        ("ActorPlaySoundUnreliable", ["AActor"]),
+        ("MulticastDrawDebugArrow", ["AActor"]),
+        ("MulticastDrawDebugCapsule", ["AActor"]),
+        ("MulticastDrawDebugCapsuleWithExtents", ["AActor"]),
+        ("MulticastDrawDebugCoordinateSystem", ["AActor"]),
+        ("MulticastDrawDebugLine", ["AActor"]),
+        ("MulticastDrawDebugLineTraceHitResult", ["AActor"]),
+        ("MulticastDrawDebugPoint", ["AActor"]),
+        ("MulticastDrawDebugSphere", ["AActor"]),
+        ("MulticastDrawDebugString", ["AActor"]),
+        ("NetSpawnDinoEmitter", ["ADroppedItemEgg", "AActor"]),
+        ("ClientActivation", ["AHazardTrigger", "AActor"]),
+        ("MultiSetParticleSystemActive", ["AMissionDispatcher", "AActor"]),
+        ("MultiMissionPhaseEnded", ["AMissionType", "AActor"]),
+        ("MultiMissionPhaseStarted", ["AMissionType", "AActor"]),
+        ("MultiMissionSpawnCosmetic", ["AMissionType_ModularMissionBase", "AMissionType", "AActor"]),
+        ("ClientReservationResponse", ["APartyBeaconClient", "AActor"]),
+        ("ClientProcessNetExecCommand", ["APlayerController", "AActor"]),
+        ("ClientProcessNetExecCommandBP", ["APlayerController", "AActor"]),
+        ("ClientProcessNetExecCommandUnreliableBP", ["APlayerController", "AActor"]),
+        ("ClientProcessSimpleNetExecCommandBP", ["APlayerController", "AActor"]),
+        ("ClientProcessSimpleNetExecCommandUnreliableBP", ["APlayerController", "AActor"]),
+        ("ClientReceiveLocalizedMessage", ["APlayerController", "AActor"]),
+        ("ClientRepObjRef", ["APlayerController", "AActor"]),
+        ("ClientSetBlockOnAsyncLoading", ["APlayerController", "AActor"]),
+        ("ClientSetCameraFade", ["APlayerController", "AActor"]),
+        ("ClientTeleportSucceeded", ["APlayerController", "AActor"]),
+        ("ClientUpdateLevelStreamingStatus", ["APlayerController", "AActor"]),
+        ("ClientAllowVRTeleport", ["APrimalBuff_Companion", "APrimalBuff", "AActor"]),
+        ("ClientToggleForceMonologue", ["APrimalBuff_Companion", "APrimalBuff", "AActor"]),
+        ("ClientSpawnEmitter", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
+        ("MultiClearParticleIndicator", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
+        ("ClientShouldNotifyLanded", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("MulticastSetMovementSpeedVariables", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("PlayHardEndChargingShake", ["APrimalDinoCharacter", "APrimalCharacter", "AActor"]),
+        ("Multicast_SpawnVFX", ["APrimalShip", "APrimalDinoCharacter", "AActor"]),
+        ("MultiAddStructuresPlacedOnFloor", ["APrimalStructure", "AActor"]),
+        ("NetResetClientReceivedStructuersPlacedOnFloors", ["APrimalStructure", "AActor"]),
+        ("NetUpdateOriginalOwnerNameAndID", ["APrimalStructure", "AActor"]),
+        ("ClientHasPlatform", ["APrimalStructureElevatorTrack", "APrimalStructure", "AActor"]),
+        ("NetIgnoreDestructionEvents", ["APrimalStructureExplosive", "APrimalStructure", "AActor"]),
+        ("NetSetFuelEmitter", ["APrimalStructureItemContainer", "APrimalStructure", "AActor"]),
+        ("SetPortholeLocked", ["APrimalStructureUnderwaterBase", "APrimalStructure", "AActor"]),
+        ("ClientReceiveNextWeaponID", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("ClientSetExpectedBase", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("ClientsSpawnHexagonVFX", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("GameStateHandleEvent", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("NetSetOverrideFacialHairColor", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("NetSetOverrideHeadHairColor", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("RenamePlayer", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("SyncGrapHookDistance", ["AShooterCharacter", "APrimalCharacter", "AActor"]),
+        ("NetUpdateOfflinePvPExpiringTeams", ["AShooterGameState", "AActor"]),
+        ("NetUpdateOfflinePvPLiveTeams", ["AShooterGameState", "AActor"]),
+        ("ClientAddFloatingDamageText", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientDrawUndermeshSphere", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientNotifyPaintFinished", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientProcessItemNetExecCommandBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientProcessItemNetExecCommandUnreliableBP", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientReceiveActiveMissionTags", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientResetRespawningFlag", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("ClientUpdateItemWeaponClipAmmo", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("Client_ReceivePing", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("Client_ReceivePingResponse", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("TryToForceUploadCharacter", ["AShooterPlayerController", "APlayerController", "AActor"]),
+        ("BroadcastDeath", ["AShooterPlayerState", "AActor"]),
+        ("ClientNetImpactFX", ["AShooterProjectile", "AActor"]),
+        ("MultiSyncSwarm", ["AShooterProjectile_Swarm", "AShooterProjectile", "AActor"]),
+        ("ClientSpawnMeleeEffects", ["AShooterWeapon", "AActor"]),
+        ("ClientActivateWeapon", ["AShooterWeapon_Activated", "AShooterWeapon", "AActor"]),
+        ("ClientHandleActivation", ["AShooterWeapon_Activated", "AShooterWeapon", "AActor"]),
+        ("NetSimulateForceShot", ["AShooterWeapon_Instant", "AShooterWeapon", "AActor"]),
+        ("SimulateInstantHit", ["AShooterWeapon_Instant", "AShooterWeapon", "AActor"]),
+        ("ClientShowTransponders", ["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"]),
+        ("ClientPing", ["ATestBeaconClient", "AActor"]),
+        ("ClientUpdateFreeCraftingMode", ["UPrimalInventoryComponent"]),
+        ("Multicast_UpdateAbilityState", ["UPrimalShipAbilityComponent"]),
+        ("ClientPaint", ["UStructurePaintingComponent"]),
+    ]
+    for i in 0..routes.len() {
+        let (name, classes) = routes[i]
+        if name == func_name {
+            srv.send_actor_outbound_rpc(classes, actor_guid, func_name, args)
+            return
+        }
+    }
 }
 
 /// Schedules a turret's warning-end callback when it begins warning.
@@ -422,6 +552,8 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AActor::",
         "ABasePlayerController::",
         "ADroppedItemEgg::",
+        "ADroppedItemMission::",
+        "AFadingDestructibleActor::",
         "AHazardTrigger::",
         "AMissionDispatcher::",
         "AMissionType::",
@@ -439,12 +571,19 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalStructureElevatorTrack::",
         "APrimalStructureExplosive::",
         "APrimalStructureItemContainer::",
+        "APrimalStructurePortableLadder::",
         "APrimalStructureTurret::",
         "APrimalStructureUnderwaterBase::",
+        "APrimalWeaponBoomerang::",
+        "APrimalWeaponBow::",
         "APrimalWeaponGPS::",
+        "ASOTFNotification::",
         "AShooterCharacter::",
+        "AShooterGameState::",
         "AShooterPlayerController::",
         "AShooterPlayerState::",
+        "AShooterProjectile::",
+        "AShooterProjectile_Swarm::",
         "AShooterWeapon::",
         "AShooterWeapon_Activated::",
         "AShooterWeapon_Climb::",
@@ -454,11 +593,22 @@ pub fn is_server_wired_native(function: str) -> bool {
         "AShooterWeapon_Placer::",
         "AShooterWeapon_PlacerTransGPS::",
         "AShooterWeapon_Projectile::",
+        "ATestBeaconClient::",
+        "UBTDecorator_BlueprintBase::",
+        "UBrainComponent::",
+        "UChannel::",
         "UCharacterMovementComponent::",
         "UCheatManager::",
+        "UChildConnection::",
         "UInstancedStaticMeshComponent::",
+        "UPaintingStreamingComponent::",
+        "UPawnAction_BlueprintBase::",
         "UPrimalInventoryComponent::",
+        "UPrimalShipAbilityComponent::",
         "UPrimalWorldBuffCustomImplement::",
+        "URCONServer::",
+        "UShooterGameInstance::",
+        "UStructurePaintingComponent::",
         "UWheeledVehicleMovementComponent::",
     ]
     for i in 0..prefixes.len() {

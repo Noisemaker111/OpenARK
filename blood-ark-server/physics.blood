@@ -1242,42 +1242,58 @@ pub fn ray_triangle(
     face_index: u32,
     material_index: u16,
 ) -> Option<PhysHit> {
-    let e1 = v1.sub(v0)
-    let e2 = v2.sub(v0)
-    let p = delta.cross(e2)
-    let det = e1.dot(p)
+    let e1x = v1.x.to_f64() - v0.x.to_f64()
+    let e1y = v1.y.to_f64() - v0.y.to_f64()
+    let e1z = v1.z.to_f64() - v0.z.to_f64()
+    let e2x = v2.x.to_f64() - v0.x.to_f64()
+    let e2y = v2.y.to_f64() - v0.y.to_f64()
+    let e2z = v2.z.to_f64() - v0.z.to_f64()
+    let dx = delta.x.to_f64()
+    let dy = delta.y.to_f64()
+    let dz = delta.z.to_f64()
+    let px = dy * e2z - dz * e2y
+    let py = dz * e2x - dx * e2z
+    let pz = dx * e2y - dy * e2x
+    let det = e1x * px + e1y * py + e1z * pz
 
     if double_sided {
-        if f32_abs(det) < 1.0e-12f32 {
+        if std.f64.abs(det) < 1.0e-12 {
             return .None
         }
-    } else if det < 1.0e-12f32 {
+    } else if det < 1.0e-12 {
         return .None
     }
 
-    let inv_det = 1.0f32 / det
-    let tvec = origin.sub(v0)
-    let u = tvec.dot(p) * inv_det
-    if u < -1.0e-6f32 || u > 1.000001f32 {
+    let inv_det = 1.0 / det
+    let tx = origin.x.to_f64() - v0.x.to_f64()
+    let ty = origin.y.to_f64() - v0.y.to_f64()
+    let tz = origin.z.to_f64() - v0.z.to_f64()
+    let u = (tx * px + ty * py + tz * pz) * inv_det
+    if u < -1.0e-6 || u > 1.000001 {
         return .None
     }
-    let q = tvec.cross(e1)
-    let v = delta.dot(q) * inv_det
-    if v < -1.0e-6f32 || u + v > 1.000001f32 {
+    let qx = ty * e1z - tz * e1y
+    let qy = tz * e1x - tx * e1z
+    let qz = tx * e1y - ty * e1x
+    let v = (dx * qx + dy * qy + dz * qz) * inv_det
+    if v < -1.0e-6 || u + v > 1.000001 {
         return .None
     }
-    let t = e2.dot(q) * inv_det
+    let t64 = (e2x * qx + e2y * qy + e2z * qz) * inv_det
+    let t = t64.to_f32()
     if t < 0.0f32 || t > t_max {
         return .None
     }
 
+    let e1 = v1.sub(v0)
+    let e2 = v2.sub(v0)
     let normal = e1.cross(e2).normalize_or(Vec3.unit_z())
     if double_sided && normal.dot(delta) > 0.0f32 {
         normal = normal.neg()
     }
     .Some(PhysHit {
         t,
-        impact_point: origin.add(delta.scale(t)),
+        impact_point: Vec3.new((origin.x.to_f64() + dx * t64).to_f32(), (origin.y.to_f64() + dy * t64).to_f32(), (origin.z.to_f64() + dz * t64).to_f32()),
         normal,
         impact_normal: normal,
         penetration_depth: 0.0f32,

@@ -2,7 +2,7 @@ namespace blood_ark_server
 
 fn answer_movement(function: str, n: Vec<f32>, seed: i64) -> Option<Vec<f32>> {
     if function == "APrimalCharacter::DoFindGoodSpot" {
-        let w = sloping_ground(n[3], n[4], n[6], n[7], n[8])
+        let w = sloping_ground(n[3], n[4], n[6], n[7], n[8], 20000.0f32)
         let spot = w.good_spot(Vec3.new(n[3], n[4], n[5]), n[1], n[2], dice_of(seed, 2000u64))
         return .Some([spot.x, spot.y, spot.z])
     }
@@ -11,7 +11,7 @@ fn answer_movement(function: str, n: Vec<f32>, seed: i64) -> Option<Vec<f32>> {
         // A body that meets nothing finds no floor and stays where it is.
         if n[10] == 0.0f32 { return .Some(if floor { [0.0f32, 0.0f32] } else { [n[6]] }) }
         let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
-        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9], 20000.0f32)
         let look = w.look_below(Vec3.new(n[4], n[5], n[6]), shape, n[3])
         if floor { return .Some([if look.floor is .Some(_) { 1.0f32 } else { 0.0f32 }, look.distance]) }
         return match look.floor {
@@ -22,7 +22,7 @@ fn answer_movement(function: str, n: Vec<f32>, seed: i64) -> Option<Vec<f32>> {
     if function == "APrimalDinoAIController::GetRandomWanderDestination" {
         // A wild one of a class that does not wander is given nowhere to go.
         if n[10] != 0.0f32 { return .Some([0.0f32, 0.0f32, 0.0f32]) }
-        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9], 50000.0f32)
         let dice = dice_of(seed, 12u64)
         let rolls = [0.0f32; 12]
         for k in 0..12u64 { rolls[k] = dice[k].to_f32() / 32767.0f32 }
@@ -33,8 +33,7 @@ fn answer_movement(function: str, n: Vec<f32>, seed: i64) -> Option<Vec<f32>> {
 }
 
 /// Lays the plane `(x, y, z, rise along X, rise along Y)` the answers were asked on, solid below.
-priv fn sloping_ground(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32) -> CollisionWorld {
-    let reach = 20000.0f32
+priv fn sloping_ground(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, reach: f32) -> CollisionWorld {
     let corner = on_slope(x, y, z, rise_x, rise_y, -reach, -reach)
     let right = on_slope(x, y, z, rise_x, rise_y, reach, -reach)
     let far = on_slope(x, y, z, rise_x, rise_y, reach, reach)
