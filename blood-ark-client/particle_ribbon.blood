@@ -418,11 +418,11 @@ priv fn ParticleFlow.ribbon_find_head(f: ParticleFlow, trail_idx: i32) -> i32 {
 /// `FParticleRibbonEmitterInstance::GetParticleLifetimeAndSize` (0x143005670).
 priv fn ParticleFlow.ribbon_lifetime_and_size(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, trail_idx: u64, p: u64, is_first: bool) -> (f32, f32) {
     if is_first {
-        let lod = e.emitters[f.emitter].lods[f.level]
+        let high = e.emitters[f.emitter].lods[0u64]
         let ool = 0.0f32
-        for mi in lod.modules {
-            let m = e.modules[mi]
-            if m.kind == ParticleModuleKind.Lifetime && m.on {
+        for si in high.at_spawn {
+            let m = e.modules[high.modules[si]]
+            if m.kind == ParticleModuleKind.Lifetime {
                 let lt = s.one(m.val[0u64], f.time)
                 if ool <= 0.0f32 {
                     ool = if lt <= 0.0f32 { 0.0f32 } else { 1.0f32 / lt }
@@ -824,9 +824,8 @@ pub fn ParticleFlow.tick_ribbon(mut f: ParticleFlow, e: ParticleEffect, mut s: P
     f.ribbon_update_source(e, mut s, siblings, dt, first)
     f.ribbon_kill_particles()
     if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration || first) {
-        let step_dt = dt - wait
-        if step_dt > 0.0f32 {
-            f.ribbon_spawn(e, mut s, siblings, step_dt)
+        if dt > 0.0f32 {
+            f.ribbon_spawn(e, mut s, siblings, dt)
         }
     }
     f.start_over(e, dt)

@@ -47,8 +47,8 @@ pub fn beam_trail_uniform(s: ParticleSource, v: ParticleView) -> Vec<f32> {
 @budget(max_heap_allocs: 0)
 priv fn beam_rotate_up(dir: ParticleVec, angle: f32, up: ParticleVec) -> ParticleVec {
     let half = angle * 0.5f32
-    let sn = std.f32.sin(half)
-    let cs = std.f32.cos(half)
+    let sn = std.f64.sin(half.to_f64()).to_f32()
+    let cs = std.f64.cos(half.to_f64()).to_f32()
     let qx = sn * dir.x
     let qy = sn * dir.y
     let qz = sn * dir.z
@@ -65,8 +65,8 @@ priv fn beam_rotate_up(dir: ParticleVec, angle: f32, up: ParticleVec) -> Particl
 @budget(max_heap_allocs: 0)
 priv fn beam_rotate_up_step(dir: ParticleVec, angle: f32, up: ParticleVec) -> ParticleVec {
     let half = angle * 0.5f32
-    let sn = std.f32.sin(half)
-    let cs = std.f32.cos(half)
+    let sn = std.f64.sin(half.to_f64()).to_f32()
+    let cs = std.f64.cos(half.to_f64()).to_f32()
     let qx = sn * dir.x
     let qy = sn * dir.y
     let qz = sn * dir.z
@@ -74,9 +74,9 @@ priv fn beam_rotate_up_step(dir: ParticleVec, angle: f32, up: ParticleVec) -> Pa
     let w2 = cs * cs - (qy * qy + qx * qx + qz * qz)
     let d2 = (qy * up.y + qx * up.x + qz * up.z) * 2.0f32
     particle_vec(
-        (d2 * qx + w2 * up.x) + (up.z * qy - up.y * qz) * c2,
-        (d2 * qy + w2 * up.y) + (up.x * qz - up.z * qx) * c2,
-        (d2 * qz + w2 * up.z) + (up.y * qx - up.x * qy) * c2
+        (w2 * up.x + (up.z * qy - up.y * qz) * c2) + d2 * qx,
+        (w2 * up.y + (up.x * qz - up.z * qx) * c2) + d2 * qy,
+        (w2 * up.z + (up.y * qx - up.x * qy) * c2) + d2 * qz
     )
 }
 
@@ -131,9 +131,9 @@ priv fn beam_noise_offset(n: ParticleVec, ltw: ParticleFrame, dist_scale: f32, r
     let sy = dist_scale * n.y
     let sz = dist_scale * n.z
     particle_vec(
-        (sz * ltw.z.x + sy * ltw.y.x + sx * ltw.x.x) * range_scale,
-        (sz * ltw.z.y + sy * ltw.y.y + sx * ltw.x.y) * range_scale,
-        (sz * ltw.z.z + sy * ltw.y.z + sx * ltw.x.z) * range_scale
+        (sx * ltw.x.x + sy * ltw.y.x + sz * ltw.z.x) * range_scale,
+        (sx * ltw.x.y + sy * ltw.y.y + sz * ltw.z.y) * range_scale,
+        (sx * ltw.x.z + sy * ltw.y.z + sz * ltw.z.z) * range_scale
     )
 }
 
@@ -171,7 +171,7 @@ priv fn beam_smooth_pt(mut pts: Vec<ParticleVec>, next_pts: [ParticleVec], idx: 
 }
 
 /// Draws a Beam2 emitter (`FDynamicBeam2EmitterData::GetDynamicMeshElementsEmitter`, 0x142fee3b0).
-pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: ParticleStage, s: ParticleSource, v: ParticleView) -> Option<ParticleBatch> {
+pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, mut stage: ParticleStage, s: ParticleSource, v: ParticleView) -> Option<ParticleBatch> {
     let lod = e.emitters[f.emitter].lods[f.level]
     let .Some(td_idx) = lod.type_data else { return .None }
     let td = e.modules[td_idx]
@@ -273,6 +273,7 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
         let smooth = nm.num[5u64] != 0.0f32 && nm.num[7u64] >= 0.0f32
         let lock_rad = nm.num[3u64]
         let noise_speed = nm.val[2u64].three(f.time, stage.params.view_of(), mut seed)
+        stage.seed = seed
         let noise_tension = nm.num[8u64]
         let target_noise = nm.num[11u64] != 0.0f32
         let ltw = stage.stand.frame_sized()
@@ -348,7 +349,23 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
                             beam_smooth_pt(mut n_pts, next_pts.view_of(), st.to_u64(), n_rate, noise_speed, lock_rad)
                         }
                         let np = if st.to_u64() < n_pts.len() { n_pts[st.to_u64()] } else { PARTICLE_ZERO }
-                        let seg_end = base_pt.plus(beam_noise_offset(np, ltw, dist_scale, range_scale))
+                        let off_st = beam_noise_offset(np, ltw, dist_scale, range_scale)
+                        let seg_end = if st == steps - 1i32 {
+                            let pa = f.vec(base + f.beam.interp_at + (a_idx * 3i32).to_u64())
+                            particle_vec(
+                                off_st.x + (n_1m * pa.x + n_frac * tgt.x),
+                                off_st.y + (n_1m * pa.y + n_frac * tgt.y),
+                                off_st.z + (n_1m * pa.z + n_frac * tgt.z)
+                            )
+                        } else {
+                            let pa = f.vec(base + f.beam.interp_at + (a_idx * 3i32).to_u64())
+                            let pb = f.vec(base + f.beam.interp_at + ((a_idx + 1i32) * 3i32).to_u64())
+                            particle_vec(
+                                off_st.x + (n_1m * pa.x + n_frac * pb.x),
+                                off_st.y + (n_1m * pa.y + n_frac * pb.y),
+                                off_st.z + (n_1m * pa.z + n_frac * pb.z)
+                            )
+                        }
                         let next_pt = if target_locked && st + 1i32 == steps {
                             if target_noise && freq.to_u64() < n_pts.len() {
                                 if smooth && f.beam.noise_next_at != 0u64 {
@@ -381,9 +398,9 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
                             let h01 = a3 * (-2.0f32) + a2 * 3.0f32
                             let h11 = a3 - a2
                             let pt = particle_vec(
-                                h11 * nxt_tan.x + h00 * seg_start.x + h10 * cur_tan.x + h01 * seg_end.x,
-                                h11 * nxt_tan.y + h00 * seg_start.y + h10 * cur_tan.y + h01 * seg_end.y,
-                                h11 * nxt_tan.z + h00 * seg_start.z + h10 * cur_tan.z + h01 * seg_end.z
+                                (h11 * nxt_tan.x + (h00 * seg_start.x + h10 * cur_tan.x)) + h01 * seg_end.x,
+                                (h11 * nxt_tan.y + (h00 * seg_start.y + h10 * cur_tan.y)) + h01 * seg_end.y,
+                                (h11 * nxt_tan.z + (h00 * seg_start.z + h10 * cur_tan.z)) + h01 * seg_end.z
                             )
                             let sdir = beam_norm_dir(cur.minus(pt))
                             if up_step == 0i32 { up = beam_cam_up(cur, sdir, cam_pos, cam_up) }
@@ -419,9 +436,9 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
                             let h01 = a3 * (-2.0f32) + a2 * 3.0f32
                             let h11 = a3 - a2
                             let pt = particle_vec(
-                                h01 * end_pt.x + h00 * seg_start.x + h10 * cur_tan.x + h11 * end_tan.x,
-                                h01 * end_pt.y + h00 * seg_start.y + h10 * cur_tan.y + h11 * end_tan.y,
-                                h01 * end_pt.z + h00 * seg_start.z + h10 * cur_tan.z + h11 * end_tan.z
+                                h01 * end_pt.x + (h11 * end_tan.x + (h00 * seg_start.x + h10 * cur_tan.x)),
+                                h01 * end_pt.y + (h11 * end_tan.y + (h00 * seg_start.y + h10 * cur_tan.y)),
+                                h01 * end_pt.z + (h11 * end_tan.z + (h00 * seg_start.z + h10 * cur_tan.z))
                             )
                             let sdir = beam_norm_dir(cur.minus(pt))
                             if up_step == 0i32 { up = beam_cam_up(cur, sdir, cam_pos, cam_up) }
@@ -522,9 +539,9 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
                             let h01 = a3 * (-2.0f32) + a2 * 3.0f32
                             let h11 = a3 - a2
                             let pt = particle_vec(
-                                h01 * seg_end.x + h11 * nxt_tan.x + h00 * seg_start.x + h10 * cur_tan.x,
-                                h01 * seg_end.y + h11 * nxt_tan.y + h00 * seg_start.y + h10 * cur_tan.y,
-                                h01 * seg_end.z + h11 * nxt_tan.z + h00 * seg_start.z + h10 * cur_tan.z
+                                h01 * seg_end.x + (h11 * nxt_tan.x + (h00 * seg_start.x + h10 * cur_tan.x)),
+                                h01 * seg_end.y + (h11 * nxt_tan.y + (h00 * seg_start.y + h10 * cur_tan.y)),
+                                h01 * seg_end.z + (h11 * nxt_tan.z + (h00 * seg_start.z + h10 * cur_tan.z))
                             )
                             let sdir = beam_norm_dir(cur.minus(pt))
                             if up_step == 0i32 { up = beam_cam_up(cur, sdir, cam_pos, cam_up) }
@@ -561,9 +578,9 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
                             let h01 = a3 * (-2.0f32) + a2 * 3.0f32
                             let h11 = a3 - a2
                             let pt = particle_vec(
-                                h01 * end_pt.x + h11 * end_tan.x + h00 * seg_start.x + h10 * cur_tan.x,
-                                h01 * end_pt.y + h11 * end_tan.y + h00 * seg_start.y + h10 * cur_tan.y,
-                                h01 * end_pt.z + h11 * end_tan.z + h00 * seg_start.z + h10 * cur_tan.z
+                                h01 * end_pt.x + (h11 * end_tan.x + (h00 * seg_start.x + h10 * cur_tan.x)),
+                                h01 * end_pt.y + (h11 * end_tan.y + (h00 * seg_start.y + h10 * cur_tan.y)),
+                                h01 * end_pt.z + (h11 * end_tan.z + (h00 * seg_start.z + h10 * cur_tan.z))
                             )
                             let sdir = beam_norm_dir(cur.minus(pt))
                             if up_step == 0i32 { up = beam_cam_up(cur, sdir, cam_pos, cam_up) }
@@ -702,5 +719,33 @@ pub fn ParticleFlow.drawn_beams(f: ParticleFlow, e: ParticleEffect, stage: Parti
         kind: ParticleBatchKind.Trails, emitter: f.emitter, count: vert_count.to_u64()
         corners: move corners, dynamics: [], told: move told, sorted: false, offset: index_bytes, spots: move indices
         primitives: out_tris.to_u32()
+    })
+}
+
+/// Emits the debug direct-line batch for a Beam2 emitter when `RenderDirectLine` is enabled
+/// (`FDynamicBeam2EmitterData::RenderDebug`, 0x142ff0210).
+pub fn ParticleFlow.drawn_beam_direct_lines(f: ParticleFlow, e: ParticleEffect, s: ParticleSource) -> Option<ParticleBatch> {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let .Some(td_idx) = lod.type_data else { return .None }
+    let td = e.modules[td_idx]
+    if td.num[11u64] == 0.0f32 { return .None }
+    let corners = Vec.new<f32>()
+    for i in 0u64..s.count {
+        let p = f.nth(i)
+        let base = p + f.type_data_at
+        let src = f.vec(base)
+        let tgt = f.vec(base + 7u64)
+        for x in [src.x + 20.0f32, src.y, src.z, src.x - 20.0f32, src.y, src.z, 0.0f32, 1.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [src.x, src.y + 20.0f32, src.z, src.x, src.y - 20.0f32, src.z, 0.0f32, 1.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [src.x, src.y, src.z + 20.0f32, src.x, src.y, src.z - 20.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [tgt.x + 20.0f32, tgt.y, tgt.z, tgt.x - 20.0f32, tgt.y, tgt.z, 1.0f32, 0.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [tgt.x, tgt.y + 20.0f32, tgt.z, tgt.x, tgt.y - 20.0f32, tgt.z, 1.0f32, 0.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [tgt.x, tgt.y, tgt.z + 20.0f32, tgt.x, tgt.y, tgt.z - 20.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+        for x in [src.x, src.y, src.z, tgt.x, tgt.y, tgt.z, 1.0f32, 1.0f32, 0.0f32, 1.0f32] { corners.push(x) }
+    }
+    if corners.len() == 0u64 { return .None }
+    .Some(ParticleBatch {
+        kind: ParticleBatchKind.Crosses, emitter: f.emitter, count: s.count
+        corners: move corners, dynamics: [], told: [], sorted: false, offset: 0u32, spots: [], primitives: 0u32
     })
 }

@@ -187,9 +187,9 @@ pub fn ParticleFlow.drawn_ribbons(mut f: ParticleFlow, e: ParticleEffect, stage:
                     let h01 = a3 * (-2.0f32) + a2 * 3.0f32
                     let h11 = a3 - a2
                     let pos = particle_vec(
-                        ((p1.x * h01 + t1.x * h11) + p0.x * h00) + t0.x * h10,
-                        ((p1.y * h01 + t1.y * h11) + p0.y * h00) + t0.y * h10,
-                        ((p1.z * h01 + t1.z * h11) + p0.z * h00) + t0.z * h10
+                        p1.x * h01 + (t1.x * h11 + (p0.x * h00 + t0.x * h10)),
+                        p1.y * h01 + (t1.y * h11 + (p0.y * h00 + t0.y * h10)),
+                        p1.z * h01 + (t1.z * h11 + (p0.z * h00 + t0.z * h10))
                     )
                     let isz = (sz1 - sz0) * a + sz0
                     let iup = particle_vec(up.x + (prev_up.x - up.x) * a, up.y + (prev_up.y - up.y) * a, up.z + (prev_up.z - up.z) * a)
