@@ -158,6 +158,9 @@ fn apply(staged: &Staged, owed: bool, loaded: &[u64]) -> Result<(Report, f64), (
 
 /// Game thread, every tick, in a world or not. Returns a line for the server.
 pub fn tick(loaded_mods: impl FnOnce() -> Vec<u64>) -> Option<String> {
+    if !crate::spell_book::dino_books_enabled() {
+        return None;
+    }
     finish_on_disk();
     let mut r = RELOAD.lock().ok()?;
     if !r.started {
@@ -192,6 +195,9 @@ pub fn tick(loaded_mods: impl FnOnce() -> Vec<u64>) -> Option<String> {
 
 /// `modshown <id> <sha256>`: the server shows this content now, or did before we joined.
 pub fn on_shown(arg: &str) {
+    if !crate::spell_book::dino_books_enabled() {
+        return;
+    }
     let Some((id, hash)) = arg.trim().split_once(' ') else { return };
     if id.parse() != Ok(DINO_BOOKS_MOD_ID) {
         return;
