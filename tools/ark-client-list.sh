@@ -59,6 +59,9 @@ PYTHON
   # Keep a binding only on the package that defines the listed event. Inherited listeners appear on
   # many classes, and two properties on one class can name the same listener.
   awk -F '\t' '/^@/ { print substr($1,2) }' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/bound-packages"
+  blood run blood-ark-client -- script-actor-events "$work/bound-packages" "$@" >"$work/script-actor-events.tsv"
+  test -s "$work/script-actor-events.tsv"
+  mv "$work/script-actor-events.tsv" ark-client-list/script-actor-events.tsv
   blood run blood-ark-client -- script-fields "$work/bound-packages" "$@" >"$work/bound-fields"
   awk -F '\t' 'NR == FNR { if (/^@/) p = substr($1,2); else if ($3 == "e") event[p,$1] = 1; next } ($1,$3) in event' \
     ark-client-list/scripts.tsv "$work/bound-fields" >"$work/script-bindings.tsv"
@@ -67,6 +70,9 @@ PYTHON
   blood run blood-ark-client -- script-meshes "$work/bound-packages" "$@" >"$work/script-meshes.tsv"
   test -s "$work/script-meshes.tsv"
   mv "$work/script-meshes.tsv" ark-client-list/script-meshes.tsv
+  blood run blood-ark-client -- script-graph-inputs ark-client-list/script-meshes.tsv "$@" >"$work/script-graph-inputs.tsv"
+  test -s "$work/script-graph-inputs.tsv"
+  mv "$work/script-graph-inputs.tsv" ark-client-list/script-graph-inputs.tsv
   awk -F '\t' '/^@/ {p=substr($1,2)} /^Inp(Act|Axis)Evt_/ {print p}' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/input-packages"
   blood run blood-ark-client -- script-inputs "$work/input-packages" "$@" >"$work/script-inputs.tsv"
   blood run blood-ark-client -- script-widgets "$@" >"$work/script-widgets.tsv"

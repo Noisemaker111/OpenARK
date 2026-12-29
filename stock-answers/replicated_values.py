@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import sys
 
+import cooked
 import engine_calls
 from world import make_level
 from ark_image import BASE, Unanswered
@@ -15,7 +16,7 @@ from ark_image import BASE, Unanswered
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "client-answers"))
 from registry import Registry
-from lifetime_classes import variants
+from lifetime_classes import Lifetime, variants
 
 NUMBERS = {"Byte": "B", "UInt16": "H", "UInt32": "I", "UInt64": "Q", "Int8": "b",
            "Int16": "h", "Int": "i", "Int64": "q", "Float": "f", "Double": "d"}
@@ -257,6 +258,43 @@ class Replication:
         return results
 
 
+def structure_layouts(registry, refs):
+    """Collect native registrations on cooked structures. A group can share a
+    sender trial only when both the native type and every index/condition agree.
+    """
+    a = registry.a
+    types = defaultdict(list)
+    for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
+        if not line.startswith("structure\t"):
+            continue
+        _, path, kind, _, why, _ = line.split("\t")
+        if not why and (kind == "APrimalStructure" or (0, "APrimalStructure") in a.layouts.of(kind)[2]):
+            types[kind].append(path)
+    content = cooked.Cooked()
+    for kind, paths in sorted(types.items()):
+        chain = [kind] + [base for off, base in a.layouts.of(kind)[2] if not off]
+        owner = next(n for n in chain if n + "::GetLifetimeReplicatedProps" in a.by_name)
+        body = Lifetime(a, kind, owner)
+        try:
+            content.read(paths)
+            groups = defaultdict(list)
+            for path in sorted(paths):
+                content.all_here(path)
+                props = content.defaults(path)
+                if content.native(path) != kind[1:]:
+                    raise Unanswered("wrong structure class " + path)
+                groups[body.load(props)].append(path)
+            for i, (lifetime, packages) in enumerate(groups.items()):
+                if body.load(content.defaults(packages[0])) != lifetime:
+                    raise Unanswered("unstable structure layout " + packages[0])
+                layout = Replication(registry, kind, refs, body.obj)
+                if lifetime != {(j, a.get(layout.parents[j], "FRepParentCmd", "Condition")) for j in layout.eligible}:
+                    raise Unanswered("class registration disagrees with its layout " + packages[0])
+                yield f"{kind}#{i}", packages, list(layout.ask())
+        finally:
+            body.close()
+
+
 def main():
     wanted = defaultdict(set)
     for line in (ROOT / "ark-server-list/stock.tsv").read_text().splitlines():
@@ -290,6 +328,14 @@ def main():
             if owner and field in wanted[owner]:
                 print(path, owner + "::" + field, *data, sep="\t")
         print(path, len(lifetime), file=sys.stderr, flush=True)
+
+    for label, packages, rows in structure_layouts(registry, refs):
+        print("@ " + label, *packages, sep="\t")
+        for base, field, *data in rows:
+            owner = owners.get(base)
+            if owner and field in wanted[owner]:
+                print(label, owner + "::" + field, *data, sep="\t")
+        print(label, len(packages), file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

@@ -14,10 +14,6 @@ priv struct SentWhen {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps, the test around its tame fields
 priv const TAME: str = "bCanBeTamed|bCanBeRepaired|bIsTrapTamed"
 
-/// The class settings that are on unless a Blueprint turns them off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter after parent construction
-priv const ON_BY_DEFAULT: str = " bCanBeTamed bUsesGender bCanBeTorpid bDeathUseRagdoll bAllowCharacterPainting "
-
 /// @derived UE4.5 FString::ParseIntoArray
 priv fn sent_when(when: str, fields: str) -> SentWhen {
     let (conditions, names) = (Vec.new<str>(), Vec.new<str>())
@@ -77,7 +73,7 @@ priv fn field_conditions() -> Vec<SentWhen> {
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps reading the class default object
-priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool needs { std.sys.Fs } {
+priv fn class_allows(chain: Vec<ChainLink>, native: ClassSettings, condition: str) -> bool needs { std.sys.Fs } {
     let choices = condition.split("|")
     for i in 0..choices.len() {
         let name: str = choices[i].clone()
@@ -85,7 +81,7 @@ priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool needs { std.
         if !wanted { name = name[1u64..name.len()].clone() }
         let kind = name.split(":")
         if kind.len() == 1u64 {
-            if chain_bool(chain, name, ON_BY_DEFAULT.contains(" $name ")) == wanted { return true }
+            if chain_bool(chain, name, native.on(name)) == wanted { return true }
             continue
         }
         // TSubclassOf::Get checks the first item, not just the array length.
@@ -111,10 +107,13 @@ priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool needs { std.
 fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> needs { std.sys.Fs } {
     let out = Vec.new<u64>()
     if chain.is_empty() { return out }
+    // A raft inherits the creature layout, but its constructor prevents uploads.
+    // Read from the native base of the oldest Blueprint, before cooked overrides.
+    let native = native_settings(blueprint_super_name(chain[chain.len() - 1u64].pkg))
     let rows = field_conditions()
     for r in 0..rows.len() {
         let sent = true
-        for c in 0..rows[r].when.len() { if !class_allows(chain, rows[r].when[c]) { sent = false; break } }
+        for c in 0..rows[r].when.len() { if !class_allows(chain, native, rows[r].when[c]) { sent = false; break } }
         if sent { continue }
         for f in 0..rows[r].fields.len() {
             let field = rows[r].fields[f]

@@ -42,12 +42,17 @@ priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<st
         else { read_part_of_kind(roots, package, args[0], args[1]) }
     if own.native != args[1] { return .None }
     let given = Vec.new<RepPropValue>()
-    // An additional state (such as sleeping) applies to both sides of the change,
-    // leaving the native constructor trial untouched.
+    // Hold the same additional state on both sides, leaving the native
+    // constructor untouched. Distinct fields can guard the same branch.
+    let context: Set<str> = Set.new()
     for i in 5u64..args.len() {
         let item = args[i].split("=")
-        if item.len() == 1u64 { given.push(query_argument(args[i]) ?? return .None); continue }
-        if item.len() != 2u64 || item[0].is_empty() || item[0] == args[2] || i + 1u64 != args.len() { return .None }
+        if item.len() == 1u64 {
+            if !context.is_empty() { return .None }
+            given.push(query_argument(args[i]) ?? return .None)
+            continue
+        }
+        if item.len() != 2u64 || item[0].is_empty() || item[0] == args[2] || !context.insert(item[0].clone()) { return .None }
         let value = query_argument(item[1]) ?? return .None
         let state: Setting = match value {
             .Bool { v } => .Flag { v }

@@ -51,7 +51,7 @@ fn rep_bindings(text: str) -> Set<str> {
 
 /// A bound mesh belongs to an actor our client can construct. The application names the component,
 /// resolves the animation class and walks its parents to the package implementing the method.
-fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<str> {
+fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs: str) -> Set<str> {
     let found: Set<str> = Set.new()
     if text.is_empty() { return found }
     let actors: Map<str, bool> = Map.new()
@@ -70,6 +70,7 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set
             at = client.bases.lookup(at) ?? break
         }
     }
+    let attached: Set<str> = Set.new()
     for line in text.lines() {
         let c = line.split("\t")
         if c.len() != 4u64 || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
@@ -80,6 +81,18 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set
         if event == "BlueprintInitializeAnimation" || event == "BlueprintUpdateAnimation" ||
             character && c[1] == "CharacterMesh0" && event.starts_with("AnimNotify_") && event.len() > 11u64 {
             let _ = found.insert(c[3].clone())
+            let _ = attached.insert(c[2].clone())
+        }
+    }
+    // The actor must actually have a mesh of this graph class. The last column is the
+    // defining package after virtual dispatch through the animation Blueprint's parents.
+    if runs.contains("UAnimInstance::EvaluateGraphExposedInputs") {
+        for line in graphs.lines() {
+            let c = line.split("\t")
+            if c.len() != 3u64 || !attached.contains(c[0]) || !c[1].starts_with("AnimGraphNode_") { continue }
+            let key = c[2].split("::")
+            if key.len() != 2u64 || !key[0].starts_with("/Game/") || !key[1].starts_with("EvaluateGraphExposedInputs_") { continue }
+            let _ = found.insert(c[2].clone())
         }
     }
     found
@@ -107,4 +120,49 @@ fn widget_bindings(text: str) -> Set<str> {
         if c[3].starts_with("/Game/") && c[3].ends_with("::Construct") { let _ = out.insert(c[3].clone()) }
     }
     out
+}
+
+/// A class with a clock interval but no enable flag supplies no start. Require the actual actor
+/// class, the event it resolves through its parents, and the matching dispatch in the client.
+fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<str> {
+    let roots: Set<str> = Set.new()
+    if !runs.contains("AActor::UserConstructionScript") { return roots }
+    let classes: Map<str, str> = Map.new()
+    let events: Map<str, str> = Map.new()
+    for e in client.entries {
+        if e.kind != "script" || !e.left_out.is_empty() { continue }
+        let pkg = e.key.split("::")[0].clone()
+        classes.insert(pkg, e.native.clone())
+        if e.is_event { events.insert(e.key.clone(), e.native.clone()) }
+    }
+    for row in text.lines() {
+        let fields = row.split("\t")
+        if fields.len() != 3u64 { continue }
+        let actor = classes.lookup(fields[0]) ?? continue
+        let owner = events.lookup(fields[2]) ?? continue
+        let key = fields[2].split("::")
+        if key.len() != 2u64 { continue }
+        let event = key[1]
+        let flag = fields[1]
+        let clock = event == "BuffTickClient" || event == "BPTimerNonDedicated"
+        if clock && !runs.contains("AActor::ReceiveTick") { continue }
+        let (base, hook) = if event == "BuffTickClient" && flag == "bUseBuffTickClient" { ("APrimalBuff", "NextBuffTickTimeClient") }
+            else if event == "BPTimerNonDedicated" && flag == "bUseBPTimerNonDedicated" { ("APrimalCharacter", "NextBPTimerNonDedicated") }
+            else if (event == "BPSetupForInstigator" || event == "BPPreSetupForInstigator") && flag == "bUseBPSetupForInstigator" { ("APrimalBuff", "bUseBPSetupForInstigator") }
+            else if event == "BPDeactivated" && flag == "bUseBPDeactivated" { ("APrimalBuff", "bUseBPDeactivated") }
+            else { continue }
+        if !runs.contains("$base::$hook") { continue }
+        let at = actor.clone()
+        let defines = false
+        for _ in 0..64u64 {
+            if runs.contains("not $at::UserConstructionScript") || runs.contains("not $at::$hook") || clock && runs.contains("not $at::ReceiveTick") { break }
+            if at == owner { defines = true }
+            if at == base {
+                if defines { let _ = roots.insert(fields[2].clone()) }
+                break
+            }
+            at = client.bases.lookup(at) ?? break
+        }
+    }
+    roots
 }

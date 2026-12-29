@@ -33,9 +33,9 @@ test "seats: a bench seats three, each at the nearest free place, a chair one, a
         }
         assert srv.nearest_free_seat(bench, near) is .None
         // A client is told of every seat, taken or not.
-        let layout = stock_layout_for(bench.kind)
+        let layout = srv.piece_layout_for(bench.kind)
         let values = layout.default_values()
-        srv.add_seat_values(mut layout, mut values, bench.kind, bench.structure_id)
+        srv.set_seat_values(layout, mut values, bench.kind, bench.structure_id)
         assert values.len() == layout.properties.len() && values[values.len() - 1u64] is .Array { items } && items.len() == 3u64
         for n in 1u64..3u64 {
             let one = srv.structures.structures[placed[n]].clone()

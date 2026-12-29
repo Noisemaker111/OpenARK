@@ -38,6 +38,8 @@ pub struct FilledRule {
 
 /// The Blueprint properties of every loaded structure kind, and what the save holds for each structure.
 pub struct StructureScripts {
+    /// Native field order, shared by the opening update and all later changes.
+    layouts: Map<u16, RepLayout> = Map.new<u16, RepLayout>()
     pub kinds: Map<u16, Vec<StructureScriptProp>>
     pub filled: Map<u16, FilledRule>
     pub saved: Map<u32, Vec<(str, RepPropValue)>>
@@ -122,7 +124,6 @@ fn read_structure_props(roots: ArkMapRoots, package: str, first: u16) -> Vec<Str
 /// Puts a kind's Blueprint properties behind its native ones.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 fn StructureScripts.extend_layout(scripts: StructureScripts, kind: u16, mut layout: RepLayout) {
-    if scripts.filled.contains(kind) { layout.add(CONTAINER_SCRIPT_HANDLE, HAS_ITEMS, .Bool, .None) }
     let .Some(props) = scripts.kinds.get_view(kind) else { return }
     for i in 0..props.len() {
         layout.add(props[i].handle, props[i].name.clone(), props[i].ty, props[i].condition)
@@ -135,7 +136,7 @@ fn StructureScripts.extend_layout(scripts: StructureScripts, kind: u16, mut layo
 fn StructureScripts.extend_values(scripts: StructureScripts, s: PlacedStructure, mut layout: RepLayout, mut vals: Vec<RepPropValue>) {
     scripts.extend_layout(s.kind, mut layout)
     if scripts.filled.get_view(s.kind) is .Some(rule) {
-        vals.push(.Bool { v: if s.inventory is .Some(inv) { rule.filled_by(inv) } else { false } })
+        let _ = layout.set_by_name(mut vals, HAS_ITEMS, .Bool { v: if s.inventory is .Some(inv) { rule.filled_by(inv) } else { false } })
     }
     let own = scripts.kinds.get_view(s.kind)
     if own is .Some(props) {
@@ -231,6 +232,7 @@ priv fn listed(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> V
 /// sets: every structure of the kind starts the same.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
 fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
+    if !native.is_empty() { srv.structure_scripts.layouts.insert(kind, piece_layout(native)) }
     srv.load_seats(roots, kind, package, native)
     let shows = native == "PrimalStructureItemContainer_VisualItems"
     let container = shows || native == "PrimalStructureItemContainer"

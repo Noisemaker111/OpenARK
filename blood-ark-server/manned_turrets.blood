@@ -194,9 +194,7 @@ pub fn ArkServer.step_turrets(mut srv: ArkServer) {
 
 /// Fills in the structure's `SeatedCharacter` and `CharacterPerSeat`.
 /// @derived ShooterGameServer.pdb APrimalStructureSeating::GetLifetimeReplicatedProps (0x00bd0dc0) handles 78, 79
-fn ArkServer.add_seat_values(srv: ArkServer, mut layout: RepLayout, mut vals: Vec<RepPropValue>, kind: u16, structure_id: u32) {
-    layout.add(78u16, "SeatedCharacter", .Object, .None)
-    layout.add(79u16, "CharacterPerSeat", .DynamicArray { elem: .Object }, .None)
+fn ArkServer.set_seat_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, kind: u16, structure_id: u32) {
     let who = NetworkGuid.invalid()
     let per = Vec.new<RepPropValue>()
     let seats = match srv.turrets.rules.get_view(kind) { .Some(rules) => rules.seats, .None => 0i32 }
@@ -210,9 +208,8 @@ fn ArkServer.add_seat_values(srv: ArkServer, mut layout: RepLayout, mut vals: Ve
         }
         per.push(.Object { v: sitter })
     }
-    // Values run parallel to the layout's properties, so these follow its last one.
-    vals.push(.Object { v: who })
-    vals.push(.Array { items: move per })
+    let _ = layout.set_by_name(mut vals, "SeatedCharacter", .Object { v: who })
+    let _ = layout.set_by_name(mut vals, "CharacterPerSeat", .Array { items: move per })
 }
 
 /// Takes one round of the turret's chosen ammunition out of its inventory.
