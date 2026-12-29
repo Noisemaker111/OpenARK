@@ -1396,6 +1396,13 @@ class Unread:
         names = [n for n in names if n not in self.known]
         if len(names) <= 40:
             return  # the caller reads small sets inline
+        # Workers only predict refusals. Building a successful function here
+        # discards its entire translation and the ordered pass does it again.
+        # Use prior names only to schedule work: all of them still go through
+        # made.add below, even when the new reader can no longer translate one.
+        previous = emitted_names()
+        if all(name in previous for name in names):
+            return
         workers = min(4, os.cpu_count() or 2)
         children = []
         parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
@@ -1406,6 +1413,8 @@ class Unread:
             try:
                 with part.open("w", buffering=1) as out:
                     for name in names[k::workers]:
+                        if name in previous:
+                            continue
                         made.add(name)
                         # Whether two types have one name hangs on what was read before.
                         if not (why := made.why.get(name, "")).startswith("two types"):

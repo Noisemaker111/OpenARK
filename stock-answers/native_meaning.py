@@ -96,10 +96,15 @@ STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and
 
 
 def node(op, w, *a):
-    if op in STRICT and any(isinstance(x, Node) and x.op == "unk" for x in a):
-        # What is worked out from something undefined is undefined.
-        op, a = "unk", ()
-    key = (op, w, *((id(x) if isinstance(x, Node) else x) for x in a))
+    if op in STRICT:
+        for x in a:
+            if isinstance(x, Node) and x.op == "unk":
+                # What is worked out from something undefined is undefined.
+                op, a = "unk", ()
+                break
+    # Nodes already compare and hash by identity. Keep the argument tuple
+    # intact, including the distinction between an integer and a node.
+    key = (op, w, a)
     found = Node.made.get(key)
     if found is None:
         found = Node()
@@ -131,7 +136,7 @@ def is_const(n, v=None):
 def cat(*parts):
     """Low bits first."""
     # Kept with the nodes, since it is made of them: a choice of choices would be put together again at every level.
-    key = ("cat of", *(id(p) for p in parts))
+    key = ("cat of", parts)
     if key not in Node.made:
         Node.made[key] = joined(parts)
     return Node.made[key]
@@ -1092,12 +1097,29 @@ class Reader:
                     return start, label, kind
         raise NotPlain("reads the global " + name)
 
+    @cached_property
+    def public_spellings(self):
+        # llvm-undname echoes each input. Resolve unique data symbols in one
+        # invocation, keeping ambiguous names on the private-symbol path.
+        symbols = set()
+        for entries in self.a.by_name.values():
+            symbol = None
+            for _, _, kind, spelling in entries:
+                if kind == "data" and spelling.startswith("?"):
+                    if symbol is not None:
+                        break
+                    symbol = spelling
+            else:
+                if symbol is not None:
+                    symbols.add(symbol)
+        return demangle([*sorted(symbols), ""])
+
     def globe(self, lo, hi):
         """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
         name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(BASE + lo // 8))
         if name not in self.public_types:
             places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
-            text = demangle([places[0][1], ""]).get(places[0][1], "") if len(places) == 1 else ""
+            text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
             self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
         start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
@@ -2048,11 +2070,8 @@ class Reader:
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
         if r not in self.p.folded:
             return self.p.names[r]
-        spelled = {(n.replace(" __ptr64", ""), m) for n, m in self.p.folded[r] if m}
-        if len(spelled) == 1:
-            one, m = next(iter(spelled))
-            if all(n.replace(" __ptr64", "") == one for n, _ in self.p.folded[r]):
-                return one, m
+        if single := self.p.single_symbol(r):
+            return single
         this, kinds = self.reg(s, "rcx"), set()
         if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])

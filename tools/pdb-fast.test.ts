@@ -93,7 +93,7 @@ test.skipIf(process.platform !== "linux")("the box gateway stops on denial and r
       }
       ranges++;
       if (ranges === 1) return new Response(null, { status: 503 });
-      return new Response(ranges === 2 ? archive.subarray(0, 4) : archive, { status: 206 });
+      return new Response(new Uint8Array(ranges === 2 ? archive.subarray(0, 4) : archive), { status: 206 });
     },
   });
   const run = () => Bun.spawn([process.execPath, "-e",
