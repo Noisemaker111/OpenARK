@@ -15,3 +15,19 @@ test "a native shader lookup uses the loaded map for asset frames" {
         assert(shaders.answer(name, empty)? is .None)
     }
 }
+
+test "unchanged differences keep their file, changed or cleared differences replace it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("ark-diffs")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let file = std.path.join(tmp.path(), "example.tsv")
+        assert write_answer_list(file, "")?
+        assert !write_answer_list(file, "")?
+        assert write_answer_list(file, "a")?
+        assert !write_answer_list(file, "a")?
+        assert write_answer_list(file, "b")?
+        assert std.sys.Fs.read_text(file)? == "b"
+        assert write_answer_list(file, "")?
+        assert std.sys.Fs.read_text(file)?.is_empty()
+    }
+}
