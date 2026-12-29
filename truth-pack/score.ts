@@ -98,7 +98,7 @@ export function features(said: Said, scenes: Scene[]): Feature[] {
 }
 
 function run(cmd: string[], cwd: string, env: Record<string, string> = {}): string {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, env: { ...process.env, ...env }, encoding: "utf8", timeout: 240_000, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, env: { ...process.env, ...env }, encoding: "utf8", timeout: 600_000, maxBuffer: 1 << 26, windowsHide: true });
   if (r.status !== 0) throw new Error(`${cmd.slice(0, 2).join(" ")} ended with ${r.status ?? r.signal}: ${(r.stderr || r.stdout || String(r.error ?? "")).trim().slice(-1500)}`);
   return r.stdout.trim();
 }
@@ -162,12 +162,15 @@ function ask(tree: string, ark: string, places: string, screens: string, answers
   const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
-    const work = mkdtempSync(join(STORE, "build-"));
+    // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
+    const source = join(STORE, "build");
+    mkdirSync(source, { recursive: true });
+    const work = mkdtempSync(join(STORE, "run-"));
     try {
-      run(["git", `--work-tree=${work}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(work, "..", `${work.split("/").pop()}.index`) });
-      const src = join(work, "blood-ark-client");
+      run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
+      const src = join(source, "blood-ark-client");
       run(["blood", "pkg", "fetch"], src);
-      run(["blood", "build", "-o", join(work, "client")], src);
+      run(["blood", "build", "--dev", "-o", join(work, "client")], src);
       writeFileSync(join(work, "places.txt"), places);
       writeFileSync(join(work, "screens.txt"), screens);
       run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
@@ -181,7 +184,6 @@ function ask(tree: string, ark: string, places: string, screens: string, answers
       renameSync(join(work, "said.json"), kept);
     } finally {
       rmSync(work, { recursive: true, force: true });
-      rmSync(`${work}.index`, { force: true });
     }
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Said;
