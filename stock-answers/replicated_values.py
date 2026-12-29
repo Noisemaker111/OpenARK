@@ -130,6 +130,7 @@ class Replication:
         self.live, self.shadow = a.alloc(size), a.alloc(size)
         a.set(self.state, "FRepState", "StaticBuffer", array(self.shadow, size))
         self.size = size
+        self.payloads = {}
 
     def rows(self, obj, kind, field, entry):
         a = self.a
@@ -170,51 +171,79 @@ class Replication:
         raw = a.read(a.u64(writer + a.layouts.field("FNetBitWriter", "Buffer")[0]), (bits + 7) // 8)
         return "".join(f"{v:08b}"[::-1] for v in raw)[:bits]
 
-    def scalar(self, index):
-        a, parent = self.a, self.parents[index]
-        p = a.get(parent, "FRepParentCmd", "Property")
+    def put(self, p, place, field, sample=1):
+        a = self.a
         kind = self.r.kind(p).removesuffix("Property")
-        start = a.get(parent, "FRepParentCmd", "CmdStart")
-        if start + 1 != a.get(parent, "FRepParentCmd", "CmdEnd"):
-            return
-        cmd = self.commands[start]
-        place = self.live + a.get(cmd, "FRepLayoutCmd", "Offset")
         if kind == "Bool":
             place += a.get(p, "UBoolProperty", "ByteOffset")
             a.write(place, bytes([a.read(place, 1)[0] | a.get(p, "UBoolProperty", "ByteMask")]))
         elif kind in NUMBERS:
-            a.write(place, struct.pack("<" + NUMBERS[kind], 1))
+            a.write(place, struct.pack("<" + NUMBERS[kind], sample))
         elif kind == "Str":
-            a.write(place, array(self.r.wide(self.r.name(p)), len(self.r.name(p)) + 1))
+            a.write(place, array(self.r.wide(field), len(field) + 1))
         elif kind in ("Class", "Object", "WeakObject"):
             obj, number = self.refs.resolve(p, kind)
             a.write(place, engine_calls.weak(a, obj) if kind == "WeakObject" else struct.pack("<Q", obj))
             kind += "#" + str(number)
         elif kind == "Name":
-            a.write(place, self.r.fname(self.r.name(p)))
+            a.write(place, self.r.fname(field))
         elif kind == "Struct":
             kind = self.r.name(a.get(p, "UStructProperty", "Struct"))
-            if kind in ("Vector", "Vector_NetQuantize100"):
+            if kind in ("Vector", "Vector_NetQuantize", "Vector_NetQuantize100"):
                 a.write(place, struct.pack("<fff", 1, -2, 3))
             elif kind == "Vector_NetQuantizeNormal":
                 a.write(place, struct.pack("<fff", 0, -1, 0))
-            elif kind in ("Rotator", "Rotator_NetQuantizeSmartPitch"):
+            elif kind in ("Rotator", "Rotator_NetQuantize", "Rotator_NetQuantizeSmartPitch"):
                 a.write(place, struct.pack("<fff", 45, -90, 180))
             else:
                 return
         else:
             return
+        return kind
+
+    def populate(self, index):
+        a, parent = self.a, self.parents[index]
+        p = a.get(parent, "FRepParentCmd", "Property")
+        start = a.get(parent, "FRepParentCmd", "CmdStart")
+        end = a.get(parent, "FRepParentCmd", "CmdEnd")
+        cmd = self.commands[start]
+        place = self.live + a.get(cmd, "FRepLayoutCmd", "Offset")
+        field = self.r.name(p)
+        if self.r.kind(p) == "ArrayProperty":
+            # The parent command, one scalar element command and a return.
+            if end != start + 3:
+                return
+            inner = a.get(p, "UArrayProperty", "Inner")
+            if a.get(self.commands[start + 1], "FRepLayoutCmd", "Property") != inner:
+                raise Unanswered("array element differs from reflection: " + field)
+            size = a.get(inner, "UProperty", "ElementSize")
+            data = a.alloc(2 * size)
+            first = self.put(inner, data, field)
+            if not first:
+                return
+            if first != self.put(inner, data + size, field, 2):
+                raise Unanswered("array element type changed: " + field)
+            a.write(place, array(data, 2))
+            self.payloads[data] = 2 * size
+            kind = "[" + first + "]"
+        else:
+            if end != start + 1:
+                return
+            kind = self.put(p, place, field)
+            if not kind:
+                return
         sub = a.get(parent, "FRepParentCmd", "ArrayIndex")
         owner = self.r.name(a.get(p, "UObject", "Outer"))
         return (owner, self.r.name(p), kind, sub, a.get(p, "UProperty", "ArrayDim"),
                 a.get(cmd, "FRepLayoutCmd", "RelativeHandle"))
 
     def ask(self):
-        fields = {i: x for i in self.eligible if (x := self.scalar(i))}
+        fields = {i: x for i in self.eligible if (x := self.populate(i))}
         if not fields:
             return
         up = self.direction(fields)
         self.a.write(self.live, bytes(self.size))
+        self.payloads.clear()
         down = self.direction(fields)
         for i in sorted(fields):
             owner, name, kind, sub, dim, handle = fields[i]
@@ -223,14 +252,25 @@ class Replication:
     def direction(self, fields):
         # NetSerialize can quantize a field in place (e.g. SmartPitch).
         # Each recipient must start with the same input as the individual sends.
-        original = self.a.read(self.live, self.size)
+        def snapshot():
+            return [(self.live, self.a.read(self.live, self.size)),
+                    *((at, self.a.read(at, n)) for at, n in self.payloads.items())]
+
+        def restore(state):
+            for at, data in state:
+                self.a.write(at, data)
+
+        original = snapshot()
         changes = self.changed(list(fields))
         results = {}
         for i, handles in changes.items():
-            if handles != [fields[i][-1]]:
+            if fields[i][2].startswith("["):
+                if len(handles) < 3 or handles[0] != fields[i][-1] or handles[-1] != 0:
+                    raise Unanswered(f"unexpected array changes for {fields[i]}: {handles}")
+            elif handles != [fields[i][-1]]:
                 raise Unanswered(f"unexpected handles for {fields[i]}: {handles}")
             results[i] = self.send(handles)
-        sent = self.a.read(self.live, self.size)
+        sent = snapshot()
         same = self.changed(list(fields))
         for i in fields:
             if same[i]:
@@ -242,8 +282,8 @@ class Replication:
             if not group:
                 continue
             self.a.set(self.flags, "FReplicationFlags", "Value", flags)
-            self.a.write(self.live, original)
-            together = self.send([changes[i][0] for i in group])
+            restore(original)
+            together = self.send([h for i in group for h in changes[i]])
             expected = "0" + "".join(results[i][1:-8] for i in group) + "00000000"
             if together != expected:
                 at = next((j for j, (x, y) in enumerate(zip(together, expected)) if x != y), min(len(together), len(expected)))
@@ -254,7 +294,7 @@ class Replication:
                         break
                 raise Unanswered(f"combined update differs for connection {flags}, bit {at} near {fields[i]} "
                                  f"({len(together)} vs {len(expected)} bits)")
-        self.a.write(self.live, sent)
+        restore(sent)
         return results
 
 
@@ -295,6 +335,17 @@ def structure_layouts(registry, refs):
             body.close()
 
 
+def registration_key(wanted, chain, declaring, field):
+    """Match a live field to one registration on this exact inheritance path."""
+    owners = [i for i, cls in enumerate(chain) if cls[1:] == declaring]
+    if len(owners) != 1:
+        raise Unanswered("unresolved declaring class " + declaring)
+    registered = [cls for cls in chain[:owners[0] + 1] if field in wanted.get(cls, ())]
+    if len(registered) > 1:
+        raise Unanswered("ambiguous registration " + field)
+    return registered[0] + "::" + field if registered else None
+
+
 def main():
     wanted = defaultdict(set)
     for line in (ROOT / "ark-server-list/stock.tsv").read_text().splitlines():
@@ -305,17 +356,22 @@ def main():
     registry = Registry()
     refs = References(registry)
     print("# layout\tvalue\tindex\tcount\ttype\thandle\tconnections\tset\tclear")
-    owners = {c[1:]: c for c in wanted}
-    if len(owners) != len(wanted):
-        raise Unanswered("ambiguous reflected owner")
+
+    def record(layout, kind, rows):
+        # The list names the class whose GetLifetimeReplicatedProps registers a
+        # property. The UProperty itself may belong to any of its ancestors.
+        chain = [kind] + [base for off, base in registry.a.layouts.of(kind)[2] if off == 0]
+        found = set()
+        for base, field, *data in rows:
+            key = registration_key(wanted, chain, base, field)
+            if key:
+                print(layout, key, *data, sep="\t")
+                found.add(key)
+        return found
+
     for name in sorted(wanted, key=lambda c: (-len(wanted[c]), c)):
         result = list(Replication(registry, name, refs).ask())
-        found = set()
-        for base, field, *data in result:
-            owner = owners.get(base)
-            if owner and field in wanted[owner]:
-                print(name, owner + "::" + field, *data, sep="\t")
-                found.add(owner + "::" + field)
+        found = record(name, name, result)
         print(name, len(found), file=sys.stderr, flush=True)
 
     kind = "APrimalDinoCharacter"
@@ -323,18 +379,12 @@ def main():
         layout = Replication(registry, kind, refs, obj)
         if lifetime != {(i, registry.a.get(layout.parents[i], "FRepParentCmd", "Condition")) for i in layout.eligible}:
             raise Unanswered("layout disagrees with lifetime list " + path)
-        for base, field, *data in layout.ask():
-            owner = owners.get(base)
-            if owner and field in wanted[owner]:
-                print(path, owner + "::" + field, *data, sep="\t")
+        record(path, kind, layout.ask())
         print(path, len(lifetime), file=sys.stderr, flush=True)
 
     for label, packages, rows in structure_layouts(registry, refs):
         print("@ " + label, *packages, sep="\t")
-        for base, field, *data in rows:
-            owner = owners.get(base)
-            if owner and field in wanted[owner]:
-                print(label, owner + "::" + field, *data, sep="\t")
+        record(label, label.partition("#")[0], rows)
         print(label, len(packages), file=sys.stderr, flush=True)
 
 
