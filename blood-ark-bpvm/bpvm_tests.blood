@@ -1338,3 +1338,19 @@ test "hot inner loop performs zero heap allocations per iteration" {
     assert r1000.return_value == .Int(500500i32)
     assert d1000 == d10
 }
+
+test "script file discovery follows objects and variables but not names or replaced functions" {
+    let rows: Vec<str> = [
+        "function\tC.F\t0\t\t0\t\t0 object /Game/Old.Old_C",
+        "function\tC.F\t0\t\t0\t\t0 object /Game/Lib.Default__Lib_C|8 name 0 /Game/Ignore.Ignore_C|20 object /Game/E_Type.Value|28 object /Engine/Asset.X_C",
+        "variable\tC\tSlot\tObjectProperty\t1\t0\tLocal",
+        "variable\tC\tOther\tObjectProperty\t1\t0\t/Game/A B.A B",
+    ]
+    let got = script_inputs("/Game/Home", rows)
+    assert got.len() == 5u64
+    assert got.contains("near\t/Game/Home")
+    assert got.contains("near\t/Game/A B")
+    assert got.contains("near\t/Game/E_Type")
+    assert got.contains("near\t/Game/Lib")
+    assert got.contains("library\t/Game/Lib")
+}
