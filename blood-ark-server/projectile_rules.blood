@@ -60,6 +60,38 @@ pub struct ProjectileRules {
     pub internal_octree_mask: i32
     pub client_sync_physics_collision: bool
     pub particle_warmup_time: f32
+    /// Boomerang, grappling hook, flare and timeline/impact rules.
+    pub boomerang_return_first_mult: f32
+    pub boomerang_return_second_mult: f32
+    pub boomerang_max_dist: f32
+    pub impact_requires_dino_los: bool
+    pub impact_set_rot_to_normal: bool
+    pub impact_pve_only_ally: bool
+    pub grapple_max_rope_dist: f32
+    pub grapple_detach_lifespan: f32
+    pub grapple_cable_width_override: f32
+    pub grapple_max_pull_mass_override: f32
+    pub cable_width: f32
+    pub flare_random_fall_interval: f32
+    pub flare_random_fall_strength: f32
+    pub flare_second_particle_time: f32
+    pub particle_color_intensity: f32
+    pub timeline_replicated: bool
+    /// Grappling pull flags & swarm projectile boids (`AShooterProjectile_Swarm`).
+    pub grapple_allow_pull_fleeing: bool
+    pub grapple_allow_pull_sleeping: bool
+    pub swarm_boid_collision_radius: f32
+    pub swarm_boid_init_disable_col: f32
+    pub swarm_boid_init_follow_time: f32
+    pub swarm_boid_spawn_interval: f32
+    pub swarm_craziness_mult: f32
+    pub swarm_use_craziness_mult: bool
+    pub swarm_delayed_start: f32
+    pub swarm_leader_count: i32
+    pub swarm_lifetime_after_primary: f32
+    pub swarm_helix_speed: f32
+    pub swarm_fade_out: bool
+    pub swarm_use_bp_boid_spawn: bool
 }
 
 /// Native defaults for `AShooterProjectile`.
@@ -114,6 +146,36 @@ pub fn ProjectileRules.native() -> ProjectileRules {
         internal_octree_mask: 0i32,
         client_sync_physics_collision: false,
         particle_warmup_time: 0.0f32,
+        boomerang_return_first_mult: 0.0f32,
+        boomerang_return_second_mult: 0.0f32,
+        boomerang_max_dist: 0.0f32,
+        impact_requires_dino_los: false,
+        impact_set_rot_to_normal: false,
+        impact_pve_only_ally: false,
+        grapple_max_rope_dist: 0.0f32,
+        grapple_detach_lifespan: 0.0f32,
+        grapple_cable_width_override: 0.0f32,
+        grapple_max_pull_mass_override: 0.0f32,
+        cable_width: 0.0f32,
+        flare_random_fall_interval: 0.0f32,
+        flare_random_fall_strength: 0.0f32,
+        flare_second_particle_time: 0.0f32,
+        particle_color_intensity: 1.0f32,
+        timeline_replicated: false,
+        grapple_allow_pull_fleeing: false,
+        grapple_allow_pull_sleeping: false,
+        swarm_boid_collision_radius: 0.0f32,
+        swarm_boid_init_disable_col: 0.0f32,
+        swarm_boid_init_follow_time: 0.0f32,
+        swarm_boid_spawn_interval: 0.0f32,
+        swarm_craziness_mult: 1.0f32,
+        swarm_use_craziness_mult: false,
+        swarm_delayed_start: 0.0f32,
+        swarm_leader_count: 0i32,
+        swarm_lifetime_after_primary: 0.0f32,
+        swarm_helix_speed: 0.0f32,
+        swarm_fade_out: false,
+        swarm_use_bp_boid_spawn: false,
     }
 }
 
@@ -123,6 +185,10 @@ pub struct ProjectileAssetRefs {
     pub impact_template: str
     pub fragment_template: str
     pub has_custom_color: bool
+    pub grapple_end_point_offset: Vec3
+    pub event_tracks_count: u64
+    pub swarm_opacity_param: str
+    pub has_swarm_behavior: bool
 }
 
 /// Loads `ProjectileRules` from a cooked `AShooterProjectile` class chain.
@@ -179,6 +245,36 @@ pub fn read_projectile_rules(chain: Vec<ChainLink>) -> ProjectileRules {
         internal_octree_mask: chain_count(chain, "InternalOctreeMask", n.internal_octree_mask),
         client_sync_physics_collision: chain_mark(chain, "bClientSyncAlwaysUpdatePhysicsCollision", n.client_sync_physics_collision),
         particle_warmup_time: chain_f32(chain, "WarmupTime", 0i32, n.particle_warmup_time),
+        boomerang_return_first_mult: chain_f32(chain, "ReturnFirstPointTravelDistanceMultiplier", 0i32, n.boomerang_return_first_mult),
+        boomerang_return_second_mult: chain_f32(chain, "ReturnSecondPointTravelDistanceMultiplier", 0i32, n.boomerang_return_second_mult),
+        boomerang_max_dist: chain_f32(chain, "MaxDistanceToTravel", 0i32, n.boomerang_max_dist),
+        impact_requires_dino_los: chain_mark(chain, "bImpactRequiresDinoLineOfSight", n.impact_requires_dino_los),
+        impact_set_rot_to_normal: chain_mark(chain, "bImpactSetRotationToNormal", n.impact_set_rot_to_normal),
+        impact_pve_only_ally: chain_mark(chain, "bImpactPvEOnlyAlly", n.impact_pve_only_ally),
+        grapple_max_rope_dist: chain_f32(chain, "MaximumRopeDistance", 0i32, n.grapple_max_rope_dist),
+        grapple_detach_lifespan: chain_f32(chain, "DetachGrapHookLifespan", 0i32, n.grapple_detach_lifespan),
+        grapple_cable_width_override: chain_f32(chain, "GrapHookCableWidthOverride", 0i32, n.grapple_cable_width_override),
+        grapple_max_pull_mass_override: chain_f32(chain, "MaxPullMassOverride", 0i32, n.grapple_max_pull_mass_override),
+        cable_width: chain_f32(chain, "CableWidth", 0i32, n.cable_width),
+        flare_random_fall_interval: chain_f32(chain, "RandomFallingMovementInterval", 0i32, n.flare_random_fall_interval),
+        flare_random_fall_strength: chain_f32(chain, "RandomFallingMovementStrength", 0i32, n.flare_random_fall_strength),
+        flare_second_particle_time: chain_f32(chain, "TimeToActivateSecondParticleComp", 0i32, n.flare_second_particle_time),
+        particle_color_intensity: chain_f32(chain, "ParticleColorIntensity", 0i32, n.particle_color_intensity),
+        timeline_replicated: chain_mark(chain, "bReplicated", n.timeline_replicated),
+        grapple_allow_pull_fleeing: chain_mark(chain, "bAllowPullFleeing", n.grapple_allow_pull_fleeing),
+        grapple_allow_pull_sleeping: chain_mark(chain, "bAllowPullSleeping", n.grapple_allow_pull_sleeping),
+        swarm_boid_collision_radius: chain_f32(chain, "BoidCollisionRadius", 0i32, n.swarm_boid_collision_radius),
+        swarm_boid_init_disable_col: chain_f32(chain, "BoidInitialDisableCollisionTime", 0i32, n.swarm_boid_init_disable_col),
+        swarm_boid_init_follow_time: chain_f32(chain, "BoidInitialFollowProjectileTime", 0i32, n.swarm_boid_init_follow_time),
+        swarm_boid_spawn_interval: chain_f32(chain, "BoidSpawnInterval", 0i32, n.swarm_boid_spawn_interval),
+        swarm_craziness_mult: chain_f32(chain, "CrazinessMultiplier", 0i32, n.swarm_craziness_mult),
+        swarm_use_craziness_mult: chain_mark(chain, "bUseCrazinessMultiplier", n.swarm_use_craziness_mult),
+        swarm_delayed_start: chain_f32(chain, "SwarmDelayedStartTime", 0i32, n.swarm_delayed_start),
+        swarm_leader_count: chain_count(chain, "SwarmLeaderCount", n.swarm_leader_count),
+        swarm_lifetime_after_primary: chain_f32(chain, "SwarmLifetimeAfterPrimaryProjectileDestruction", 0i32, n.swarm_lifetime_after_primary),
+        swarm_helix_speed: chain_f32(chain, "SwarmTargetHelixSpeed", 0i32, n.swarm_helix_speed),
+        swarm_fade_out: chain_mark(chain, "bFadeOutSwarmOverProjectileLife", n.swarm_fade_out),
+        swarm_use_bp_boid_spawn: chain_mark(chain, "bUseBPGetBoidSpawnLocationAndVelocity", n.swarm_use_bp_boid_spawn),
     }
 }
 
@@ -189,6 +285,10 @@ pub fn read_projectile_asset_refs(chain: Vec<ChainLink>) -> ProjectileAssetRefs 
         impact_template: chain_object(chain, "ImpactTemplate"),
         fragment_template: chain_object(chain, "FragmentProjectileTemplate"),
         has_custom_color: chain_value(chain, "CustomColor", 0i32).is_some(),
+        grapple_end_point_offset: chain_vec3(chain, "GrapHookEndPointOffset"),
+        event_tracks_count: match chain_value(chain, "EventTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
+        swarm_opacity_param: match chain_value(chain, "SwarmOpacityParticleParamName", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        has_swarm_behavior: chain_value(chain, "SwarmBehavior", 0i32).is_some(),
     }
 }
 
