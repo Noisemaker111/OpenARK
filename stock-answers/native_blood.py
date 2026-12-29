@@ -9,7 +9,7 @@ that cannot be read whole is left out and named by `--why`: nothing here is gues
 import argparse
 import hashlib
 import os
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +33,7 @@ FLOATS = {"fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "fround", "fr
 # What every question is asked in: the engine and the world of its level, under the names the frame gives them.
 STANDS = (".GEngine", ".GWorld.World")
 SIGNED = {"i8": 8, "i16": 16, "i32": 32, "i64": 64}
+SKIP_NAME_OPS = frozenset(("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc", "block", "named", "pair", "sext"))
 
 
 def turned(text, was, now):
@@ -602,7 +603,8 @@ class Function:
 
         def has_heard(told):
             return any(len(c) == 2 or len(c) == 3 and (has_heard(c[1]) or has_heard(c[2])) or len(c) == 1 and has_heard(c[0].calls) for c in told)
-        todo = finals + list(roots(m.calls))
+        todo = deque(finals)
+        todo.extend(roots(m.calls))
 
         def wake(loop):
             if loop not in live:
@@ -632,7 +634,7 @@ class Function:
             level[n] = some
             order.append(n)
         while todo:
-            walk(todo.pop(0))
+            walk(todo.popleft())
         lines = []
         # A field that is read by another write or the return value keeps what it held in a name of its own.
         # Everything in `told` (including loops) and `put_back` runs before `effects` mutates any field.
@@ -700,16 +702,20 @@ class Function:
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
             put_bases = {b for b, _ in puts(told)}
+            cands = [n for n in order if (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and n.op not in SKIP_NAME_OPS and not has_temp(n)]
 
             def name_some(rest):
+                if not cands:
+                    return
                 near = reach(rest, ends)
-                for n in order:
-                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc", "block", "named", "pair", "sext") \
-                            and not has_temp(n) and (n, view(n)) not in w.named:
-                        text = getattr(w, view(n))(n)
-                        self.lets += 1
-                        out.append(f"let v{self.lets} = {bare(text)}")
-                        w.named[n, view(n)] = f"v{self.lets}"
+                for n in cands:
+                    if n in near and level[n] <= known:
+                        vn = view(n)
+                        if (n, vn) not in w.named:
+                            text = getattr(w, vn)(n)
+                            self.lets += 1
+                            out.append(f"let v{self.lets} = {bare(text)}")
+                            w.named[n, vn] = f"v{self.lets}"
             name_some(told)
             for k, c in enumerate(told):
                 if len(c) == 1:
@@ -1864,11 +1870,13 @@ def register_nodes(root):
     stack = [root]
     while stack:
         x = stack.pop()
+        tx = type(x)
+        if tx is int or tx is str or tx is bytes or x is None:
+            continue
         ix = id(x)
         if ix in seen:
             continue
         seen.add(ix)
-        tx = type(x)
         if tx is Node:
             made[(x.op, x.w, x.a)] = x
             stack.extend(x.a)

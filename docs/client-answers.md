@@ -58,9 +58,17 @@ re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.place
 checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
 `symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.
 In symbolic evaluation, `join()` skips `ite()`/`initial()`/`unwritten()` on identical entries without allocating merged
-dicts, `const()` and `node()` avoid `STRICT`/generator overhead while respecting `Node.made` resets, `Places.parts()`
-uses precompiled regexes and `max_hi` overlap tracking, `pieces()` jumps straight to the first overlapping leaf with
-`bisect_right`, and `Reader.step()` fast-paths `mov`/`movzx`/`movsx`/`movsxd`/`lea`.
+dicts, `merge()` avoids copying dicts on empty or single-key joins, `const()` and `node()` avoid `STRICT`/generator
+overhead while respecting `Node.made` resets, `Places.parts()` uses precompiled regexes and `max_hi` overlap tracking,
+`pieces()` jumps straight to the first overlapping leaf with `bisect_right`, `latest_put()` indexes instead of slicing
+`told[:i]` and caches `has_put()` checks, `add_fact()`/`given_facts()`/`same_as()` skip extra set allocations on the
+common path, `Reader.step()` avoids lambda allocations on integer/stack/logic instructions, and `Reader.vector()` uses
+precomputed lookup dicts instead of per-instruction regexes. In `native_blood.py`, `Function.write()` walks `todo` with
+`collections.deque` and precomputes `name_some()` candidates once per block, and `register_nodes()` skips primitives.
+In `tools/client-answers.sh`, `CLIENT_ANSWERS_FILES` expands glob patterns (such as `native-*.tsv`) against
+`client-answers/answers/` and hashes `client_inputs()` once before checking the build cache. In
+`stock-answers/native_effects.py`, `answers()` decodes 16-bit words via `array("H")` and `test_native_effects.py`
+encodes each row once across mutations.
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing

@@ -578,7 +578,21 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .Some(.Bool(drags <= limit))
         }
-        "addgrappletether" => if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() { .Some(.Int(-1i32)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::AddGrappleTether (0x46f2a0)
+        "addgrappletether" => {
+            if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() {
+                return .Some(.Some(.Int(-1i32)))
+            }
+            let add_at = if args.len() > 2u64 { arg_at(args, 2).as_i32() } else { -1i32 }
+            let list: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
+            if add_at >= 0i32 && add_at.to_u64() != list.len() {
+                return .Some(.Some(.Int(-1i32)))
+            }
+            list.push(first.clone())
+            let idx = (list.len() - 1u64).to_i32()
+            host.keep(id, "CurrentGrappleTethers", .Array(move list))
+            .Some(.Int(idx))
+        }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetGrappleTetherRootTag TetherTagOwnerConnectorString
         "getgrappletetherroottag" => {
             let (tag, joint) = (ascii_lower(first.as_str_value()), ascii_lower(host.held(id, "TetherTagOwnerConnectorString").as_str_value()))
@@ -740,15 +754,30 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if host.is_a(id, "PrimalRaft") && own { if same { return .Some(.Some(.Bool(true))) } else { return .None } }
             if !host.held_flag(id, "bCanBeOrdered") && !own || host.held(id, "TargetingTeam").as_i32() < 50000i32 || host.held(by, "Controller").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
         }
-        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetDescriptiveName BoxName, bSupportsLocking; APrimalStructure::GetDescriptiveName MyBiomeZoneVolume
-        // @derived ShooterGameServer.pdb APrimalStructure::GetDescriptiveName, APrimalCharacter::GetDescriptiveName
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDescriptiveName (0x625ab0), APrimalStructure::GetDescriptiveName, APrimalCharacter::GetDescriptiveName
         "getdescriptivename" => {
             if host.is_a(id, "PrimalCharacter") {
                 if host.is_a(id, "ShooterCharacter") || !host.is_a(id, "PrimalDinoCharacter") {
                     let pname = host.held(id, "PlayerName").as_str_value()
                     return .Some(.Some(.Str(if pname.is_empty() { "Player" } else { pname })))
                 }
-                return .Some(.Some(.Str(host.held(id, "DescriptiveName").as_str_value())))
+                let dname = host.held(id, "DescriptiveName").as_str_value()
+                if !dname.is_empty() && !host.held_flag(id, "bDontAppendLevelToName") {
+                    let lvl = match host.held(id, "MyCharacterStatusComponent").as_object() {
+                        .Some(sc) => {
+                            let base = host.held(sc, "BaseCharacterLevel").as_i32()
+                            let extra = host.held(sc, "ExtraCharacterLevel").as_i32()
+                            let sum = base + extra
+                            if sum > 0i32 { sum } else { 1i32 }
+                        }
+                        .None => match host.statuses.get_view(id.id) {
+                            .Some(st) => st.character_level()
+                            .None => 1i32
+                        }
+                    }
+                    return .Some(.Some(.Str("${dname} - Lvl ${lvl}")))
+                }
+                return .Some(.Some(.Str(dname)))
             }
             if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureItemContainer") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
             if host.held(id, "MyBiomeZoneVolume").as_object().is_some() { return .None }
@@ -795,7 +824,17 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb UShooterGameUserSettings::GetQualityLevelPostprocessing ScalabilityQuality PostProcessQuality
         // @derived ShooterGameServer.pdb UGameUserSettings::GetQualityLevelPostprocessing (default ScalabilityQuality.PostProcessQuality = 2)
         "getqualitylevelpostprocessing" => .Some(.Int(match host.held(id, "ScalabilityQuality").get_struct_field("PostProcessQuality") { .Int(q) => q, _ => 2i32 }))
-        "addtomeleeswinghurtlist" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AddToMeleeSwingHurtList (0x611090)
+        "addtomeleeswinghurtlist" => {
+            let .Some(w) = who else { return .Some(.Some(.Bool(false))) }
+            let list: Vec<Value> = match host.held(id, "MeleeSwingHurtActors") { .Array(l) => l.clone(), _ => [] }
+            for i in 0..list.len() {
+                if list[i].as_object() == .Some(w) { return .Some(.Some(.Bool(false))) }
+            }
+            list.push(.Object(.Some(w)))
+            host.keep(id, "MeleeSwingHurtActors", .Array(move list))
+            .Some(.Bool(true))
+        }
         // @derived ShooterGameServer.pdb AShooterGameState::AddRelevantPOIActor ForcedRelevantPOIActors
         "addrelevantpoiactor" => {
             let .Some(w) = who else { return .Some(.None) }
@@ -823,11 +862,31 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x789ea0) bConfigOverriden, ItemSets
         "generatecrateitems" => {
-            if !host.is_a(id, "PrimalInventoryComponent") { return .None }
-            let has_sets = match host.held(id, "ItemSets") { .Array(l) => !l.is_empty(), _ => false }
-            if has_sets && arg_at(args, 2).as_i32() > 0i32 { return .None }
+            if !host.is_a(id, "PrimalInventoryComponent") { return .Some(.Some(.Bool(false))) }
+            let added = false
+            let max_items = arg_at(args, 2).as_i32()
+            if max_items > 0i32 && host.held(id, "ItemSets") is .Array(sets) {
+                let count = 0i32
+                for si in 0..sets.len() {
+                    if count >= max_items { break }
+                    if sets[si].get_struct_field("ItemEntries") is .Array(entries) {
+                        for ei in 0..entries.len() {
+                            if count >= max_items { break }
+                            let items_field = entries[ei].get_struct_field("Items")
+                            if items_field is .Array(classes) && !classes.is_empty() {
+                                let cls = class_arg_name(classes[0u64])
+                                if !cls.is_empty() {
+                                    let _ = host.try_native(id, "BPAddItemOfTemplate", [.Class(.Some(cls)), .Bool(false), .Bool(false)])
+                                    added = true
+                                    count += 1i32
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             host.keep(id, "bConfigOverriden", .Bool(true))
-            .Some(.Bool(false))
+            .Some(.Bool(added))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindClass (0x12ef920)
         "findclass" => {
