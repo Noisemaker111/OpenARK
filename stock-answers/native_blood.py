@@ -1279,7 +1279,7 @@ class Unread:
 
     def __init__(self):
         here = Path(__file__).resolve().parent
-        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
+        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
         stamp = image.PROGRAM.stat()
         code.update(f"{stamp.st_size} {int(stamp.st_mtime)}".encode())
         self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"

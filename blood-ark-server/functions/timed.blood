@@ -154,8 +154,9 @@ pub fn AShooterWeapon.end_do_melee_swing(mut this: AShooterWeapon) {
 
 /// @derived ShooterGameServer.exe AShooterWeapon_FlameThrower::EndFXDelay
 /// Holds where a `AShooterWeapon_FlameThrower` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-/// Holds where what is to go over the connection is told to whoever listens, not sent.
 pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameThrower, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
     let was_b_allow_local_execution = this.b_allow_local_execution
     let was_fx_delay_completed = this.fx_delay_completed
@@ -224,6 +225,7 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
                         }
                         if v6 {
                             heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                         }
                         heard.call(">FFrame::FFrame(${"@stack69784;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
                         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69688;)")
@@ -275,6 +277,7 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
                 }
                 if v6 {
                     heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                 }
                 heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
                 heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
@@ -310,8 +313,9 @@ pub fn AShooterWeapon_Placer.un_hide_left_arm(mut this: AShooterWeapon_Placer) {
 /// @derived ShooterGameServer.exe AShooterWeapon_PlacerTransGPS::HideTranspondersInfo
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterWeapon_PlacerTransGPS` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-/// Holds where what is to go over the connection is told to whoever listens, not sent.
 pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWeapon_PlacerTransGPS, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
     let was_b_show_transponders_info = this.b_show_transponders_info
     let x1: u64 = 0
@@ -434,6 +438,7 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
                     }
                     if !program.g_allow_actor_script_execution_in_editor && (!v3 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.role != 3u8) && (this.remote_role != 0u8)))) {
                         heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack65687;{bValue=${if false { "T" } else { "F" }}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                     }
                     if program.g_allow_actor_script_execution_in_editor || (v3 || (((this.object_flags & 0x4000u32) != 0u32) || v1)) {
                         heard.call(">__chkstk(16)")

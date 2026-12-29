@@ -875,11 +875,12 @@ pub fn AShooterPlayerController.server_remove_pawn_item_implementation(mut this:
 /// @derived ShooterGameServer.exe AShooterPlayerController::ServerRequestSetPin_Implementation
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UEngine` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UWorld` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-/// Holds where what is to go over the connection is told to whoever listens, not sent.
 pub fn AShooterPlayerController.server_request_set_pin_implementation(this: AShooterPlayerController, arg0: u64, arg1: i32, arg2: bool, arg3: i32, every_a_shooter_character: Map<u64, AShooterCharacter>, every_fu_object_item: Map<u64, FUObjectItem>, mut program: ArkProgram, program_g_engine_game_singleton: UPrimalGlobals, program_g_engine_game_singleton_primal_game_data: UPrimalGameData, program_g_engine_game_singleton_primal_game_data_override: UPrimalGameData, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_pawn: APawn, this_pawn_root_component: USceneComponent, this_player: UPlayer, mut heard: Heard) {
     let was_b_get_world_overriden = program.b_get_world_overriden
     let v1 = arg0 == 0u64
@@ -977,6 +978,7 @@ pub fn AShooterPlayerController.server_request_set_pin_implementation(this: ASho
                             }
                             if !program.g_allow_actor_script_execution_in_editor && (!v15 && (!((this.object_flags & 0x4000u32) != 0u32) && (if v19 { (if v21 { ((this.player != 0u64) && (v22 && (this.remote_role != 0u8))) } else { ((this_net_connection.driver != 0u64) && ((this_net_connection_driver.world != 0u64) && (this.remote_role != 0u8))) }) } else { (this.remote_role != 0u8) }))) {
                                 heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterPlayerController::ClientPlayLocalSound;"},${"@stack65672;{aSound=${heard.thing(v24)},bAttach=${if false { "T" } else { "F" }}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+                                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
                             }
                             if v23 {
                                 heard.call(">__chkstk(32)")
@@ -1138,8 +1140,9 @@ pub fn AShooterWeapon_Climb.server_set_climbing_left_arm_implementation(mut this
 
 /// @derived ShooterGameServer.exe AShooterWeapon_FlameThrower::ServerBeginShootFX_Implementation
 /// Holds where a `AShooterWeapon_FlameThrower` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-/// Holds where what is to go over the connection is told to whoever listens, not sent.
 pub fn AShooterWeapon_FlameThrower.server_begin_shoot_fx_implementation(this: AShooterWeapon_FlameThrower, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
@@ -1171,6 +1174,7 @@ pub fn AShooterWeapon_FlameThrower.server_begin_shoot_fx_implementation(this: AS
             }
             if !program.g_allow_actor_script_execution_in_editor && (!v1 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast))) {
                 heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
             }
             heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
@@ -1392,17 +1396,19 @@ pub fn UPaintingStreamingComponent.server_request_painting_stream_implementation
 
 /// @derived ShooterGameServer.exe UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPrimalShipAbilityComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
-/// Holds where what is to go over the connection is told to whoever listens, not sent.
 pub fn UPrimalShipAbilityComponent.server_request_update_ability_state_implementation(mut this: UPrimalShipAbilityComponent, arg0: i32, arg1: u32, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
     let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
-    let v1 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v2 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
-    let v3 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
-    let v4 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v1 = this.cached_owner == 0u64
+    let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
+    let v3 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v4 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    let v5 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(ark_place(1, 0))},${"${arg0}"},${"${arg1}"})")
     heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(ark_place(1, 0))},${"${arg0}"},${"${arg1}"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000060u64)})")
@@ -1419,29 +1425,34 @@ pub fn UPrimalShipAbilityComponent.server_request_update_ability_state_implement
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
-                    let v5 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                    let v6 = (every_u_object.lookup(x1) ?? UObject {}).outer
                     heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                    if v5 == 0u64 { break }
-                    x1 = v5
+                    if v6 == 0u64 { break }
+                    x1 = v6
                 }
             }
         }
-        if v1 {
+        if v2 {
             heard.call(">one of several functions with the same code()")
             if !program.g_allow_actor_script_execution_in_editor {
-                heard.call(">AActor::GetWorld(${heard.thing(v2)})")
-                if !v3 {
-                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v2.wrapping_add(304u64))})")
+                heard.call(">AActor::GetWorld(${heard.thing(v3)})")
+                if !v4 {
+                    heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v3.wrapping_add(304u64))})")
                     if !((this_cached_owner.object_flags & 0x4000u32) != 0u32) {
-                        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v2.wrapping_add(149u64))})")
+                        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d(${heard.thing(v3.wrapping_add(149u64))})")
                     }
                 }
             }
         }
-        if if v1 { (!program.g_allow_actor_script_execution_in_editor && (!v3 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.remote_role != 0u8) || this_cached_owner.b_force_allow_net_multicast)))) } else { ((v4 & 0x1u32) != 0u32) } {
+        if if v2 { (!program.g_allow_actor_script_execution_in_editor && (!v4 && (!((this_cached_owner.object_flags & 0x4000u32) != 0u32) && ((this_cached_owner.remote_role != 0u8) || this_cached_owner.b_force_allow_net_multicast)))) } else { ((v5 & 0x1u32) != 0u32) } {
             heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;"},${"@stack65608;{Index=${arg0},NewState=${arg1.to_u8()}}"},${heard.thing(0u64)},${heard.thing(0u64)})")
+            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+            if this.cached_owner != 0u64 {
+                heard.call(">AActor::GetNetDriver(${heard.thing(this.cached_owner)})")
+                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+            }
         }
-        if v1 || ((v4 & 0x2u32) != 0u32) {
+        if v2 || ((v5 & 0x2u32) != 0u32) {
             heard.call(">__chkstk(32)")
             heard.call(">FFrame::FFrame(${"@stack65848;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;"},${"@stack65888;"},${heard.thing(0u64)},${"@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;"})")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65752;)")
