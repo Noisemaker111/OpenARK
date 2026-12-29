@@ -155,6 +155,13 @@ fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
     let ahead = e.warmup - f.age
     let unseen = s.warming && card.life < ahead
     let living = f.card.end_tiles(f.age)
+    let lod = e.emitters[f.emitter].lods[f.level]
+    for i in lod.at_update {
+        let m = e.modules[lod.modules[i]]
+        if m.on && m.kind == ParticleModuleKind.LocationSkelVertSurface {
+            s.heard.step("UParticleModuleLocationSkelVertSurface::Update", f)
+        }
+    }
     if !f.halted && !unseen && f.time >= 0.0f32 && (loops == 0i32 || f.loops < loops) {
         let first = f.card.born.len()
         let burst_dt = dt
@@ -166,11 +173,17 @@ fn ParticleFlow.tick_card(mut f: ParticleFlow, e: ParticleEffect, mut s: Particl
         f.bear_card(e, card, mut s, siblings, first + burst.to_u64(), count, since, every)
         if s.warming { for i in first..f.card.born.len() { f.card.born[i].run_ahead(card.sheet.acceleration, ahead) } }
     }
+    f.active = living * PARTICLE_TILE_ROOM.to_u64()
+    for i in lod.at_update {
+        let m = e.modules[lod.modules[i]]
+        if m.on && m.finals && m.kind == ParticleModuleKind.LocationSkelVertSurface {
+            s.heard.step("UParticleModuleLocationSkelVertSurface::FinalUpdate", f)
+        }
+    }
     f.card.free_tiles(card.tiles_kept(loops), mut s.tiles)
     f.card.field_turn = card.field.turn_rate.times(dt).plus(f.card.field_turn)
     f.card.pull = card.attractor_pull.low(f.time)
     f.card.since = dt
-    f.active = living * PARTICLE_TILE_ROOM.to_u64()
     f.time = wait + f.time
 }
 
