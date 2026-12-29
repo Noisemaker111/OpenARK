@@ -32,9 +32,14 @@ def start(frame):
         raise Unanswered("command executor layout mismatch")
     # Startup constructs two embedded lists. Each constructor increments the
     # counters that precede them, before there is a graphics driver.
-    for flag in ("GIsRHIInitialized", "GIsConsoleServer", "GUsingNullRHI"):
-        a.set_global(flag, bytes(1))
-    a.set_global("GDynamicRHI", bytes(8))
+    for flag in ("GIsRHIInitialized", "GIsConsoleServer", "GUsingNullRHI", "GRHISupportsRHIThread"):
+        if flag in a.by_name:
+            a.set_global(flag, bytes(1))
+    for ptr in ("GDynamicRHI", "GRenderingThread", "GRHIThread", "RenderThreadSublistDispatchTask"):
+        if ptr in a.by_name:
+            a.set_global(ptr, bytes(8))
+    if "GMinClipZ" in a.by_name:
+        a.set_global("GMinClipZ", bytes(4))
     a.write(executor, bytes(size))
     init = "`dynamic initializer for 'GRHICommandList''"
     a.call(init)
@@ -67,6 +72,16 @@ def start(frame):
             or a.get(immediate, "FRHICommandListBase", "Context") != context
             or a.name_of(a.u64(context)) != "FNullDynamicRHI::`vftable'"):
         raise Unanswered("headless context not installed")
+    for init in (
+        "`dynamic initializer for 'GWhiteTexture''",
+        "`dynamic initializer for 'GWhiteTextureCube''",
+        "`dynamic initializer for 'GRenderTargetPool''",
+    ):
+        if init in a.by_name:
+            rva = a.rva(init)
+            if rva not in a.initialised:
+                a.call(BASE + rva)
+                a.initialised.add(rva)
     return context
 
 

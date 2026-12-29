@@ -88,7 +88,9 @@ def beside(a, name, place=PLACE):
     a.uc.mem_write(at, bytes(image))
     written = bytearray(len(image))
     if name == "SimulBase_MD":
-        # `simul::base::Timer::OverheadTicks` is a zero-initialized static int64_t in .bss.
+        # Zero-initialized .bss globals in SimulBase_MD: `profilingInterface` (0x4f408, 8B),
+        # `gpuProfilingInterface` (0x4f418, 16B), and `simul::base::Timer::OverheadTicks` (0x4f560, 8B).
+        written[0x4f408:0x4f428] = b"\1" * 0x20
         written[0x4f560:0x4f568] = b"\1" * 8
     elif name == "SimulSky_MD":
         # Zero-initialized empty MSVC 2013 STL tag objects (`piecewise_construct`, `_Nil_obj`) and
@@ -106,10 +108,15 @@ def beside(a, name, place=PLACE):
     table = word("I", opt + 112)[0]
     count, functions, names, places = word("4I", table + 24, image)
     exports = {}
+    beside_handlers = getattr(a, "beside_handlers", None)
+    if beside_handlers is None:
+        beside_handlers = a.beside_handlers = set()
     for k in range(count):
         label = text(word("I", names + 4 * k, image)[0])
         exports[label] = at + word("I", functions + 4 * word("H", places + 2 * k, image)[0], image)[0]
-        a.handlers[f"{name}!{label}"] = lambda a, to=exports[label]: GoOn(to)
+        key = f"{name}!{label}"
+        a.handlers[key] = lambda a, to=exports[label]: GoOn(to)
+        beside_handlers.add(key)
     return exports
 
 

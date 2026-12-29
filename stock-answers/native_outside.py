@@ -296,6 +296,50 @@ class Outside:
         value = self.transfers.setdefault((name, count, tuple(seen)), result)
         return value * 65535 if self.check_comparison else value
 
+    def ascii_compare(self, frame, name):
+        """Deterministic ASCII string comparison (`strcmp`, `_stricmp`)."""
+        a = self.ark
+        op = name.split("!", 1)[1]
+        p0, p1 = a.arg(0), a.arg(1)
+        frame.trace.heard.append(f">{quoted(name)}({frame.describe('void *', p0)},{frame.describe('void *', p1)})")
+
+        def units(start):
+            if not start:
+                raise Unanswered("null ASCII CRT input")
+            stack = STACK <= start < STACK + STACK_SIZE
+            obj = None if stack else next(((p, n) for p, n, *_ in reversed(a.objects) if p <= start < p+n), None)
+            for i in range(32768):
+                at = start + i
+                if stack:
+                    if at >= STACK + STACK_SIZE:
+                        raise Unanswered("ASCII CRT input past stack")
+                elif obj:
+                    if at >= obj[0] + obj[1]:
+                        raise Unanswered("ASCII CRT input past object")
+                    if a.filled and not a.filled[at - HEAP]:
+                        raise Unanswered("uninitialized ASCII CRT input")
+                    frame.reads.add((at, 1))
+                elif not frame.p.constant_span(at, 1):
+                    raise Unanswered("ASCII CRT input outside constant storage")
+                unit = a.read(at, 1)[0]
+                yield unit
+                if not unit:
+                    return
+            raise Unanswered("unterminated ASCII CRT input")
+
+        seen, result = [], 0
+        for x, y in zip(units(p0), units(p1)):
+            seen.append((x, y))
+            if op == "_stricmp":
+                if x > 127 or y > 127:
+                    raise Unanswered("locale-dependent ASCII CRT comparison")
+                x, y = (u+32 if 65 <= u <= 90 else u for u in (x, y))
+            if x != y:
+                result = (x > y) - (x < y)
+                break
+        value = self.transfers.setdefault((name, tuple(seen)), result)
+        return value * 65535 if self.check_comparison else value
+
     def wide_print(self, frame, name, handler):
         """Use the shared CRT service only for its supported, non-truncating cases.
         Store replies by format and promoted values. No format text leaves this table."""
@@ -357,8 +401,9 @@ class Outside:
     def install(self, frame):
         # Constructors keep the world's own services. During an actual question every
         # import goes through the table, even if a constructor has used it before.
+        beside = getattr(self.ark, "beside_handlers", ())
         for name in set(self.ark.traps):
-            if "!" not in name:
+            if "!" not in name or name in beside:
                 continue
             old = self.ark.handlers.get(name)
             if old is performance_counter and name not in self.rows:
@@ -374,6 +419,8 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if name not in self.rows and name in ("MSVCR120!strcmp", "MSVCR120!_stricmp"):
+                        return self.ascii_compare(frame, name)
                     if name not in self.rows and name in ("MSVCR120!wcsncpy", "MSVCR120!wcslen", "MSVCR120!wcsstr",
                                                           "MSVCR120!wcsncmp", "MSVCR120!_wcsnicmp"):
                         return self.wide_transfer(frame, name)

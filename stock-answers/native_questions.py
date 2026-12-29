@@ -264,7 +264,7 @@ class Ask:
                     self.budget = 500000
                 if self.a.default_at is None:
                     # Sky and cloud constructors calculate atmospheric tables before use.
-                    self.budget = 5000000
+                    self.budget = 12000000
                 first = len(self.a.objects)
                 obj = self.make(t)
                 if self.components is not None and self.a.layouts.known(t):
@@ -1550,6 +1550,39 @@ def sheet(out, name, rows, total, covered):
         print(name, i, " ".join(map(str, words(given))), padded, sep="\t", file=out)
 
 
+def warm_static_constants(a):
+    """Initialize ARK's one-time guarded local static math/query constants and process-wide
+    empty container globals by running ARK's own code once before any measured question."""
+    for init in (
+        "`dynamic initializer for 'FPackageName::TotalConversionMod''",
+        "`dynamic initializer for 'FPackageName::ActiveMods''",
+        "`dynamic initializer for 'actorCrossThreadProperties''",
+    ):
+        if init in a.by_name:
+            rva = a.rva(init)
+            if rva not in a.initialised:
+                a.call(BASE + rva)
+                a.initialised.add(rva)
+    scratch = a.alloc(128)
+    if "FRotationMatrix::MakeFromYZ" in a.by_name:
+        v1, v2 = a.alloc(16), a.alloc(16)
+        a.write(v1, struct.pack("<3f", 2.0, 3.0, 4.0))
+        a.write(v2, struct.pack("<3f", 1.0, 5.0, 2.0))
+        a.call("FRotationMatrix::MakeFromYZ", scratch, v1, v2)
+    if "FQuat::Rotator" in a.by_name:
+        q = a.alloc(16)
+        a.write(q, struct.pack("<4f", 0.0, 0.0, 0.0, 1.0))
+        a.call("FQuat::Rotator", q, scratch)
+    if "FTransform::GetRelativeTransform" in a.by_name:
+        t1, t2 = a.alloc(48), a.alloc(48)
+        identity = struct.pack("<4f4f4f", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0)
+        a.write(t1, identity)
+        a.write(t2, identity)
+        a.call("FTransform::GetRelativeTransform", t1, scratch, t2)
+    if "FCollisionObjectQueryParams::IsValidObjectQuery" in a.by_name:
+        a.call("FCollisionObjectQueryParams::IsValidObjectQuery", 1)
+
+
 def main(args, destination=None, fill=0):
     start = time.monotonic()
     if args.side == "client":
@@ -1563,6 +1596,7 @@ def main(args, destination=None, fill=0):
         text_functions(a)
         a.native_registry = Functions(a)
         engine_calls.name_index(a, "None")
+        warm_static_constants(a)
     p = Program(a)
     ask = Ask(p, args.skeleton)
     if args.linked:
