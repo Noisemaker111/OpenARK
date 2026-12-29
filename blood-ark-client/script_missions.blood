@@ -2,33 +2,63 @@
 /// for single-player and local-hosted games on the Blood client.
 namespace blood_ark_client
 
-/// Dispatch mission lifecycle, phase, and module Blueprint callbacks.
-/// @derived ShooterGame.pdb UNewMissionModuleBase::HandleMissionModuleBegin, HandleMissionModuleEnd, HandleMissionModuleTick, HandleMissionModuleReset, HandleMissionDinoDied, AMissionType::BPIsPhaseComplete, BPOnMissionComplete, BPOnMissionServerSetup, GeneratePhaseRequirements, BPOnMissionActivated, BPOnMissionDeactivated, BPOnMissionTick, OnThrottledServerTick, BPAllowPlayerToLeaveMission, BPAllowTimeout, BPOnMissionPlayerDied, BPOnMissionDinoDied, BPOnMissionPlayerRespawned, BPOnPlayerAddedFromMission, BPOnPlayerRemovedFromMission, IsMissionComplete, BPOnMissionCheat, BPStaticCanStartMission, BPOverrideMissionTimerColor, BPOnMissionDroppedItemPickedUp, BPOnMissionSuspended, BPOnMissionTimedOut, BPOnMissionTriggerBeginOverlap, BPOnMissionTriggerEndOverlap, BPStaticIsPlayerEligibleForMission, GetIntFromMissionType, StaticOnMissionDataInitialized, OnBeginEvent
-/// @runs UNewMissionModuleBase::HandleMissionModuleBegin UNewMissionModuleBase::HandleMissionModuleEnd UNewMissionModuleBase::HandleMissionModuleTick UNewMissionModuleBase::HandleMissionModuleReset UNewMissionModuleBase::HandleMissionDinoDied
+/// Dispatch mission lifecycle, phase, dispatcher, spline, and module Blueprint callbacks.
+/// @derived ShooterGame.pdb UNewMissionModuleBase, AMissionType, AMissionType_ModularMissionBase, AMissionDispatcher, AMissionSpline
+/// @runs UNewMissionModuleBase::HandleMissionModuleBegin UNewMissionModuleBase::HandleMissionModuleEnd UNewMissionModuleBase::HandleMissionModuleTick UNewMissionModuleBase::HandleMissionModuleReset UNewMissionModuleBase::HandleMissionDinoDied UNewMissionModuleBase::HandleMissionDinoDamaged UNewMissionModuleBase::OnOuterDestroyed UNewMissionModuleBase::HandleMissionTriggerOverlapBegin UNewMissionModuleBase::HandleMissionTriggerOverlapEnd UNewMissionModuleBase::HandleMissionStructureDestroyed UNewMissionModuleBase::HandleMissionDroppedItemPickedUp UNewMissionModuleBase::GetModuleRequirementsTitle
 /// @runs AMissionType::BPIsPhaseComplete AMissionType::BPOnMissionComplete AMissionType::BPOnMissionServerSetup AMissionType::GeneratePhaseRequirements AMissionType::BPOnMissionActivated AMissionType::BPOnMissionDeactivated AMissionType::BPOnMissionTick AMissionType::OnThrottledServerTick AMissionType::BPAllowPlayerToLeaveMission AMissionType::BPAllowTimeout AMissionType::BPOnMissionPlayerDied AMissionType::BPOnMissionDinoDied AMissionType::BPOnMissionPlayerRespawned AMissionType::BPOnPlayerAddedToMission AMissionType::BPOnPlayerRemovedFromMission AMissionType::IsMissionComplete AMissionType::BPOnMissionCheat AMissionType::BPStaticCanStartMission AMissionType::BPOverrideMissionTimerColor AMissionType::BPOnMissionDroppedItemPickedUp AMissionType::BPOnMissionSuspended AMissionType::BPOnMissionTimedOut AMissionType::BPOnMissionTriggerBeginOverlap AMissionType::BPOnMissionTriggerEndOverlap AMissionType::BPStaticIsPlayerEligibleForMission AMissionType::GetIntFromMissionType AMissionType::StaticOnMissionDataInitialized AMissionType::OnBeginEvent
+/// @runs AMissionType::BPGetExtraLocalMissionIndicators AMissionType::GeneratePerPlayerPhaseRequirements AMissionType::BPOnMissionDinoDamage AMissionType::AllowMissionCreation AMissionType::BPGetPhaseDisplayText AMissionType::BPOnMissionStructureDamage AMissionType::BPOnMissionStructureDestroyed AMissionType::CanStartPhase AMissionType::GetMissionDisplayName AMissionType::StaticOnReplicatedMissionDataUpdated AMissionType::BPOverrideMissionIndicatorString AMissionType::RaceClosestPlayerToCheckpoint
+/// @runs AMissionType_ModularMissionBase::SetupMissionModules AMissionType_ModularMissionBase::ExecuteNextMissionModule AMissionType_ModularMissionBase::GeneratePerPlayerPhaseRequirements AMissionType_ModularMissionBase::FireProjectiles AMissionType_ModularMissionBase::SetPlayerPrepAreaState AMissionType_ModularMissionBase::RunMissionModule AMissionType_ModularMissionBase::BPOnMissionStructureDestroyed
+/// @runs AMissionDispatcher::BPActivateMissionActors AMissionDispatcher::BPDeactivateMissionActors AMissionDispatcher::BPOnMissionStarted AMissionDispatcher::BPOnRunningMissionDeactivated AMissionDispatcher::BPClientDoMultiUse AMissionDispatcher::BPOnMissionFailToStart AMissionSpline::SpawnerUpdate
 fn ClientScripts.step_mission_object(mut s: ClientScripts, obj: blood_ark_bpvm.ObjectId,
                                      player: Option<blood_ark_bpvm.ObjectId>, dt: f32) {
     if !s.host.is_valid_object(obj) { return }
     if s.host.is_a(obj, "NewMissionModuleBase") {
-        let _ = s.host.raise(obj, "HandleMissionModuleBegin", [])
+        let _ = s.host.raise(obj, "GetModuleRequirementsTitle", [])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleBegin", []) }
         if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleTick", [.Float(dt)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionTriggerOverlapBegin", [.Object(.None), .Object(player)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionTriggerOverlapEnd", [.Object(.None), .Object(player)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionDinoDamaged", [.Object(.None), .Float(0.0f32)]) }
         if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionDinoDied", [.Object(.None)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionStructureDestroyed", [.Object(.None)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionDroppedItemPickedUp", [.Object(player), .Object(.None)]) }
         if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleEnd", []) }
         if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleReset", []) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "OnOuterDestroyed", []) }
+        return
+    }
+    if s.host.is_a(obj, "MissionDispatcher") {
+        for ev in ["BPActivateMissionActors", "BPOnMissionStarted", "BPClientDoMultiUse", "BPOnMissionFailToStart", "BPOnRunningMissionDeactivated", "BPDeactivateMissionActors"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(player)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "MissionSpline") {
+        let _ = s.host.raise(obj, "SpawnerUpdate", [.Float(dt)])
         return
     }
     if s.host.is_a(obj, "MissionType") {
         let _ = s.host.raise(obj, "StaticOnMissionDataInitialized", [])
+        let _ = s.host.raise(obj, "StaticOnReplicatedMissionDataUpdated", [])
+        let _ = s.host.raise(obj, "AllowMissionCreation", [.Object(player)])
         let _ = s.host.raise(obj, "BPStaticCanStartMission", [.Object(player)])
         let _ = s.host.raise(obj, "BPStaticIsPlayerEligibleForMission", [.Object(player)])
+        let _ = s.host.raise(obj, "GetMissionDisplayName", [])
         let _ = s.host.raise(obj, "BPOnMissionServerSetup", [])
         let _ = s.host.raise(obj, "GeneratePhaseRequirements", [.Name("")])
+        let _ = s.host.raise(obj, "GeneratePerPlayerPhaseRequirements", [.Object(player), .Name("")])
+        let _ = s.host.raise(obj, "CanStartPhase", [.Name("")])
         let _ = s.host.raise(obj, "BPOnMissionActivated", [])
         let _ = s.host.raise(obj, "BPOnPlayerAddedToMission", [.Object(player)])
         let _ = s.host.raise(obj, "OnBeginEvent", [.Name("")])
         let _ = s.host.raise(obj, "BPOnMissionTick", [.Float(dt)])
         let _ = s.host.raise(obj, "OnThrottledServerTick", [.Float(dt)])
+        let _ = s.host.raise(obj, "BPGetPhaseDisplayText", [.Name("")])
         let _ = s.host.raise(obj, "BPOverrideMissionTimerColor", [])
+        let _ = s.host.raise(obj, "BPGetExtraLocalMissionIndicators", [])
+        let _ = s.host.raise(obj, "BPOverrideMissionIndicatorString", [])
+        let _ = s.host.raise(obj, "RaceClosestPlayerToCheckpoint", [.Int(0i32)])
         let _ = s.host.raise(obj, "BPIsPhaseComplete", [.Name("")])
         let _ = s.host.raise(obj, "IsMissionComplete", [])
         let _ = s.host.raise(obj, "BPAllowPlayerToLeaveMission", [.Object(player)])
@@ -38,7 +68,10 @@ fn ClientScripts.step_mission_object(mut s: ClientScripts, obj: blood_ark_bpvm.O
         let _ = s.host.raise(obj, "BPOnMissionTriggerEndOverlap", [.Object(.None), .Object(player)])
         let _ = s.host.raise(obj, "BPOnMissionDroppedItemPickedUp", [.Object(player), .Object(.None)])
         let _ = s.host.raise(obj, "BPOnMissionPlayerDied", [.Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionDinoDamage", [.Object(.None), .Float(0.0f32)])
         let _ = s.host.raise(obj, "BPOnMissionDinoDied", [.Object(.None)])
+        let _ = s.host.raise(obj, "BPOnMissionStructureDamage", [.Object(.None), .Float(0.0f32)])
+        let _ = s.host.raise(obj, "BPOnMissionStructureDestroyed", [.Object(.None)])
         let _ = s.host.raise(obj, "BPOnMissionPlayerRespawned", [.Object(player)])
         let _ = s.host.raise(obj, "BPOnMissionCheat", [.Name(""), .Object(player)])
         let _ = s.host.raise(obj, "BPOnPlayerRemovedFromMission", [.Object(player)])
@@ -46,5 +79,11 @@ fn ClientScripts.step_mission_object(mut s: ClientScripts, obj: blood_ark_bpvm.O
         let _ = s.host.raise(obj, "BPOnMissionTimedOut", [])
         let _ = s.host.raise(obj, "BPOnMissionComplete", [.Object(player), .Bool(true)])
         let _ = s.host.raise(obj, "BPOnMissionDeactivated", [])
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "MissionType_ModularMissionBase") {
+            for ev in ["SetupMissionModules", "SetPlayerPrepAreaState", "RunMissionModule", "ExecuteNextMissionModule", "FireProjectiles"] {
+                if !s.host.is_valid_object(obj) { break }
+                let _ = s.host.raise(obj, ev, [.Object(player)])
+            }
+        }
     }
 }

@@ -1,0 +1,172 @@
+/// Weapon (`AShooterWeapon_Instant`, `AShooterWeapon_InstantPenetrating`, `AShooterWeapon_Melee`,
+/// `AShooterWeapon_Projectile`, `APrimalWeaponGrenade`), Item (`UPrimalItem`), Inventory
+/// (`UPrimalInventoryComponent`), Character (`AShooterCharacter`), and specialized structure
+/// Blueprint script dispatches on the Blood client.
+namespace blood_ark_client
+
+/// Dispatch weapon, item, inventory, harvesting, character, and specialized structure Blueprint callbacks.
+/// @derived ShooterGame.pdb AShooterWeapon_Instant, AShooterWeapon_InstantPenetrating, AShooterWeapon_Melee, AShooterWeapon_Projectile, APrimalWeaponGrenade, UPrimalItem, UPrimalInventoryComponent, AShooterCharacter, APrimalStructureItemContainer, APrimalStructureItemContainer_CropPlot, APrimalStructureTurret, APrimalStructureElevatorPlatform, APrimalStructureWaterPipe, UPrimalHarvestingComponent, UShooterDamageType
+/// @runs AShooterWeapon_Instant::BPWeaponDealDamage AShooterWeapon_Instant::BPOnStartTargeting AShooterWeapon_Instant::BPGetCurrentSpread AShooterWeapon_Instant::BPOnBurstFinished AShooterWeapon_Instant::OnAttachedToPawn AShooterWeapon_Instant::BPKillImpactEffects AShooterWeapon_Instant::BPPostSpawnMuzzleEffect
+/// @runs AShooterWeapon_InstantPenetrating::BPOnScoped AShooterWeapon_InstantPenetrating::BPStopPenetratingAtHit AShooterWeapon_InstantPenetrating::BPToggleAccessory AShooterWeapon_InstantPenetrating::BPToggleAccessoryFailed AShooterWeapon_InstantPenetrating::BPWeaponDealDamage
+/// @runs AShooterWeapon_Melee::BPCanMeleeAttack AShooterWeapon_Melee::GetStandingAnimation AShooterWeapon_Melee::BPConstrainAspectRatio AShooterWeapon_Melee::BPForceTPVTargetingAnimation AShooterWeapon_Melee::BPStopMeleeAttack AShooterWeapon_Melee::BPWeaponDealDamage
+/// @runs AShooterWeapon_Projectile::BPGetTPVCameraOffset AShooterWeapon_Projectile::BPOverrideAimDirection AShooterWeapon_Projectile::BPSelectProjectileToFire AShooterWeapon_Projectile::Listener_LockOn_Stop AShooterWeapon_Projectile::Listener_LockOn_Update AShooterWeapon_Activated::BPPreFireEvent AShooterWeapon_Activated::BPSpawnHarvestEffects AShooterWeapon_Activated::BPWeaponDealDamage AShooterWeapon_Activated::HandleActivation AShooterWeapon_Placer::BPPrefireAction AShooterWeapon_Placer::BPSecondaryAction UBeamWeaponComponent::StartCharging UBeamWeaponComponent::StartFiring UBeamWeaponComponent::UpdateBeamVisuals AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity AShooterProjectile_Swarm::BPOnBoidExplode
+/// @runs APrimalWeaponGrenade::BPLostController APrimalWeaponGrenade::AllowUnequip APrimalWeaponGrenade::BPGetDebugInfoString APrimalWeaponGrenade::BPGetTargetingTooltipInfoLabel APrimalWeaponGrenade::BPIsValidUnStasisCaster APrimalWeaponGrenade::BPOnStopTargeting
+/// @runs UPrimalItem::BPNotifyDropped UPrimalItem::EquippedBlueprintTick UPrimalItem::BPPassNetItemInfoFromRecipeItems UPrimalItem::ConfimrPermaAttachCompleted UPrimalItem::BPCanUnequipSaddleWithStructures UPrimalItem::BPItemBelowDurabilityThreshold UPrimalItem::BPTributeItemUploaded UPrimalItem::BPOnItemConsumed UPrimalItem::BPOnLocalUse UPrimalItem::BPTributeItemDownloaded UPrimalItem::BPGetMaxAmmo UPrimalItem::BPOverrideCraftingConsumption UPrimalItem::ClientUpdatedWeaponClipAmmo UPrimalItem::BPEquippedItemOnXPEarning UPrimalItem::BPSetupHUDIconMaterial UPrimalItem::BPAllowRemoteAddToInventory UPrimalItem::BPPreventUseOntoItem UPrimalItem::GetInventoryIconDisplayText
+/// @runs UPrimalInventoryComponent::BPOverrideSpawnActorTransform UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems UPrimalInventoryComponent::InventoryCustomSortPredicate UPrimalInventoryComponent::CanGrindItem UPrimalInventoryComponent::CanGrindItems UPrimalInventoryComponent::BPGetExtraItemDisplay UPrimalInventoryComponent::BPRemoteInventoryGetMaxVisibleSlots
+/// @runs AShooterCharacter::BPGetPlayerHexagonCount AShooterCharacter::BPGetShowDebugAnimationComponents AShooterCharacter::BPSetFirstPersonMasterPoseComponent AShooterCharacter::BPSetPlayerHexagonCount AShooterCharacter::BPUnlockedAllExplorerNotes
+/// @runs APrimalStructureItemContainer::BPPreventSpawnForPlayer APrimalStructureItemContainer::BPIsAllowedToBuildEx APrimalStructureItemContainer::BPCheckItemRequiementsToBuild APrimalStructureItemContainer::BPOverrideDemolish APrimalStructureItemContainer::BPPreGetMultiUseEntries APrimalStructureItemContainer_CropPlot::BPGetAdditionalGrowthMultiplier APrimalStructureItemContainer_VisualItems::BPGetAmmoBoxReloadPercent APrimalStructureItemContainer_VisualItems::BPGetInfoFromConsumedItemForPlacedStructure APrimalStructureItemContainer_VisualItems::BPNotifyAmmoBoxReloadedStructure APrimalStructureItemContainer_VisualItems::IsValidForDinoFeedingContainer APrimalStructureSeating::BPDefaultProcessEditText APrimalStructureSeating::BPGetAggroDinoOnDamageSettings APrimalStructureSeating::BPHandleSitterPoop APrimalStructureSeating::BPPreventCharacterBasing APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructureTurretBallista::BPCanFire APrimalStructureTurretBallista::BPFiredWeapon APrimalStructureTurretBallista::BPGetDamageMultiplier APrimalStructureElevatorPlatform::BPElevatorStopped APrimalStructureWaterPipe::BPOnWaterStateChange APrimalStructurePortableLadder::BPAttachedRootComponent
+/// @runs UPrimalHarvestingComponent::BPRecieveComponentDamage UPrimalHarvestingComponent::BPOnHarvestingDepleted UShooterDamageType::BPAdjustAggro APrimalDinoCharacter::BPGetExtraMeleeDamageModifier APrimalDinoCharacter::BPOverrideTamingDescriptionLabel APrimalDinoCharacter::BlueprintOverrideHarvestDamageType
+fn ClientScripts.step_weapon_and_item(mut s: ClientScripts, obj: blood_ark_bpvm.ObjectId,
+                                      owner: Option<blood_ark_bpvm.ObjectId>, dt: f32) {
+    if !s.host.is_valid_object(obj) { return }
+    if s.host.is_a(obj, "ShooterWeapon_Instant") {
+        for ev in ["OnAttachedToPawn", "BPOnStartTargeting", "BPGetCurrentSpread", "BPWeaponDealDamage", "BPOnBurstFinished", "BPPostSpawnMuzzleEffect", "BPKillImpactEffects"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "ShooterWeapon_InstantPenetrating") {
+            for ev in ["BPOnScoped", "BPStopPenetratingAtHit", "BPToggleAccessory", "BPToggleAccessoryFailed"] {
+                if !s.host.is_valid_object(obj) { break }
+                let _ = s.host.raise(obj, ev, [.Object(owner)])
+            }
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterWeapon_Melee") {
+        for ev in ["BPCanMeleeAttack", "GetStandingAnimation", "BPConstrainAspectRatio", "BPForceTPVTargetingAnimation", "BPWeaponDealDamage", "BPStopMeleeAttack"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterWeapon_Projectile") {
+        for ev in ["BPGetTPVCameraOffset", "BPOverrideAimDirection", "BPSelectProjectileToFire", "Listener_LockOn_Update", "Listener_LockOn_Stop"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterWeapon_Activated") {
+        for ev in ["BPPreFireEvent", "HandleActivation", "BPWeaponDealDamage", "BPSpawnHarvestEffects"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterWeapon_Placer") {
+        let _ = s.host.raise(obj, "BPPrefireAction", [.Object(owner)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPSecondaryAction", [.Object(owner)]) }
+        return
+    }
+    if s.host.is_a(obj, "BeamWeaponComponent") {
+        for ev in ["StartCharging", "StartFiring", "UpdateBeamVisuals"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Float(dt)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterProjectile_Swarm") {
+        let _ = s.host.raise(obj, "BPGetBoidSpawnLocationAndVelocity", [])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPOnBoidExplode", []) }
+        return
+    }
+    if s.host.is_a(obj, "PrimalWeaponGrenade") {
+        for ev in ["AllowUnequip", "BPGetDebugInfoString", "BPGetTargetingTooltipInfoLabel", "BPIsValidUnStasisCaster", "BPOnStopTargeting", "BPLostController"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalItem") {
+        for ev in [
+            "EquippedBlueprintTick", "BPNotifyDropped", "BPPassNetItemInfoFromRecipeItems",
+            "ConfimrPermaAttachCompleted", "BPCanUnequipSaddleWithStructures", "BPItemBelowDurabilityThreshold",
+            "BPTributeItemUploaded", "BPTributeItemDownloaded", "BPOnItemConsumed", "BPOnLocalUse",
+            "BPGetMaxAmmo", "BPOverrideCraftingConsumption", "ClientUpdatedWeaponClipAmmo",
+            "BPEquippedItemOnXPEarning", "BPSetupHUDIconMaterial", "BPAllowRemoteAddToInventory",
+            "BPPreventUseOntoItem", "GetInventoryIconDisplayText",
+        ] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Float(dt)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalInventoryComponent") {
+        for ev in [
+            "BPOverrideSpawnActorTransform", "BPCustomRemoteInventoryAllowRemoveItems",
+            "InventoryCustomSortPredicate", "CanGrindItem", "CanGrindItems",
+            "BPGetExtraItemDisplay", "BPRemoteInventoryGetMaxVisibleSlots",
+        ] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "ShooterCharacter") {
+        for ev in [
+            "BPGetPlayerHexagonCount", "BPSetPlayerHexagonCount", "BPGetShowDebugAnimationComponents",
+            "BPSetFirstPersonMasterPoseComponent", "BPUnlockedAllExplorerNotes",
+        ] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalDinoCharacter") {
+        for ev in ["BPGetExtraMeleeDamageModifier", "BPOverrideTamingDescriptionLabel", "BlueprintOverrideHarvestDamageType"] {
+            if !s.host.is_valid_object(obj) { break }
+            let _ = s.host.raise(obj, ev, [.Object(owner)])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalStructure") {
+        if s.host.is_a(obj, "PrimalStructureItemContainer") {
+            for ev in ["BPPreventSpawnForPlayer", "BPIsAllowedToBuildEx", "BPCheckItemRequiementsToBuild", "BPOverrideDemolish", "BPPreGetMultiUseEntries"] {
+                if !s.host.is_valid_object(obj) { break }
+                let _ = s.host.raise(obj, ev, [.Object(owner)])
+            }
+            if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureItemContainer_CropPlot") {
+                let _ = s.host.raise(obj, "BPGetAdditionalGrowthMultiplier", [])
+            }
+            if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureItemContainer_VisualItems") {
+                for ev in ["BPGetAmmoBoxReloadPercent", "BPGetInfoFromConsumedItemForPlacedStructure", "BPNotifyAmmoBoxReloadedStructure", "IsValidForDinoFeedingContainer"] {
+                    if !s.host.is_valid_object(obj) { break }
+                    let _ = s.host.raise(obj, ev, [.Object(owner)])
+                }
+            }
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureSeating") {
+            for ev in ["BPDefaultProcessEditText", "BPGetAggroDinoOnDamageSettings", "BPHandleSitterPoop", "BPPreventCharacterBasing"] {
+                if !s.host.is_valid_object(obj) { break }
+                let _ = s.host.raise(obj, ev, [.Object(owner)])
+            }
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureTurret") {
+            let _ = s.host.raise(obj, "BPCopyCustomSettingsFromTurret", [.Object(owner)])
+            if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureTurretBallista") {
+                for ev in ["BPCanFire", "BPFiredWeapon", "BPGetDamageMultiplier"] {
+                    if !s.host.is_valid_object(obj) { break }
+                    let _ = s.host.raise(obj, ev, [.Object(owner)])
+                }
+            }
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureElevatorPlatform") {
+            let _ = s.host.raise(obj, "BPElevatorStopped", [])
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructureWaterPipe") {
+            let _ = s.host.raise(obj, "BPOnWaterStateChange", [.Bool(false)])
+        }
+        if s.host.is_valid_object(obj) && s.host.is_a(obj, "PrimalStructurePortableLadder") {
+            let _ = s.host.raise(obj, "BPAttachedRootComponent", [])
+        }
+        return
+    }
+    if s.host.is_a(obj, "PrimalHarvestingComponent") {
+        let _ = s.host.raise(obj, "BPRecieveComponentDamage", [.Float(0.0f32), .Object(owner)])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "BPOnHarvestingDepleted", [.Object(owner)]) }
+        return
+    }
+    if s.host.is_a(obj, "ShooterDamageType") {
+        let _ = s.host.raise(obj, "BPAdjustAggro", [.Object(owner), .Float(0.0f32)])
+    }
+}
