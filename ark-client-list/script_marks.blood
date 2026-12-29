@@ -16,16 +16,21 @@ fn optional_script_file(path: str) -> str needs { std.sys.Fs } {
 }
 
 /// Generated event names contain a property, key or node number. A dispatch can cover a specific UE
-/// event kind on a class. Component handlers also need the exact delegate signature.
+/// event kind on a class. Component and actor bound handlers also need the exact delegate signature.
 fn generated_event(name: str) -> str {
     for prefix in ["InpKeyEvt_", "InpTchEvt_"] {
         if name.starts_with(prefix) && name.len() > prefix.len() { return "${prefix}*" }
     }
+    for suffix in ["__UpdateFunc", "__FinishedFunc", "__EventFunc"] {
+        if name.ends_with(suffix) && name.len() > suffix.len() { return "*$suffix" }
+    }
     if name.starts_with("BndEvt__") && name.ends_with("__DelegateSignature") {
-        let parts = name.split("_K2Node_ComponentBoundEvent_")
-        if parts.len() == 2u64 {
-            let at = parts[1].find("_") catch { NotFound => return "" }
-            return "BndEvt__*${parts[1][at..parts[1].len()]}"
+        for marker in ["_K2Node_ComponentBoundEvent_", "_K2Node_ActorBoundEvent_"] {
+            let parts = name.split(marker)
+            if parts.len() == 2u64 {
+                let at = parts[1].find("_") catch { NotFound => return "" }
+                return "BndEvt__*${parts[1][at..parts[1].len()]}"
+            }
         }
     }
     ""
