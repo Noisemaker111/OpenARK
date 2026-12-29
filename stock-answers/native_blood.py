@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, const, is_const, no, node, same
+from native_meaning import Leaf, NotPlain, Reader, const, is_const, native_flow, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -1376,6 +1376,8 @@ class Unread:
         for module in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
                        "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions"):
             code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
+        for file in ("package.blood", "flow.blood"):
+            code.update(hashlib.sha256((here / "native-flow" / file).read_bytes()).digest())
         for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
             stamp = path.stat() if path.exists() else None
             identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
@@ -1403,6 +1405,7 @@ class Unread:
         previous = emitted_names()
         if all(name in previous for name in names):
             return
+        native_flow()  # Build and bind once before forking the reader pool.
         workers = min(4, os.cpu_count() or 2)
         children = []
         parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
