@@ -272,7 +272,8 @@ pub fn ParticleShow.draw(mut w: ParticleShow, e: ParticleEffect, v: ParticleView
             out.batches.push(w.flows[i].drawn_marks(s, v, mode == PARTICLE_AS_CROSSES))
         } else if mode == 0u8 {
             if w.flows[i].kind == ParticleFlowKind.Beam {
-                if w.flows[i].drawn_beams(e, w.stage, s, v) is .Some(b) { out.batches.push(b) }
+                if w.flows[i].drawn_beams(e, mut w.stage, s, v) is .Some(b) { out.batches.push(b) }
+                if w.flows[i].drawn_beam_direct_lines(e, s) is .Some(dl) { out.batches.push(dl) }
             } else if w.flows[i].kind == ParticleFlowKind.Ribbon {
                 if w.flows[i].drawn_ribbons(e, w.stage, s, v) is .Some(b) { out.batches.push(b) }
             } else {

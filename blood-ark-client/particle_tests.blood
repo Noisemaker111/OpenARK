@@ -435,3 +435,54 @@ test "Beam2 spawn does not emit EPET_Spawn and SetupBeamModules keeps the first 
     let tgt = w.flows[0u64].vec(p + w.flows[0u64].type_data_at + 7u64)
     assert(std.f32.abs(tgt.x - 10.0f32) < 0.01f32)
 }
+
+test "Ribbon spawns after EmitterDelay and sums disabled Lifetime modules in GetParticleLifetimeAndSize" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(0.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    // EmitterDelay = 0.05 > dt = 0.0333; Ribbon must still spawn once delay expires.
+    e.emitters[0u64].lods[0u64].required.delay = 0.05f32
+    let td = made_up_module(ParticleModuleKind.TypeDataRibbon, [0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32], [])
+    let spu = made_up_module(ParticleModuleKind.SpawnPerUnit, [0.0f32, 0.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32], [made_up_value([1.0f32])])
+    let disabled_life = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([1.0f32])])
+    disabled_life.spawns = true
+    disabled_life.on = false
+    e.modules[1u64].val[0u64] = made_up_value([0.2f32])
+    e.modules.push(td)
+    e.modules.push(spu)
+    e.modules.push(disabled_life)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    e.emitters[0u64].lods[0u64].modules.push(4u64)
+    e.emitters[0u64].lods[0u64].modules.push(5u64)
+    e.emitters[0u64].lods[0u64].at_spawn.push(3u64)
+
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    // Tick 1: still inside EmitterDelay = 0.05
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active == 0u64)
+    // Tick 2: delay expires and stand moves -> bSpawnInitialParticle spawns 1 particle
+    w.stage.stand.at = particle_vec(10.0f32, 0.0f32, 0.0f32)
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active == 1u64)
+    // GetParticleLifetimeAndSize sums both enabled (0.2s) and disabled (1.0s) Lifetime modules -> 1.2s (ool ~= 0.8333)
+    let p = w.flows[0u64].nth(0u64)
+    let ool = w.flows[0u64].data[p + PARTICLE_ONE_OVER_LIFE]
+    assert(std.f32.abs(ool - 0.8333333f32) < 0.001f32)
+}
+
+test "Beam2 RenderDirectLine emits 7 debug line segments per active beam" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(100.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    // RenderDirectLine = td.num[11] = 1.0
+    let td = made_up_module(ParticleModuleKind.TypeDataBeam2, [1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32], [made_up_value([100.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    e.modules.push(td)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.033333335f32, PARTICLE_ZERO)
+    let id = [[1.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 1.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 1.0f32, 0.0f32], [0.0f32, 0.0f32, -300.0f32, 1.0f32]]
+    let view = ParticleView { eye: particle_vec(0.0f32, 0.0f32, 300.0f32), look: id, both: id }
+    let d = w.draw(e, view)
+    assert(d.batches.len() == 2u64)
+    assert(d.batches[0u64].kind == ParticleBatchKind.Trails)
+    assert(d.batches[1u64].kind == ParticleBatchKind.Crosses)
+    assert(d.batches[1u64].corners.len() == 70u64)
+}
