@@ -1,0 +1,28 @@
+/// Hardware GPU benchmark tests for the OpenARK Blood client (`gpu_bench.blood`).
+namespace blood_ark_client
+
+@tag("game-files")
+test "offscreen full cooked Island scene 1080p GPU frame-time benchmark" {
+    provide { std.sys.Host } {
+        provide { WgpuFfi } {
+            let .Some(r) = run_gpu_bench(1920u32, 1080u32, 10u32, 60u32) else {
+                // Skip cleanly when no local ARK install or GPU device is present (e.g. headless CI)
+                return
+            }
+            dbg("GPU BENCH adapter=${r.adapter} ${r.width}x${r.height} warmup=${r.warmup_frames} frames=${r.measured_frames} tris=${r.mesh_triangles} (terrain=${r.terrain_triangles} dino=${r.dino_triangles} static=${r.static_triangles})")
+            dbg("GPU BENCH PIXELS sky_rgb=(${r.sky_mean_r}, ${r.sky_mean_g}, ${r.sky_mean_b}) fg_rgb=(${r.fg_mean_r}, ${r.fg_mean_g}, ${r.fg_mean_b}) hero_nz=${r.hero_nonzero} non_finite=${r.non_finite}")
+            dbg("GPU BENCH mean=${r.mean_ms}ms (${r.fps_mean} FPS) p50=${r.p50_ms}ms (${r.fps_p50} FPS) p95=${r.p95_ms}ms p99=${r.p99_ms}ms min=${r.min_ms}ms max=${r.max_ms}ms")
+            assert(r.measured_frames == 60u32)
+            assert(r.mesh_triangles > 0u32)
+            if r.terrain_triangles > 0u32 { assert(r.dino_triangles > 0u32) }
+            assert(r.non_finite == 0u32)
+            // Sky band must be non-blank blue sky with clouds
+            assert(r.sky_mean_b > r.sky_mean_r && r.sky_mean_b > 0.1f32)
+            // Foreground/hero band must have non-blank lit scene pixels
+            assert(r.fg_mean_r > 0.01f32 || r.fg_mean_g > 0.01f32 || r.fg_mean_b > 0.01f32)
+            assert(r.hero_nonzero > 0u32)
+            assert(r.p50_ms > 0.0f64 && r.p50_ms < 250.0f64)
+            assert(r.fps_p50 > 4.0f64)
+        }
+    }
+}

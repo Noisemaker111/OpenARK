@@ -12,7 +12,7 @@ struct TsNativeFrame {
     fields: Map<str, str>
 }
 
-priv fn ts_parse_frame(frame: str) -> TsNativeFrame {
+fn ts_parse_frame(frame: str) -> TsNativeFrame {
     let parts = frame.split("|")
     let kind = if parts.len() > 0u64 { parts[0u64].clone() } else { "" }
     let overload = ""
@@ -506,10 +506,10 @@ priv fn ts_hex_u64(s: str) -> u64 {
     v
 }
 
-priv fn ts_f32(s: str) -> f32 { std.f32.from_bits(ts_hex_u32(s)) }
-priv fn ts_f64(s: str) -> f64 { std.f64.from_bits(ts_hex_u64(s)) }
+fn ts_f32(s: str) -> f32 { std.f32.from_bits(ts_hex_u32(s)) }
+fn ts_f64(s: str) -> f64 { std.f64.from_bits(ts_hex_u64(s)) }
 
-priv fn ts_fmt_f32(x: f32) -> str {
+fn ts_fmt_f32(x: f32) -> str {
     let bits = std.f32.to_bits(x)
     let out = "f".clone()
     for i in 0u32..8u32 {
@@ -520,7 +520,7 @@ priv fn ts_fmt_f32(x: f32) -> str {
     out
 }
 
-priv fn ts_fmt_f64(x: f64) -> str {
+fn ts_fmt_f64(x: f64) -> str {
     let bits = std.f64.to_bits(x)
     let out = "d".clone()
     for i in 0u64..16u64 {
@@ -531,7 +531,7 @@ priv fn ts_fmt_f64(x: f64) -> str {
     out
 }
 
-priv fn ts_i64(s: str) -> i64 {
+fn ts_i64(s: str) -> i64 {
     let bytes = std.bytes.of_str(s)
     if bytes.len() == 0u64 { return 0i64 }
     let neg = false
@@ -546,14 +546,14 @@ priv fn ts_i64(s: str) -> i64 {
     if neg { -v } else { v }
 }
 
-priv fn ts_u32_parse(s: str) -> u32 {
+fn ts_u32_parse(s: str) -> u32 {
     if s == "T" { return 1u32 }
     if s == "F" { return 0u32 }
     if s.starts_with("f") { return ts_hex_u32(s) }
     ts_i64(s).to_u32()
 }
 
-priv fn ts_parse_float4(s: str) -> TsFloat4 {
+fn ts_parse_float4(s: str) -> TsFloat4 {
     let x = 0.0f32
     let y = 0.0f32
     let z = 0.0f32
@@ -576,7 +576,7 @@ priv fn ts_parse_float4(s: str) -> TsFloat4 {
     TsFloat4 { x, y, z, w }
 }
 
-priv fn ts_fmt_float4(v: TsFloat4) -> str {
+fn ts_fmt_float4(v: TsFloat4) -> str {
     let sx = ts_fmt_f32(v.x)
     let sy = ts_fmt_f32(v.y)
     let sz = ts_fmt_f32(v.z)
@@ -584,16 +584,16 @@ priv fn ts_fmt_float4(v: TsFloat4) -> str {
     "(simul::sky::float4 x=$sx,y=$sy,z=$sz,w=$sw)"
 }
 
-priv fn ts_f32_floor(x: f32) -> i64 {
+fn ts_f32_floor(x: f32) -> i64 {
     let i = x.to_i64()
     if x < 0.0f32 { i - 1i64 } else { i }
 }
 
-priv fn ts_f32_clamp(x: f32, lo: f32, hi: f32) -> f32 {
+fn ts_f32_clamp(x: f32, lo: f32, hi: f32) -> f32 {
     if x < lo { lo } else if x > hi { hi } else { x }
 }
 
-priv fn ts_f64_pos_angle_large(x: f64) -> f64 {
+fn ts_f64_pos_angle_large(x: f64) -> f64 {
     let n = (x / 360.0).to_i64()
     let r = x - n.to_f64() * 360.0
     if r >= 360.0 { r = r - 360.0 }
@@ -601,35 +601,35 @@ priv fn ts_f64_pos_angle_large(x: f64) -> f64 {
     r
 }
 
-priv fn ts_f64_pos_angle(x: f64) -> f64 {
+fn ts_f64_pos_angle(x: f64) -> f64 {
     let r = x
     while r < 0.0 { r = r + 360.0 }
     while r >= 360.0 { r = r - 360.0 }
     r
 }
 
-priv fn ts_f64_sym_angle(x: f64) -> f64 {
+fn ts_f64_sym_angle(x: f64) -> f64 {
     let r = x
     while r <= -180.0 { r = r + 360.0 }
     while r > 180.0 { r = r - 360.0 }
     r
 }
 
-priv fn ts_days_in_year(y: i64) -> i64 {
+fn ts_days_in_year(y: i64) -> i64 {
     if y % 4i64 == 0i64 && (y % 100i64 != 0i64 || y % 400i64 == 0i64) { 366i64 } else { 365i64 }
 }
 
-priv fn ts_month_days(y: i64, m: i64) -> i64 {
+fn ts_month_days(y: i64, m: i64) -> i64 {
     if m == 2i64 { return if ts_days_in_year(y) == 366i64 { 29i64 } else { 28i64 } }
     if m == 4i64 || m == 6i64 || m == 9i64 || m == 11i64 { return 30i64 }
     31i64
 }
 
-priv fn ts_day_number_from_ymd(y: i64, m: i64, d: i64) -> i64 {
+fn ts_day_number_from_ymd(y: i64, m: i64, d: i64) -> i64 {
     367i64 * y - (7i64 * (y + (m + 9i64) / 12i64)) / 4i64 + (275i64 * m) / 9i64 + d - 730531i64
 }
 
-priv fn ts_get_date_from_diy(y: i64, diy: i64) -> (bool, i64, i64) {
+fn ts_get_date_from_diy(y: i64, diy: i64) -> (bool, i64, i64) {
     if diy >= ts_days_in_year(y) { return (false, 0i64, 0i64) }
     let rem = diy
     let m = 1i64
@@ -664,7 +664,7 @@ priv fn ts_ozone_changed_body(f: TsNativeFrame, strength_str: str) -> str {
     out
 }
 
-priv fn ts_accum_props_trace(cls: str, start: i64, stop: i64) -> str {
+fn ts_accum_props_trace(cls: str, start: i64, stop: i64) -> str {
     let out = "".clone()
     let k = start
     while k >= stop {
@@ -1232,5 +1232,6 @@ pub fn clouds_native_answer(function: str, frame: str) -> Option<str> {
             return .Some("-|$fld=$arg")
         }
     }
-    ts_clouds_special(function, frame)
+    if ts_clouds_special(function, frame) is .Some(v) { return .Some(v) }
+    clouds_extended_answer(function, frame)
 }
