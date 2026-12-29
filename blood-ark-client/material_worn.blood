@@ -233,13 +233,21 @@ priv fn worn_functions(mut w: WornFiles, file: u64, function: u64, mut out: Vec<
     }
 }
 
-/// Adds the texture a node counts, once: its own, or for the land's layers the one standing in for a weight map.
-/// @derived UMaterialExpressionTextureBase::GetReferencedTexture, UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture (ShooterGame.pdb)
-priv fn worn_node_texture(w: WornFiles, file: u64, node: UmgObjRef, mut own: Vec<UmgObjRef>) needs { std.sys.Fs } fails { Ue4Error } {
+/// Adds the texture a node counts, once: its own, a font page, or for the land's layers the one standing in for a weight map.
+/// @derived UMaterialExpressionTextureBase::GetReferencedTexture, UMaterialExpressionFontSample::GetReferencedTexture, UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture (ShooterGame.pdb)
+priv fn worn_node_texture(mut w: WornFiles, file: u64, node: UmgObjRef, mut own: Vec<UmgObjRef>) needs { std.sys.Fs } fails { Ue4Error } {
     let c = node.class_name
-    // One of the pages its font's own file lists.
-    if c.starts_with("MaterialExpressionFontSample") { fail uerr("a material takes a texture of a font, which nothing here reads yet") }
-    let t = if c.starts_with("MaterialExpressionLandscapeLayer") && c != "MaterialExpressionLandscapeLayerCoords" || c == "MaterialExpressionLandscapeVisibilityMask" {
+    let t = if c.starts_with("MaterialExpressionFontSample") {
+        let e = w.props(file, node.export_idx)?
+        let .Some(font_ref) = e.obj_opt("Font") else { return }
+        let page = e.int_opt("FontTexturePage") ?? 0i64
+        if page < 0i64 { return }
+        let (ff, fe) = w.find(file, font_ref)?
+        let fp = w.props(ff, fe)?
+        let pages = worn_refs(fp, "Textures")
+        if page.to_u64() >= pages.len() { return }
+        w.abroad(ff, pages[page.to_u64()])
+    } else if c.starts_with("MaterialExpressionLandscapeLayer") && c != "MaterialExpressionLandscapeLayerCoords" || c == "MaterialExpressionLandscapeVisibilityMask" {
         UmgObjRef { name: "WeightMapPlaceholderTexture", package: "/Engine/EngineResources/WeightMapPlaceholderTexture", class_name: "Texture2D", export_idx: 0u64 }
     } else if c.contains("Texture") && c != "MaterialExpressionTextureCoordinate" || c.contains("ParticleSubUV") {
         let e = w.props(file, node.export_idx)?
@@ -258,7 +266,7 @@ priv fn worn_master(mut w: WornFiles, file: u64, export: u64) -> WornMaster need
     let es = worn_refs(out.props, "Expressions")
     for i in 0..es.len() {
         if es[i].class_name != "MaterialExpressionMaterialFunctionCall" {
-            worn_node_texture(w, file, es[i], mut out.own)?
+            worn_node_texture(mut w, file, es[i], mut out.own)?
             if worn_node(w, file, es[i])? is .Some(p) { out.steps.push(.One { p: move p }) }
             continue
         }
@@ -275,7 +283,7 @@ priv fn worn_master(mut w: WornFiles, file: u64, export: u64) -> WornMaster need
             let mine = Vec.new<WornParameter>()
             let known = w.functions.lookup((kf, ke)) is .Some(_)
             for j in 0..nodes.len() {
-                worn_node_texture(w, kf, nodes[j], mut out.own)?
+                worn_node_texture(mut w, kf, nodes[j], mut out.own)?
                 if !known { if worn_node(w, kf, nodes[j])? is .Some(q) { mine.push(move q) } }
             }
             if !known { w.functions.insert((kf, ke), move mine) }
@@ -359,7 +367,13 @@ pub fn WornFiles.worn(mut w: WornFiles, first: u64, export: u64) -> WornMaterial
     while w.files[file].pkg.class_of(w.files[file].pkg.exports[at - 1u64]) != "Material" {
         if layers.len() == 32u64 { fail uerr("material $name hangs on itself") }
         let l = worn_layer(w, file, at)?
-        let .Some(parent) = l.props.obj_opt("Parent") else { fail uerr("material $name has no parent") }
+        let .Some(parent) = l.props.obj_opt("Parent") else {
+            layers.push(move l)
+            let (f, e) = w.find(file, UmgObjRef { name: "DefaultMaterial", package: "/Engine/EngineMaterials/DefaultMaterial", class_name: "Material", export_idx: 0u64 })?
+            file = f
+            at = e
+            break
+        }
         layers.push(move l)
         let (f, e) = w.find(file, parent)?
         file = f
@@ -461,7 +475,7 @@ pub fn WornFiles.compiled(w: WornFiles, export: u64) -> (Vec<u8>, Vec<MaterialMa
     let d = raw.view_of()
     let r = Reader.new(d.len())
     let _ = umg_read_tagged(pkg, d, mut r, 0u32)?
-    r.skip(4u64)?
+    if r.i32(d)? != 0i32 { r.skip(16u64)? }
     if pkg.class_of(ex) != "Material" { mat_skip_static(d, mut r)? }
     let maps = material_maps_read(pkg, d, mut r, ex.serial_offset)?
     (move raw, move maps)

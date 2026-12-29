@@ -196,7 +196,7 @@ priv fn mat_read_slot(d: [u8], mut r: Reader) -> Option<u32> fails { Ue4Error } 
 
 /// Reads a list of shaders. Offsets in the file count from its beginning, and `d` begins at `base` of it.
 /// @derived TShaderMap<FGlobalShaderType>::SerializeInline, FShader::SerializeBase, FMaterialShader::Serialize (ShooterGame.pdb)
-priv fn mat_read_shaders(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64, mut out: Vec<MatShader>) fails { Ue4Error } {
+priv fn mat_read_shaders(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64, factory: str, mut out: Vec<MatShader>) fails { Ue4Error } {
     let n = r.count(d, 16u64)?
     for _ in 0..n {
         let name_at = r.pos
@@ -208,11 +208,15 @@ priv fn mat_read_shaders(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64, mut
         // Its type's own parameters come first, in that type's own layout. What every shader has follows, and is found by the
         // type's name, written there again behind four hashes and the kind of mesh.
         let at = own_at + 68u64
-        while at + 8u64 <= stop && d[at..(at + 8u64)] != d[name_at..(name_at + 8u64)] { at += 1u64 }
-        if at + 8u64 > stop { fail uerr("shader $kind does not say its type") }
-        r.pos = at - 28u64
-        let factory_at = r.pos
-        let factory = if std.bytes.load_i32_le(d, factory_at) == 0i32 && pkg.names[0u64] != "None" { "" } else { mat_name(pkg, d, mut r)? }
+        while at + 40u64 <= stop {
+            if d[at..(at + 8u64)] == d[name_at..(name_at + 8u64)] {
+                let st = std.bytes.load_u32_le(d, at + 28u64)
+                let nb_check = std.bytes.load_u32_le(d, at + 36u64)
+                if st <= 5u32 && nb_check <= 64u32 { break }
+            }
+            at += 1u64
+        }
+        if at + 40u64 > stop { fail uerr("shader $kind does not say its type") }
         r.pos = at + 28u64
         let stage = r.u32(d)?
         r.skip(4u64)?
@@ -236,8 +240,9 @@ priv fn mat_read_shaders(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64, mut
         let collection_slots = Vec.new<Option<u32>>()
         let nc = own.count(d, 6u64)?
         for _ in 0..nc { collection_slots.push(mat_read_slot(d, mut own)?) }
+        let code_len = if code_end > code_at + 1u64 { code_end - 1u64 - code_at } else { 0u64 }
         out.push(MatShader {
-            kind: move kind, factory: if factory == "None" { "" } else { factory }, stage, code_at, code_len: code_end - 1u64 - code_at, material_slot, collection_slots: move collection_slots,
+            kind: move kind, factory: if factory == "None" { "" } else { factory.clone() }, stage, code_at, code_len, material_slot, collection_slots: move collection_slots,
             buffers: move buffers, textures: move textures, samplers: move samplers, own_at, own_len: at - 68u64 - own_at,
         })
         r.pos = stop
@@ -292,11 +297,11 @@ priv fn mat_read_map(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64) -> Mate
     r.skip(8u64)?
     let _told = r.fstring(d)?
     let shaders = Vec.new<MatShader>()
-    mat_read_shaders(pkg, d, mut r, base, mut shaders)?
+    mat_read_shaders(pkg, d, mut r, base, "", mut shaders)?
     let meshes = r.count(d, 12u64)?
     for _ in 0..meshes {
-        let _factory = mat_name(pkg, d, mut r)?
-        mat_read_shaders(pkg, d, mut r, base, mut shaders)?
+        let factory = mat_name(pkg, d, mut r)?
+        mat_read_shaders(pkg, d, mut r, base, factory, mut shaders)?
     }
     MaterialMap {
         quality, feature, name: move name, steps: move steps, vectors: move vectors, scalars: move scalars, textures: move textures,

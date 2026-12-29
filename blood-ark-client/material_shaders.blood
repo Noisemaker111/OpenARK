@@ -1,0 +1,106 @@
+/// Generic cooked UE 4.5 material shader extraction and WGSL translation across every
+/// material shader family: BasePass, DepthOnly, ShadowDepth, DeferredDecal, LightFunction,
+/// LandscapeInfo, PostProcessMaterial, Velocity, DistortionMesh, SlateMaterial,
+/// TranslucentLightingInject, HitProxy, ConvertToUniformMesh, and EvaluateSurfelMaterial.
+/// @derived FMaterialShaderMap::GetShader, FMeshMaterialShaderMap::GetShader (ShooterGame.pdb)
+/// @derived FDeferredDecalVS, FDeferredDecalPS, FDepthOnlyPS, FLandscapeInfoVS, FLandscapeInfoBasicStaticMeshPS
+/// @derived FLightFunctionVS, FLightFunctionPS, FPostProcessMaterialVS, FPostProcessMaterialPS
+/// @derived FVelocityVS, FVelocityPS, TDistortionMeshVS<FDistortMeshAccumulatePolicy>, TDistortionMeshPS<FDistortMeshAccumulatePolicy>
+/// @derived FHitProxyVS, FHitProxyPS, FConvertToUniformMeshVS, FEvaluateSurfelMaterialCS
+namespace blood_ark_client
+
+/// One translated material shader ready for `WgpuFfi.create_shader_wgsl`.
+/// @derived FMaterialShader, FMeshMaterialShader (ShooterGame.pdb)
+pub struct MaterialWgslShader {
+    pub kind: str
+    pub factory: str
+    pub stage: u32
+    pub wgsl: str
+    pub info: DxbcInfo
+}
+
+/// Reads all inline SM5 `MaterialMap`s from a cooked material package at `path`.
+/// @derived FMaterial::SerializeInlineShaderMap, UMaterial::Serialize, UMaterialInstance::Serialize (ShooterGame.pdb)
+pub fn material_file_maps(path: str) -> (Vec<u8>, Vec<MaterialMap>) needs { std.sys.Fs } fails { Ue4Error } {
+    let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail uerr("cannot read $path") }
+    let pkg = parse_package(raw.view_of())?
+    let export = 0u64
+    for i in 0u64..pkg.exports.len() {
+        let cls = pkg.class_of(pkg.exports[i])
+        if cls == "Material" || cls == "MaterialInstanceConstant" {
+            export = i + 1u64
+            break
+        }
+    }
+    if export == 0u64 { fail uerr("$path has no Material export") }
+    let ex = pkg.exports[export - 1u64]
+    let slice = raw.view_of()[ex.serial_offset..(ex.serial_offset + ex.serial_size)]
+    let r = Reader.new(slice.len())
+    let _ = umg_read_tagged(pkg, slice, mut r, 0u32)?
+    if r.i32(slice)? != 0i32 { r.skip(16u64)? }
+    if pkg.class_of(ex) != "Material" { mat_skip_static(slice, mut r)? }
+    let maps = material_maps_read(pkg, slice, mut r, ex.serial_offset)?
+    (slice.to_vec(), move maps)
+}
+
+/// Selects the highest-quality SM5 shader map in `maps`, or the first SM5 map available.
+/// @derived FMaterialResource::GetRenderingThreadShaderMap (ShooterGame.pdb)
+pub fn material_sm5_map(maps: [MaterialMap]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_q = -1i32
+    for i in 0u64..maps.len() {
+        if maps[i].feature != MAT_FEATURE_SM5 { continue }
+        if best is .None || maps[i].quality > best_q {
+            best = .Some(i)
+            best_q = maps[i].quality
+        }
+    }
+    best
+}
+
+/// Translates one `MatShader` from `export_bytes` to WGSL using `bind_map`.
+/// Supports VS (`stage == 0`), PS (`stage == 3`), and CS (`stage == 5`); skips HS/DS/GS.
+/// @derived FShaderResource::Serialize (ShooterGame.pdb)
+pub fn material_shader_to_wgsl(
+    export_bytes: [u8],
+    shader: MatShader,
+    bind_map: DxbcBindMap,
+) -> Option<MaterialWgslShader> {
+    if shader.stage != 0u32 && shader.stage != 3u32 && shader.stage != 5u32 { return .None }
+    if shader.code_at + shader.code_len > export_bytes.len() { return .None }
+    let dx = export_bytes[shader.code_at..(shader.code_at + shader.code_len)]
+    let .Some((wgsl, info)) = ts_dxbc_to_wgsl(dx, bind_map) else { return .None }
+    .Some(MaterialWgslShader {
+        kind: shader.kind.clone(),
+        factory: shader.factory.clone(),
+        stage: shader.stage,
+        wgsl,
+        info,
+    })
+}
+
+/// Translates every VS/PS/CS shader in the SM5 shader map of `path` matching `kind_filter`
+/// (empty string translates all). Returns `(translated, unsupported_dxbc_count)`.
+/// @derived FMaterialShaderMap::GetShader (ShooterGame.pdb)
+pub fn material_file_translate_all(
+    path: str,
+    kind_filter: str,
+) -> (Vec<MaterialWgslShader>, u64) needs { std.sys.Fs } fails { Ue4Error } {
+    let (bytes, maps) = material_file_maps(path)?
+    let .Some(mi) = material_sm5_map(maps.view_of()) else { return ([], 0u64) }
+    let map = maps[mi]
+    let out: Vec<MaterialWgslShader> = []
+    let failed = 0u64
+    let bm = DxbcBindMap.default_map()
+    for i in 0u64..map.shaders.len() {
+        let s = map.shaders[i]
+        if s.code_len == 0u64 { continue }
+        if s.stage != 0u32 && s.stage != 3u32 && s.stage != 5u32 { continue }
+        if !kind_filter.is_empty() && !s.kind.contains(kind_filter) { continue }
+        match material_shader_to_wgsl(bytes.view_of(), s, bm) {
+            .Some(w) => out.push(w)
+            .None => { failed += 1u64 }
+        }
+    }
+    (out, failed)
+}

@@ -57,7 +57,7 @@ test "every TrueSKY pass stock can run translates with no skipped instruction" {
             let dx = if st == 0u32 { passes[i].vs.view_of() } else if st == 1u32 { passes[i].ps.view_of() } else { passes[i].cs.view_of() }
             if dx.len() == 0u64 { continue }
             let name = passes[i].name.clone()
-            let .Some((wgsl, _info)) = dxbc_to_wgsl(dx, DxbcBindMap.default_map()) else {
+            let .Some((wgsl, _info)) = ts_dxbc_to_wgsl(dx, DxbcBindMap.default_map()) else {
                 dbg("untranslated $name $st")
                 short += 1u64
                 continue
@@ -93,5 +93,38 @@ test "every TrueSKY effect file is read, none dropped" {
         }
     }
     assert dropped == 0u64
+    }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/{rain,clouds,sky}.fxo
+test "TrueSKY 2D-array and structured-query compute passes compile on wgpu" {
+    provide { std.sys.Host, WgpuFfi } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let fx = ts_fx_load(root)
+    if fx.passes.is_empty() { return }
+    if WgpuFfi.init() != 0i32 { return }
+    let want = [
+        "rain/make_rain_texture_array/p0",
+        "clouds/point_queries/p0",
+        "clouds/line_queries/p0",
+        "sky/lighting_queries/p0",
+    ]
+    let uavs: Vec<TsUavFormat> = [
+        TsUavFormat { name: "targetTextureArray", wgsl: "rgba8unorm", format: WGPU_FMT_RGBA8_UNORM },
+    ]
+    let built = 0u64
+    for w in 0u64..want.len() {
+        for i in 0u64..fx.passes.len() {
+            if fx.passes[i].name != want[w] { continue }
+            if ts_kernel_new(fx.passes[i], fx.states.view_of(), uavs.view_of()) is .Some(k) {
+                ts_release(k.pipe, k.program)
+                built += 1u64
+            } else {
+                dbg("wgpu compute pipeline failed: ${want[w]}")
+            }
+            break
+        }
+    }
+    assert built == want.len()
     }
 }
