@@ -8,6 +8,8 @@ pub struct AActor {
     pub internal_index: i32 = 0
     pub outer: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
 }
@@ -40,18 +42,40 @@ pub struct AGameState {
 }
 
 /// @derived ShooterGameServer.pdb AHazardTrigger
-pub struct AHazardTrigger {}
+pub struct AHazardTrigger {
+    pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
+}
 
 /// @derived ShooterGameServer.pdb AMissionDispatcher
-pub struct AMissionDispatcher {}
+pub struct AMissionDispatcher {
+    pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
+}
 
 /// @derived ShooterGameServer.pdb AMissionType
 pub struct AMissionType {
+    pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
     pub current_mission_music: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase
+pub struct AMissionType_ModularMissionBase {
+    pub object_flags: u32 = 0
+}
+
 /// @derived ShooterGameServer.pdb APartyBeaconClient
-pub struct APartyBeaconClient {}
+pub struct APartyBeaconClient {
+    pub object_flags: u32 = 0
+    pub remote_role: u8 = 0
+    pub owner: u64 = 0
+    pub role: u8 = 0
+    pub beacon_connection: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb APawn
 pub struct APawn {
@@ -113,7 +137,12 @@ pub struct APrimalBuff_Companion {
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff_MissionData
-pub struct APrimalBuff_MissionData {}
+pub struct APrimalBuff_MissionData {
+    pub object_flags: u32 = 0
+    pub remote_role: u8 = 0
+    pub owner: u64 = 0
+    pub role: u8 = 0
+}
 
 /// @derived ShooterGameServer.pdb APrimalCharacter
 pub struct APrimalCharacter {
@@ -133,6 +162,7 @@ pub struct APrimalCharacter {
 pub struct APrimalDinoCharacter {
     pub object_flags: u32 = 0
     pub outer: u64 = 0
+    pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
@@ -156,6 +186,7 @@ pub struct APrimalDinoCharacter {
     pub color_set_indices_3: u8 = 0
     pub color_set_indices_4: u8 = 0
     pub color_set_indices_5: u8 = 0
+    pub last_waking_tame_fed_time: f64 = 0.0
     pub rider_attack_target_object_index: i32 = 0
     pub rider_attack_target_object_serial_number: i32 = 0
     pub rider_attack_location_x: f32 = 0.0
@@ -164,9 +195,19 @@ pub struct APrimalDinoCharacter {
     pub tribe_group_pet_ordering_rank: u8 = 0
     pub tribe_group_pet_riding_rank: u8 = 0
     pub b_taking_off: bool = false
+    pub b_use_bp_fed_waking_tame_event: bool = false
     pub last_rider_mounted_weapon_rotation_pitch: f32 = 0.0
     pub last_rider_mounted_weapon_rotation_yaw: f32 = 0.0
     pub last_rider_mounted_weapon_rotation_roll: f32 = 0.0
+    pub next_baby_dino_ancestors_data: u64 = 0
+    pub next_baby_dino_ancestors: Vec<FDinoAncestorsEntry> = []
+    pub next_baby_dino_ancestors_count: i32 = 0
+    pub next_baby_dino_ancestors_room: i32 = 0
+    pub next_baby_dino_ancestors_male_data: u64 = 0
+    pub next_baby_dino_ancestors_male: Vec<FDinoAncestorsEntry> = []
+    pub next_baby_dino_ancestors_male_count: i32 = 0
+    pub next_baby_dino_ancestors_male_room: i32 = 0
+    pub gestation_gender_override: u8 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalProjectileNetGun
@@ -177,6 +218,8 @@ pub struct APrimalProjectileNetGun {
 /// @derived ShooterGameServer.pdb APrimalShip
 pub struct APrimalShip {
     pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure
@@ -236,6 +279,9 @@ pub struct APrimalStructureTurret {
 
 /// @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase
 pub struct APrimalStructureUnderwaterBase {
+    pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
     pub owned_components: Vec<u64> = []
     pub owned_components_count: i32 = 0
     pub porthole_locked: Vec<bool> = []
@@ -263,6 +309,7 @@ pub struct ASOTFNotification {
 /// @derived ShooterGameServer.pdb AShooterCharacter
 pub struct AShooterCharacter {
     pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
@@ -353,6 +400,11 @@ pub struct AShooterPlayerController {
     pub b_server_is_painting: bool = false
     pub b_server_painting_success: bool = false
     pub b_suppress_admin_icon: bool = false
+    pub b_client_received_tribe_log: bool = false
+    pub current_tribe_log_data: u64 = 0
+    pub current_tribe_log: Vec<FString> = []
+    pub current_tribe_log_count: i32 = 0
+    pub current_tribe_log_room: i32 = 0
     pub last_server_remove_pawn_item_time: f64 = 0.0
     pub personal_dino_tame_count: i32 = 0
     pub b_enable_ping_system: bool = false
@@ -361,6 +413,8 @@ pub struct AShooterPlayerController {
 /// @derived ShooterGameServer.pdb AShooterPlayerState
 pub struct AShooterPlayerState {
     pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
     pub my_player_data: u64 = 0
     pub currently_selected_dino_order_group: i32 = 0
 }
@@ -370,6 +424,11 @@ pub struct AShooterProjectile {}
 
 /// @derived ShooterGameServer.pdb AShooterWeapon
 pub struct AShooterWeapon {
+    pub object_flags: u32 = 0
+    pub b_force_allow_net_multicast: bool = false
+    pub remote_role: u8 = 0
+    pub owner: u64 = 0
+    pub role: u8 = 0
     pub associated_primal_item: u64 = 0
     pub b_do_melee_swing: bool = false
     pub current_ammo_in_clip: i32 = 0
@@ -478,12 +537,58 @@ pub struct FAbilityData {
     pub ability_state: u8 = 0
 }
 
+/// @derived ShooterGameServer.pdb FArkTributePlayerData
+pub struct FArkTributePlayerData {
+    pub player_data_bytes_data: u64 = 0
+    pub player_name_data: u64 = 0
+    pub player_stats_0_data: u64 = 0
+    pub player_stats_1_data: u64 = 0
+    pub player_stats_2_data: u64 = 0
+    pub player_stats_3_data: u64 = 0
+    pub player_stats_4_data: u64 = 0
+    pub player_stats_5_data: u64 = 0
+    pub player_stats_6_data: u64 = 0
+    pub player_stats_7_data: u64 = 0
+    pub player_stats_8_data: u64 = 0
+    pub player_stats_9_data: u64 = 0
+    pub player_stats_10_data: u64 = 0
+    pub player_stats_11_data: u64 = 0
+    pub uploading_server_map_name_data: u64 = 0
+    pub uploading_server_name_data: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb FColor
 pub struct FColor {
     pub b: u8 = 0
     pub g: u8 = 0
     pub r: u8 = 0
     pub a: u8 = 0
+}
+
+/// @derived ShooterGameServer.pdb FCustomItemByteArray
+pub struct FCustomItemByteArray {
+    pub bytes_data: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb FCustomItemData
+pub struct FCustomItemData {
+    pub custom_data_strings_data: u64 = 0
+    pub custom_data_strings: Vec<FString> = []
+    pub custom_data_strings_count: i32 = 0
+    pub custom_data_floats_data: u64 = 0
+    pub custom_data_objects_data: u64 = 0
+    pub custom_data_classes_data: u64 = 0
+    pub custom_data_names_data: u64 = 0
+    pub custom_data_bytes_byte_arrays_data: u64 = 0
+    pub custom_data_bytes_byte_arrays: Vec<FCustomItemByteArray> = []
+    pub custom_data_bytes_byte_arrays_count: i32 = 0
+    pub custom_data_doubles_doubles_data: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb FDinoAncestorsEntry
+pub struct FDinoAncestorsEntry {
+    pub male_name_data: u64 = 0
+    pub female_name_data: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb FHitResult
@@ -493,6 +598,26 @@ pub struct FHitResult {}
 pub struct FItemNetID {
     pub item_id1: u32 = 0
     pub item_id2: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo
+pub struct FItemNetInfo {
+    pub custom_item_name_data: u64 = 0
+    pub custom_item_description_data: u64 = 0
+    pub steam_user_item_id_data: u64 = 0
+    pub crafter_character_name_data: u64 = 0
+    pub crafter_tribe_name_data: u64 = 0
+    pub custom_item_datas_data: u64 = 0
+    pub custom_item_datas: Vec<FCustomItemData> = []
+    pub custom_item_datas_count: i32 = 0
+    pub custom_item_colors_data: u64 = 0
+    pub custom_resource_requirements_data: u64 = 0
+    pub egg_dino_ancestors: Vec<FDinoAncestorsEntry> = []
+    pub egg_dino_ancestors_data: u64 = 0
+    pub egg_dino_ancestors_count: i32 = 0
+    pub egg_dino_ancestors_male: Vec<FDinoAncestorsEntry> = []
+    pub egg_dino_ancestors_male_data: u64 = 0
+    pub egg_dino_ancestors_male_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FLinearColor
@@ -521,11 +646,23 @@ pub struct FRotator {
 
 /// @derived ShooterGameServer.pdb FString
 pub struct FString {
+    pub data: u64 = 0
     pub count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FTransform
-pub struct FTransform {}
+pub struct FTransform {
+    pub rotation_x: f32 = 0.0
+    pub rotation_y: f32 = 0.0
+    pub rotation_z: f32 = 0.0
+    pub rotation_w: f32 = 0.0
+    pub translation_x: f32 = 0.0
+    pub translation_y: f32 = 0.0
+    pub translation_z: f32 = 0.0
+    pub scale3_d_x: f32 = 0.0
+    pub scale3_d_y: f32 = 0.0
+    pub scale3_d_z: f32 = 0.0
+}
 
 /// @derived ShooterGameServer.pdb FUObjectItem
 pub struct FUObjectItem {
@@ -590,7 +727,9 @@ pub struct TAutoWeakObjectPtr_APlayerController {
 }
 
 /// @derived ShooterGameServer.pdb TSubclassOf<APrimalEmitterSpawnable>
-pub struct TSubclassOf_APrimalEmitterSpawnable {}
+pub struct TSubclassOf_APrimalEmitterSpawnable {
+    pub class: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb TSubclassOf<ULocalMessage>
 pub struct TSubclassOf_ULocalMessage {}
@@ -632,6 +771,10 @@ pub struct UE4Function_Private_TFunctionRefAsserter_void_cdecl_void {}
 
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent
 pub struct UInstancedStaticMeshComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
     pub b_ignore_visibility_check: bool = false
     pub instance_attached_components_array: Vec<u64> = []
     pub instance_attached_components_array_count: i32 = 0
@@ -794,6 +937,7 @@ pub struct UPrimalGameData {
     pub status_value_definitions_9_b_display_as_percent: bool = false
     pub status_value_definitions_10_b_display_as_percent: bool = false
     pub status_value_definitions_11_b_display_as_percent: bool = false
+    pub sound_pin_rejected: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPrimalGlobals
@@ -803,17 +947,16 @@ pub struct UPrimalGlobals {
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent
 pub struct UPrimalInventoryComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub world: u64 = 0
     pub inventory_items: Vec<u64> = []
     pub inventory_items_: Vec<u64> = []
-    pub inventory_items__: Vec<u64> = []
     pub inventory_items_count: i32 = 0
     pub equipped_items: Vec<u64> = []
     pub equipped_items_: Vec<u64> = []
-    pub equipped_items__: Vec<u64> = []
     pub equipped_items_count: i32 = 0
     pub b_receiving_ark_inventory_items: bool = false
     pub b_free_crafting_mode: bool = false
@@ -832,7 +975,6 @@ pub struct UPrimalItem {
     pub item_id_item_id2: u32 = 0
     pub weapon_clip_ammo: u32 = 0
     pub weapon_frequency: f32 = 0.0
-    pub item_durability: f32 = 0.0
     pub upload_earliest_valid_time: f64 = 0.0
 }
 
@@ -851,10 +993,16 @@ pub struct UPrimalPlayerData {
 
 /// @derived ShooterGameServer.pdb UPrimalShipAbilityComponent
 pub struct UPrimalShipAbilityComponent {
+    pub object_flags: u32 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
     pub cached_owner: u64 = 0
     pub cached_ability_info: Vec<FAbilityData> = []
+}
+
+/// @derived ShooterGameServer.pdb UPrimalWorldBuffCustomImplement
+pub struct UPrimalWorldBuffCustomImplement {
+    pub object_flags: u32 = 0
 }
 
 /// @derived ShooterGameServer.pdb USceneComponent

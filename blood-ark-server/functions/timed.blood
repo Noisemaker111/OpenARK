@@ -9,7 +9,7 @@ pub fn AActor.receive_tick(this: AActor, arg0: f32, program: ArkProgram, this_ou
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000000u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000009u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nReceiveTick;)")
     heard.call(">folded-low32(nReceiveTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -30,14 +30,19 @@ pub fn AActor.receive_tick(this: AActor, arg0: f32, program: ArkProgram, this_ou
 pub fn AFadingDestructibleActor.setup_fade(this: AFadingDestructibleActor, this_root_component: UMeshComponent, mut heard: Heard) {
     let v1 = this.root_component == 0u64
     let v2 = heard.is_a(this_root_component.class, "UMeshComponent")
+    let v3 = v1 || (!v2 || v1)
     if this.root_component != 0u64 {
         heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})")
         if this.root_component != 0u64 {
             heard.call(">folded%5bUMeshComponent::StaticClass/+2%5d(${"~"})")
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.root_component)},${heard.thing(ark_place(5, 2))})")
         }
-        if !(v1 || (!v2 || v1)) {
-            heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v1 { 0u64 } else { (if v2 { this.root_component } else { 0u64 }) }))})")
+        if !v3 {
+            if v3 {
+                heard.call(">folded%5bOggClose/+972%5d()")
+            } else {
+                heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v1 { 0u64 } else { (if v2 { this.root_component } else { 0u64 }) }))})")
+            }
         }
     }
 }
@@ -101,8 +106,13 @@ pub fn APrimalWeaponBow.un_hide_arrow(this: APrimalWeaponBow, mut heard: Heard) 
 /// @derived ShooterGameServer.exe ASOTFNotification::Tick
 /// Holds where a `ASOTFNotification` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn ASOTFNotification.tick(this: ASOTFNotification, arg0: f32, this_outer: ULevel, mut heard: Heard) {
+    let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    heard.call(">UWorld::GetNetMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }))})")
+    if ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64)) {
+        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+    } else {
+        heard.call(">UWorld::GetNetMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v1 { 0u64 } else { this_outer.owning_world }) }))})")
+    }
 }
 
 /// @derived ShooterGameServer.exe AShooterCharacter::ClearSpawnAnim
@@ -158,8 +168,8 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
     heard.call(">AShooterWeapon::IsFiring(${heard.thing(ark_place(1, 0))})")
     if v1 {
         heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001du64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 18))},${heard.name(0x8000001du64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000053u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000053u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nServerBeginShootFX;)")
         heard.call(">folded-low32(nServerBeginShootFX;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -179,17 +189,17 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
                         heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
                     }
                 }
-                heard.call(">FFrame::FFrame(${"@stack65880;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65784;)")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65784;)")
+                heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
                 heard.call(">MSVCR120%21memcpy(@;,@;,0)")
                 heard.call(">MSVCR120%21memset(@;,0,0)")
-                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::execServerBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+                heard.call(">AShooterWeapon_FlameThrower::execServerBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
                 heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
                 heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001cu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 18))},${heard.name(0x8000001cu64)},${"~"})")
+                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000052u64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack69560;,nBeginShootFX;)")
                 heard.call(">folded-low32(nBeginShootFX;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -215,30 +225,32 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
                         if v6 {
                             heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
                         }
-                        heard.call(">FFrame::FFrame(${"@stack69768;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69672;)")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69672;)")
+                        heard.call(">FFrame::FFrame(${"@stack69784;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69688;)")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69688;)")
                         heard.call(">MSVCR120%21memcpy(@;,@;,0)")
                         heard.call(">MSVCR120%21memset(@;,0,0)")
-                        heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack69768;"},${"@no result;"})")
-                        heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack69768;"},${"@no result;"})")
+                        heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack69784;"},${"@no result;"})")
+                        heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack69784;"},${"@no result;"})")
                         heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
                         heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                        heard.call(">FFrame::~FFrame(@stack69768;)")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        heard.call(">FFrame::~FFrame(@stack69784;)")
                         heard.call(">KERNEL32%21GetCurrentThreadId()")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69672;)")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69688;)")
                     }
                     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                 }
-                heard.call(">FFrame::~FFrame(@stack65880;)")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FFrame::~FFrame(@stack65896;)")
                 heard.call(">KERNEL32%21GetCurrentThreadId()")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65784;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
             }
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
         heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000001cu64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 18))},${heard.name(0x8000001cu64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000052u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 29))},${heard.name(0x80000052u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nBeginShootFX;)")
         heard.call(">folded-low32(nBeginShootFX;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
@@ -264,18 +276,19 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
                 if v6 {
                     heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
                 }
-                heard.call(">FFrame::FFrame(${"@stack65880;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65784;)")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65784;)")
+                heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
                 heard.call(">MSVCR120%21memcpy(@;,@;,0)")
                 heard.call(">MSVCR120%21memset(@;,0,0)")
-                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65880;"},${"@no result;"})")
+                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
+                heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
                 heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                heard.call(">FFrame::~FFrame(@stack65880;)")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FFrame::~FFrame(@stack65896;)")
                 heard.call(">KERNEL32%21GetCurrentThreadId()")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65784;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
             }
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
@@ -320,12 +333,12 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
         if this_my_pawn.controller != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_my_pawn.controller)},${heard.thing(ark_place(5, 15))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_my_pawn.controller)},${heard.thing(ark_place(5, 22))})")
         }
         if !(v2 || (!heard.is_a(this_my_pawn_controller.class, "AShooterPlayerController") || v2)) {
             heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000020u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 20))},${heard.name(0x80000020u64)},${"~"})")
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000056u64)})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x80000056u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_PlacerTransGPS;,@stack65752;,nClientShowTransponders;)")
             heard.call(">folded-low32(nClientShowTransponders;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_PlacerTransGPS+56;)")
@@ -424,20 +437,21 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
                     }
                     if program.g_allow_actor_script_execution_in_editor || (v3 || (((this.object_flags & 0x4000u32) != 0u32) || v1)) {
                         heard.call(">__chkstk(16)")
-                        heard.call(">FFrame::FFrame(${"@stack65960;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack66000;"},${heard.thing(0u64)},${"@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;"})")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65864;)")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65864;)")
+                        heard.call(">FFrame::FFrame(${"@stack65976;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack66000;"},${heard.thing(0u64)},${"@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65880;)")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65880;)")
                         heard.call(">MSVCR120%21memcpy(@stack66000;,@stack65687;,1)")
                         heard.call(">MSVCR120%21memset(@stack65999;,0,0)")
-                        heard.call(">UFunction::Invoke(${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${heard.thing(ark_place(1, 0))},${"@stack65960;"},${"@stack152;"})")
-                        heard.call(">AShooterWeapon_PlacerTransGPS::execClientShowTransponders(${heard.thing(ark_place(1, 0))},${"@stack65960;"},${"@stack152;"})")
-                        heard.call(">FFrame::StepExplicitProperty(@stack65960;,@stack69492;,@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;)")
+                        heard.call(">UFunction::Invoke(${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${heard.thing(ark_place(1, 0))},${"@stack65976;"},${"@stack152;"})")
+                        heard.call(">AShooterWeapon_PlacerTransGPS::execClientShowTransponders(${heard.thing(ark_place(1, 0))},${"@stack65976;"},${"@stack152;"})")
+                        heard.call(">FFrame::StepExplicitProperty(@stack65976;,@stack69492;,@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;)")
                         heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;,@stack69492;,@stack66000;)")
                         heard.call(">MSVCR120%21memcpy(@stack69492;,@stack66000;,1)")
                         heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
-                        heard.call(">FFrame::~FFrame(@stack65960;)")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        heard.call(">FFrame::~FFrame(@stack65976;)")
                         heard.call(">KERNEL32%21GetCurrentThreadId()")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65864;)")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65880;)")
                     }
                 }
                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
@@ -462,6 +476,38 @@ pub fn UChildConnection.tick(mut this: UChildConnection, this_parent: UNetConnec
 
 /// @derived ShooterGameServer.exe UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call
 pub fn UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0: u64) {}
+
+/// @derived ShooterGameServer.exe UPrimalWorldBuffCustomImplement::Tick
+/// Holds where a `UPrimalWorldBuffCustomImplement` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn UPrimalWorldBuffCustomImplement.tick(this: UPrimalWorldBuffCustomImplement, arg0: f32, mut heard: Heard) {
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000005fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000005fu64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalWorldBuffCustomImplement;,@stack65624;,nTick;)")
+    heard.call(">folded-low32(nTick;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalWorldBuffCustomImplement+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalWorldBuffCustomImplement;,1)")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"})")
+    if !((this.object_flags & 0x4000u32) != 0u32) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"},${heard.thing(0u64)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65840;"},${heard.thing(0u64)},${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,4)")
+        heard.call(">MSVCR120%21memset(@stack65836;,0,0)")
+        heard.call(">UFunction::Invoke(${"@function UPrimalWorldBuffCustomImplement::Tick;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@stack25;"})")
+        heard.call(">UPrimalWorldBuffCustomImplement::execTick(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@stack25;"})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"},${"@stack69288;"},${"@stack65840;"})")
+        heard.call(">MSVCR120%21memcpy(${"@stack69288;"},${"@stack65840;"},${"${4u64}"})")
+        heard.call(">UPrimalWorldBuffCustomImplement::Tick_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(arg0)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
 
 /// @derived ShooterGameServer.exe UShooterGameInstance::Tick
 pub fn UShooterGameInstance.tick(this: UShooterGameInstance, arg0: f32) -> bool {
