@@ -245,3 +245,32 @@ test "custom montage bindings need the right flag on a playable primary mesh" {
     assert(starts.contains("/Game/Dino::BPAnimNotifyCustomState_End"))
     assert(starts.contains("/Game/Survivor::BlueprintAnimNotifyCustomEvent"))
 }
+
+test "jump and movement starts require the input or wearer path, the matching flag and a related event owner" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Dino::BPOnStartJump", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BP_OnJumpReleased", "APrimalDinoCharacter", true),
+        client_entry("/Game/Dino::BPOnMovementModeChangedNotify", "APrimalDinoCharacter", true),
+        client_entry("/Game/Buff::BPPreventOnStartJump", "APrimalBuff", true),
+        client_entry("/Game/Buff::BPPreventInstigatorMovementMode", "APrimalBuff", true),
+        client_entry("/Game/Other::BPOnStopJump", "AActor", true),
+        client_entry("/Game/Other::BPOnMovementModeChangedNotify", "AActor", true),
+    ] }
+    client.bases.insert("APrimalDinoCharacter", "APrimalCharacter")
+    client.bases.insert("APrimalCharacter", "AActor")
+    let rows = "/Game/Dino\tbAllowRiding\t/Game/Dino::BPOnStartJump\n/Game/Dino\tbUseBlueprintJumpInputEvents\t/Game/Dino::BP_OnJumpReleased\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Dino::BPOnMovementModeChangedNotify\n/Game/Buff\tbUseBPPreventOnStartJump\t/Game/Buff::BPPreventOnStartJump\n/Game/Buff\tbUseBPPreventInstigatorMovementMode\t/Game/Buff::BPPreventInstigatorMovementMode\n/Game/Dino\tbAllowRiding\t/Game/Other::BPOnStopJump\n/Game/Dino\tbUseBPOnMovementModeChangedNotify\t/Game/Other::BPOnMovementModeChangedNotify\n"
+    let runs: Set<str> = Set.new()
+    for hook in ["AActor::UserConstructionScript", "APrimalDinoCharacter::bAllowRiding", "APrimalCharacter::bUseBlueprintJumpInputEvents",
+        "APrimalBuff::bUseBPPreventInstigatorMovementMode", "APrimalBuff::bUseBPPreventOnStartJump"] { let _ = runs.insert(hook.clone()) }
+    assert(actor_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("APrimalCharacter::bUseBPOnMovementModeChangedNotify")
+    assert(actor_starts(client, runs, rows).len() == 1u64)
+    let _ = runs.insert("APrimalBuff::bUsesInstigator")
+    assert(actor_starts(client, runs, rows).len() == 2u64)
+    let _ = runs.insert("APawn::InputDelegateBinding")
+    let all = actor_starts(client, runs, rows)
+    assert(all.len() == 5u64 && all.contains("/Game/Buff::BPPreventOnStartJump"))
+    assert(actor_starts(client, runs, rows.replace("bAllowRiding", "bUseBlueprintJumpInputEvents")).len() == 4u64)
+    let _ = runs.insert("not APrimalDinoCharacter::InputDelegateBinding")
+    assert(actor_starts(client, runs, rows).len() == 3u64)
+}
