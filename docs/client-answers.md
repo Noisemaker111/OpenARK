@@ -354,6 +354,23 @@ Building all components gets the same instruction block budget as constructing t
 The measured call keeps its own smaller limit. If construction fails, the emulator rolls back its
 writes, including any static initialization guard set before the value was ready.
 
+On either list, `--linked` retries an unsuccessful call when the receiver read an empty object
+pointer. The full eight bytes must name one field in its PDB layout. The asker uses an existing
+object of that type in the level or runs the declared concrete class's constructor. It checks the
+registered class before connecting the field. The same rule can follow the next object's reads,
+up to six links. The frame identifies each additional object by `@peer0;`, `@peer1;` and so on,
+including its class and the fields read or written. Multiple references to one object share its
+identity. The comparer binds these objects before resolving references and watches their writes.
+The asker removes all temporary links even when the call fails. It leaves class defaults alone.
+These are constructed inputs. They do not establish what a particular saved game contains.
+A Boolean argument register may still contain a pointer from an earlier call. The tracer checks
+whether the caller wrote the low byte. Otherwise the callee must demonstrably discard the register
+and any saved copies before the trace may report the unused slot as `~`.
+
+```
+bash tools/native-answers.sh client /var/tmp/linked.tsv --linked --slate "$ARK_DIR/Engine" --application "$ARK_DIR" --batch client-answers/answers/native-linked.tsv
+```
+
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The client also runs the text localization
@@ -498,6 +515,14 @@ the destination. Padding after the terminator is irrelevant to the replay key.
 It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
 identities and lengths. Source and destination contents stay private, and a heap access must stay within
 allocated storage. Device and operating system calls still require their own observations.
+
+The same table handles wcsncpy, wcslen, wcsstr, wcsncmp and _wcsnicmp by UTF-16 code unit.
+A reply depends on the operation, count and units consumed. A substring match replays as an
+offset in the current input. Copies check both extents, refuse overlap and zero-pad short inputs.
+Reads stop at the terminator or count, and a comparison stops on the first unequal unit.
+The service refuses uninitialized heap reads, operations over 32,768 units and non-ASCII
+case folding. The second register and stack trial also changes the magnitude of a nonzero
+comparison result while preserving its sign. A change of path or observable effect rejects the input.
 
 Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument

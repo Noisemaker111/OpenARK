@@ -152,12 +152,13 @@ fn frame_object_changes(cast: Cast, host: ArkNativeHost, objects: Vec<FrameObjec
     true
 }
 
-/// Bind every component before reading arguments. A pointer to a part can
-/// occur before the part's class and several fields may name the same part.
-fn frame_components(mut cast: Cast, mut host: ArkNativeHost, parts: Vec<str>, mut names: Vec<str>) -> bool {
+/// Bind components and other constructed objects before reading arguments.
+/// A pointer can occur before its class and several fields may name the same object.
+fn frame_references(mut cast: Cast, mut host: ArkNativeHost, parts: Vec<str>, mut names: Vec<str>) -> bool {
     for i in 1..parts.len() {
         let text = parts[i]
-        if !text.starts_with(".part") { continue }
+        let peer = text.starts_with(".peer")
+        if !peer && !text.starts_with(".part") { continue }
         let dot = text.find(".Class=") catch { NotFound => continue }
         if dot <= 5u64 { continue }
         let digits = text[5u64..dot].clone()
@@ -166,9 +167,12 @@ fn frame_components(mut cast: Cast, mut host: ArkNativeHost, parts: Vec<str>, mu
         let label = text[1u64..dot].clone()
         if cast.ids.lookup(label).is_some() { return false }
         let .Thing(kind) = told_in(text[dot + 7u64..text.len()].clone()) else { return false }
-        if !kind.starts_with("class U") || !kind.ends_with("Component") { return false }
-        let component = host.memory.spawn_object(label, kind[7u64..kind.len()].clone())
-        cast.known(label, component)
+        if kind.len() <= 7u64 { return false }
+        if peer {
+            if !kind.starts_with("class U") && !kind.starts_with("class A") { return false }
+        } else if !kind.starts_with("class U") || !kind.ends_with("Component") { return false }
+        let object = host.memory.spawn_object(label, kind[7u64..kind.len()].clone())
+        cast.known(label, object)
         names.push(label.clone())
     }
     true
@@ -213,7 +217,7 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     } else { host.memory.spawn_object("this", class) }
     cast.known("this", id)
     let names: Vec<str> = ["this", "world", "level", "settings", "state", "instance", "mode", "options", "timers", "engine", "context", "viewport"]
-    if !frame_components(mut cast, mut host, parts, mut names) { return .None }
+    if !frame_references(mut cast, mut host, parts, mut names) { return .None }
     let args = Vec.new<Value>()
     let objects = Vec.new<FrameObject>()
     let rand = "MSVCR120%21rand()"

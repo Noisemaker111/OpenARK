@@ -28,6 +28,7 @@ def options():
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
+    parser.add_argument("--linked", action="store_true", help="retry failed receivers with constructed objects for PDB pointer fields they read")
     parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
     parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
@@ -147,6 +148,7 @@ class Ask:
                            begin=image.STACK, end=image.STACK+image.STACK_SIZE-1)
         self.a.uc.ctl_flush_tb()
         self.components = None
+        self.linked = False
         self.referenced_parts = set()
         self.graphics = None
         self.level = None
@@ -581,8 +583,10 @@ class Ask:
 
     def run(self, args, probe=False):
         """Unused registers and stack space are not inputs to a C++ function."""
+        self.outside.check_comparison = False
         self.scratch(0)
         first = self.observe(args, StackProbe(0) if probe else None)
+        self.outside.check_comparison = True
         self.scratch(0x51)
         try:
             second = self.observe(args, StackProbe(0x51) if probe else None)
@@ -590,6 +594,8 @@ class Ask:
             raise
         except FAULTS as e:
             raise Unanswered(f"changed scratch state: {e}") from e
+        finally:
+            self.outside.check_comparison = False
         for what, left, right in zip(("inputs", "effects", "path"), first, second):
             if left != right:
                 if what == "effects" and not probe and first[2] == second[2]:
@@ -917,6 +923,11 @@ class Ask:
                 if p in self.referenced_parts or any(obj == p for _, obj, _ in surrounding):
                     offset, size, *_ = a.layouts.field(kind, "Class")
                     surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
+        if self.linked:
+            for p, _, label, kind in self.level.regions:
+                if label.startswith("peer"):
+                    offset, size, *_ = a.layouts.field(kind, "Class")
+                    surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
         for label, p, field in sorted(surrounding):
             old, new = self.field_change(p, field, changes)
             before.append(f".{label}.{field[0]}={old}")
@@ -1011,16 +1022,85 @@ class Ask:
         rows.update(extra)
         return rows, edges, seen | reached
 
+    def empty_links(self, obj, owner):
+        """Only a whole, unambiguous UObject pointer read from the receiver."""
+        a = self.a
+        abstract = a.layouts.enum("EClassFlags").get("CLASS_Abstract")
+        for addr, size in sorted(self.reads):
+            at = addr-obj
+            if size != 8 or not 0 <= at <= self.size(owner)-8 or a.u64(addr):
+                continue
+            fields = list(self.fields(owner, at, size))
+            if len(fields) != 1:
+                continue
+            name, offset, n, _, bits, decl = fields[0]
+            if offset != at or n != size or bits or not decl.endswith("*"):
+                continue
+            kind = decl[:-1].strip()
+            if kind in ("UObject", "UClass", self.kind, owner) or kind not in a.class_flags:
+                continue
+            if kind not in self.level.by_type and (abstract is None or a.class_flags[kind][0] & abstract):
+                continue
+            if a.layouts.known(kind) and (0, "UObject") in a.layouts.of(kind)[2]:
+                yield addr, kind
+
+    def linked_questions(self, r, size):
+        """Retry with constructed objects for empty fields, restoring each link even on a fault."""
+        a = self.a
+        linked = []
+        regions = []
+        self.reads = set()
+        try:
+            while True:
+                try:
+                    return self.questions_for_object(r, size, False)
+                except FAULTS:
+                    if len(linked) >= 6:
+                        raise
+                    choices = list(self.empty_links(self.obj, self.kind))
+                    for obj, _, _, owner in regions:
+                        choices.extend(self.empty_links(obj, owner))
+                    if not choices:
+                        raise
+                    for addr, kind in choices:
+                        self.budget = 500000
+                        at = self.level.by_type.get(kind) or self.instance(kind)
+                        if at == self.obj or not a.classes.get(kind) or a.get(at, kind, "Class") != a.classes[kind]:
+                            continue
+                        if at not in self.level.objects:
+                            label = f"peer{len(regions)}"
+                            region = at, self.size(kind), label, kind
+                            self.level.objects[at] = label, kind
+                            self.level.regions.append(region)
+                            regions.append(region)
+                        linked.append(addr)
+                        a.write(addr, struct.pack("<Q", at))
+                        break
+                    else:
+                        raise
+                    self.reads = set()
+        finally:
+            for addr in linked:
+                a.write(addr, bytes(8))
+            for at, *_ in reversed(regions):
+                del self.level.objects[at]
+                self.level.regions.pop()
+
     def batch(self, r, size, building):
+        def ask_receiver():
+            if self.linked and self.obj and not building and self.defaults.get(self.kind) == self.obj:
+                return self.linked_questions(r, size)
+            return self.questions_for_object(r, size, building)
+
         parts = self.components.get(self.obj) if self.components else None
         if not parts:
-            return self.questions_for_object(r, size, building)
+            return ask_receiver()
         # Keep the names local to this receiver, including across retries.
         self.level.regions.extend(parts)
         for at, _, label, kind in parts:
             self.level.objects[at] = label, kind
         try:
-            return self.questions_for_object(r, size, building)
+            return ask_receiver()
         finally:
             del self.level.regions[-len(parts):]
             for at, *_ in parts:
@@ -1305,6 +1385,10 @@ def main(args, destination=None, fill=0):
         engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
+    if args.linked:
+        if not ask.level:
+            raise SystemExit("--linked needs a client or server level")
+        ask.linked = True
     if args.components:
         if not ask.level:
             raise SystemExit("--components needs a client or server level")

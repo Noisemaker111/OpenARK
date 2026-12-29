@@ -309,6 +309,100 @@ class Objects(TestCase):
         self.assertEqual(calls.slot_bounds(1), (1, 2, frozenset({1})))
         self.assertEqual(calls.register_use(1, len(code[1]), 2), ("dead", ((1, 4),)))
 
+    def test_missing_links_require_an_observed_concrete_pointer_and_restore_on_exit(self):
+        frame = Ask.__new__(Ask)
+        frame.kind, frame.obj = "UView", HEAP
+        peer, nested = HEAP+128, HEAP+256
+        frame.level = SimpleNamespace(objects={}, regions=[], by_type={})
+        layouts = SimpleNamespace(enum=lambda t: {"CLASS_Abstract": 1}, known=lambda k: True,
+                                  of=lambda k: (64, {}, [(0, "UObject")]))
+        slots = {HEAP+i: 0 for i in range(0, 64, 8)}
+        slots[HEAP+32] = 1
+        slots[peer] = 0
+        def store(at, data):
+            slots[at] = int.from_bytes(data, "little")
+        frame.a = SimpleNamespace(layouts=layouts, class_flags={"UControl": (0,), "UBase": (1,), "UActor": (0,)},
+                                  get=lambda at, k, f: k, classes={"UControl": "UControl", "UActor": "UActor"},
+                                  u64=slots.__getitem__, write=store)
+        frame.size = lambda k: 64
+        frame.instance = {"UControl": peer, "UActor": nested}.__getitem__
+        def fields(kind, offset, size):
+            ty = "UActor *" if kind == "UControl" else {8: "UBase *", 16: "UControl **"}.get(offset, "UControl *")
+            return [("Control", offset, 8, 0, 0, ty)] * (2 if offset == 24 else 1)
+        frame.fields = fields
+        frame.reads = {(HEAP+i, 8) for i in (8, 16, 24, 32, 40)} | {(HEAP+48, 4)}
+        self.assertEqual(list(frame.empty_links(HEAP, "UView")), [(HEAP+40, "UControl")])
+
+        def attempt(*_):
+            if not slots[HEAP]:
+                frame.reads = {(HEAP, 8)}
+                raise Unanswered("first field")
+            if not slots[peer]:
+                frame.reads = {(peer, 8)}
+                raise Unanswered("next field")
+            self.assertEqual((slots[HEAP], slots[peer]), (peer, nested))
+            self.assertEqual(frame.level.objects, {peer: ("peer0", "UControl"), nested: ("peer1", "UActor")})
+            frame.reads = set()
+            raise Unanswered("still missing")
+        frame.questions_for_object = attempt
+        with self.assertRaisesRegex(Unanswered, "still missing"):
+            frame.linked_questions(0, 1)
+        self.assertEqual((slots[HEAP], slots[peer]), (0, 0))
+        self.assertEqual((frame.level.objects, frame.level.regions), ({}, []))
+
+    def test_wide_imports_read_only_the_needed_units_and_relocate_replies(self):
+        from native_outside import Outside
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        for at in (BASE, STACK, HEAP):
+            a.uc.mem_map(at, 4096)
+        a.write = a.uc.mem_write
+        a.objects = [(HEAP, 8, "", "")]
+        a.filled = bytearray([1] * 8)
+        p = SimpleNamespace(constant_span=lambda at, n: BASE <= at <= BASE+64-n)
+        frame = SimpleNamespace(p=p, describe=lambda t, x: "@slot;", trace=SimpleNamespace(heard=[]), reads=set())
+        outside = Outside.__new__(Outside)
+        outside.ark, outside.transfers = a, {}
+
+        def run(operation, *args):
+            a.set_args(*args)
+            return outside.wide_transfer(frame, "MSVCR120!"+operation)
+
+        src = STACK+128
+        a.write(BASE, "a\0".encode("utf-16-le"))
+        a.write(HEAP, "A!?X".encode("utf-16-le"))
+        a.filled[2:] = bytes(6)
+        self.assertEqual(run("wcsncmp", HEAP, BASE, 4), -1)
+        outside.check_comparison = True
+        self.assertEqual(run("wcsncmp", HEAP, BASE, 4), -65535)
+        self.assertEqual(run("_wcsnicmp", HEAP, BASE, 1), 0)
+        self.assertEqual(frame.reads, {(HEAP, 2)})
+        with self.assertRaisesRegex(Unanswered, "uninitialized"):
+            run("_wcsnicmp", HEAP, BASE, 2)
+        self.assertEqual(run("wcsncpy", STACK, HEAP, 1), STACK)
+        self.assertEqual(a.read(STACK, 2), b"A\0")
+        a.write(src, "a\0".encode("utf-16-le"))
+        self.assertEqual(run("wcsncpy", STACK, src, 4), STACK)
+        size = len(outside.transfers)
+        self.assertEqual(run("wcsncpy", STACK+8, BASE, 4), STACK+8)
+        self.assertEqual(len(outside.transfers), size)
+        self.assertEqual(a.read(STACK+8, 8), b"a"+bytes(7))
+        a.write(src, "😀a\0".encode("utf-16-le"))
+        self.assertEqual(run("wcslen", src), 3)
+        self.assertEqual(run("wcsstr", src, BASE), src+4)
+        a.write(src+16, a.read(src, 8))
+        self.assertEqual(run("wcsstr", src+16, BASE), src+20)
+        with self.assertRaisesRegex(Unanswered, "locale"):
+            run("_wcsnicmp", src, BASE, 3)
+        a.filled[:] = bytes([1])*8
+        for args, reason in [(("wcslen", HEAP), "outside"), (("wcslen", HEAP+1), "unaligned"),
+                             (("wcsncpy", HEAP, BASE, 5), "destination"), (("wcsncpy", BASE, src, 1), "destination"),
+                             (("wcsncpy", src+2, src, 3), "overlapping"), (("wcsncpy", STACK, BASE, 32769), "oversize")]:
+            with self.assertRaisesRegex(Unanswered, reason):
+                run(*args)
+        self.assertEqual(run("wcsncpy", 0, 0, 0), 0)
+        self.assertFalse(any("😀" in label for label in frame.trace.heard))
+
     def test_wide_service_keys_by_value_and_checks_source_and_destination(self):
         from native_outside import Outside
         from engine_calls import _printf
@@ -421,6 +515,25 @@ class Objects(TestCase):
         rows[100] = (4, 0, 0)
         with self.assertRaisesRegex(Unanswered, "unregistered interface"):
             interface_table(src, names)
+
+    def test_boolean_must_not_come_from_an_object_address(self):
+        frame = SimpleNamespace(storage=lambda sig: False, size=lambda t: 1)
+        sig = SimpleNamespace(member=False, params=("bool",))
+        for ptr in (HEAP, HEAP+32):
+            a = SimpleNamespace(top=HEAP+64, arg=lambda i: ptr, where=lambda: "callee",
+                                objects=[(HEAP, 64, "", "")], lasting=[])
+            calls = Calls(SimpleNamespace(a=a), frame)
+            with self.assertRaisesRegex(Unanswered, "address in scalar"):
+                list(calls.arguments(sig, 4))
+            self.assertEqual(list(calls.arguments(sig, 4, watched=True)), ["~"])
+            self.assertIn("address in scalar", calls.pending[0])
+
+    def test_caller_can_explicitly_replace_the_boolean_byte_of_an_old_pointer(self):
+        for body, expected in (("41b001 e800000000", True), ("41b001 4989d0 e800000000", False),
+                               ("41b101 e800000000", False)):
+            code = bytes.fromhex(body)
+            calls = Calls(SimpleNamespace(a=SimpleNamespace(top=HEAP, read=lambda at, n: code)), None)
+            self.assertEqual(calls.boolean_byte(BASE, len(code), 2), expected)
 
     def test_undeclared_enum_must_be_proved_dead(self):
         a = SimpleNamespace(top=HEAP, arg=lambda i: 7, where=lambda: "callee",
