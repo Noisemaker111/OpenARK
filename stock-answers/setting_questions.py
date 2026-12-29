@@ -41,7 +41,7 @@ def compatible(a, kind, base):
             return cls
 
 
-def targets(fn, kind, setting, props, layouts):
+def targets(fn, kind, setting, props, layouts, a=None):
     """Only vary a numeric leaf that is both used in Blood and set by this cooked class."""
     owner, _, field = setting.partition("::")
     if owner != fn.m.kind and (0, owner) not in layouts.of(fn.m.kind)[2]:
@@ -74,9 +74,11 @@ def targets(fn, kind, setting, props, layouts):
                     break
                 value = value[child]
             else:
+                at, size, bit, count, decl = layouts.field(base, parts[-1])
+                if a and leaf.kind == "u8" and isinstance(value, str) and decl.startswith("TEnumAsByte"):
+                    value = cooked._enum(a, decl, value)
                 if not isinstance(value, (int, float)):
                     continue
-                at, size, bit, count, _ = layouts.field(base, parts[-1])
                 if (offset + at)*8 + bit != leaf.at or (count or size*8) != leaf.width:
                     raise image.Unanswered("field layout mismatch for " + path)
                 paths[path] = (offset, base, parts[-1], leaf, value)
@@ -100,10 +102,12 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
-    paths = targets(fn, kind, setting, props, a.layouts)
+    paths = targets(fn, kind, setting, props, a.layouts, a)
+    if selected is not None:
+        paths = {selected: paths[selected]}
     obj, restore = receiver(ask, objects, kind)
     mark = a.mark()
     saved = ask.kind, ask.obj
@@ -127,9 +131,16 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                 except (cooked.KeepPart, TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
         for field, v in state:
-            if field not in inputs or field == setting.partition("::")[2]:
+            member = "." + field
+            if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):
                 raise ValueError("not an independent receiver input")
-            a.set(ask.obj, kind, field, v)
+            obj, base = ask.obj, kind
+            parts = field.split(".")
+            for name in parts[:-1]:
+                at, _, _, _, decl = a.layouts.field(base, name)
+                obj += at
+                base = decl.split(" ")[0]
+            a.set(obj, base, parts[-1], v)
         original = ask.run(args)[:2]
         reads = ask.reads
         for path, (offset, base, name, leaf, value) in sorted(paths.items()):

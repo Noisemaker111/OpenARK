@@ -7,64 +7,6 @@ pub fn ACharacter.get_root_motion_anim_montage_instance(this: ACharacter, this_m
     (if (this.mesh_object == 0u64) { 0u64 } else { (if (this.mesh_object == 3u64) { 0u64 } else { (if (this_mesh_object.anim_script_instance == 0u64) { 0u64 } else { this_mesh_object_anim_script_instance.root_motion_montage_instance }) }) })
 }
 
-/// @derived ShooterGame.exe ACharacter::OnWalkingOffLedge
-/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where an actor speaks through the game's own net driver.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn ACharacter.on_walking_off_ledge(this: ACharacter, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000080u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nOnWalkingOffLedge;)")
-    heard.call(">folded-low32(nOnWalkingOffLedge;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map ACharacter;,9)")
-    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)})")
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if !v1 {
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    }
-    if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
-        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)})")
-        if !((this.object_flags & 0x4000u32) != 0u32) {
-            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)},${heard.thing(0u64)})")
-            if !program.g_allow_actor_script_execution_in_editor {
-                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                if !v1 {
-                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                    if !((this.object_flags & 0x4000u32) != 0u32) {
-                        heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        if !v1 {
-                            if this_outer_owning_world.net_driver != 0u64 {
-                                heard.call(">UNetDriver::IsServer(${heard.thing(this_outer_owning_world.net_driver)})")
-                            }
-                        }
-                        if v1 || v4 {
-                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                        }
-                    }
-                }
-            }
-            heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
-            heard.call(">MSVCR120%21memcpy(@;,@;,0)")
-            heard.call(">MSVCR120%21memset(@;,0,0)")
-            heard.call(">UFunction::Invoke(${"@function ACharacter::OnWalkingOffLedge;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-            heard.call(">ACharacter::execOnWalkingOffLedge(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-            heard.call(">ACharacter::OnWalkingOffLedge_Implementation(${heard.thing(ark_place(1, 0))})")
-            heard.call(">FFrame::~FFrame(@stack65800;)")
-            heard.call(">KERNEL32%21GetCurrentThreadId()")
-            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
-        }
-        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    }
-}
-
 /// @derived ShooterGame.exe ACharacter::ReplicateMovementToSimulatedClients
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
@@ -76,7 +18,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000081u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 87))},${heard.name(0x800001edu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -161,7 +103,7 @@ pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool
 
 /// @derived ShooterGame.exe FFindFloorResult::SetFromSweep
 pub fn FFindFloorResult.set_from_sweep(mut this: FFindFloorResult, arg0: FHitResult, arg1: f32, arg2: bool, mut heard: Heard) {
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(ark_place(1, 16))},${heard.thing(ark_place(16, 0))})")
     this.b_blocking_hit = (arg0.b_blocking_hit && !arg0.b_start_penetrating)
     this.b_walkable_floor = arg2
     this.b_line_trace = false
@@ -284,7 +226,7 @@ pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetwo
 /// @derived ShooterGame.exe FSavedMove_Character::Clear
 pub fn FSavedMove_Character.clear(mut this: FSavedMove_Character, mut heard: Heard) {
     heard.call(">MSVCR120%21memset(${"@stack65688;"},${"${0i32}"},${"${136u64}"})")
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(ark_place(1, 96))},${"@stack65688;"})")
     this.b_pressed_jump = false
     this.b_wants_to_crouch = false
     this.b_wants_to_prone = false
@@ -857,7 +799,7 @@ pub fn UCharacterMovementComponent.get_max_speed(this: UCharacterMovementCompone
     let v1 = this.movement_mode == 1u8
     let v2 = this.character_owner == 0u64
     let v3 = v2 || !this_character_owner.b_is_prone
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
     if v1 {
         heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
         if v3 {
@@ -1121,9 +1063,9 @@ pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComp
 /// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
 pub fn UCharacterMovementComponent.pack_network_movement_mode(this: UCharacterMovementComponent, mut heard: Heard) -> u8 {
     let v1 = this.movement_mode == 5u8
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
     if this.movement_mode != 5u8 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
     }
     (if v1 { this.custom_movement_mode.to_u32().wrapping_add(6u32).to_u8() } else { this.movement_mode })
 }
@@ -1136,7 +1078,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000082u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 87))},${heard.name(0x800001eeu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

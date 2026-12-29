@@ -18,3 +18,43 @@ test "a new path is a hundred long and marked where ARK marks it" {
     assert place_at(points, key_at(marks, 100.0f32)) == on
     assert nearest_key(points, Vec3.new(500.0f32, 0.0f32, 0.0f32)) == 1.0f32
 }
+
+test "shared world and body script operations match ARK" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let group = Value.Struct { type_name: "DinoSetupGroup", fields: [StructFieldEntry { name: "GroupName", val: .Name("RexPack") }] }
+    let by_name: Vec<Value> = [.Name("rexpack"), .Array([group.clone()]), .None]
+    let r1 = host.call_native(.None, .None, "GetDinoSetupGroup_ByName", mut by_name) catch { _ => .None }
+    assert r1 == .Some(.Bool(true))
+    assert by_name[2] == group
+    let miss: Vec<Value> = [.Name("NoneSuch"), .Array([group]), .None]
+    let r2 = host.call_native(.None, .None, "GetDinoSetupGroup_ByName", mut miss) catch { _ => .None }
+    assert r2 == .Some(.Bool(false))
+    let hit_flat = Value.Struct { type_name: "HitResult", fields: [
+        StructFieldEntry { name: "bBlockingHit", val: .Bool(true) },
+        StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
+        StructFieldEntry { name: "ImpactNormal", val: .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)) },
+    ] }
+    let hit_wall = Value.Struct { type_name: "HitResult", fields: [
+        StructFieldEntry { name: "bBlockingHit", val: .Bool(true) },
+        StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
+        StructFieldEntry { name: "ImpactNormal", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+    ] }
+    let mover = host.spawn_actor_at("CharacterMovementComponent", Vec3.zero(), .None)
+    let w1: Vec<Value> = [hit_flat]
+    let r3 = host.call_native(.Some(mover), .None, "IsWalkable", mut w1) catch { _ => .None }
+    assert r3 == .Some(.Bool(true))
+    let w2: Vec<Value> = [hit_wall]
+    let r4 = host.call_native(.Some(mover), .None, "IsWalkable", mut w2) catch { _ => .None }
+    assert r4 == .Some(.Bool(false))
+    // CalculateGPSCoordinates returns (500, 500) at origin for valid world, (0, 0) for null world
+    let gps0: Vec<Value> = [.Object(.Some(host.singleton_world)), .Vector(Vec3.zero())]
+    let g0 = host.call_native(.None, .None, "CalculateGPSCoordinates", mut gps0) catch { _ => .None }
+    assert g0 == .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(500i32) }, StructFieldEntry { name: "Y", val: .Int(500i32) }] })
+    let gps_null: Vec<Value> = [.Object(.None), .Vector(Vec3.zero())]
+    let gn = host.call_native(.None, .None, "CalculateGPSCoordinates", mut gps_null) catch { _ => .None }
+    assert gn == .Some(.Struct { type_name: "IntPoint", fields: [StructFieldEntry { name: "X", val: .Int(0i32) }, StructFieldEntry { name: "Y", val: .Int(0i32) }] })
+    // StaticCheckForCommand returns false
+    let cmd: Vec<Value> = [.Str("NoSuchFlag")]
+    assert (host.call_native(.None, .None, "StaticCheckForCommand", mut cmd) catch { _ => .None }) == .Some(.Bool(false))
+}

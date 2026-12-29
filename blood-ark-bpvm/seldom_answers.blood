@@ -27,7 +27,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
         | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
-        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff"
+        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
         _ => false
     }
@@ -150,10 +150,31 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "getcurrentgrapplestate" => {
             if first.get_struct_field("GrappleOwner").as_object().is_none() { .Some(.Byte(0u8)) } else { return .None }
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCharacterStatusTameable bCheatForceTameRide, bCanBeTamed, bIsTrapTamed
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCharacterStatusTameable (0x663170)
         "setcharacterstatustameable" => {
             if host.held_flag(id, "bCheatForceTameRide") { host.keep(id, "bCanBeTamed", .Bool(true)) }
-            if !host.held_flag(id, "bCanBeTamed") && !host.held_flag(id, "bIsTrapTamed") || host.held(id, "TargetingTeam").as_i32() > 49999i32 { .None } else { return .None }
+            if !host.held_flag(id, "bCanBeTamed") && !host.held_flag(id, "bIsTrapTamed") { return .Some(.None) }
+            if host.held(id, "Role").as_u8() < 3u8 || host.held(id, "TargetingTeam").as_i32() > 49999i32 { return .Some(.None) }
+            if host.held(id, "MyCharacterStatusComponent").as_object() is .Some(st) {
+                if !arg_at(args, 1).as_bool() {
+                    if host.held(st, "MaxStatusValues[4]") is .Float(max_food) {
+                        host.keep_at(st, "CurrentStatusValues", 4i32, .Float(max_food))
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UShooterGameInstance::AsyncLoadAssetFromPath (0xc746a0)
+        "asyncloadassetfrompath" => .None
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnJumped_Implementation (0x4eef20), UPrimalCharacterStatusComponent::OnJumped (0x57a6b0)
+        "onjumped" => {
+            if host.is_a(id, "PrimalCharacter") {
+                if host.held(id, "MyCharacterStatusComponent").as_object() is .Some(st) {
+                    let cost = host.held_num(st, "JumpStaminaConsumption")
+                    let _ = host.try_native(st, "ModifyCurrentStatusValue", [.Byte(1u8), .Float(cost), .Bool(false), .Bool(false), .Bool(true), .Bool(false)])
+                }
+            }
+            .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::ResetGroundSpeed MaxWalkSpeed, APrimalDinoAIController::ResetRotationUseAcceleration bUseRotationAcceleration
         "resetgroundspeed" | "resetrotationuseacceleration" => {
@@ -445,7 +466,8 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .Some(.Double(host.held(data, "MyData").get_struct_field("LastInventoryRetrievalUTCTime").as_f64()))
         }
         // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld
-        "getgameworld" => { return .Some(host.try_native(id, "GetWorld", [])) }
+        // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld (0xdaf380)
+        "getgameworld" => .Some(.Object(.Some(host.singleton_world)))
         // @derived ShooterGameServer.pdb APrimalCharacter::GetAllAttachedChars
         "getallattachedchars" => return .None
         // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most

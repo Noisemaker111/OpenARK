@@ -21,6 +21,72 @@ if [ "${1:-}" = ask ]; then
   setup ask "$@"
   exec "$venv/bin/python" client-answers/ask.py "$@"
 fi
+if [ "${1:-}" = --cached ]; then
+  cache_dir=$(realpath -m "${2:?usage: client-answers.sh --cached <cache-dir> [prev-commit] [all]}")
+  prev=${3:-}
+  all=${4:-}
+  out=${TMPDIR:-/var/tmp}/client-answers-lists
+  mkdir -p "$out" "$cache_dir/files"
+  python3 tools/answer-cache.py plan client "$cache_dir" "$prev" "$(nproc)" "$all"
+  need_steam=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["need_steam"]))' "$cache_dir/plan.json")
+  shard_count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["shards"]))' "$cache_dir/plan.json")
+  # Export kept-answer verification hashes (cheap local sha256s, no Steam downloads).
+  export SHADERS_KEPT=$PWD/client-answers/shader-verdicts.tsv
+  export SHADERS_CODE=$(bash tools/shader-answers.sh --code)
+  export SHADER_MAP_KEPT=$PWD/client-answers/shader-map.tsv
+  export SHADER_MAP_CODE=$(cat blood-ark-client/{shader_map,shader_types,stock_answers_shaders}.blood | sha256sum | cut -c1-16)
+  export CARD_KEPT=$PWD/client-answers/card-moves.tsv
+  export CARD_CODE=$(cd blood-ark-client && ls particle_*.blood gpu_particles.blood dxbc*.blood wgpu*.blood stock_answers_effects.blood | grep -v _tests | xargs cat ../client-answers/answers/effects.tsv | sha256sum | cut -c1-16)
+  export SHAPES_KEPT=$PWD/client-answers/mesh-shapes.tsv
+  export SHAPES_CODE=$(cat blood-ark-client/{ue4_mesh,ue4_skel,stock_answers_meshes,stock_answers_skinned}.blood | sha256sum | cut -c1-16)
+  export RECORDINGS_KEPT=$PWD/client-answers/recording-samples.tsv
+  export RECORDINGS_CODE=$(cat blood-ark-client/{vorbis,ue4_audio,stock_answers_recordings}.blood client-answers/answers/player_recordings.tsv | sha256sum | cut -c1-16)
+  fetch_pids=()
+  if [ -n "$need_steam" ]; then
+    # Ensure DepotDownloader exists once before parallel asset fetches.
+    steam=${ARK_DOWNLOADER:-/opt/depotdownloader}
+    [ -w "$steam" ] || mkdir -p "$steam" 2>/dev/null || { sudo mkdir -p "$steam" && sudo chown "$(id -un)" "$steam"; }
+    if [ ! -x "$steam/DepotDownloader" ]; then
+      zip=$(mktemp)
+      curl -fsSL "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip" -o "$zip"
+      python3 -m zipfile -e "$zip" "$steam"
+      chmod +x "$steam/DepotDownloader"
+      rm -f "$zip"
+    fi
+    for group in $need_steam; do
+      case "$group" in
+        effects) bash tools/effect-files.sh & fetch_pids+=($!) ;;
+        materials) bash tools/material-files.sh & fetch_pids+=($!) ;;
+        meshes) bash tools/mesh-files.sh & fetch_pids+=($!) ;;
+        poses) bash tools/pose-files.sh & fetch_pids+=($!) ;;
+        screens) bash tools/screen-files.sh & fetch_pids+=($!) ;;
+      esac
+    done
+  fi
+  if [ "$shard_count" -gt 0 ]; then
+    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+  fi
+  fetch_fail=0
+  for pid in "${fetch_pids[@]}"; do wait "$pid" || fetch_fail=1; done
+  [ "$fetch_fail" = 0 ] || exit 1
+  if [ "$shard_count" -gt 0 ]; then
+    pids=()
+    for idx in $(seq 0 $((shard_count - 1))); do
+      files_csv=$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["shards"][int(sys.argv[2])]))' "$cache_dir/plan.json" "$idx")
+      (
+        cd blood-ark-client
+        CLIENT_ANSWERS_FILES="$files_csv" CLIENT_ANSWERS_PER_FILE_DIR="$cache_dir/files" CLIENT_ANSWERS_SKIP_OURS=1 "$out/client" stock-answers ../client-answers/answers "$out" >"$out/shard-$idx.txt"
+      ) &
+      pids+=($!)
+    done
+    fail=0
+    for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+    for idx in $(seq 0 $((shard_count - 1))); do [ ! -f "$out/shard-$idx.txt" ] || cat "$out/shard-$idx.txt"; done
+    [ "$fail" = 0 ] || exit 1
+  fi
+  python3 tools/answer-cache.py merge client "$cache_dir" client-answers/answers
+  exit
+fi
 out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
 how=--dev

@@ -114,6 +114,15 @@ pub fn compare_stock_answers() -> u8 needs { std.sys.Host } {
 /// Compares every answers file and prints each function's differences. Gives how many functions there were.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
+    let only_env = std.sys.Env.var("STOCK_ANSWERS_FILES") ?? ""
+    let only: Set<str> = Set.new()
+    if !only_env.is_empty() {
+        let parts = only_env.split(",")
+        for i in 0..parts.len() {
+            if !parts[i].is_empty() { let _ = only.insert(parts[i].clone()) }
+        }
+    }
+    let per_file_dir = std.sys.Env.var("STOCK_ANSWERS_PER_FILE_DIR") ?? ""
     let verdicts = std.bytes.Bytes.new()
     let by_subject = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
@@ -128,8 +137,25 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let content = AskedContent.open()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
-        if !files[f].name.ends_with(".tsv") { continue }
-        let lines = std.sys.Fs.read_text(std.path.join(answers, files[f].name))?.lines()
+        let fname = files[f].name.clone()
+        if !fname.ends_with(".tsv") { continue }
+        if !only_env.is_empty() && !only.contains(fname) { continue }
+        let file_verdicts = std.bytes.Bytes.new()
+        let file_subjects = std.bytes.Bytes.new()
+        let file_values = std.bytes.Bytes.new()
+        let lines = std.sys.Fs.read_text(std.path.join(answers, fname))?.lines()
+        // Pre-index file-wide metadata and non-frame rows once per file (avoids O(headers * lines) scans).
+        let indexed = false
+        let facts = Map.new<str, str>()
+        let left_out_counts = Map.new<str, u64>()
+        let left_out_set: Set<str> = Set.new()
+        let left_out_reasons = Vec.new<str>()
+        let left_out_total = 0u64
+        let blocks_by_fn = Map.new<str, str>()
+        let row_slot = Map.new<str, u64>()
+        let row_buckets = Vec.new<Vec<u64>>()
+        let val_slot = Map.new<str, u64>()
+        let val_buckets = Vec.new<Vec<u64>>()
         for h in 0..lines.len() {
             if !lines[h].starts_with("# ") { continue }
             let head = lines[h].split("\t")
@@ -142,56 +168,156 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
             // Native frames and class queries each keep the rows of a function together.
-            let query = function.starts_with("class.") && (files[f].name == "class_queries.tsv" || files[f].name == "lifetime.tsv")
+            let query = function.starts_with("class.") && (fname == "class_queries.tsv" || fname == "lifetime.tsv")
             if frame || query {
                 let end = h + 1u64
                 while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }
                 let batch = lines[h..end].to_vec()
                 let asked = if query { sheet.compare_queries(content.roots, batch) } else { sheet.compare_frames(batch) }
-                if query { sheet.values(batch, mut by_value) }
+                if query {
+                    if !per_file_dir.is_empty() { sheet.values(batch, mut file_values) } else { sheet.values(batch, mut by_value) }
+                }
                 let list = std.path.join(lists, "${function.replace("::", ".")}.frames.tsv")
-                std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
+                if per_file_dir.is_empty() || !sheet.lines.is_empty() { std.sys.write_text(list, std.text.join(sheet.lines, "\n"))? }
                 std.sys.Stdio.write_out(sheet.report(asked, list))?
-                sheet.verdict(asked, batch, mut verdicts, mut by_subject)
+                if !per_file_dir.is_empty() {
+                    sheet.verdict(asked, batch, mut file_verdicts, mut file_subjects)
+                } else {
+                    sheet.verdict(asked, batch, mut verdicts, mut by_subject)
+                }
                 done += 1u64
                 continue
             }
-            let facts = Map.new<str, str>()
-            for i in 0..lines.len() {
-                let fact = lines[i].split("\t")
-                if lines[i].starts_with("@ ") && fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
+            if !indexed {
+                indexed = true
+                for i in 0..lines.len() {
+                    let ln = lines[i]
+                    if ln.starts_with("# ") || ln.is_empty() { continue }
+                    if ln.starts_with("@ ") {
+                        let fact = ln.split("\t")
+                        if fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
+                        continue
+                    }
+                    if ln.starts_with("! ") {
+                        let cells = ln.split("\t")
+                        let subject = cells[0].replace("! ", "")
+                        let _ = left_out_set.insert(subject.clone())
+                        if cells.len() == 2u64 {
+                            left_out_total += 1u64
+                            if !left_out_reasons.contains(cells[1]) { left_out_reasons.push(cells[1].clone()) }
+                            let prev_count = left_out_counts.lookup(subject) ?? 0u64
+                            left_out_counts.insert(subject, prev_count + 1u64)
+                        }
+                        continue
+                    }
+                    if ln.starts_with("% ") {
+                        let cells = ln.split("\t")
+                        if cells.len() == 3u64 { blocks_by_fn.insert(cells[0].replace("% ", ""), "${cells[1]}\t${cells[2]}") }
+                        continue
+                    }
+                    if ln.starts_with("& ") {
+                        let cells = ln.split("\t")
+                        if cells.len() == 3u64 && !cells[2].is_empty() {
+                            let key = cells[0].replace("& ", "")
+                            if val_slot.lookup(key) is .Some(idx) {
+                                val_buckets[idx].push(i)
+                            } else {
+                                let idx = val_buckets.len()
+                                val_slot.insert(key, idx)
+                                val_buckets.push([i])
+                            }
+                        }
+                        continue
+                    }
+                    let cells = ln.split("\t")
+                    if cells.len() == 4u64 {
+                        let key = cells[0].clone()
+                        if row_slot.lookup(key) is .Some(idx) {
+                            row_buckets[idx].push(i)
+                        } else {
+                            let idx = row_buckets.len()
+                            row_slot.insert(key, idx)
+                            row_buckets.push([i])
+                        }
+                    }
+                }
             }
             let asked = 0u64
             // One function may be asked about creatures in one file and about missions in another.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
             // `hurt.tsv` asks the same function about whole creatures, and gives their rows itself.
-            let of_settings = asks_of_settings(function) || files[f].name == "hides.tsv"
+            let of_settings = asks_of_settings(function) || fname == "hides.tsv"
             content.missing = false
-            content.of_kinds = files[f].name == "kinds_of_hit.tsv"
-            for i in 0..lines.len() {
-                let cells = lines[i].split("\t")
-                if cells.len() != 4u64 || cells[0] != function { continue }
-                let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let answered = content.answer(function, q, of_mission, of_settings, kinds, facts)
-                let .Some(ours) = answered else { break }
-                sheet.compare(q, inputs, ours)
-                asked += 1u64
+            content.of_kinds = fname == "kinds_of_hit.tsv"
+            if row_slot.lookup(function) is .Some(idx) {
+                let idxs = row_buckets[idx]
+                for r in 0..idxs.len() {
+                    let cells = lines[idxs[r]].split("\t")
+                    let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
+                    let answered = content.answer(function, q, of_mission, of_settings, kinds, facts)
+                    let .Some(ours) = answered else { break }
+                    sheet.compare(q, inputs, ours)
+                    asked += 1u64
+                }
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}${if of_settings { ".settings" } else if of_mission { ".of_missions" } else if content.of_kinds { ".of_kinds" } else { "" }}.tsv")
-            std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
+            if per_file_dir.is_empty() || !sheet.lines.is_empty() { std.sys.write_text(list, std.text.join(sheet.lines, "\n"))? }
             std.sys.Stdio.write_out(sheet.report(asked, list))?
             if content.missing && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }
-            sheet.verdict(asked, lines, mut verdicts, mut by_subject)
-            sheet.values(lines, mut by_value)
+            let blocks = blocks_by_fn.lookup(function) ?? "\t"
+            if !per_file_dir.is_empty() {
+                sheet.verdict_indexed(asked, left_out_total, left_out_counts, left_out_reasons, blocks, mut file_verdicts, mut file_subjects)
+                if val_slot.lookup(function) is .Some(vidx) {
+                    sheet.values_indexed(lines, val_buckets[vidx], left_out_set, mut file_values)
+                }
+            } else {
+                sheet.verdict_indexed(asked, left_out_total, left_out_counts, left_out_reasons, blocks, mut verdicts, mut by_subject)
+                if val_slot.lookup(function) is .Some(vidx) {
+                    sheet.values_indexed(lines, val_buckets[vidx], left_out_set, mut by_value)
+                }
+            }
             done += 1u64
         }
+        if !per_file_dir.is_empty() {
+            std.sys.write_text(std.path.join(per_file_dir, "$fname.verdicts.tsv"), file_verdicts.to_str()?)?
+            std.sys.write_text(std.path.join(per_file_dir, "$fname.subjects.tsv"), file_subjects.to_str()?)?
+            std.sys.write_text(std.path.join(per_file_dir, "$fname.values.tsv"), file_values.to_str()?)?
+        }
     }
-    if wanted.is_empty() {
+    if wanted.is_empty() && per_file_dir.is_empty() {
         std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)?
         std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts-by-subject.tsv"), by_subject.to_str()?)?
         std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts-by-value.tsv"), by_value.to_str()?)?
     }
     done
+}
+
+priv fn AnswerSheet.verdict_indexed(s: AnswerSheet, asked: u64, left_out_total: u64, left_out: Map<str, u64>, left_out_reasons: Vec<str>, blocks: str, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
+    let missed = s.unanswered_frames + left_out_total
+    let reasons = Vec.new<str>()
+    if s.unanswered_frames != 0u64 { reasons.push("unanswered native frames") }
+    for i in 0..left_out_reasons.len() {
+        if !reasons.contains(left_out_reasons[i]) { reasons.push(left_out_reasons[i].clone()) }
+    }
+    if asked == 0u64 { reasons.push("nothing of ours answers it") }
+    for i in 0..s.outputs.len() {
+        verdicts.push_str("${s.function}\t${s.outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$missed\t${std.text.join(reasons, "; ")}\t$blocks\n")
+    }
+    left_out.for_each { subject, n => if !s.subjects.contains(subject) { by_subject.push_str("$subject\t${s.function}\t0\t0\t$n\n") } }
+    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
+}
+
+priv fn AnswerSheet.values_indexed(s: AnswerSheet, lines: Vec<str>, indices: Vec<u64>, left_out: Set<str>, mut out: std.bytes.Bytes) {
+    let said: Set<str> = Set.new()
+    for r in 0..indices.len() {
+        let cells = lines[indices[r]].split("\t")
+        let (same, differ) = s.subjects.lookup(cells[1]) ?? (0u64, 0u64)
+        let values = cells[2].split(" ")
+        for v in 0..values.len() {
+            if !said.insert("${cells[1]}\t${values[v]}") { continue }
+            out.push_str("${cells[1]}\t${values[v]}\t${s.function}\t$same\t$differ\t${if left_out.contains(cells[1]) { 1u64 } else { 0u64 }}\n")
+        }
+    }
 }
 
 /// The two tables other programs read (`docs/stock-answers.md`): how each number of the function compares, and how each

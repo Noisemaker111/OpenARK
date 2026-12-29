@@ -25,6 +25,8 @@ class ClassQueries(unittest.TestCase):
                 self.assertTrue(name and value)
                 self.assertNotIn(name, extra)
                 self.assertNotEqual(name, field)
+                self.assertFalse(field.startswith(name + "."))
+                self.assertFalse(name.startswith(field + "."))
                 extra.add(name)
             self.assertFalse(any("=" in arg for arg in args))
             key = function, package, part, native, field, kind, change, tuple(args)
@@ -33,7 +35,7 @@ class ClassQueries(unittest.TestCase):
             # Extra state cannot replace the full cooked trial or change the constructor.
             self.assertEqual(original.get(key), default, key)
             if cooked != changed:
-                pending = ["& " + function, package, field]
+                pending = ["& " + function, package, field.partition(".")[0]]
         self.assertIsNone(pending)
         self.assertTrue(original)
 

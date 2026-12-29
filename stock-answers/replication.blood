@@ -26,7 +26,20 @@ fn connection(bits: u64) -> blood_ark_server.ReplicationFlags {
 }
 
 fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropValue> {
-    let one = if on { 1u64 } else { 0u64 }
+    if kind.starts_with("[") && kind.ends_with("]") && kind.len() > 2u64 {
+        let inner = kind[1u64..kind.len() - 1u64].clone()
+        let items = Vec.new<blood_ark_server.RepPropValue>()
+        if on {
+            items.push(element_sample(inner, field, 1u64) ?? return .None)
+            items.push(element_sample(inner, field, 2u64) ?? return .None)
+        }
+        return .Some(.Array { items: move items })
+    }
+    element_sample(kind, field, if on { 1u64 } else { 0u64 })
+}
+
+fn element_sample(kind: str, field: str, number: u64) -> Option<blood_ark_server.RepPropValue> {
+    let on = number != 0u64
     if kind.contains("#") {
         let parts = kind.split("#")
         if parts.len() != 2u64 || !(parts[0] == "Object" || parts[0] == "WeakObject" || parts[0] == "Class") { return .None }
@@ -37,28 +50,28 @@ fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropVal
     }
     match kind {
         "Bool" => .Some(.Bool { v: on })
-        "Byte" => .Some(.Byte { v: one.to_u8() })
-        "Int8" => .Some(.Int8 { v: one.to_i8() })
-        "Int16" => .Some(.Int16 { v: one.to_i16() })
-        "Int" => .Some(.Int32 { v: one.to_i32() })
-        "Int64" => .Some(.Int64 { v: one.to_i64() })
-        "UInt16" => .Some(.UInt16 { v: one.to_u16() })
-        "UInt32" => .Some(.UInt32 { v: one.to_u32() })
-        "UInt64" => .Some(.UInt64 { v: one })
-        "Float" => .Some(.Float { v: one.to_f32() })
-        "Double" => .Some(.Double { v: one.to_f64() })
+        "Byte" => .Some(.Byte { v: number.to_u8() })
+        "Int8" => .Some(.Int8 { v: number.to_i8() })
+        "Int16" => .Some(.Int16 { v: number.to_i16() })
+        "Int" => .Some(.Int32 { v: number.to_i32() })
+        "Int64" => .Some(.Int64 { v: number.to_i64() })
+        "UInt16" => .Some(.UInt16 { v: number.to_u16() })
+        "UInt32" => .Some(.UInt32 { v: number.to_u32() })
+        "UInt64" => .Some(.UInt64 { v: number })
+        "Float" => .Some(.Float { v: number.to_f32() })
+        "Double" => .Some(.Double { v: number.to_f64() })
         "Name" => {
             if on { return .Some(.Name { v: .Dynamic { text: field.clone(), number: 0i32 } }) }
             .Some(.Name { v: .Hardcoded { index: 0u32 } })
         }
-        "Vector" | "Vector_NetQuantize100" | "Vector_NetQuantizeNormal" => {
+        "Vector" | "Vector_NetQuantize" | "Vector_NetQuantize100" | "Vector_NetQuantizeNormal" => {
             let v = if !on { blood_ark_server.Vec3.zero() } else if kind == "Vector_NetQuantizeNormal" {
                 blood_ark_server.Vec3.new(0.0f32, -1.0f32, 0.0f32)
             } else { blood_ark_server.Vec3.new(1.0f32, -2.0f32, 3.0f32) }
             .Some(.Vector { v })
         }
-        "Rotator" | "Rotator_NetQuantizeSmartPitch" => {
-            let n = one.to_f32()
+        "Rotator" | "Rotator_NetQuantize" | "Rotator_NetQuantizeSmartPitch" => {
+            let n = if on { 1.0f32 } else { 0.0f32 }
             .Some(.Rotator { v: blood_ark_server.Rotator { pitch: n * 45.0f32, yaw: n * -90.0f32, roll: n * 180.0f32 } })
         }
         "Str" => .Some(.Str { v: if on { field.clone() } else { "" } })

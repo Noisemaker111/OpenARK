@@ -429,12 +429,83 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterHUD.is_using_whistle_radial_selector(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterHUD::MoveChatBoxToBottomOfScreen" => {
+            let this = AShooterHUD { chat_box_ui: f.thing(["this.ChatBoxUI"]) }
+            let this_chat_box_ui = UUI_ChatBox { panel_container: f.thing(["this.ChatBoxUI.PanelContainer"]), chat_marker_inventory: f.thing(["this.ChatBoxUI.ChatMarkerINVENTORY"]) }
+            let this_chat_box_ui_chat_marker_inventory = UCanvasPanel { slot: f.thing(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot"]) }
+            let this_chat_box_ui_chat_marker_inventory_slot = UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Offsets.Top"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.ChatMarkerINVENTORY.Slot.LayoutData.Anchors.Maximum.Y"]) }
+            let this_chat_box_ui_panel_container = UCanvasPanel { slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot"]) }
+            let this_chat_box_ui_panel_container_slot = UCanvasPanelSlot { parent: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent"]), layout_data_offsets_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"]), slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot"]) }
+            let this_chat_box_ui_panel_container_slot_parent = UCanvasPanel { class: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent.Class"]), b_dont_update_slot: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Parent.bDontUpdateSlot"]) }
+            let this_chat_box_ui_panel_container_slot_slot = SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"]) }
+            AShooterHUD.move_chat_box_to_bottom_of_screen(this, this_chat_box_ui, this_chat_box_ui_chat_marker_inventory, this_chat_box_ui_chat_marker_inventory_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_left))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_top))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_maximum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_maximum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_left))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_top))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_right))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_bottom))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"], f.heard.thing(this_chat_box_ui_panel_container_slot_slot.offset_attr_getter_delegate_instance))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"], if this_chat_box_ui_panel_container_slot_slot.offset_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_minimum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_minimum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_maximum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_maximum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"], f.heard.thing(this_chat_box_ui_panel_container_slot_slot.anchors_attr_getter_delegate_instance))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"], if this_chat_box_ui_panel_container_slot_slot.anchors_attr_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterHUD::NotifyOutOfAmmo" => {
             let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), no_ammo_notify_time: f.f64(["this.NoAmmoNotifyTime"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
             AShooterHUD.notify_out_of_ammo(mut this, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.NoAmmoNotifyTime"], f.heard.f64(this.no_ammo_notify_time))
+            f.give("-")
+        }
+        "AShooterHUD::ReturnChatBoxToIntialLocation" => {
+            let this = AShooterHUD { chat_box_ui: f.thing(["this.ChatBoxUI"]) }
+            let this_chat_box_ui = UUI_ChatBox { panel_container: f.thing(["this.ChatBoxUI.PanelContainer"]), chat_marker_default: f.thing(["this.ChatBoxUI.ChatMarkerDEFAULT"]), intial_pos_x: f.f32(["this.ChatBoxUI.IntialPosX"]), intial_pos_y: f.f32(["this.ChatBoxUI.IntialPosY"]) }
+            let this_chat_box_ui_chat_marker_default = UCanvasPanel { slot: f.thing(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot"]) }
+            let this_chat_box_ui_chat_marker_default_slot = UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Offsets.Top"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.ChatMarkerDEFAULT.Slot.LayoutData.Anchors.Maximum.Y"]) }
+            let this_chat_box_ui_panel_container = UCanvasPanel { slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot"]) }
+            let this_chat_box_ui_panel_container_slot = UCanvasPanelSlot { parent: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent"]), layout_data_offsets_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"]), slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot"]) }
+            let this_chat_box_ui_panel_container_slot_parent = UCanvasPanel { class: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent.Class"]), b_dont_update_slot: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Parent.bDontUpdateSlot"]) }
+            let this_chat_box_ui_panel_container_slot_slot = SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"]) }
+            AShooterHUD.return_chat_box_to_intial_location(this, this_chat_box_ui, this_chat_box_ui_chat_marker_default, this_chat_box_ui_chat_marker_default_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_left))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_top))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_maximum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_maximum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_left))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_top))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_right))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.offset_attr_value_bottom))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"], f.heard.thing(this_chat_box_ui_panel_container_slot_slot.offset_attr_getter_delegate_instance))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"], if this_chat_box_ui_panel_container_slot_slot.offset_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_minimum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_minimum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_maximum_x))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"], f.heard.f32(this_chat_box_ui_panel_container_slot_slot.anchors_attr_value_maximum_y))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"], f.heard.thing(this_chat_box_ui_panel_container_slot_slot.anchors_attr_getter_delegate_instance))
+            f.put(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"], if this_chat_box_ui_panel_container_slot_slot.anchors_attr_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterHUD::SetRadialSelectorDirection" => {
+            let this = AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let this_current_radial_selector = URadialSelectorHUD { num_divisions: f.number(["this.CurrentRadialSelector.NumDivisions"]).to_i32(), target_selection: f.number(["this.CurrentRadialSelector.TargetSelection"]).to_i32(), selection_time: f.f32(["this.CurrentRadialSelector.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.CurrentRadialSelector.LastForceActivatedSelectionTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            AShooterHUD.set_radial_selector_direction(this, arg0, mut this_current_radial_selector, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.CurrentRadialSelector.TargetSelection"], "${this_current_radial_selector.target_selection}")
+            f.put(["this.CurrentRadialSelector.SelectionTime"], f.heard.f32(this_current_radial_selector.selection_time))
             f.give("-")
         }
         "AShooterHUD::TryCreateChatWidget" => {
@@ -502,6 +573,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Instigator"], f.heard.thing(this.instigator))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FHUDRichTextOverlayData::SetHUDRichTextOverlayPosition" => {
             let this = FHUDRichTextOverlayData { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -530,13 +608,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -903,6 +974,23 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.shoulderMaxAmmo"], f.heard.f32(this.shoulder_max_ammo))
             f.give("-")
         }
+        "UHUDElementBarWidget::SetBarPosition" => {
+            let this = UHUDElementBarWidget { icons_bottom_offset: f.f32(["this.iconsBottomOffset"]), icon_separation: f.f32(["this.iconSeparation"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg0_at = UCanvasPanelSlot { layout_data_offsets_left: f.f32(["arg0*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["arg0*.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["arg0*.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["arg0*.LayoutData.Offsets.Bottom"]), slot: f.thing(["arg0*.Slot"]) }
+            let arg0_at_slot = SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["arg0*.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["arg0*.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["arg0*.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["arg0*.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["arg0*.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["arg0*.Slot.OffsetAttr.bIsSet"]) }
+            UHUDElementBarWidget.set_bar_position(this, arg0, mut arg1, mut arg0_at, mut arg0_at_slot, mut f.heard)
+            f.put(["arg1"], "${arg1}")
+            f.put(["arg0*.LayoutData.Offsets.Top"], f.heard.f32(arg0_at.layout_data_offsets_top))
+            f.put(["arg0*.Slot.OffsetAttr.Value.Left"], f.heard.f32(arg0_at_slot.offset_attr_value_left))
+            f.put(["arg0*.Slot.OffsetAttr.Value.Top"], f.heard.f32(arg0_at_slot.offset_attr_value_top))
+            f.put(["arg0*.Slot.OffsetAttr.Value.Right"], f.heard.f32(arg0_at_slot.offset_attr_value_right))
+            f.put(["arg0*.Slot.OffsetAttr.Value.Bottom"], f.heard.f32(arg0_at_slot.offset_attr_value_bottom))
+            f.put(["arg0*.Slot.OffsetAttr.Getter.DelegateInstance"], f.heard.thing(arg0_at_slot.offset_attr_getter_delegate_instance))
+            f.put(["arg0*.Slot.OffsetAttr.bIsSet"], if arg0_at_slot.offset_attr_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UHUDElementBarWidget::UpdateBoostIconVisibility" => {
             let this = UHUDElementBarWidget {  }
             UHUDElementBarWidget.update_boost_icon_visibility(this, mut f.heard)
@@ -955,6 +1043,23 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD_MultiUse.get_target_actor(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "URadialSelectorHUD_MultiUse::Reset" => {
+            let row1: Vec<FMultiUseEntry> = []
+            for i in 0..f.count("this.MultiUseEntries") {
+                row1.push(FMultiUseEntry { use_string_data: f.thing(["this.MultiUseEntries.$i.UseString#data"]) })
+            }
+            let this = URadialSelectorHUD_MultiUse { num_divisions: f.number(["this.NumDivisions"]).to_i32(), current_selection: f.number(["this.CurrentSelection"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), multi_use_entries: row1, multi_use_entries_data: f.thing(["this.MultiUseEntries#data"]), multi_use_entries_count: f.number(["this.MultiUseEntries#num"]).to_i32(), multi_use_entries_room: f.number(["this.MultiUseEntries#max"]).to_i32(), target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
+            URadialSelectorHUD_MultiUse.reset(mut this, mut f.heard)
+            f.put(["this.NumDivisions"], "${this.num_divisions}")
+            f.put(["this.CurrentSelection"], "${this.current_selection}")
+            f.put(["this.TargetSelection"], "${this.target_selection}")
+            f.put(["this.MultiUseEntries#data"], f.heard.thing(this.multi_use_entries_data))
+            f.put(["this.MultiUseEntries#num"], "${this.multi_use_entries_count}")
+            f.put(["this.MultiUseEntries#max"], "${this.multi_use_entries_room}")
+            f.put(["this.TargetActor.ObjectIndex"], "${this.target_actor_object_index}")
+            f.put(["this.TargetActor.ObjectSerialNumber"], "${this.target_actor_object_serial_number}")
+            f.give("-")
+        }
         "URadialSelectorHUD_PlayerAction::GetSelectedAction" => {
             let row1: Vec<i32> = []
             for i in 0..f.count("this.IntActionBindings") {
@@ -973,6 +1078,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.BoneModifierRanges#data"], f.heard.thing(arg0_at.bone_modifier_ranges_data))
             f.put(["arg0*.BoneModifierRanges#num"], "${arg0_at.bone_modifier_ranges_count}")
             f.put(["arg0*.BoneModifierRanges#max"], "${arg0_at.bone_modifier_ranges_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FBoneModifierSlider>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FBoneModifierSlider {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FBoneModifierSlider { bone_modifier_ranges_data: f.thing(["arg0*.BoneModifierRanges#data"]) }
+            UScriptStruct_TCppStructOps_FBoneModifierSlider.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FCharacterPreset>::Construct" => {
@@ -1004,6 +1116,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.CustomDataName"], f.heard.name(arg0_at.custom_data_name))
             f.put(["arg0*.bPersistWheelOnActivation"], if arg0_at.b_persist_wheel_on_activation { "T" } else { "F" })
             f.put(["arg0*.bIsEnabled"], if arg0_at.b_is_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCustomWheelEntry>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FCustomWheelEntry {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCustomWheelEntry { target_function_name_data: f.thing(["arg0*.TargetFunctionName#data"]), label_data: f.thing(["arg0*.Label#data"]) }
+            UScriptStruct_TCppStructOps_FCustomWheelEntry.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct" => {

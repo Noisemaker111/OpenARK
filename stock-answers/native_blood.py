@@ -140,7 +140,11 @@ class Writer:
             return turned(f"ark_divide({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
         if op == "urem":
             return turned(f"ark_remainder({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
-        if op in ("sar", "sdiv", "srem", "to_int"):
+        if op == "umulh":
+            return f"ark_umulh({self.u(n.a[0])}, {self.u(n.a[1])})"
+        if op in ("bsr", "bsf"):
+            return turned(f"ark_{op}({turned(self.u(n.a[0]), t, 'u64')})", "u64", t)
+        if op in ("sar", "sdiv", "srem", "smulh", "to_int"):
             return f"{self.s(n)}.to_{t}()"
         if n.w in (32, 64) and op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize", "math"):
             return f"std.f{n.w}.to_bits({self.f(n)})"
@@ -167,6 +171,8 @@ class Writer:
             return f"({self.s(n.a[0])} >> {self.u(n.a[1])}.to_{t}())"
         if op in ("sdiv", "srem"):
             return turned(f"ark_signed_{'divide' if op == 'sdiv' else 'remainder'}({turned(self.s(n.a[0]), t, 'i64')}, {turned(self.s(n.a[1]), t, 'i64')})", "i64", t)
+        if op == "smulh":
+            return f"ark_smulh({self.s(n.a[0])}, {self.s(n.a[1])})"
         if op == "to_int":
             return f"ark_whole_{n.a[0].w}_{n.w}({self.f(n.a[0])})"
         if op == "sext":
@@ -533,7 +539,7 @@ class Function:
 
         def view(n):
             return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
-                "s" if n.op in ("sdiv", "srem", "sar", "sext", "to_int") else "u"
+                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") else "u"
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
@@ -555,7 +561,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -836,7 +842,7 @@ class Function:
             return f"heard.thing({w.u(v)})"
         leaves = self.made.places.of(t)
         if len(leaves) != 1 or not simple(leaves[0]):
-            raise NotPlain("hands on a small struct")
+            return self.shown_struct(w, t, v)
         k = leaves[0].kind
         if k == "name":
             return f"heard.name({w.name(v)})"
@@ -845,6 +851,38 @@ class Function:
         if k == "bool":
             return f'(if {w.as_kind(v, leaves[0])} {{ "T" }} else {{ "F" }})'
         return f'"${{{w.as_kind(v, leaves[0])}}}"'
+
+    def shown_struct(self, w, t, v):
+        """A small struct passed by value in a register, formatted as `(Kind Field=value,...)`."""
+        from native_meaning import ext
+        leaves = {p: x for x in self.made.places.of(t) if x.width for p in x.paths}
+        if not leaves or any(x.kind == "clash" or x.at + x.width > v.w for x in leaves.values()):
+            raise NotPlain("hands on a small struct")
+
+        def spell(kind, path):
+            kind = re.sub(r"\bconst ", "", kind).strip()
+            if path in leaves:
+                leaf = leaves[path]
+                part = ext(v, leaf.at, leaf.width)
+                k = leaf.kind
+                if k in ("obj", "data"):
+                    return "${heard.thing(" + w.u(part) + ")}"
+                if k == "name":
+                    return "${heard.name(" + w.name(part) + ")}"
+                if k in ("f32", "f64"):
+                    return "${heard." + k + "(" + w.f(part) + ")}"
+                if k == "bool":
+                    return "${if " + bare(w.as_kind(part, leaf)) + ' { "T" } else { "F" }}'
+                return "${" + w.as_kind(part, leaf) + "}"
+            if re.fullmatch(r".+? ?(?:\[\d+\])+", kind) or kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
+                raise NotPlain("hands on a small struct")
+            fields = []
+            for name, (_, _, _, _, decl) in self.made.places.layouts.of(kind)[1].items():
+                of = decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip()
+                fields.append(name + "=" + spell(of, f"{path}.{name}"))
+            return "(" + kind.removeprefix("F") + " " + ",".join(fields) + ")"
+
+        return '"' + spell(t, "") + '"'
 
 
 def node_leaf(width):

@@ -1,14 +1,38 @@
-/// Native scalar inputs shared by cooked classes and the server's INI loader.
+/// Native property inputs shared by cooked classes and the server's INI loader.
 namespace blood_ark_server
 
+/// Decode one verified constructor value with the same parser as a native class row.
+fn declared_value(text: str) -> Setting {
+    let at = 0u64
+    native_value(text, mut at)
+}
+
 /// Cooked and derived-class writes take precedence over the declaring constructor.
+/// Struct defaults also supply fields that a child never wrote.
 /// @derived UE4.5 UObject::InitProperties and UStruct::SerializeTaggedProperties
-fn ClassSettings.scalar(s: ClassSettings, name: str) -> Option<Setting> {
-    if s.values.get_view(name) is .Some(value) { return .Some(value.to_owned()) }
+fn ClassSettings.property(s: ClassSettings, name: str) -> Option<Setting> {
+    let own = s.values.get_view(name)
+    if own is .Some(v) && !(v is .Row { .. }) { return .Some(v.to_owned()) }
     let key = ascii_lower_str(name)
     for i in 0..s.line.len() {
-        if declared_scalar(s.line[i], key) is .Some(row) { return .Some(row.2) }
+        let .Some(row) = declared_property(s.line[i], key) else { continue }
+        if own is .Some(v) { return .Some(laid_over(row.3, v)) }
+        return .Some(row.3)
     }
+    if own is .Some(v) { return .Some(v.to_owned()) }
+    .None
+}
+
+/// A component is stored by name in a native vector and by position in a cooked binary vector.
+/// @derived UE4.5 FVector::Serialize
+fn Setting.vector_field(v: Setting, name: str, index: u64) -> Option<f32> {
+    if index >= 3u64 { return .None }
+    if v is .List { items } {
+        if items.len() != 3u64 { return .None }
+        if items[index] is .Number { v: n } { return .Some(n) }
+        return .None
+    }
+    if v.field(name) is .Number { v: n } { return .Some(n) }
     .None
 }
 
@@ -17,8 +41,9 @@ fn ClassSettings.scalar(s: ClassSettings, name: str) -> Option<Setting> {
 /// @derived ShooterGameServer.pdb UObject::LoadConfig, UBoolProperty::ImportText_Internal, UNumericProperty::ImportText_Internal
 pub fn ArkServer.config_scalar(srv: ArkServer, owner: str, name: str) -> Option<Setting> {
     let key = ascii_lower_str(name)
-    let (file, section, initial) = declared_scalar(ascii_lower_str(owner), key) ?? return .None
+    let (file, section, kind, initial) = declared_property(ascii_lower_str(owner), key) ?? return .None
     if file != "Game" && file != "GameUserSettings" { return .None }
+    if initial is .List { .. } || initial is .Row { .. } { return .None }
     let at = "${ascii_lower_str(section)}\u{0000}$key"
     let host = srv.bp_runtime.host
     let raw = host.runtime_ini_overrides.lookup(at) ?? (if file == "Game" {
@@ -34,9 +59,15 @@ pub fn ArkServer.config_scalar(srv: ArkServer, owner: str, name: str) -> Option<
         }
         .Whole { .. } => {
             let n = std.num.parse_i64(raw.trim()) catch { std.Malformed { .. } => return .Some(initial), std.Overflow { .. } => return .Some(initial) }
-            if n < -2147483648i64 || n > 2147483647i64 { return .Some(initial) }
+            let fits = match kind {
+                "ByteProperty" => n >= 0i64 && n <= 255i64
+                "UInt32Property" => n >= 0i64 && n <= 4294967295i64
+                _ => n >= -2147483648i64 && n <= 2147483647i64
+            }
+            if !fits { return .Some(initial) }
             .Some(.Whole { v: n.to_i32() })
         }
+        .Text { .. } => .Some(.Text { v: raw.clone() })
         _ => .None
     }
 }
