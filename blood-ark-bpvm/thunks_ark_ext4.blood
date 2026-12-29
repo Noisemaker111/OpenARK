@@ -1683,12 +1683,30 @@ priv fn call_ark_ext4_world_math_ui(
             if max_lvl > 0i32 && lvl > max_lvl { lvl = max_lvl }
             .Some(setup.with_struct_field("DinoLevel", .Int(lvl)))
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::DinoMountOnMe (0x534dd0) -> SetMountCharacter, MountedBuff
+        // @runs APrimalDinoCharacter::BPOnSetMountedDino
+        "dinomountonme" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let .Some(dino) = arg_at(args, 0).as_object() else { return .Some(.Some(.Bool(false))) }
+            if host.held(id, "PreviousMountedDino").as_object() == .Some(dino) { return .Some(.Some(.Bool(false))) }
+            host.keep(id, "MountedDino", .Object(.Some(dino)))
+            host.keep(id, "PreviousMountedDino", .Object(.Some(dino)))
+            host.keep(dino, "MountCharacter", .Object(.Some(id)))
+            host.keep(dino, "MountedByCharacter", .Object(.Some(id)))
+            host.keep(dino, "AttachParent", .Object(.Some(id)))
+            let _ = host.raise(dino, "BPOnSetMountedDino", [.Object(.Some(id))])
+            let mbuff = class_arg_name(host.held(dino, "MountedBuff"))
+            if !mbuff.is_empty() && host.held(id, "MyCharacterStatusComponent").as_object().is_some() {
+                let _ = host.add_buff(mbuff, id, .None, .None)
+            }
+            .Some(.Bool(true))
+        }
         "pause" | "setattackcoordinator" | "setphysmaterialoverride"
         | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
         | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"
         | "startrepair" | "serverremoveitemskin" | "removetickprerequisitecomponent"
-        | "setitemstatinfo" | "dinomountonme" | "pickupstructure"
+        | "setitemstatinfo" | "pickupstructure"
         | "trytoforceuploadcharacter" | "applybodycolors"
         | "setdirectionalinscatteringstartdistance" | "setdirectionalinscatteringexponent"
         | "setdirectionalinscatteringcolor" | "setbrightness" | "incrementiklegmute"
