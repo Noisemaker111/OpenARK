@@ -14,7 +14,9 @@ fn has_body_answer(lower: str) -> bool {
         | "isriftdino" | "endcharging" | "turnatrate" | "lookupatrate" | "orbitcamoff" | "orbitcamon"
         | "unhidegrenade" | "canbestoredbyexosuit" | "adjustvolume" | "isspectator" | "endsurfacecamera" | "spawndefaultcontroller" | "updatevisuals"
         | "clientstopcamerashake" | "hidebonebyname" | "unhidebonebyname" | "addradialimpulse" | "hidesubtitles" | "setcollisionresponsetoallchannels" | "destroystructuresplacedonfloor"
-        | "setmissiontimeremaining" | "netforceupdateaimedcharacters" | "getbasedmovementcomponent" => true
+        | "setmissiontimeremaining" | "netforceupdateaimedcharacters" | "getbasedmovementcomponent"
+        | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
+        | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted" => true
         _ => false
     }
 }
@@ -498,6 +500,64 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb APawn::GetMovementBase, ACharacter::GetBasedMovement BasedMovement
         "getbasedmovementcomponent" => .Some(.Object(host.held(id, "BasedMovement").get_struct_field("MovementBase").as_object()))
+        // @derived ShooterGameServer.pdb APrimalCharacter::execGetAimedActor (0x17238e0): nothing stands in an empty world
+        "getaimedactor" => {
+            if !host.lists_nobody { return .None }
+            if !args.is_empty() {
+                args[0] = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable (0x24d0350)
+        "iswalkable" => {
+            if !first.get_struct_field("bBlockingHit").as_bool() || first.get_struct_field("bStartPenetrating").as_bool() {
+                return .Some(.Some(.Bool(false)))
+            }
+            let nz = first.get_struct_field("ImpactNormal").as_vector().z
+            let floor_z = match host.held(id, "WalkableFloorZ") { .Float(v) => v, _ => 0.71f32 }
+            .Some(.Bool(nz >= 0.0001f32 && nz >= floor_z))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetStaticMobility (0x8ef300)
+        "setstaticmobility" => {
+            if host.held(id, "RootComponent").as_object() is .Some(root) { host.keep(root, "Mobility", .Byte(0u8)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState (0xa68b80), APrimalStructureItemContainer::RefreshWaterState
+        "refreshwaterstate" => {
+            if !host.lists_nobody { return .None }
+            if host.is_a(id, "PrimalStructureWaterPipe") {
+                host.keep(id, "bIsWatered", .Bool(false))
+                host.keep(id, "bIsWateredByIntake", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineMeshComponent::SetStartScale SplineParams
+        "setstartscale" => {
+            let sp = host.held(id, "SplineParams")
+            if sp is .None { sp = .Struct { type_name: "SplineMeshParams", fields: [] } }
+            host.keep(id, "SplineParams", sp.with_struct_field("StartScale", first.clone()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UBillboardComponent::SetSprite (0x24a5410)
+        "setsprite" => {
+            host.keep(id, "Sprite", first.clone())
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::EndMultiUseRadialSelector (0xde6200)
+        "endmultiuseradialselector" => {
+            if host.held(id, "CurrentRadialSelector").as_object() == host.held(id, "MultiUseRadialSelector").as_object() {
+                host.keep(id, "CurrentRadialSelector", .Object(.None))
+            }
+            if host.held(id, "PlayerOwner").as_object() is .Some(pc) && host.is_a(pc, "ShooterPlayerController") {
+                host.keep(pc, "ViewingWheelCategory", .Int(0i32))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureLadder::BP_SetLaddersRetracted (0x9ebdb0)
+        "bp_setladdersretracted" => {
+            host.keep(id, "bLaddersRetracted", .Bool(first.as_bool()))
+            .None
+        }
         _ => return .None
     }
     .Some(answer)
