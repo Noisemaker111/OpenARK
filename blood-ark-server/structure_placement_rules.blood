@@ -1,0 +1,251 @@
+/// Structure placement, foundation support, saddle/water rules, door/container/elevator/crop-plot
+/// behaviour and shared component metadata read from cooked `APrimalStructure` and subclass defaults.
+/// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure (0x008e2670), APrimalStructure::IsAllowedToBuild (0x008fae10), APrimalStructureDoor::APrimalStructureDoor, APrimalStructureItemContainer::APrimalStructureItemContainer
+namespace blood_ark_server
+
+/// Placement, encroachment, foundation support and water/saddle rules for a cooked structure class.
+@derive(Copy, Eq, Show)
+pub struct StructurePlacementRules {
+    /// Placement range and trace/encroachment geometry.
+    pub placement_max_range: f32
+    pub placement_trace_scale: f32
+    pub encroachment_offset: Vec3
+    pub encroachment_extent: Vec3
+    pub floor_check_z_extent: f32
+    pub choose_rotation: bool
+    pub take_ground_normal: bool
+    pub snap_requires_ground: bool
+    pub force_snapped_to_ground: bool
+    pub force_placing_on_ground: bool
+    pub only_foundation_if_snapped: bool
+    pub is_foundation: bool
+    pub foundation_requires_ground_trace: bool
+    pub max_foundation_support_2d: f32
+    pub can_build_upon: bool
+    pub is_floor: bool
+    pub is_wall: bool
+    pub use_fence_foundation: bool
+    pub ignore_snapped_other_floors: bool
+    /// Saddle and water placement constraints.
+    pub allow_attach_to_saddle: bool
+    pub prevent_attach_to_saddle: bool
+    pub only_in_water: bool
+    pub snap_to_water_surface: bool
+    pub stationary: bool
+    pub ignore_pawns: bool
+    pub force_block_ik: bool
+    pub range_type_flag: i32
+    pub is_splus: bool
+    /// Demolish, auto-decay and damage reflection.
+    pub ignore_dying_when_demolished: bool
+    pub immune_to_auto_demolish: bool
+    pub demolish_activation_time: f32
+    pub return_damage_impulse: f32
+    pub use_stasis_grid: bool
+    pub use_bp_override_ui_location: bool
+    /// Door, container, crop-plot, pipe, elevator and turret specialization.
+    pub door_forced_open_by_dino: bool
+    pub door_prevent_basing_moving: bool
+    pub door_rotation_speed: f32
+    pub prevent_remote_add_items: bool
+    pub display_activation_on_ui: bool
+    pub crop_gain_water_from_volume: bool
+    pub crop_extra_mesh_scale: Vec3
+    pub pipe_bp_on_water_change: bool
+    pub elevator_trace_extent: Vec3
+    pub elevator_track_length: f32
+    pub turret_trace_offset: Vec3
+    /// Shared component defaults on structures and actors.
+    pub prevent_damage: bool
+    pub force_overlap_events: bool
+    pub prevent_character_basing: bool
+    pub attachment_changed_inc: i32
+    pub particle_seconds_inactive: f32
+    pub anim_mode: i32
+}
+
+/// Native defaults from `APrimalStructure` and subclasses.
+/// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure (0x008e2670)
+pub fn StructurePlacementRules.native() -> StructurePlacementRules {
+    StructurePlacementRules {
+        placement_max_range: 500.0f32,
+        placement_trace_scale: 1.0f32,
+        encroachment_offset: Vec3.zero(),
+        encroachment_extent: Vec3.new(100.0f32, 100.0f32, 100.0f32),
+        floor_check_z_extent: 0.0f32,
+        choose_rotation: false,
+        take_ground_normal: false,
+        snap_requires_ground: false,
+        force_snapped_to_ground: false,
+        force_placing_on_ground: false,
+        only_foundation_if_snapped: false,
+        is_foundation: false,
+        foundation_requires_ground_trace: false,
+        max_foundation_support_2d: 0.0f32,
+        can_build_upon: false,
+        is_floor: false,
+        is_wall: false,
+        use_fence_foundation: false,
+        ignore_snapped_other_floors: false,
+        allow_attach_to_saddle: false,
+        prevent_attach_to_saddle: false,
+        only_in_water: false,
+        snap_to_water_surface: false,
+        stationary: false,
+        ignore_pawns: false,
+        force_block_ik: false,
+        range_type_flag: 0i32,
+        is_splus: false,
+        ignore_dying_when_demolished: false,
+        immune_to_auto_demolish: false,
+        demolish_activation_time: 0.0f32,
+        return_damage_impulse: 0.0f32,
+        use_stasis_grid: false,
+        use_bp_override_ui_location: false,
+        door_forced_open_by_dino: false,
+        door_prevent_basing_moving: false,
+        door_rotation_speed: 1.0f32,
+        prevent_remote_add_items: false,
+        display_activation_on_ui: false,
+        crop_gain_water_from_volume: false,
+        crop_extra_mesh_scale: Vec3.new(1.0f32, 1.0f32, 1.0f32),
+        pipe_bp_on_water_change: false,
+        elevator_trace_extent: Vec3.zero(),
+        elevator_track_length: 0.0f32,
+        turret_trace_offset: Vec3.zero(),
+        prevent_damage: false,
+        force_overlap_events: false,
+        prevent_character_basing: false,
+        attachment_changed_inc: 0i32,
+        particle_seconds_inactive: 0.0f32,
+        anim_mode: 0i32,
+    }
+}
+
+/// Asset and array references of a structure class (supply crate overrides, power template, visual meshes,
+/// child actor, harvesting component, saddle blocklist, portholes and input bindings).
+pub struct StructureAssetRefs {
+    pub item_sets_override: str
+    pub additional_item_sets_override: str
+    pub powered_nearby_template: str
+    pub extra_mesh_has_items: str
+    pub extra_mesh_no_items: str
+    pub harvesting_component: str
+    pub child_actor_class: str
+    pub prevent_saddle_dinos: Vec<str>
+    pub portholes_closed_count: u64
+    pub has_anim_data: bool
+    pub input_action_bindings_count: u64
+}
+
+/// Loads `StructurePlacementRules` from a cooked structure class chain.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10), APrimalStructure::APrimalStructure (0x008e2670)
+pub fn read_structure_placement_rules(chain: Vec<ChainLink>) -> StructurePlacementRules {
+    let n = StructurePlacementRules.native()
+    if chain.is_empty() { return n }
+    StructurePlacementRules {
+        placement_max_range: chain_f32(chain, "PlacementMaxRange", 0i32, n.placement_max_range),
+        placement_trace_scale: chain_f32(chain, "PlacementTraceScale", 0i32, n.placement_trace_scale),
+        encroachment_offset: chain_vec3(chain, "PlacementEncroachmentCheckOffset"),
+        encroachment_extent: match chain_value(chain, "PlacementEncroachmentBoxExtent", 0i32) { .Some((_, .Vector { x, y, z })) => Vec3.new(x, y, z), _ => n.encroachment_extent },
+        floor_check_z_extent: chain_f32(chain, "PlacementFloorCheckZExtent", 0i32, n.floor_check_z_extent),
+        choose_rotation: chain_mark(chain, "bPlacementChooseRotation", n.choose_rotation),
+        take_ground_normal: chain_mark(chain, "bTakeGroundNormalDirectly", n.take_ground_normal),
+        snap_requires_ground: chain_mark(chain, "bSnapRequiresPlacementOnGround", n.snap_requires_ground),
+        force_snapped_to_ground: chain_mark(chain, "bForceSnappedStructureToGround", n.force_snapped_to_ground),
+        force_placing_on_ground: chain_mark(chain, "bForcePlacingOnGround", n.force_placing_on_ground),
+        only_foundation_if_snapped: chain_mark(chain, "bOnlyFoundationIfSnappedToFoundation", n.only_foundation_if_snapped),
+        is_foundation: chain_mark(chain, "bIsFoundation", n.is_foundation),
+        foundation_requires_ground_trace: chain_mark(chain, "bFoundationRequiresGroundTrace", n.foundation_requires_ground_trace),
+        max_foundation_support_2d: chain_f32(chain, "MaximumFoundationSupport2DBuildDistance", 0i32, n.max_foundation_support_2d),
+        can_build_upon: chain_mark(chain, "bCanBuildUpon", n.can_build_upon),
+        is_floor: chain_mark(chain, "bIsFloor", n.is_floor),
+        is_wall: chain_mark(chain, "bIsWall", n.is_wall),
+        use_fence_foundation: chain_mark(chain, "bUseFenceFoundation", n.use_fence_foundation),
+        ignore_snapped_other_floors: chain_mark(chain, "bIgnoreSnappedToOtherFloorStructures", n.ignore_snapped_other_floors),
+        allow_attach_to_saddle: chain_mark(chain, "bAllowAttachToSaddle", n.allow_attach_to_saddle),
+        prevent_attach_to_saddle: chain_mark(chain, "bPreventAttachToSaddle", n.prevent_attach_to_saddle),
+        only_in_water: chain_mark(chain, "bOnlyAllowPlacementInWater", n.only_in_water),
+        snap_to_water_surface: chain_mark(chain, "bSnapToWaterSurface", n.snap_to_water_surface),
+        stationary: chain_mark(chain, "bStationaryStructure", n.stationary),
+        ignore_pawns: chain_mark(chain, "bIgnorePawns", n.ignore_pawns),
+        force_block_ik: chain_mark(chain, "bForceBlockIK", n.force_block_ik),
+        range_type_flag: chain_count(chain, "StructureRangeTypeFlag", n.range_type_flag),
+        is_splus: chain_mark(chain, "bIsSPlusStructure", n.is_splus),
+        ignore_dying_when_demolished: chain_mark(chain, "bIgnoreDyingWhenDemolished", n.ignore_dying_when_demolished),
+        immune_to_auto_demolish: chain_mark(chain, "bImmuneToAutoDemolish", n.immune_to_auto_demolish),
+        demolish_activation_time: chain_f32(chain, "DemolishActivationTime", 0i32, n.demolish_activation_time),
+        return_damage_impulse: chain_f32(chain, "ReturnDamageImpulse", 0i32, n.return_damage_impulse),
+        use_stasis_grid: chain_mark(chain, "bUseStasisGrid", n.use_stasis_grid),
+        use_bp_override_ui_location: chain_mark(chain, "bUseBPOverrideUILocation", n.use_bp_override_ui_location),
+        door_forced_open_by_dino: chain_mark(chain, "bCanBeForcedOpenByDino", n.door_forced_open_by_dino),
+        door_prevent_basing_moving: chain_mark(chain, "bPreventBasingWhileMoving", n.door_prevent_basing_moving),
+        door_rotation_speed: chain_f32(chain, "RotationSpeed", 0i32, n.door_rotation_speed),
+        prevent_remote_add_items: chain_mark(chain, "bInventoryForcePreventRemoteAddItems", n.prevent_remote_add_items),
+        display_activation_on_ui: chain_mark(chain, "bDisplayActivationOnInventoryUI", n.display_activation_on_ui),
+        crop_gain_water_from_volume: chain_mark(chain, "bGainWaterFromWaterVolume", n.crop_gain_water_from_volume),
+        crop_extra_mesh_scale: match chain_value(chain, "ExtraCropMeshScale", 0i32) { .Some((_, .Vector { x, y, z })) => Vec3.new(x, y, z), _ => n.crop_extra_mesh_scale },
+        pipe_bp_on_water_change: chain_mark(chain, "bUseBPOnWaterStateChange", n.pipe_bp_on_water_change),
+        elevator_trace_extent: chain_vec3(chain, "TraceExtent"),
+        elevator_track_length: chain_f32(chain, "TrackTraceLength", 0i32, n.elevator_track_length),
+        turret_trace_offset: chain_vec3(chain, "TargetingTraceOffset"),
+        prevent_damage: chain_mark(chain, "bPreventDamage", n.prevent_damage),
+        force_overlap_events: chain_mark(chain, "bForceOverlapEvents", n.force_overlap_events),
+        prevent_character_basing: chain_mark(chain, "bPreventCharacterBasing", n.prevent_character_basing),
+        attachment_changed_inc: chain_count(chain, "AttachmentChangedIncrementer", n.attachment_changed_inc),
+        particle_seconds_inactive: chain_f32(chain, "SecondsBeforeInactive", 0i32, n.particle_seconds_inactive),
+        anim_mode: chain_count(chain, "AnimationMode", n.anim_mode),
+    }
+}
+
+/// Loads reference/array properties for a cooked structure class chain.
+pub fn read_structure_asset_refs(chain: Vec<ChainLink>) -> StructureAssetRefs {
+    let portholes = match chain_value(chain, "ForcePortholesClosedIndices", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let bindings = match chain_value(chain, "InputActionDelegateBindings", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    StructureAssetRefs {
+        item_sets_override: chain_object(chain, "ItemSetsOverride"),
+        additional_item_sets_override: chain_object(chain, "AdditionalItemSetsOverride"),
+        powered_nearby_template: chain_object(chain, "PoweredNearbyStructureTemplate"),
+        extra_mesh_has_items: chain_object(chain, "ExtraStaticMesh_HasItems"),
+        extra_mesh_no_items: chain_object(chain, "ExtraStaticMesh_NoItems"),
+        harvesting_component: chain_object(chain, "StructureHarvestingComponent"),
+        child_actor_class: chain_object(chain, "ChildActorClass"),
+        prevent_saddle_dinos: chain_packages(chain, "PreventSaddleDinoClasses"),
+        portholes_closed_count: portholes,
+        has_anim_data: chain_value(chain, "AnimationData", 0i32).is_some(),
+        input_action_bindings_count: bindings,
+    }
+}
+
+/// Whether a structure may be placed on a platform saddle given its cooked flags.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) bAllowAttachToSaddle, bPreventAttachToSaddle
+@budget(max_heap_allocs: 0)
+pub fn StructurePlacementRules.allows_saddle_placement(r: StructurePlacementRules) -> bool {
+    r.allow_attach_to_saddle && !r.prevent_attach_to_saddle && !r.stationary
+}
+
+/// Whether a structure may be placed at a given water state (submerged or dry).
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) bOnlyAllowPlacementInWater
+@budget(max_heap_allocs: 0)
+pub fn StructurePlacementRules.allows_water_state(r: StructurePlacementRules, in_water: bool) -> bool {
+    !r.only_in_water || in_water
+}
+
+/// Whether a placement location is within `PlacementMaxRange * PlacementTraceScale` of the builder.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) PlacementMaxRange, PlacementTraceScale
+@budget(max_heap_allocs: 0)
+pub fn StructurePlacementRules.within_build_range(r: StructurePlacementRules, builder: Vec3, target: Vec3) -> bool {
+    let max_d = r.placement_max_range * std.f32.max(r.placement_trace_scale, 0.01f32)
+    let dx = target.x - builder.x
+    let dy = target.y - builder.y
+    let dz = target.z - builder.z
+    dx * dx + dy * dy + dz * dz <= max_d * max_d
+}
+
+/// Whether this structure acts as a foundation when snapped (`bOnlyFoundationIfSnappedToFoundation`).
+/// @derived ShooterGameServer.pdb APrimalStructure::IsFoundation bIsFoundation, bOnlyFoundationIfSnappedToFoundation
+@budget(max_heap_allocs: 0)
+pub fn StructurePlacementRules.provides_foundation(r: StructurePlacementRules, snapped_to_foundation: bool) -> bool {
+    if !r.is_foundation { return false }
+    !r.only_foundation_if_snapped || snapped_to_foundation
+}
