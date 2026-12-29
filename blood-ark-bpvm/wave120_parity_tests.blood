@@ -1,0 +1,14 @@
+namespace blood_ark_bpvm
+
+// Wave 120 parity test: APrimalCharacter::CanDie (0x4c33f0) / Die (0x4c35c0) returns false
+// when the character is pending kill (RF_PendingKill).
+
+test "wave120 die_returns_false_when_pending_kill" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.pending_kill.insert(dino.id)
+    let args: Vec<Value> = [.Float(1000.0f32), .None, .Object(.None), .Object(.None)]
+    let out = host.call_native(.Some(dino), .Some("PrimalCharacter"), "Die", mut args) catch { _ => .None }
+    assert out == .Some(.Bool(false))
+    assert !host.held_flag(dino, "bIsDead")
+}
