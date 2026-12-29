@@ -40,13 +40,20 @@ pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool 
 }
 
 /// Tells an actor's own script, and whoever listens to it, of a blow it takes, before its health falls.
-/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0)
-/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalTargetableActor::BPSupressImpactEffects
+/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0), UShooterDamageType::BPAdjustAggro (0x013bebf0), ACharacter::BPOverrideCharacterSound (0x024b14d0)
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalTargetableActor::BPSupressImpactEffects UShooterDamageType::BPAdjustAggro ACharacter::BPOverrideCharacterSound
 pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
     if !host.held_flag(victim, "bCanBeDamaged") { return }
-    let kind: Value = .Object(.Some(host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })))
+    let dmg_cdo = host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })
+    let kind: Value = .Object(.Some(dmg_cdo))
     let (hit, way) = blow.hit_on(host, victim)
     let (dealer, causer) = (blow.controller(host), Value.Object(blow.causer))
+    if host.is_a(dmg_cdo, "ShooterDamageType") {
+        let _ = host.raise(dmg_cdo, "BPAdjustAggro", [.Object(host.get_controller_of(victim)), .Object(.Some(victim)), .Float(damage), .Float(damage), blow.event_value(damage), dealer.clone(), causer.clone()])
+    }
+    if host.is_a(victim, "Character") {
+        let _ = host.raise(victim, "BPOverrideCharacterSound", [.Object(.None)])
+    }
     if host.is_a(victim, "PrimalTargetableActor") {
         let _ = host.raise(victim, "BPSupressImpactEffects", [.Float(damage), blow.event_value(damage), dealer.clone(), causer.clone(), .Bool(false), .Object(.None)])
     }

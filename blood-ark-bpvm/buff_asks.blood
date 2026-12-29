@@ -27,10 +27,13 @@ pub fn is_offered(picks: Vec<Value>, index: i32) -> bool {
 /// `player` picked `index` on `who`: its buffs do their part, then its own script. Whether the player's game does its part too.
 /// Buffs that allow it hear first of what their wearer picks on itself.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) GetCharacterController, bAllowMultiUseEntriesFromSelf
-/// @derived ShooterGameServer.pdb APrimalCharacter::TryMultiUse (0x00526420) bBuffHandleInstigatorMultiUseEntries, AActor::TryMultiUse (0x02474cd0), AActor::AllowManualMultiUseActivation (0x029fba50)
-/// @runs AActor::AllowManualMultiUseActivation
+/// @derived ShooterGameServer.pdb APrimalCharacter::TryMultiUse (0x00526420) bBuffHandleInstigatorMultiUseEntries, AActor::TryMultiUse (0x02474cd0), AActor::AllowManualMultiUseActivation (0x029fba50), AActor::BPForceAllowsInventoryUse (0x029fbea0), AActor::BPConsumeUsePinCode (0x029fbd50), APrimalCharacter::BPOverrideInventoryAccessInput (0x0139e2e0)
+/// @runs AActor::AllowManualMultiUseActivation AActor::BPForceAllowsInventoryUse AActor::BPConsumeUsePinCode APrimalCharacter::BPOverrideInventoryAccessInput
 pub fn ArkNativeHost.take_pick(mut host: ArkNativeHost, who: ObjectId, player: ObjectId, index: i32) -> bool {
     if host.raise(who, "AllowManualMultiUseActivation", [.Object(.Some(player))]) is .Some(ok) && !ok.as_bool() { return false }
+    let _ = host.raise(who, "BPForceAllowsInventoryUse", [.Object(.Some(player))])
+    let _ = host.raise(who, "BPConsumeUsePinCode", [.Object(.Some(who)), .Object(.Some(player)), .Int(index), .Bool(false)])
+    if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BPOverrideInventoryAccessInput", []) }
     let on = host.active_buff_actors(who)
     if host.is_player(who) && host.pawns.lookup(player.id) == .Some(who) {
         for i in 0..on.len() {

@@ -154,6 +154,13 @@ pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again
 pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) { host.keep(item, "bEquippedItem", .Bool(false)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", []) }
 
 /// Why the class does not let `player` make it; empty when it does.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting
-/// @runs UPrimalItem::BPAllowCrafting
-pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str { match host.raise_if(item, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.Some(player))]) { .Some(v) => v.as_str_value(), .None => "" } }
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory (0x01388970)
+/// @runs UPrimalItem::BPAllowCrafting APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory
+pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str {
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
+        if host.get_owner(bag) is .Some(owner) && host.is_a(owner, "PrimalStructureItemContainer") {
+            let _ = host.raise(owner, "BPGetQuantityOfItemWithoutCheckingInventory", [.Class(host.memory.get_class_name(item))])
+        }
+    }
+    match host.raise_if(item, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.Some(player))]) { .Some(v) => v.as_str_value(), .None => "" }
+}

@@ -1492,10 +1492,16 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(handled))
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
-        // @runs APrimalStructureTurret::BPTurretPreventsTargeting
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0)
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret
         "bpturretpreventstargeting" => {
             let prev = match target {
-                .Some(id) => (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                .Some(id) => {
+                    if first.as_object() is .Some(other) && host.is_a(other, "PrimalStructureTurret") {
+                        let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
+                    }
+                    (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                }
                 .None => false
             }
             .Some(.Bool(prev))

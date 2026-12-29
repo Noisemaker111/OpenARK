@@ -284,30 +284,36 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 3u64 { args[3] = .Double(entry.get_struct_field("LastAggroHitTime").as_f64()) }
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalDinoCharacter::IsValidUnStasisCaster
-        // @runs APawn::ReceivePossessed APrimalDinoCharacter::BPIsValidUnStasisCaster AAIController::OnPossess
+        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalDinoCharacter::IsValidUnStasisCaster, APrimalBuff::BPIsValidUnStasisCaster (0x01393930), AShooterWeapon::BPIsValidUnStasisCaster
+        // @runs APawn::ReceivePossessed APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalBuff::BPIsValidUnStasisCaster AShooterWeapon::BPIsValidUnStasisCaster AAIController::OnPossess
         "possess" => {
             let .Some(body) = first.as_object() else { return .Some(.None) }
             host.possess(id, body)
             host.keep(id, "Pawn", .Object(.Some(body)))
             host.keep(body, "Controller", .Object(.Some(id)))
             let _ = host.raise(body, "ReceivePossessed", [.Object(.Some(id))])
-            if !host.held_flag(body, "bForceValidUnstasisCaster") { let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", []) }
+            if !host.held_flag(body, "bForceValidUnstasisCaster") {
+                let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", [])
+                let buffs = host.active_buff_actors(body)
+                for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPIsValidUnStasisCaster", []) }
+                if host.held(body, "CurrentWeapon").as_object() is .Some(w) { let _ = host.raise(w, "BPIsValidUnStasisCaster", []) }
+            }
             if host.is_a(id, "AIController") { let _ = host.raise(id, "OnPossess", [.Object(.Some(body))]) }
             .None
         }
-        // @derived ShooterGameServer.pdb AController::UnPossess, APawn::UnPossessed
-        // @runs APawn::ReceiveUnpossessed
+        // @derived ShooterGameServer.pdb AController::UnPossess, APawn::UnPossessed, APrimalCharacter::BPLocalUnpossessed (0x0139d5c0)
+        // @runs APawn::ReceiveUnpossessed APrimalCharacter::BPLocalUnpossessed
         "unpossess" => {
             if host.held(id, "Pawn").as_object() is .Some(body) {
                 host.keep(body, "Controller", .Object(.None))
                 let _ = host.raise(body, "ReceiveUnpossessed", [.Object(.Some(id))])
+                if host.is_a(body, "PrimalCharacter") { let _ = host.raise(body, "BPLocalUnpossessed", []) }
             }
             host.keep(id, "Pawn", .Object(.None))
             .None
         }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220)
-        // @runs APrimalBuff::BP_OverrideMoveForwardInput
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70)
+        // @runs APrimalBuff::BP_OverrideMoveForwardInput ACharacter::BPModifyRootMotionDeltaRotation APrimalDinoCharacter::BPChargingModifyInputAcceleration
         "addinputvector" => {
             let named = host.held(id, "PawnOwner").as_object()
             let whose = if named.is_some() { named } else { host.get_owner(id) }
@@ -316,6 +322,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 for i in 0..buffs.len() {
                     let _ = host.raise(buffs[i], "BP_OverrideMoveForwardInput", [.Float(first.as_vector().x)])
                 }
+                if host.is_a(who, "Character") { let _ = host.raise(who, "BPModifyRootMotionDeltaRotation", [.Rotator(Rotator.zero())]) }
+                if host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(first.as_vector())]) }
                 host.push_along(who, first.as_vector())
             }
             .None
@@ -560,6 +568,8 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState (0xa68b80), APrimalStructureItemContainer::RefreshWaterState, BPIsValidWaterSourceForPipe (0x13889e0)
         // @runs APrimalStructureItemContainer::BPIsValidWaterSourceForPipe
+        // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState, APrimalStructureItemContainer::BPIsValidWaterSourceForPipe, APrimalStructureItemContainer_CropPlot::BPGetAdditionalGrowthMultiplier (0x013b6290)
+        // @runs APrimalStructureItemContainer::BPIsValidWaterSourceForPipe APrimalStructureItemContainer_CropPlot::BPGetAdditionalGrowthMultiplier
         "refreshwaterstate" => {
             if !host.lists_nobody { return .None }
             if host.is_a(id, "PrimalStructureWaterPipe") {
@@ -567,6 +577,9 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
                 host.keep(id, "bIsWateredByIntake", .Bool(false))
             } else if host.is_a(id, "PrimalStructureItemContainer") && host.held_flag(id, "bUseBPIsValidWaterSourceForPipe") {
                 let _ = host.raise(id, "BPIsValidWaterSourceForPipe", [.Object(.None)])
+            }
+            if host.is_a(id, "PrimalStructureItemContainer_CropPlot") {
+                let _ = host.raise(id, "BPGetAdditionalGrowthMultiplier", [])
             }
             .None
         }
