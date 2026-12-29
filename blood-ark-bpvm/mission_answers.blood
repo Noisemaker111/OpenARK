@@ -89,8 +89,12 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         // @derived ShooterGameServer.pdb AShooterGameState::SetNextEnvironmentIndex
         "setnextenvironmentindex" => { host.keep(id, "NextEnvironmentIndex", .Int(first.as_i32())); .None }
-        // @derived ShooterGameServer.pdb UMissionModuleBase::GetWorld (0x35c900), AActor::GetWorld
-        "getworld" => .Some(.Object(if host.lists_nobody && !host.is_a(id, "Actor") && host.held(id, "Outer").as_object().is_none() { .None } else { .Some(host.singleton_world) }))
+        // @derived ShooterGameServer.pdb UMissionModuleBase::GetWorld (0x35c900), AActor::GetWorld (RF_CLASS_DEFAULT_OBJECT)
+        "getworld" => {
+            let is_cdo = (host.held(id, "ObjectFlags").as_i32() & 16i32) != 0i32
+                || (host.memory.get_object_name(id) ?? "").starts_with("Default__")
+            .Some(.Object(if is_cdo || (host.lists_nobody && !host.is_a(id, "Actor") && host.held(id, "Outer").as_object().is_none()) { .None } else { .Some(host.singleton_world) }))
+        }
         _ => return .None
     }
     .Some(answer)

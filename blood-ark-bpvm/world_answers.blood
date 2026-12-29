@@ -452,14 +452,13 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             let dt = class_arg_name(first.get_struct_field("DinoType"))
             let cls = if !dt.is_empty() {
                 dt
-            } else if host.lists_nobody {
-                ""
             } else {
                 let soft = first.get_struct_field("DinoSoftReference")
-                match soft {
+                let soft_name = match soft {
                     .Struct { .. } => soft.get_struct_field("AssetLongPathname").as_str_value()
                     _ => class_arg_name(soft)
                 }
+                if host.lists_nobody && soft_name.starts_with("/") { "" } else { soft_name }
             }
             .Some(.Class(if cls.is_empty() { .None } else { .Some(cls) }))
         }
