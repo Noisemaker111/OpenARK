@@ -1,8 +1,5 @@
 // Whether our client's functions give what ARK's own gave for the same input. The questions and ARK's answers are the files of
 // `client-answers/answers/`. The client is asked with ARK's answers blanked out, and what it says is compared here.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Feature } from "./score.ts";
 
 type Sheet = { asks: string[]; answers: string[]; rows: { asked: string[]; ark: string[] }[] };
@@ -42,24 +39,6 @@ export function numberOf(cell: string): number {
   return bits.getFloat32(0);
 }
 
-/** Run the judge from this checkout once for both old and new client outputs, never the candidate binary.
- * Only differing, complete native rows need decoding. Keep missing rows and non-native columns strict. */
-function compareTraces(pairs: string[]): string {
-  if (!pairs.length) return "";
-  const dir = mkdtempSync(join(tmpdir(), "native-check-"));
-  try {
-    const input = join(dir, "pairs"), output = join(dir, "verdicts");
-    writeFileSync(input, pairs.join("\n"));
-    const run = Bun.spawnSync(["blood", "run", "blood-ark-client/compare", "--", input, output], { cwd: join(import.meta.dir, "..") });
-    if (run.exitCode !== 0) throw new Error(`native judge failed: ${run.stderr.toString()}`);
-    const verdicts = readFileSync(output, "utf8");
-    if (verdicts.length !== pairs.length || /[^01]/.test(verdicts)) throw new Error("invalid native verdicts");
-    return verdicts;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 /** One feature a function. `ours` has a line a question that something of ours answers: `function <tab> numbers`. */
 export function functionFeatures(ours: string, files: Record<string, string>): Feature[] {
   const said = new Map<string, number[][]>();
@@ -67,31 +46,9 @@ export function functionFeatures(ours: string, files: Record<string, string>): F
     const [name, numbers] = line.split("\t") as [string, string];
     (said.get(name) ?? said.set(name, []).get(name)!).push((numbers ?? "").split(" ").map(Number));
   }
-  const sheets = sheetsOf(files);
-  const pairs: string[] = [], indexes = new Map<string[], number>();
-  for (const [name, { asks, rows }] of sheets) {
-    if (asks[0] !== "frame...") continue;
-    const mine = said.get(name);
-    if (!mine || mine.length !== rows.length) continue;
-    rows.forEach(({ ark }, k) => {
-      const have = mine[k]!;
-      if (have.length < ark.length || !have.every(Number.isSafeInteger)) return;
-      if (have.length === ark.length && ark.every((v, i) => Number(v) === have[i])) return;
-      indexes.set(ark, pairs.length);
-      pairs.push(ark.join(" ") + "\t" + have.join(" "));
-    });
-  }
-  const effects = compareTraces(pairs);
-  return [...sheets].map(([name, { asks, answers, rows }]) => {
+  return [...sheetsOf(files)].map(([name, { asks, answers, rows }]) => {
     const mine = said.get(name) ?? [];
     const off = rows.flatMap(({ asked, ark }, k) => {
-      if (asks[0] === "frame...") {
-        const have = mine[k];
-        if (!have) return [`question ${k + 1}: no frame`];
-        const index = indexes.get(ark);
-        if (index !== undefined ? effects[index] === "1" : have.length === ark.length && ark.every((v, i) => Number(v) === have[i])) return [];
-        return [`question ${k + 1}: native answer differs`];
-      }
       // After a last name `keys...` come the bytes it reads, which are no sizes to round by.
       const sizes = (asks.at(-1)!.endsWith("...") ? asked.slice(0, asks.length - 1) : asked).map(numberOf);
       const largest = Math.max(0, ...sizes.map(Math.abs).filter(Number.isFinite));
