@@ -70,6 +70,23 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.get_actor_scale3_d(this, this_root_component)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        "AActor::GetComponents<UMovementComponent>" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = AActor { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg0 = TArray_UMovementComponent_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let this_owned_components_each_at: Vec<UActorComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UActorComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            AActor.get_components_u_movement_component(this, mut arg0, this_owned_components_each_at, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "AActor::GetInstigatorController" => {
             let this = AActor { instigator: f.thing(["this.Instigator"]) }
             let this_instigator = APawn { controller: f.thing(["this.Instigator.Controller"]) }
@@ -738,6 +755,13 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Outer.OwningWorld.bRequestedBlockOnAsyncLoading"], if this_outer_owning_world.b_requested_block_on_async_loading { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APlayerController::ClientSetCameraFade_Implementation" => {
             let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
             let arg0 = f.bool(["arg0"])
@@ -761,13 +785,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.PlayerCameraManager.FadeColor.AlignmentDummy"], "${(this_player_camera_manager.fade_color_b.to_u32() | (this_player_camera_manager.fade_color_g.to_u32() << 8u32) | (this_player_camera_manager.fade_color_r.to_u32() << 16u32) | (this_player_camera_manager.fade_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APlayerController::ClientSetCameraMode_Implementation" => {
             let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
             let arg0 = f.name(["arg0"])
@@ -1449,13 +1466,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.blueprint_play_dying(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        "APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation" => {
-            let this = APrimalDinoCharacter {  }
-            let this_character_movement_object = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8() }
-            APrimalDinoCharacter.client_should_notify_landed_implementation(this, mut this_character_movement_object)
-            f.put(["this.CharacterMovement.Object.MovementMode"], "${this_character_movement_object.movement_mode}")
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -1463,6 +1473,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation" => {
+            let this = APrimalDinoCharacter {  }
+            let this_character_movement_object = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8() }
+            APrimalDinoCharacter.client_should_notify_landed_implementation(this, mut this_character_movement_object)
+            f.put(["this.CharacterMovement.Object.MovementMode"], "${this_character_movement_object.movement_mode}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::FedWakingTameDino" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), last_waking_tame_fed_time: f.f64(["this.LastWakingTameFedTime"]), b_use_bp_fed_waking_tame_event: f.bool(["this.bUseBPFedWakingTameEvent"]) }
             let program = ArkProgram {}
@@ -1512,7 +1529,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row4.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items_: row4, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items__: row4, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             APrimalDinoCharacter.net_update_dino_name_strings_implementation(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this.TamerString", this.tamer_string.len())
             for i in 0..this.tamer_string.len() {
@@ -1695,6 +1712,53 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "APrimalStructure::ClientUpdateLinkedStructures_Implementation" => {
+            let row1: Vec<u32> = []
+            for i in 0..f.count("this.LinkedStructuresID") {
+                row1.push(f.number(["this.LinkedStructuresID.$i"]).to_u32())
+            }
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), linked_structures_data: f.thing(["this.LinkedStructures#data"]), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32(), linked_structures_room: f.number(["this.LinkedStructures#max"]).to_i32(), linked_structures_id: row1, linked_structures_id_data: f.thing(["this.LinkedStructuresID#data"]), linked_structures_id_count: f.number(["this.LinkedStructuresID#num"]).to_i32(), linked_structures_id_room: f.number(["this.LinkedStructuresID#max"]).to_i32() }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u32())
+            }
+            let arg0 = TArray_unsigned_int_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
+            for who in f.holders() {
+                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]) }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                row3.push(f.thing(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i"]))
+            }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data: row3 }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                let row4: Vec<TSetElement_TPair_unsigned_int_AActor> = []
+                for i2 in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data") {
+                    row4.push(TSetElement_TPair_unsigned_int_AActor { value_key: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data.$i2.Value.Key"]).to_u32(), value_value: f.thing(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data.$i2.Value.Value"]), hash_next_id_index: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
+                }
+                let row5: Vec<AActor> = []
+                for i2 in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data") {
+                    row5.push(AActor { object_flags: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data.$i2.Value.Value*.ObjectFlags"]).to_u32() })
+                }
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { structure_id_map_pairs_elements_data_: row4, structure_id_map_pairs_elements_data_value_value_: row5, structure_id_map_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Elements.Data#data"]), structure_id_map_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Hash.InlineData.0"]).to_i32(), structure_id_map_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.Hash.SecondaryData.Data"]), structure_id_map_pairs_hash_size: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.StructureIDMap.Pairs.HashSize"]).to_i32() })
+            }
+            APrimalStructure.client_update_linked_structures_implementation(mut this, arg0, every_f_set_element_id, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.grow_list("this.LinkedStructuresID", this.linked_structures_id.len())
+            for i in 0..this.linked_structures_id.len() {
+                f.put(["this.LinkedStructuresID.$i"], "${this.linked_structures_id[i]}")
+            }
+            f.put(["this.LinkedStructures#data"], f.heard.thing(this.linked_structures_data))
+            f.put(["this.LinkedStructures#num"], "${this.linked_structures_count}")
+            f.put(["this.LinkedStructures#max"], "${this.linked_structures_room}")
+            f.put(["this.LinkedStructuresID#data"], f.heard.thing(this.linked_structures_id_data))
+            f.put(["this.LinkedStructuresID#num"], "${this.linked_structures_id_count}")
+            f.put(["this.LinkedStructuresID#max"], "${this.linked_structures_id_room}")
+            f.give("-")
+        }
         "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => {
             let this = APrimalStructure { b_client_received_structures_placed_on_floor: f.bool(["this.bClientReceivedStructuresPlacedOnFloor"]) }
             APrimalStructure.net_reset_client_received_structuers_placed_on_floors_implementation(mut this)
@@ -1719,7 +1783,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items__: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             APrimalStructure.net_update_original_owner_name_and_id_implementation(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this.OwningPlayerName", this.owning_player_name.len())
             for i in 0..this.owning_player_name.len() {
@@ -1849,6 +1913,16 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             APrimalStructurePortableLadder.build_ladder(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTripwire::HideWireComponent" => {
+            let this = APrimalStructureTripwire { wire_component_object: f.thing(["this.WireComponent.Object"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.WireComponent.Object.EmitterInstances") {
+                row1.push(f.thing(["this.WireComponent.Object.EmitterInstances.$i"]))
+            }
+            let this_wire_component_object = UParticleSystemComponent { emitter_instances_: row1, emitter_instances_count: f.number(["this.WireComponent.Object.EmitterInstances#num"]).to_i32() }
+            APrimalStructureTripwire.hide_wire_component(this, this_wire_component_object, mut f.heard)
             f.give("-")
         }
         "APrimalStructureTripwire::NetUpdateBoxName_Implementation" => {
@@ -2249,6 +2323,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterCharacter::PlayeReloadBallistaAnimation" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -2348,13 +2429,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.GrapHookPulledRopeDistance"], f.heard.f32(this.grap_hook_pulled_rope_distance))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterGameMode::OnLogout" => {
             let this = AShooterGameMode { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -2379,7 +2453,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row3.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row3, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row3, count: f.number(["arg0#num"]).to_i32() }
             let row4: Vec<f64> = []
             for i in 0..f.count("arg1") {
                 row4.push(f.f64(["arg1.$i"]))
@@ -2412,7 +2486,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg0#num"]).to_i32() }
             AShooterGameState.net_update_offline_pv_p_live_teams_implementation(mut this, arg0, mut f.heard)
             f.grow_list("this.PreventOfflinePvPLiveTeams", this.prevent_offline_pv_p_live_teams_.len())
             for i in 0..this.prevent_offline_pv_p_live_teams_.len() {
@@ -2725,7 +2799,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.EquippedItems") {
                 row2.push(f.thing(["arg0*.EquippedItems.$i"]))
             }
-            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
             let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("arg0*.EquippedItems") {
                 arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
@@ -2760,7 +2834,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.EquippedItems") {
                 row2.push(f.thing(["arg0*.EquippedItems.$i"]))
             }
-            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
             let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("arg0*.EquippedItems") {
                 arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
@@ -3060,6 +3134,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FMath.c_interp_to(arg0, arg1, arg2, arg3)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FMath::RInterpConstantTo#1" => {
             let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
             let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
@@ -3087,13 +3168,16 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FMath.unwind_radians(arg0)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
+        "FNiagaraSimulation::MergeScriptConstants" => {
+            let this = FNiagaraSimulation { constant_table_data: f.thing(["this.ConstantTable#data"]), constant_table_count: f.number(["this.ConstantTable#num"]).to_i32(), constant_table_room: f.number(["this.ConstantTable#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UNiagaraScript { constant_table_count: f.number(["arg0*.ConstantTable#num"]).to_i32() }
+            FNiagaraSimulation.merge_script_constants(mut this, arg0, arg0_at, mut f.heard)
+            f.put(["this.ConstantTable#data"], f.heard.thing(this.constant_table_data))
+            f.put(["this.ConstantTable#num"], "${this.constant_table_count}")
+            f.put(["this.ConstantTable#max"], "${this.constant_table_room}")
+            f.give("-")
+        }
         "FProjectileArc::GetGravityZ" => {
             let this = FProjectileArc { override_gravity_z: f.f32(["this.OverrideGravityZ"]) }
             let arg0 = f.thing(["arg0"])
@@ -3218,6 +3302,33 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.CurTime"], f.heard.f32(this.cur_time))
             f.give("-")
         }
+        "FSlideData::GetInitialPosition" => {
+            let row1: Vec<FVector> = []
+            for i in 0..f.count("this.Points") {
+                row1.push(FVector { x: f.f32(["this.Points.$i.X"]), y: f.f32(["this.Points.$i.Y"]), z: f.f32(["this.Points.$i.Z"]) })
+            }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("this.Tangents") {
+                row2.push(FVector { x: f.f32(["this.Tangents.$i.X"]), y: f.f32(["this.Tangents.$i.Y"]), z: f.f32(["this.Tangents.$i.Z"]) })
+            }
+            let this = FSlideData { points: row1, points_count: f.number(["this.Points#num"]).to_i32(), tangents: row2, tangents_data: f.thing(["this.Tangents#data"]), tangents_count: f.number(["this.Tangents#num"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let was_0 = arg0.x
+            let was_1 = arg0.y
+            let was_2 = arg0.z
+            let was_3 = arg1.x
+            let was_4 = arg1.y
+            let was_5 = arg1.z
+            FSlideData.get_initial_position(this, mut arg0, mut arg1)
+            if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
+            if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
+            if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
+            if arg1.x.to_bits() != was_3.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
+            if arg1.y.to_bits() != was_4.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
+            if arg1.z.to_bits() != was_5.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
+            f.give("-")
+        }
         "FSlideData::GetLocation" => {
             let this = FSlideData { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]) }
             let given = FSlideData.get_location(this)
@@ -3257,10 +3368,10 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items__: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32() }
+            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32() }
             FString.reverse_string(mut this)
-            for i in 0..this.items__.len() {
-                f.put(["this.$i"], "${this.items__[i]}")
+            for i in 0..this.items_.len() {
+                f.put(["this.$i"], "${this.items_[i]}")
             }
             f.give("-")
         }
@@ -3393,7 +3504,7 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Actors.Items.Data") {
                     row1.push(f.thing(["$who.Actors.Items.Data.$i"]))
                 }
-                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data_: row1, owning_world: f.thing(["$who.OwningWorld"]) })
+                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data___: row1, owning_world: f.thing(["$who.OwningWorld"]) })
             }
             let every_u_world: Map<u64, UWorld> = Map.new()
             for who in f.holders() {
@@ -3423,7 +3534,7 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Actors.Items.Data") {
                     row1.push(f.thing(["$who.Actors.Items.Data.$i"]))
                 }
-                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data_: row1, owning_world: f.thing(["$who.OwningWorld"]) })
+                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data___: row1, owning_world: f.thing(["$who.OwningWorld"]) })
             }
             let every_u_world: Map<u64, UWorld> = Map.new()
             for who in f.holders() {
@@ -3453,7 +3564,7 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Actors.Items.Data") {
                     row1.push(f.thing(["$who.Actors.Items.Data.$i"]))
                 }
-                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data_: row1, owning_world: f.thing(["$who.OwningWorld"]) })
+                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data___: row1, owning_world: f.thing(["$who.OwningWorld"]) })
             }
             let every_u_world: Map<u64, UWorld> = Map.new()
             for who in f.holders() {
@@ -3483,7 +3594,7 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Actors.Items.Data") {
                     row1.push(f.thing(["$who.Actors.Items.Data.$i"]))
                 }
-                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data_: row1, owning_world: f.thing(["$who.OwningWorld"]) })
+                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data___: row1, owning_world: f.thing(["$who.OwningWorld"]) })
             }
             let every_u_world: Map<u64, UWorld> = Map.new()
             for who in f.holders() {
@@ -3542,7 +3653,7 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InstancesVisibility") {
                 row2.push(f.number(["this.InstancesVisibility.$i"]).to_u32())
             }
-            let this = UInstancedStaticMeshComponent { b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
+            let this = UInstancedStaticMeshComponent { b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility_: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = FVector {  }
             UInstancedStaticMeshComponent.multicast_hide_instance_implementation(this, arg0, arg1, mut f.heard)
@@ -3557,11 +3668,48 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InstancesVisibility") {
                 row2.push(f.number(["this.InstancesVisibility.$i"]).to_u32())
             }
-            let this = UInstancedStaticMeshComponent { b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
+            let this = UInstancedStaticMeshComponent { b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array: row1, instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), instances_visibility_: row2, instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             UInstancedStaticMeshComponent.multicast_show_instance_implementation(mut this, arg0, mut f.heard)
-            for i in 0..this.instances_visibility.len() {
-                f.put(["this.InstancesVisibility.$i"], "${this.instances_visibility[i]}")
+            for i in 0..this.instances_visibility_.len() {
+                f.put(["this.InstancesVisibility.$i"], "${this.instances_visibility_[i]}")
+            }
+            f.give("-")
+        }
+        "UKismetSystemLibrary::GetActorListFromComponentList" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_UPrimitiveComponent_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg2") {
+                row2.push(f.thing(["arg2.$i"]))
+            }
+            let arg2 = TArray_AActor_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32(), room: f.number(["arg2#max"]).to_i32() }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let arg0_each_at: Vec<UPrimitiveComponent> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at.push(UPrimitiveComponent { outer: f.thing(["arg0.$i*.Outer"]), b_has_cached_owner: f.bool(["arg0.$i*.bHasCachedOwner"]), cached_owner: f.thing(["arg0.$i*.CachedOwner"]) })
+            }
+            let arg0_each_at_cached_owner_at: Vec<AActor> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at_cached_owner_at.push(AActor { class: f.thing(["arg0.$i*.CachedOwner*.Class"]) })
+            }
+            UKismetSystemLibrary.get_actor_list_from_component_list(arg0, arg1, mut arg2, every_u_class, every_u_object, mut arg0_each_at, arg0_each_at_cached_owner_at, mut f.heard)
+            f.put(["arg2#data"], f.heard.thing(arg2.data))
+            f.put(["arg2#num"], "${arg2.count}")
+            f.put(["arg2#max"], "${arg2.room}")
+            for i in 0..arg0_each_at.len() {
+                f.put(["arg0.$i*.bHasCachedOwner"], if arg0_each_at[i].b_has_cached_owner { "T" } else { "F" })
             }
             f.give("-")
         }
@@ -3829,6 +3977,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalCharacterStatusComponent::OnRep_CurrentStatusValues" => {
             let this = UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), replicated_current_status_values_0: f.f32(["this.ReplicatedCurrentStatusValues.0"]), replicated_current_status_values_1: f.f32(["this.ReplicatedCurrentStatusValues.1"]), replicated_current_status_values_2: f.f32(["this.ReplicatedCurrentStatusValues.2"]), replicated_current_status_values_3: f.f32(["this.ReplicatedCurrentStatusValues.3"]), replicated_current_status_values_4: f.f32(["this.ReplicatedCurrentStatusValues.4"]), replicated_current_status_values_5: f.f32(["this.ReplicatedCurrentStatusValues.5"]), replicated_current_status_values_6: f.f32(["this.ReplicatedCurrentStatusValues.6"]), replicated_current_status_values_7: f.f32(["this.ReplicatedCurrentStatusValues.7"]), replicated_current_status_values_8: f.f32(["this.ReplicatedCurrentStatusValues.8"]), replicated_current_status_values_9: f.f32(["this.ReplicatedCurrentStatusValues.9"]), replicated_current_status_values_10: f.f32(["this.ReplicatedCurrentStatusValues.10"]), replicated_current_status_values_11: f.f32(["this.ReplicatedCurrentStatusValues.11"]) }
             UPrimalCharacterStatusComponent.on_rep_current_status_values(mut this)
@@ -3913,13 +4068,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalGameData.get_dino_gestation_setup(this, arg0)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalGameData::TickedWorld" => {
             let this = UPrimalGameData {  }
             let arg0 = f.thing(["arg0"])
@@ -3936,7 +4084,7 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.number(["arg1"]).to_u32()
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -4001,6 +4149,13 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.f32(["arg0"])
             UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "URCONServer::Tick" => {
+            let this = URCONServer {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            URCONServer.tick(this, arg0, arg1)
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FCableParticle>::Construct" => {

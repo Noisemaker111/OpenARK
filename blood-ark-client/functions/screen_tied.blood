@@ -26,7 +26,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.PersistentLevel.Actors.Items.Data") {
                 row1.push(f.thing(["arg0*.PersistentLevel.Actors.Items.Data.$i"]))
             }
-            let arg0_at_persistent_level = ULevel { actors_items_data__: row1 }
+            let arg0_at_persistent_level = ULevel { actors_items_data_: row1 }
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
@@ -180,7 +180,7 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.EquippedItems") {
                     row2.push(f.thing(["$who.EquippedItems.$i"]))
                 }
-                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items___: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_can_equip_items: f.bool(["$who.bCanEquipItems"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]), inventory_items__: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32(), equipped_items____: row2, equipped_items_count: f.number(["$who.EquippedItems#num"]).to_i32(), b_can_equip_items: f.bool(["$who.bCanEquipItems"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["$who.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["$who.bBPForceCustomRemoteInventoryAllowRemoveItems"]) })
             }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             for who in f.holders() {
@@ -2027,7 +2027,7 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.InventoryItems") {
                     row1.push(f.thing(["$who.InventoryItems.$i"]))
                 }
-                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32() })
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32() })
             }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             for who in f.holders() {
@@ -3988,7 +3988,7 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.InventoryItems") {
                     row1.push(f.thing(["$who.InventoryItems.$i"]))
                 }
-                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32() })
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32() })
             }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             for who in f.holders() {

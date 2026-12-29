@@ -269,3 +269,145 @@ class Wave6Simplifications(TestCase):
             stk = nm.node("ptr", 64, "stack", -168)
             sel = nm.bitwise("or", nm.ite(c, arr, nm.const(0, 64)), nm.bitwise("and", stk, mask))
             self.assertEqual(sel, nm.ite(c, arr, stk))
+
+    def test_tls_calls_and_join(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.tls_slots = 0
+            s = nm.State()
+            s.regs = {k: nm.const(0, 64) for k in ("rax", "rcx", "rdx", "r8", "r9", "r10", "r11")}
+            s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
+            r.tls_call(s, "KERNEL32!TlsAlloc")
+            self.assertIs(s.regs["rax"], nm.const(1, 64))
+            # Unset slot reads 0 even for symbolic slot.
+            sym = nm.node("named", 32, "slot")
+            s.regs["rcx"] = nm.zext(sym, 64)
+            r.tls_call(s, "KERNEL32!TlsGetValue")
+            self.assertIs(s.regs["rax"], nm.const(0, 64))
+            # Symbolic TlsSetValue followed by TlsGetValue on same slot returns the stored value.
+            val = nm.node("named", 64, "tls_val")
+            s.regs["rcx"], s.regs["rdx"] = nm.zext(sym, 64), val
+            r.tls_call(s, "KERNEL32!TlsSetValue")
+            self.assertIs(s.regs["rax"], nm.const(1, 64))
+            s.regs["rcx"] = nm.zext(sym, 64)
+            r.tls_call(s, "KERNEL32!TlsGetValue")
+            self.assertIs(s.regs["rax"], val)
+            # Join merges TLS slots with 0 default on the unwritten branch.
+            other = nm.State()
+            other.regs = dict(s.regs)
+            other.mem, other.stack, other.flags, other.calls, other.facts = {}, {}, None, (), frozenset()
+            c = nm.node("named", 1, "c")
+            joined = r.join(c, s, other)
+            self.assertIs(joined.tls[sym], nm.ite(c, val, nm.const(0, 64)))
+
+    def test_resolve_aliases_multi_and_array_element(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.kinds = {"this": "FBox", "this.Items[]": "FItem", "arg0": "FItem"}
+            data_leaf = nm.Leaf(0, 64, "data", (".Items#data",), "FItem")
+            r.lists = {"this.Items[]": ("this", data_leaf)}
+            r.addrs = {"arg0": nm.node("ptr", 64, "arg0", 0)}
+            r.places = SimpleNamespace(size=lambda k: 16)
+            r.lines = {"FItem": frozenset({"FItem"})}
+            leaf = nm.Leaf(0, 32, "i32", (".Val",), "")
+            s = nm.State()
+            s.mem = {}
+            c = nm.node("named", 1, "c")
+            b0 = ("this.Items[]", nm.const(0, 64))
+            b1 = ("this.Items[]", nm.const(1, 64))
+            idx = nm.node("named", 64, "idx")
+            bi = ("this.Items[]", idx)
+            # Multi-alias on array elements: 0 and 1 written, reading idx folds both.
+            s.mem[b0, leaf] = nm.const(10, 32)
+            s.mem[b1, leaf] = nm.ite(c, nm.const(20, 32), r.initial(b1, leaf))
+            orig = r.initial(bi, leaf)
+            got = r.resolve_aliases(s, bi, leaf, orig)
+            self.assertIs(got, nm.ite(nm.both(nm.same(idx, nm.const(1, 64)), c), nm.const(20, 32),
+                                      nm.ite(nm.same(idx, nm.const(0, 64)), nm.const(10, 32), orig)))
+            # Array element addr_of resolves against pointer arg0.
+            self.assertIsNotNone(r.addr_of(b0))
+            got_arg = r.resolve_aliases(s, "arg0", leaf, r.initial("arg0", leaf))
+            self.assertEqual(got_arg.op, "ite")
+
+    def test_picks_heap_const_cases_and_fixed_row(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": 32}
+            r.assumed = set()
+            c = nm.node("named", 1, "c")
+            p_ite = nm.add(nm.node("ptr", 64, "heap0", 0), nm.ite(c, nm.const(0, 64), nm.const(8, 64)))
+            cases = r.picks(p_ite, 8)
+            self.assertEqual(len(cases), 2)
+            self.assertEqual({pt.a for _, pt in cases}, {("heap0", 0), ("heap0", 8)})
+            idx = nm.node("named", 64, "idx")
+            p_row = nm.add(nm.node("ptr", 64, "heap0", 0), nm.mul(idx, nm.const(8, 64)))
+            row = r.picks(p_row, 8)
+            self.assertEqual(len(row), 4)
+            self.assertEqual([pt.a for _, pt in row], [("heap0", 0), ("heap0", 8), ("heap0", 16), ("heap0", 24)])
+
+    def test_clean_strips_stuck_const_and_volatile(self):
+        from native_program import clean
+        self.assertEqual(clean("unsigned __int64volatile"), "unsigned __int64")
+        self.assertEqual(clean("class FVector4const &"), "FVector4 &")
+        self.assertEqual(clean("union __m128const"), "union __m128")
+        self.assertEqual(clean("struct ovrInitParams_const *"), "ovrInitParams_ *")
+        self.assertEqual(clean("class Foo::const_iterator"), "Foo::const_iterator")
+
+    def test_temporary_bounds_shifted_size_and_slt_facts(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            num = nm.node("named", 32, "num")
+            sz = nm.cat(nm.const(0, 4), nm.sext(num, 60))
+            r.allocations = {"heap0": None}
+            r.alloc_sizes = {"heap0": sz}
+            s = nm.State()
+            s.heap["heap0"] = {}
+            s.facts = frozenset({nm.less("slt", nm.const(1, 32), num)})
+            self.assertIs(r.temporary(s, "heap0", 16, 4), s.heap["heap0"])
+            with self.assertRaises(nm.NotPlain):
+                r.temporary(s, "heap0", 32, 4)
+
+    def test_null_page_ite_branch_pruned_in_fetch(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": 16}
+            r.sections = ()
+            r.kinds, r.pointers = {}, {}
+            s = nm.State()
+            s.regs, s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, {}, None, (), frozenset()
+            s.heap["heap0"] = {i: nm.const(i + 1, 8) for i in range(16)}
+            c = nm.node("named", 1, "c")
+            p = nm.ite(c, nm.node("ptr", 64, "heap0", 4), nm.const(4, 64))
+            self.assertIs(r.fetch(p, 1, s), nm.const(5, 8))
+
+    def test_unwrap_array_ptr_and_caller_realloc_through_loop_var(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {}
+            r.grown = set()
+            arr = nm.node("leaf", 64, "arg0", nm.Leaf(0, 64, "data", ("#data",), "UActorComponent *"))
+            c = nm.node("named", 1, "c")
+            loop = nm.Loop(0)
+            v = nm.node("var", 64, loop, "r14", 0)
+            loop.first[v] = nm.ite(c, arr, nm.const(0, 64))
+            self.assertIs(r.unwrap_array_ptr(v), arr)
+            cnt = nm.node("named", 64, "cnt")
+            res = r.caller_realloc(v, cnt)
+            self.assertIs(res, nm.ite(nm.same(cnt, nm.const(0, 64)), nm.const(0, 64), arr))
+            self.assertIn("arg0[]", r.grown)
+
+    def test_globe_checks_public_symbol_bounds(self):
+        r = nm.Reader.__new__(nm.Reader)
+        r.a = SimpleNamespace(name_of=lambda at: "Small+0x20", by_name={})
+        r.name_statics = {}
+        r.public_types = {"Small": (0x100, "Small", "void *")}
+        r.globals = {}
+        r.places = SimpleNamespace(
+            size=lambda k: 8,
+            parts=lambda k, a, b, c: [nm.Leaf(0, 64, "u64", ("",), "")],
+            merge=lambda xs: xs,
+        )
+        r.private_global = mock.Mock(return_value=(0x120, "PrivateBig", "unsigned __int64"))
+        leaves = r.globe(8 * 0x120, 8 * 0x128)
+        r.private_global.assert_called_once()
+        self.assertEqual(leaves[0].paths, (".PrivateBig",))

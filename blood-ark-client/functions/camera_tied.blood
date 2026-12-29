@@ -19,6 +19,23 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Roll"], f.heard.f32(arg1.roll))
             f.give("-")
         }
+        "AActor::GetComponents<UCameraComponent>" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                row1.push(f.thing(["this.OwnedComponents.$i"]))
+            }
+            let this = AActor { owned_components: row1, owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg0 = TArray_UCameraComponent_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let this_owned_components_each_at: Vec<UActorComponent> = []
+            for i in 0..f.count("this.OwnedComponents") {
+                this_owned_components_each_at.push(UActorComponent { class: f.thing(["this.OwnedComponents.$i*.Class"]) })
+            }
+            AActor.get_components_u_camera_component(this, mut arg0, this_owned_components_each_at, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "AController::GetPlayerViewPoint" => {
             let this = AController { pawn: f.thing(["this.Pawn"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }

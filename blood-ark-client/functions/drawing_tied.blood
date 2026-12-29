@@ -184,7 +184,7 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyInventoryComponent.InventoryItems") {
                 row2.push(f.thing(["this.MyInventoryComponent.InventoryItems.$i"]))
             }
-            let this_my_inventory_component = UPrimalInventoryComponent { inventory_items__: row2, inventory_items_count: f.number(["this.MyInventoryComponent.InventoryItems#num"]).to_i32() }
+            let this_my_inventory_component = UPrimalInventoryComponent { inventory_items_: row2, inventory_items_count: f.number(["this.MyInventoryComponent.InventoryItems#num"]).to_i32() }
             let this_my_inventory_component_inventory_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.MyInventoryComponent.InventoryItems") {
                 this_my_inventory_component_inventory_items_each_at.push(UPrimalItem { class: f.thing(["this.MyInventoryComponent.InventoryItems.$i*.Class"]), b_is_blueprint: f.bool(["this.MyInventoryComponent.InventoryItems.$i*.bIsBlueprint"]), item_quantity: f.number(["this.MyInventoryComponent.InventoryItems.$i*.ItemQuantity"]).to_i32() })
@@ -219,7 +219,7 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyInventoryComponent.InventoryItems") {
                 row2.push(f.thing(["this.MyInventoryComponent.InventoryItems.$i"]))
             }
-            let this_my_inventory_component = UPrimalInventoryComponent { inventory_items__: row2, inventory_items_count: f.number(["this.MyInventoryComponent.InventoryItems#num"]).to_i32() }
+            let this_my_inventory_component = UPrimalInventoryComponent { inventory_items_: row2, inventory_items_count: f.number(["this.MyInventoryComponent.InventoryItems#num"]).to_i32() }
             let this_my_inventory_component_inventory_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.MyInventoryComponent.InventoryItems") {
                 this_my_inventory_component_inventory_items_each_at.push(UPrimalItem { class: f.thing(["this.MyInventoryComponent.InventoryItems.$i*.Class"]), b_is_blueprint: f.bool(["this.MyInventoryComponent.InventoryItems.$i*.bIsBlueprint"]), item_quantity: f.number(["this.MyInventoryComponent.InventoryItems.$i*.ItemQuantity"]).to_i32() })
@@ -678,7 +678,7 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0.FontValue.Textures") {
                 row1.push(f.thing(["arg0.FontValue.Textures.$i"]))
             }
-            let arg0_font_value = UFont { textures: row1, textures_count: f.number(["arg0.FontValue.Textures#num"]).to_i32() }
+            let arg0_font_value = UFont { textures_: row1, textures_count: f.number(["arg0.FontValue.Textures#num"]).to_i32() }
             let given = FFontParameterValue.get_value(arg0, arg0_font_value)
             f.give(f.heard.thing(given))
         }
@@ -1065,6 +1065,45 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let this = FLandscapeComponentSceneProxy { material_relevance_b_disable_depth_test: f.bool(["this.MaterialRelevance.bDisableDepthTest"]) }
             let given = FLandscapeComponentSceneProxy.can_be_occluded(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FLandscapeComponentSceneProxy::GetHeightfieldRepresentation" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.WeightmapTextures") {
+                row1.push(f.thing(["this.WeightmapTextures.$i"]))
+            }
+            let this = FLandscapeComponentSceneProxy { weightmap_textures: row1, weightmap_textures_data: f.thing(["this.WeightmapTextures#data"]), weightmap_textures_count: f.number(["this.WeightmapTextures#num"]).to_i32(), landscape_visibility_offset: f.number(["this.LandscapeVisibilityOffset"]).to_i32(), num_subsections: f.number(["this.NumSubsections"]).to_i32(), subsection_size_quads: f.number(["this.SubsectionSizeQuads"]).to_i32(), subsection_size_verts: f.number(["this.SubsectionSizeVerts"]).to_i32(), section_base_x: f.number(["this.SectionBase.X"]).to_i32(), section_base_y: f.number(["this.SectionBase.Y"]).to_i32(), weightmap_scale_bias_x: f.f32(["this.WeightmapScaleBias.X"]), weightmap_scale_bias_y: f.f32(["this.WeightmapScaleBias.Y"]), weightmap_scale_bias_z: f.f32(["this.WeightmapScaleBias.Z"]), weightmap_scale_bias_w: f.f32(["this.WeightmapScaleBias.W"]), weightmap_subsection_offset: f.f32(["this.WeightmapSubsectionOffset"]), heightmap_texture: f.thing(["this.HeightmapTexture"]), heightmap_scale_bias_x: f.f32(["this.HeightmapScaleBias.X"]), heightmap_scale_bias_y: f.f32(["this.HeightmapScaleBias.Y"]), heightmap_scale_bias_z: f.f32(["this.HeightmapScaleBias.Z"]), heightmap_scale_bias_w: f.f32(["this.HeightmapScaleBias.W"]), heightmap_subsection_offset_u: f.f32(["this.HeightmapSubsectionOffsetU"]), heightmap_subsection_offset_v: f.f32(["this.HeightmapSubsectionOffsetV"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FHeightfieldComponentDescription { heightfield_scale_bias_x: f.f32(["arg2.HeightfieldScaleBias.X"]), heightfield_scale_bias_y: f.f32(["arg2.HeightfieldScaleBias.Y"]), heightfield_scale_bias_z: f.f32(["arg2.HeightfieldScaleBias.Z"]), heightfield_scale_bias_w: f.f32(["arg2.HeightfieldScaleBias.W"]), weightmap_scale_bias_x: f.f32(["arg2.WeightmapScaleBias.X"]), weightmap_scale_bias_y: f.f32(["arg2.WeightmapScaleBias.Y"]), weightmap_scale_bias_z: f.f32(["arg2.WeightmapScaleBias.Z"]), weightmap_scale_bias_w: f.f32(["arg2.WeightmapScaleBias.W"]), min_max_uv_x: f.f32(["arg2.MinMaxUV.X"]), min_max_uv_y: f.f32(["arg2.MinMaxUV.Y"]), min_max_uv_z: f.f32(["arg2.MinMaxUV.Z"]), min_max_uv_w: f.f32(["arg2.MinMaxUV.W"]), heightfield_rect_min_x: f.number(["arg2.HeightfieldRect.Min.X"]).to_i32(), heightfield_rect_min_y: f.number(["arg2.HeightfieldRect.Min.Y"]).to_i32(), heightfield_rect_max_x: f.number(["arg2.HeightfieldRect.Max.X"]).to_i32(), heightfield_rect_max_y: f.number(["arg2.HeightfieldRect.Max.Y"]).to_i32(), visibility_map_channel: f.number(["arg2.VisibilityMapChannel"]).to_i32(), weightmap_subsection_offset: f.f32(["arg2.WeightmapSubsectionOffset"]), num_subsections: f.number(["arg2.NumSubsections"]).to_i32(), subsection_scale_and_bias_x: f.f32(["arg2.SubsectionScaleAndBias.X"]), subsection_scale_and_bias_y: f.f32(["arg2.SubsectionScaleAndBias.Y"]), subsection_scale_and_bias_z: f.f32(["arg2.SubsectionScaleAndBias.Z"]), subsection_scale_and_bias_w: f.f32(["arg2.SubsectionScaleAndBias.W"]) }
+            let was_0 = arg0
+            let was_1 = arg1
+            FLandscapeComponentSceneProxy.get_heightfield_representation(this, mut arg0, mut arg1, mut arg2)
+            if arg0 != was_0 { f.put(["arg0"], f.heard.thing(arg0)) }
+            if arg1 != was_1 { f.put(["arg1"], f.heard.thing(arg1)) }
+            f.put(["arg2.HeightfieldScaleBias.X"], f.heard.f32(arg2.heightfield_scale_bias_x))
+            f.put(["arg2.HeightfieldScaleBias.Y"], f.heard.f32(arg2.heightfield_scale_bias_y))
+            f.put(["arg2.HeightfieldScaleBias.Z"], f.heard.f32(arg2.heightfield_scale_bias_z))
+            f.put(["arg2.HeightfieldScaleBias.W"], f.heard.f32(arg2.heightfield_scale_bias_w))
+            f.put(["arg2.WeightmapScaleBias.X"], f.heard.f32(arg2.weightmap_scale_bias_x))
+            f.put(["arg2.WeightmapScaleBias.Y"], f.heard.f32(arg2.weightmap_scale_bias_y))
+            f.put(["arg2.WeightmapScaleBias.Z"], f.heard.f32(arg2.weightmap_scale_bias_z))
+            f.put(["arg2.WeightmapScaleBias.W"], f.heard.f32(arg2.weightmap_scale_bias_w))
+            f.put(["arg2.MinMaxUV.X"], f.heard.f32(arg2.min_max_uv_x))
+            f.put(["arg2.MinMaxUV.Y"], f.heard.f32(arg2.min_max_uv_y))
+            f.put(["arg2.MinMaxUV.Z"], f.heard.f32(arg2.min_max_uv_z))
+            f.put(["arg2.MinMaxUV.W"], f.heard.f32(arg2.min_max_uv_w))
+            f.put(["arg2.HeightfieldRect.Min.X"], "${arg2.heightfield_rect_min_x}")
+            f.put(["arg2.HeightfieldRect.Min.Y"], "${arg2.heightfield_rect_min_y}")
+            f.put(["arg2.HeightfieldRect.Max.X"], "${arg2.heightfield_rect_max_x}")
+            f.put(["arg2.HeightfieldRect.Max.Y"], "${arg2.heightfield_rect_max_y}")
+            f.put(["arg2.VisibilityMapChannel"], "${arg2.visibility_map_channel}")
+            f.put(["arg2.WeightmapSubsectionOffset"], f.heard.f32(arg2.weightmap_subsection_offset))
+            f.put(["arg2.NumSubsections"], "${arg2.num_subsections}")
+            f.put(["arg2.SubsectionScaleAndBias.X"], f.heard.f32(arg2.subsection_scale_and_bias_x))
+            f.put(["arg2.SubsectionScaleAndBias.Y"], f.heard.f32(arg2.subsection_scale_and_bias_y))
+            f.put(["arg2.SubsectionScaleAndBias.Z"], f.heard.f32(arg2.subsection_scale_and_bias_z))
+            f.put(["arg2.SubsectionScaleAndBias.W"], f.heard.f32(arg2.subsection_scale_and_bias_w))
+            f.give("-")
         }
         "FLandscapeComponentSceneProxy::GetLandscapeWorldToUV" => {
             let this = FLandscapeComponentSceneProxy {  }
@@ -1493,11 +1532,6 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FNULLSceneInterface.get_directional_wind_parameters(this)
             f.give("(Vector4 X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
-        "FNavLinkRenderingProxy::GetMemoryFootprint" => {
-            let this = FNavLinkRenderingProxy { owners_room: f.number(["this.Owners#max"]).to_i32(), off_mesh_point_links_room: f.number(["this.OffMeshPointLinks#max"]).to_i32(), off_mesh_segment_links_room: f.number(["this.OffMeshSegmentLinks#max"]).to_i32() }
-            let given = FNavLinkRenderingProxy.get_memory_footprint(this, mut f.heard)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -1505,6 +1539,11 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "FNavLinkRenderingProxy::GetMemoryFootprint" => {
+            let this = FNavLinkRenderingProxy { owners_room: f.number(["this.Owners#max"]).to_i32(), off_mesh_point_links_room: f.number(["this.OffMeshPointLinks#max"]).to_i32(), off_mesh_segment_links_room: f.number(["this.OffMeshSegmentLinks#max"]).to_i32() }
+            let given = FNavLinkRenderingProxy.get_memory_footprint(this, mut f.heard)
+            f.give("${given}")
+        }
         "FNavTestSceneProxy::GetViewRelevance" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Owners") {
@@ -2034,12 +2073,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FRCPassPostProcessMotionBlurSetup.process(this, arg0, mut f.heard)
             f.give("-")
         }
-        "FRCPassPostProcessPassThrough::Process" => {
-            let this = FRCPassPostProcessPassThrough {  }
-            let arg0 = FRenderingCompositePassContext {  }
-            FRCPassPostProcessPassThrough.process(this, arg0, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -2047,6 +2080,12 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "FRCPassPostProcessPassThrough::Process" => {
+            let this = FRCPassPostProcessPassThrough {  }
+            let arg0 = FRenderingCompositePassContext {  }
+            FRCPassPostProcessPassThrough.process(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "FRCPassPostProcessRoot::ComputeOutputDesc" => {
             let this = FRCPassPostProcessRoot {  }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -2194,6 +2233,14 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FRendererModule.get_filter_vertex_declaration(this)
             f.give(f.heard.thing(given))
         }
+        "FRenderingCompositionGraph::Free" => {
+            let this = FRenderingCompositionGraph { nodes_data: f.thing(["this.Nodes#data"]), nodes_count: f.number(["this.Nodes#num"]).to_i32(), nodes_room: f.number(["this.Nodes#max"]).to_i32() }
+            FRenderingCompositionGraph.free(mut this, mut f.heard)
+            f.put(["this.Nodes#data"], f.heard.thing(this.nodes_data))
+            f.put(["this.Nodes#num"], "${this.nodes_count}")
+            f.put(["this.Nodes#max"], "${this.nodes_room}")
+            f.give("-")
+        }
         "FRenderingCompositionGraph::RegisterPass<FRCPassPostProcessInput>" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Nodes") {
@@ -2272,6 +2319,23 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let this = FScene { feature_level: f.number(["this.FeatureLevel"]).to_u32() }
             let given = FScene.get_feature_level(this)
             f.give("${given}")
+        }
+        "FScene::GetRelevantLights_RenderThread" => {
+            let this = FScene {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let every_f_light_primitive_interaction: Map<u64, FLightPrimitiveInteraction> = Map.new()
+            for who in f.holders() {
+                every_f_light_primitive_interaction.insert(f.holder(who), FLightPrimitiveInteraction { next_light: f.thing(["$who.NextLight"]) })
+            }
+            let arg0_at = UPrimitiveComponent { scene_proxy: f.thing(["arg0*.SceneProxy"]) }
+            let arg0_at_scene_proxy_primitive_scene_info = FPrimitiveSceneInfo { light_list: f.thing(["arg0*.SceneProxy.PrimitiveSceneInfo.LightList"]) }
+            let arg1_at = TArray_ULightComponent_TSizedDefaultAllocator_32 { data: f.thing(["arg1*#data"]), count: f.number(["arg1*#num"]).to_i32(), room: f.number(["arg1*#max"]).to_i32() }
+            FScene.get_relevant_lights_render_thread(this, arg0, arg1, every_f_light_primitive_interaction, arg0_at, arg0_at_scene_proxy_primitive_scene_info, mut arg1_at, mut f.heard)
+            f.put(["arg1*#data"], f.heard.thing(arg1_at.data))
+            f.put(["arg1*#num"], "${arg1_at.count}")
+            f.put(["arg1*#max"], "${arg1_at.room}")
+            f.give("-")
         }
         "FScene::GetSpeedTreeUniformBuffer" => {
             let row1: Vec<TSetElement_TPair_UStaticMesh_FSpeedTreeWindComputation> = []
@@ -2397,7 +2461,7 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_i32())
             }
-            let arg1 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = TArray_int_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             FSkeletalMeshObjectCPUSkin.enable_blend_weight_rendering(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this.BonesOfInterest", this.bones_of_interest.len())
             for i in 0..this.bones_of_interest.len() {
@@ -2433,7 +2497,7 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row1.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i2.BoneMap#num"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row1, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row1, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.get_max_bones_per_chunk(this, this_lod_models_array_each_at)
             f.give("${given}")
@@ -2555,6 +2619,13 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticLightingMesh.get_lighting_guid(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FStaticMeshInstanceBuffer::GetFriendlyName" => {
             let this = FStaticMeshInstanceBuffer {  }
             let given = FStaticMeshInstanceBuffer.get_friendly_name(this, mut f.heard)
@@ -2659,13 +2730,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             if arg6.to_bits() != was_8.to_bits() { f.put(["arg6"], f.heard.f32(arg6)) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FStaticMeshSceneProxy::GetLandscapeInfoMask" => {
             let this = FStaticMeshSceneProxy { landscape_info_mask: f.number(["this.LandscapeInfoMask"]).to_i32() }
             let given = FStaticMeshSceneProxy.get_landscape_info_mask(this)
@@ -3292,6 +3356,13 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_copy_surfel_buffer_cs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FCopyToCubeFaceVS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3331,13 +3402,6 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_cull_objects_for_shadow_cs_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4079,6 +4143,13 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_ambient_occlusion_setup_ps_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientOcclusionSetupPS<0,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4118,13 +4189,6 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_ambient_occlusion_setup_ps_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAmbientPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4866,6 +4930,13 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_lpv_indirect_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4905,13 +4976,6 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_motion_blur_ps_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurPS<3>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5653,6 +5717,13 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_19(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5692,13 +5763,6 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_21(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<2>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6440,6 +6504,13 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_reflection_apply_ps_0_0_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<0,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6479,13 +6550,6 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_reflection_apply_ps_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,0,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7227,6 +7291,13 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_deferred_light_ps_1_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7266,13 +7337,6 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_deferred_light_ps_1_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightPS<1,1,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8014,6 +8078,13 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_18_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<18,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8053,13 +8124,6 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_19_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<19,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8801,6 +8865,13 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_7_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<7,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8840,13 +8911,6 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_8_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<8,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9588,6 +9652,13 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_one_color_vs_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9627,13 +9698,6 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_post_process_subsurface_ps_0_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -10155,6 +10219,24 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             f.put(["this.PreviewCaptureBox.BoxExtent.Z"], f.heard.f32(this_preview_capture_box.box_extent_z))
             f.give("-")
         }
+        "UInterpGroup::FindTracksByClass" => {
+            let this = UInterpGroup { interp_tracks_count: f.number(["this.InterpTracks#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = TArray_UInterpTrack_TSizedDefaultAllocator_32 { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let this_interp_tracks_each_at: Vec<UInterpTrack> = []
+            for i in 0..f.count("this.InterpTracks") {
+                this_interp_tracks_each_at.push(UInterpTrack { class: f.thing(["this.InterpTracks.$i*.Class"]) })
+            }
+            UInterpGroup.find_tracks_by_class(this, arg0, mut arg1, every_u_class, this_interp_tracks_each_at, mut f.heard)
+            f.put(["arg1#data"], f.heard.thing(arg1.data))
+            f.put(["arg1#num"], "${arg1.count}")
+            f.put(["arg1#max"], "${arg1.room}")
+            f.give("-")
+        }
         "UInterpGroupDirector::GetAudioMasterTrack" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InterpTracks") {
@@ -10388,6 +10470,13 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.find_expression_by_guid_u_material_expression_vector_parameter(this, arg0, this_expressions_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterial::FixupTerrainLayerWeightNodes" => {
             let this = UMaterial {  }
             UMaterial.fixup_terrain_layer_weight_nodes(this)
@@ -10409,13 +10498,6 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.get_expression_input_for_property(this, arg0)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterial::GetExpressionParameterName" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.name(["arg1"])
@@ -10454,6 +10536,40 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let program_g_engine = UEngine { default_phys_material: f.thing(["program.GEngine.DefaultPhysMaterial"]) }
             let given = UMaterial.get_physical_material(this, program_g_engine)
             f.give(f.heard.thing(given))
+        }
+        "UMaterial::GetReferencedFunctionIds" => {
+            let row1: Vec<FMaterialFunctionInfo> = []
+            for i in 0..f.count("this.MaterialFunctionInfos") {
+                row1.push(FMaterialFunctionInfo { state_id_a: f.number(["this.MaterialFunctionInfos.$i.StateId.A"]).to_u32(), state_id_b: f.number(["this.MaterialFunctionInfos.$i.StateId.B"]).to_u32(), state_id_c: f.number(["this.MaterialFunctionInfos.$i.StateId.C"]).to_u32(), state_id_d: f.number(["this.MaterialFunctionInfos.$i.StateId.D"]).to_u32() })
+            }
+            let this = UMaterial { material_function_infos: row1, material_function_infos_data: f.thing(["this.MaterialFunctionInfos#data"]), material_function_infos_count: f.number(["this.MaterialFunctionInfos#num"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FGuid { a: f.number(["arg0.$i.A"]).to_u32(), b: f.number(["arg0.$i.B"]).to_u32(), c: f.number(["arg0.$i.C"]).to_u32(), d: f.number(["arg0.$i.D"]).to_u32() })
+            }
+            let arg0 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            UMaterial.get_referenced_function_ids(this, mut arg0, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
+        "UMaterial::GetReferencedParameterCollectionIds" => {
+            let row1: Vec<FMaterialParameterCollectionInfo> = []
+            for i in 0..f.count("this.MaterialParameterCollectionInfos") {
+                row1.push(FMaterialParameterCollectionInfo { state_id_a: f.number(["this.MaterialParameterCollectionInfos.$i.StateId.A"]).to_u32(), state_id_b: f.number(["this.MaterialParameterCollectionInfos.$i.StateId.B"]).to_u32(), state_id_c: f.number(["this.MaterialParameterCollectionInfos.$i.StateId.C"]).to_u32(), state_id_d: f.number(["this.MaterialParameterCollectionInfos.$i.StateId.D"]).to_u32() })
+            }
+            let this = UMaterial { material_parameter_collection_infos: row1, material_parameter_collection_infos_data: f.thing(["this.MaterialParameterCollectionInfos#data"]), material_parameter_collection_infos_count: f.number(["this.MaterialParameterCollectionInfos#num"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FGuid { a: f.number(["arg0.$i.A"]).to_u32(), b: f.number(["arg0.$i.B"]).to_u32(), c: f.number(["arg0.$i.C"]).to_u32(), d: f.number(["arg0.$i.D"]).to_u32() })
+            }
+            let arg0 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            UMaterial.get_referenced_parameter_collection_ids(this, mut arg0, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
         }
         "UMaterial::GetRefractionSettings" => {
             let this = UMaterial { refraction_depth_bias: f.f32(["this.RefractionDepthBias"]) }
@@ -10600,7 +10716,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Font.Textures") {
                 row1.push(f.thing(["this.Font.Textures.$i"]))
             }
-            let this_font = UFont { textures_: row1, textures_count: f.number(["this.Font.Textures#num"]).to_i32() }
+            let this_font = UFont { textures__: row1, textures_count: f.number(["this.Font.Textures#num"]).to_i32() }
             let given = UMaterialExpressionFontSample.get_referenced_texture(this, this_font)
             f.give(f.heard.thing(given))
         }
@@ -10615,7 +10731,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10630,17 +10746,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10651,6 +10767,33 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let this = UMaterialExpressionFontSampleParameter {  }
             let given = UMaterialExpressionFontSampleParameter.get_parameter_expression_id(this)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionLandscapeLayerBlend::GetAllParameterNames" => {
+            let row1: Vec<FLayerBlendInput> = []
+            for i in 0..f.count("this.Layers") {
+                row1.push(FLayerBlendInput { layer_name: f.name(["this.Layers.$i.LayerName"]) })
+            }
+            let this = UMaterialExpressionLandscapeLayerBlend { layers: row1, layers_data: f.thing(["this.Layers#data"]), layers_count: f.number(["this.Layers#num"]).to_i32() }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionLandscapeLayerBlend.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
         }
         "UMaterialExpressionLandscapeLayerBlend::GetInput" => {
             let row1: Vec<FLayerBlendInput> = []
@@ -10679,7 +10822,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10694,17 +10837,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10722,7 +10865,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10737,17 +10880,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10770,7 +10913,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10785,17 +10928,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10813,7 +10956,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let program = ArkProgram {}
             let was_0 = arg0.data
             let was_1 = arg0.count
@@ -10829,17 +10972,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10863,7 +11006,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10878,17 +11021,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -10919,7 +11062,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
             }
-            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
             let was_0 = arg0.data
             let was_1 = arg0.count
             let was_2 = arg0.room
@@ -10934,17 +11077,17 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
             if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.A"], "${arg1.items_[i].a}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.B"], "${arg1.items_[i].b}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.C"], "${arg1.items_[i].c}")
             }
-            for i in 0..arg1.items.len() {
-                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            for i in 0..arg1.items_.len() {
+                f.put(["arg1.$i.D"], "${arg1.items_[i].d}")
             }
             if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
             if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
@@ -11053,6 +11196,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], f.heard.f32(arg0))
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::GetRenderProxy" => {
             let this = UMaterialInstance { resources_0: f.thing(["this.Resources.0"]), resources_2: f.thing(["this.Resources.2"]) }
             let arg0 = f.bool(["arg0"])
@@ -11140,13 +11290,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["arg2.D"], "${arg2.d}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialInstance::GetTextureParameterValue" => {
             let row1: Vec<FTextureParameterValue> = []
             for i in 0..f.count("this.TextureParameterValues") {
@@ -11419,6 +11562,35 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = UPhysicsAsset.find_body_index(this, arg0, mut f.heard)
             f.give("${given}")
         }
+        "UPhysicsAsset::GetBodyIndicesBelow" => {
+            let this = UPhysicsAsset { body_setup_count: f.number(["this.BodySetup#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg1 = f.name(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            let row1: Vec<FMeshBoneInfo> = []
+            for i in 0..f.count("arg2*.RefSkeleton.RefBoneInfo") {
+                row1.push(FMeshBoneInfo { parent_index: f.number(["arg2*.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
+            }
+            let row2: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("arg2*.RefSkeleton.NameToIndexMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_int { value_key: f.name(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("arg2*.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg2_at = USkeletalMesh { ref_skeleton_ref_bone_info: row1, ref_skeleton_name_to_index_map_pairs_elements_data_: row2, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data__: row3, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["arg2*.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["arg2*.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_body_setup_each_at: Vec<UBodySetup> = []
+            for i in 0..f.count("this.BodySetup") {
+                this_body_setup_each_at.push(UBodySetup { bone_name: f.name(["this.BodySetup.$i*.BoneName"]) })
+            }
+            UPhysicsAsset.get_body_indices_below(this, mut arg0, arg1, arg2, arg3, arg2_at, this_body_setup_each_at, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius" => {
             let this = UPlaneReflectionCaptureComponent { component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), influence_radius_scale: f.f32(["this.InfluenceRadiusScale"]) }
             let given = UPlaneReflectionCaptureComponent.get_influence_bounding_radius(this)
@@ -11533,6 +11705,19 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_mesh_scale_multiplier(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        "USceneComponent::GetParentComponents" => {
+            let this = USceneComponent { attach_parent: f.thing(["this.AttachParent"]) }
+            let arg0 = TArray_USceneComponent_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { attach_parent: f.thing(["$who.AttachParent"]) })
+            }
+            USceneComponent.get_parent_components(this, mut arg0, every_u_scene_component, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "USceneComponent::GetPhysicsVolume" => {
             let this = USceneComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), physics_volume: f.thing(["this.PhysicsVolume"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -11566,6 +11751,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.get_right_vector(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "USceneComponent::GetSocketLocation" => {
             let this = USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]) }
             let arg0 = f.name(["arg0"])
@@ -11624,13 +11816,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["this.AttachmentChangedIncrementer"], "${this.attachment_changed_incrementer}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USceneComponent::PreNetReceive" => {
             let this = USceneComponent { attach_parent: f.thing(["this.AttachParent"]), attach_socket_name: f.name(["this.AttachSocketName"]), net_old_attach_parent: f.thing(["this.NetOldAttachParent"]), net_old_attach_socket_name: f.name(["this.NetOldAttachSocketName"]) }
             USceneComponent.pre_net_receive(mut this)
@@ -11812,6 +11997,56 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["this.LocalAtoms#max"], "${this.local_atoms_room}")
             f.give(if given { "T" } else { "F" })
         }
+        "USkeletalMeshComponent::BPSetBoneModifiers" => {
+            let row1: Vec<FBoneModifier> = []
+            for i in 0..f.count("this.CurrentBoneModifiers") {
+                row1.push(FBoneModifier { bone_index: f.number(["this.CurrentBoneModifiers.$i.BoneIndex"]).to_i32(), scale_x: f.f32(["this.CurrentBoneModifiers.$i.Scale.X"]), scale_y: f.f32(["this.CurrentBoneModifiers.$i.Scale.Y"]), scale_z: f.f32(["this.CurrentBoneModifiers.$i.Scale.Z"]), translation_x: f.f32(["this.CurrentBoneModifiers.$i.Translation.X"]), translation_y: f.f32(["this.CurrentBoneModifiers.$i.Translation.Y"]), translation_z: f.f32(["this.CurrentBoneModifiers.$i.Translation.Z"]), recursive: f.bool(["this.CurrentBoneModifiers.$i.Recursive"]) })
+            }
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), current_bone_modifiers: row1, current_bone_modifiers_data: f.thing(["this.CurrentBoneModifiers#data"]), current_bone_modifiers_count: f.number(["this.CurrentBoneModifiers#num"]).to_i32(), current_bone_modifiers_room: f.number(["this.CurrentBoneModifiers#max"]).to_i32() }
+            let row2: Vec<FBoneModifierNamed> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FBoneModifierNamed { the_bone_name: f.name(["arg0.$i.TheBoneName"]), the_bone_modifier_scale_x: f.f32(["arg0.$i.TheBoneModifier.Scale.X"]), the_bone_modifier_scale_y: f.f32(["arg0.$i.TheBoneModifier.Scale.Y"]), the_bone_modifier_scale_z: f.f32(["arg0.$i.TheBoneModifier.Scale.Z"]), the_bone_modifier_translation_x: f.f32(["arg0.$i.TheBoneModifier.Translation.X"]), the_bone_modifier_translation_y: f.f32(["arg0.$i.TheBoneModifier.Translation.Y"]), the_bone_modifier_translation_z: f.f32(["arg0.$i.TheBoneModifier.Translation.Z"]), the_bone_modifier_recursive: f.bool(["arg0.$i.TheBoneModifier.Recursive"]) })
+            }
+            let arg0 = TArray_FBoneModifierNamed_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            let row3: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data") {
+                row3.push(TSetElement_TPair_FName_int { value_key: f.name(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row4: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row4.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row3, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row4, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            USkeletalMeshComponent.bp_set_bone_modifiers(mut this, arg0, this_skeletal_mesh, mut f.heard)
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.BoneIndex"], "${this.current_bone_modifiers[i].bone_index}")
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Scale.X"], f.heard.f32(this.current_bone_modifiers[i].scale_x))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Scale.Y"], f.heard.f32(this.current_bone_modifiers[i].scale_y))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Scale.Z"], f.heard.f32(this.current_bone_modifiers[i].scale_z))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Translation.X"], f.heard.f32(this.current_bone_modifiers[i].translation_x))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Translation.Y"], f.heard.f32(this.current_bone_modifiers[i].translation_y))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Translation.Z"], f.heard.f32(this.current_bone_modifiers[i].translation_z))
+            }
+            for i in 0..this.current_bone_modifiers.len() {
+                f.put(["this.CurrentBoneModifiers.$i.Recursive"], if this.current_bone_modifiers[i].recursive { "T" } else { "F" })
+            }
+            f.put(["this.CurrentBoneModifiers#data"], f.heard.thing(this.current_bone_modifiers_data))
+            f.put(["this.CurrentBoneModifiers#num"], "${this.current_bone_modifiers_count}")
+            f.put(["this.CurrentBoneModifiers#max"], "${this.current_bone_modifiers_room}")
+            f.give("-")
+        }
         "USkeletalMeshComponent::CalcNewComponentToWorld" => {
             let this = USkeletalMeshComponent { b_absolute_location: f.bool(["this.bAbsoluteLocation"]), b_absolute_rotation: f.bool(["this.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.bAbsoluteScale"]), attach_parent: f.thing(["this.AttachParent"]), attach_socket_name: f.name(["this.AttachSocketName"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), translation_w: f.f32(["arg0.Translation.W"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
@@ -11851,6 +12086,67 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             USkeletalMeshComponent.decrement_ik_leg_mute(mut this, arg0)
             for i in 0..this.ik_legs.len() {
                 f.put(["this.IkLegs.$i.Mute"], "${this.ik_legs[i].mute}")
+            }
+            f.give("-")
+        }
+        "USkeletalMeshComponent::FillSpaceBases" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.RequiredBones") {
+                row1.push(f.number(["this.RequiredBones.$i"]).to_u16())
+            }
+            let this = USkeletalMeshComponent { body_instance_b_simulate_physics: f.bool(["this.BodyInstance.bSimulatePhysics"]), required_bones: row1, required_bones_count: f.number(["this.RequiredBones#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let row2: Vec<FTransform> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FTransform { rotation_x: f.f32(["arg1.$i.Rotation.X"]), rotation_y: f.f32(["arg1.$i.Rotation.Y"]), rotation_z: f.f32(["arg1.$i.Rotation.Z"]), rotation_w: f.f32(["arg1.$i.Rotation.W"]), translation_x: f.f32(["arg1.$i.Translation.X"]), translation_y: f.f32(["arg1.$i.Translation.Y"]), translation_z: f.f32(["arg1.$i.Translation.Z"]), translation_w: f.f32(["arg1.$i.Translation.W"]), scale3_d_x: f.f32(["arg1.$i.Scale3D.X"]), scale3_d_y: f.f32(["arg1.$i.Scale3D.Y"]), scale3_d_z: f.f32(["arg1.$i.Scale3D.Z"]), scale3_d_w: f.f32(["arg1.$i.Scale3D.W"]) })
+            }
+            let arg1 = TArray_FTransform_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]) }
+            let row3: Vec<FTransform> = []
+            for i in 0..f.count("arg2") {
+                row3.push(FTransform { rotation_x: f.f32(["arg2.$i.Rotation.X"]), rotation_y: f.f32(["arg2.$i.Rotation.Y"]), rotation_z: f.f32(["arg2.$i.Rotation.Z"]), rotation_w: f.f32(["arg2.$i.Rotation.W"]), translation_x: f.f32(["arg2.$i.Translation.X"]), translation_y: f.f32(["arg2.$i.Translation.Y"]), translation_z: f.f32(["arg2.$i.Translation.Z"]), translation_w: f.f32(["arg2.$i.Translation.W"]), scale3_d_x: f.f32(["arg2.$i.Scale3D.X"]), scale3_d_y: f.f32(["arg2.$i.Scale3D.Y"]), scale3_d_z: f.f32(["arg2.$i.Scale3D.Z"]), scale3_d_w: f.f32(["arg2.$i.Scale3D.W"]) })
+            }
+            let arg2 = TArray_FTransform_TSizedDefaultAllocator_32 { items__: row3, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32() }
+            let row4: Vec<FMeshBoneInfo> = []
+            for i in 0..f.count("arg0*.RefSkeleton.RefBoneInfo") {
+                row4.push(FMeshBoneInfo { parent_index: f.number(["arg0*.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
+            }
+            let arg0_at = USkeletalMesh { ref_skeleton_ref_bone_info_: row4, rot_offset_pitch: f.f32(["arg0*.RotOffset.Pitch"]), rot_offset_yaw: f.f32(["arg0*.RotOffset.Yaw"]), rot_offset_roll: f.f32(["arg0*.RotOffset.Roll"]), loc_offset_x: f.f32(["arg0*.LocOffset.X"]), loc_offset_y: f.f32(["arg0*.LocOffset.Y"]), loc_offset_z: f.f32(["arg0*.LocOffset.Z"]) }
+            USkeletalMeshComponent.fill_space_bases(this, arg0, arg1, mut arg2, arg0_at, mut f.heard)
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Scale3D.X"], f.heard.f32(arg2.items__[i].scale3_d_x))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Scale3D.Y"], f.heard.f32(arg2.items__[i].scale3_d_y))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Scale3D.Z"], f.heard.f32(arg2.items__[i].scale3_d_z))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Scale3D.W"], f.heard.f32(arg2.items__[i].scale3_d_w))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Translation.X"], f.heard.f32(arg2.items__[i].translation_x))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Translation.Y"], f.heard.f32(arg2.items__[i].translation_y))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Translation.Z"], f.heard.f32(arg2.items__[i].translation_z))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Translation.W"], f.heard.f32(arg2.items__[i].translation_w))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Rotation.X"], f.heard.f32(arg2.items__[i].rotation_x))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Rotation.Y"], f.heard.f32(arg2.items__[i].rotation_y))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Rotation.Z"], f.heard.f32(arg2.items__[i].rotation_z))
+            }
+            for i in 0..arg2.items__.len() {
+                f.put(["arg2.$i.Rotation.W"], f.heard.f32(arg2.items__[i].rotation_w))
             }
             f.give("-")
         }
@@ -11895,7 +12191,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row1.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]), parent_index: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row1, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row1, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
             let given = USkeletalMeshComponent.get_first_bone_with_children(this, this_skeletal_mesh)
             f.give("${f.heard.name(given)}")
         }
@@ -11910,6 +12206,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let given = USkeletalMeshComponent.get_override_walkable_z(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "USkeletalMeshComponent::HandleExistingParallelEvaluationTask" => {
+            let this = USkeletalMeshComponent { parallel_animation_evaluation_task_reference: f.thing(["this.ParallelAnimationEvaluationTask.Reference"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = USkeletalMeshComponent.handle_existing_parallel_evaluation_task(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "USkeletalMeshComponent::HasIKFinishedInterpolation" => {
             let row1: Vec<FIKLegInfo> = []
@@ -11955,7 +12258,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.AnimScriptInstance.MontageInstances") {
                 row1.push(f.thing(["this.AnimScriptInstance.MontageInstances.$i"]))
             }
-            let this_anim_script_instance = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.AnimScriptInstance.MontageInstances#num"]).to_i32() }
+            let this_anim_script_instance = UAnimInstance { montage_instances__: row1, montage_instances_count: f.number(["this.AnimScriptInstance.MontageInstances#num"]).to_i32() }
             let this_anim_script_instance_montage_instances_each_at: Vec<FAnimMontageInstance> = []
             for i in 0..f.count("this.AnimScriptInstance.MontageInstances") {
                 this_anim_script_instance_montage_instances_each_at.push(FAnimMontageInstance { montage: f.thing(["this.AnimScriptInstance.MontageInstances.$i*.Montage"]) })
@@ -11988,7 +12291,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data") {
                 row3.push(FSetElementId { index: f.number(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_anim_script_instance = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.AnimScriptInstance.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data_: row2, active_montages_map_pairs_elements_data_data: f.thing(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data__: row3, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
+            let this_anim_script_instance = UAnimInstance { montage_instances__: row1, montage_instances_count: f.number(["this.AnimScriptInstance.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data__: row2, active_montages_map_pairs_elements_data_data: f.thing(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data___: row3, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
             let this_anim_script_instance_active_montages_map_pairs_elements_data_each_value_value_at: Vec<FAnimMontageInstance> = []
             for i in 0..f.count("this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data") {
                 this_anim_script_instance_active_montages_map_pairs_elements_data_each_value_value_at.push(FAnimMontageInstance { montage: f.thing(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Montage"]), b_playing: f.bool(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.bPlaying"]), position: f.f32(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.Position"]), play_rate: f.f32(["this.AnimScriptInstance.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value*.PlayRate"]) })
@@ -12139,7 +12442,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row3.push(FMeshBoneInfo { parent_index: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row3 }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row3 }
             USkeletalMeshComponent.un_hide_bone(mut this, arg0, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             for i in 0..this.bone_visibility_states.len() {
                 f.put(["this.BoneVisibilityStates.$i"], "${this.bone_visibility_states[i]}")
@@ -12174,7 +12477,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row2.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]), ref_skeleton_name_to_index_map_pairs_elements_data: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]), ref_skeleton_name_to_index_map_pairs_elements_data__: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let this_skeletal_mesh_physics_asset = UPhysicsAsset { body_setup_count: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetup#num"]).to_i32() }
             let this_skeletal_mesh_physics_asset_body_setup_each_at: Vec<UBodySetup> = []
             for i in 0..f.count("this.SkeletalMesh.PhysicsAsset.BodySetup") {
@@ -12314,7 +12617,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row2.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]) })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2 }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2 }
             let given = USkinnedMeshComponent.find_closest_bone(this, mut arg0, arg1, arg2, this_skeletal_mesh)
             f.put(["arg0.X"], f.heard.f32(arg0.x))
             f.put(["arg0.Y"], f.heard.f32(arg0.y))
@@ -12347,7 +12650,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row2.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let given = USkinnedMeshComponent.get_bone_index(this, arg0, this_skeletal_mesh, mut f.heard)
             f.give("${given}")
         }
@@ -12384,7 +12687,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let given = USkinnedMeshComponent.get_bone_location(this, arg0, arg1, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
@@ -12422,7 +12725,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row1.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]) })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row1, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row1, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
             let given = USkinnedMeshComponent.get_bone_name(this, arg0, this_skeletal_mesh)
             f.give("${f.heard.name(given)}")
         }
@@ -12459,7 +12762,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let given = USkinnedMeshComponent.get_bone_quaternion(this, arg0, arg1, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             f.give("(Quat X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
@@ -12526,10 +12829,17 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row3.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row1, ref_skeleton_name_to_index_map_pairs_elements_data: row2, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row3, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row1, ref_skeleton_name_to_index_map_pairs_elements_data__: row2, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row3, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let given = USkinnedMeshComponent.get_parent_bone(this, arg0, this_skeletal_mesh, mut f.heard)
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::GetPhysicsAsset" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
             let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
@@ -12597,6 +12907,16 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             USkinnedMeshComponent.get_streaming_texture_info(this, arg0, this_skeletal_mesh, mut f.heard)
             f.give("-")
         }
+        "USkinnedMeshComponent::GetUsedMaterials" => {
+            let this = USkinnedMeshComponent { materials_count: f.number(["this.Materials#num"]).to_i32(), skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = TArray_UMaterialInterface_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { materials_count: f.number(["this.SkeletalMesh.Materials#num"]).to_i32() }
+            USkinnedMeshComponent.get_used_materials(this, mut arg0, this_skeletal_mesh, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "USkinnedMeshComponent::HasAnySockets" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
@@ -12624,7 +12944,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row2.push(FMeshBoneInfo { parent_index: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2 }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2 }
             USkinnedMeshComponent.hide_bone(mut this, arg0, arg1, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             for i in 0..this.bone_visibility_states.len() {
                 f.put(["this.BoneVisibilityStates.$i"], "${this.bone_visibility_states[i]}")
@@ -12660,11 +12980,34 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row4.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2, ref_skeleton_name_to_index_map_pairs_elements_data: row3, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row4, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2, ref_skeleton_name_to_index_map_pairs_elements_data__: row3, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row4, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             USkinnedMeshComponent.hide_bone_by_name(mut this, arg0, arg1, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             for i in 0..this.bone_visibility_states.len() {
                 f.put(["this.BoneVisibilityStates.$i"], "${this.bone_visibility_states[i]}")
             }
+            f.give("-")
+        }
+        "USkinnedMeshComponent::InitLODInfos" => {
+            let row1: Vec<FSkelMeshComponentLODInfo> = []
+            for i in 0..f.count("this.LODInfo") {
+                row1.push(FSkelMeshComponentLODInfo { hidden_materials_data: f.thing(["this.LODInfo.$i.HiddenMaterials#data"]) })
+            }
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), lod_info: row1, lod_info_data: f.thing(["this.LODInfo#data"]), lod_info_count: f.number(["this.LODInfo#num"]).to_i32(), lod_info_room: f.number(["this.LODInfo#max"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { lod_info_count: f.number(["this.SkeletalMesh.LODInfo#num"]).to_i32() }
+            USkinnedMeshComponent.init_lod_infos(mut this, this_skeletal_mesh, mut f.heard)
+            f.put(["this.LODInfo#data"], f.heard.thing(this.lod_info_data))
+            f.put(["this.LODInfo#num"], "${this.lod_info_count}")
+            f.put(["this.LODInfo#max"], "${this.lod_info_room}")
+            f.give("-")
+        }
+        "USkinnedMeshComponent::QuerySupportedSockets" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = TArray_FComponentSocketDescription_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            USkinnedMeshComponent.query_supported_sockets(this, mut arg0, this_skeletal_mesh, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
             f.give("-")
         }
         "USkinnedMeshComponent::SetPhysicsAsset" => {
@@ -12753,7 +13096,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             USkinnedMeshComponent.transform_from_bone_space(this, arg0, arg1, arg2, mut arg3, mut arg4, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             f.put(["arg3.X"], f.heard.f32(arg3.x))
             f.put(["arg3.Y"], f.heard.f32(arg3.y))
@@ -12799,7 +13142,7 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             USkinnedMeshComponent.transform_to_bone_space(this, arg0, arg1, arg2, mut arg3, mut arg4, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             f.put(["arg3.X"], f.heard.f32(arg3.x))
             f.put(["arg3.Y"], f.heard.f32(arg3.y))
@@ -12809,13 +13152,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["arg4.Roll"], f.heard.f32(arg4.roll))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
-    match function {
         "USkinnedMeshComponent::UnHideBone" => {
             let row1: Vec<u8> = []
             for i in 0..f.count("this.BoneVisibilityStates") {
@@ -12836,7 +13172,7 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row2.push(FMeshBoneInfo { parent_index: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2 }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2 }
             USkinnedMeshComponent.un_hide_bone(mut this, arg0, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             for i in 0..this.bone_visibility_states.len() {
                 f.put(["this.BoneVisibilityStates.$i"], "${this.bone_visibility_states[i]}")
@@ -12871,7 +13207,7 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row4.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2, ref_skeleton_name_to_index_map_pairs_elements_data: row3, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row4, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2, ref_skeleton_name_to_index_map_pairs_elements_data__: row3, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data___: row4, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             USkinnedMeshComponent.un_hide_bone_by_name(mut this, arg0, every_fu_object_item, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             for i in 0..this.bone_visibility_states.len() {
                 f.put(["this.BoneVisibilityStates.$i"], "${this.bone_visibility_states[i]}")
@@ -12919,7 +13255,7 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.RefSkeleton.NameToIndexMap.Pairs.Elements.Data") {
                     row1.push(TSetElement_TPair_FName_int { value_key: f.name(["$who.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Key"]), hash_next_id_index: f.number(["$who.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
                 }
-                every_u_skeletal_mesh.insert(f.holder(who), USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data_: row1, ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["$who.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["$who.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["$who.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() })
+                every_u_skeletal_mesh.insert(f.holder(who), USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data___: row1, ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["$who.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["$who.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["$who.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() })
             }
             let every_u_skinned_mesh_component: Map<u64, USkinnedMeshComponent> = Map.new()
             for who in f.holders() {
@@ -12930,7 +13266,7 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
                 row2.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]) })
             }
-            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info__: row2, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
             USkinnedMeshComponent.update_master_bone_map(mut this, every_f_set_element_id, every_fu_object_item, every_u_skeletal_mesh, every_u_skinned_mesh_component, program, this_skeletal_mesh, mut f.heard)
             f.put(["this.MasterBoneMap#data"], f.heard.thing(this.master_bone_map_data))
             f.put(["this.MasterBoneMap#num"], "${this.master_bone_map_count}")
@@ -13095,6 +13431,37 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.get_static_lighting_type(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
             f.give("${given}")
         }
+        "UStaticMeshComponent::GetUsedMaterials" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Materials") {
+                row1.push(f.thing(["this.Materials.$i"]))
+            }
+            let this = UStaticMeshComponent { materials: row1, materials_count: f.number(["this.Materials#num"]).to_i32(), static_mesh: f.thing(["this.StaticMesh"]) }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_UMaterialInterface_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("this.StaticMesh.Materials") {
+                row3.push(f.thing(["this.StaticMesh.Materials.$i"]))
+            }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]), materials: row3, materials_count: f.number(["this.StaticMesh.Materials#num"]).to_i32() }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { lod_resources_array_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array#num"]).to_i32() }
+            let this_static_mesh_render_data_reference_lod_resources_array_each_at: Vec<FStaticMeshLODResources> = []
+            for i in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array") {
+                let row4: Vec<FStaticMeshSection> = []
+                for i2 in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections") {
+                    row4.push(FStaticMeshSection { material_index: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections.$i2.MaterialIndex"]).to_i32() })
+                }
+                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { sections_: row4, sections_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections#num"]).to_i32() })
+            }
+            UStaticMeshComponent.get_used_materials(this, mut arg0, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "UStaticMeshComponent::HasAnySockets" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = UStaticMesh { sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
@@ -13123,6 +13490,20 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.has_valid_settings_for_static_lighting(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UStaticMeshComponent::QuerySupportedSockets" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = TArray_FComponentSocketDescription_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StaticMesh.Sockets") {
+                row1.push(f.thing(["this.StaticMesh.Sockets.$i"]))
+            }
+            let this_static_mesh = UStaticMesh { sockets: row1, sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
+            UStaticMeshComponent.query_supported_sockets(this, mut arg0, this_static_mesh, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform" => {
             let this = UStaticMeshComponent { mobility: f.number(["this.Mobility"]).to_u8() }
             let given = UStaticMeshComponent.should_recreate_proxy_on_update_transform(this, mut f.heard)
@@ -13142,7 +13523,7 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections") {
                     row2.push(FStaticMeshSection { material_index: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections.$i2.MaterialIndex"]).to_i32() })
                 }
-                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { sections: row2, sections_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections#num"]).to_i32() })
+                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { sections_: row2, sections_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections#num"]).to_i32() })
             }
             let given = UStaticMeshComponent.uses_only_unlit_materials(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })

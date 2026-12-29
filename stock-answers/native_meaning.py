@@ -8,6 +8,7 @@ import bisect
 import copy
 import ctypes
 import functools
+import math
 import re
 import struct
 import sys
@@ -1913,7 +1914,7 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy", "tls")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
@@ -1921,6 +1922,7 @@ class State:
         self.heap = {}
         self.freed = frozenset()
         self.heap_copy = {}
+        self.tls = {}
 
     def copy(self):
         s = State()
@@ -1928,6 +1930,7 @@ class State:
         s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.freed = self.freed
         s.heap_copy = dict(self.heap_copy)
+        s.tls = dict(self.tls)
         s.facts = self.facts
         return s
 
@@ -2020,13 +2023,19 @@ class Reader:
         if name not in self.public_types:
             places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
             text = self.public_spellings.get(places[0][1], "") if len(places) == 1 else ""
-            m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
+            if "`" in text:
+                text = re.sub(r"`[^`'()]+ __cdecl ([^ ()`']+)\([^()`']*\)(?: const)?'::", r"`\1'::", text)
+            m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&])|(?=`))" + re.escape(name), text)
             self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
         address = BASE + lo // 8
         if slot := self.name_storage(address, (hi - lo) // 8):
             start, (label, kind) = slot - BASE, self.name_statics[slot]
         else:
-            start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
+            pub = self.public_types[name]
+            if pub and hi <= 8 * (pub[0] + self.places.size(pub[2])):
+                start, label, kind = pub
+            else:
+                start, label, kind = self.private_global(lo, hi, name)
         key = (start, label)
         if key not in self.globals:
             leaves = self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])
@@ -2111,6 +2120,7 @@ class Reader:
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
         s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
         self.allocations = {}
+        self.tls_slots = 0
         self.name_statics, self.name_scopes, self.omitted = {}, set(), set()
         self.alloc_sizes = {}
         self.grown = set()
@@ -2178,6 +2188,10 @@ class Reader:
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.
                     if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                        if isinstance(base, tuple) and isinstance(other, tuple) and base[0] == other[0] and base[1].op != "pair" and other[1].op != "pair" and is_const(same(base[1], other[1]), 0):
+                            continue
+                        if (a1 := self.addr_of(base)) is not None and (a2 := self.addr_of(other)) is not None and is_const(same(a1, a2), 0):
+                            continue
                         if isinstance(base, tuple) or isinstance(other, tuple) or not disjoint(g, guards[other, of]):
                             raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
@@ -2493,6 +2507,8 @@ class Reader:
     def caller_realloc(self, ptr, count, s=None):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
         live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
+        if live.op == "var" and (first := live.a[0].first.get(live)) is not None and first is not live:
+            return self.caller_realloc(first, count, s)
         if live.op == "leaf" and live.a[-1].kind == "data":
             at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
             if hasattr(self, "grown"):
@@ -2599,12 +2615,29 @@ class Reader:
             some, k = linear(size)
             if len(some) == 1 and k >= 0:
                 (term, stride), = some.items()
-                if stride > 0 and (k >= off + n or (off + n <= k + stride and (
-                    no(same(term, const(0, term.w))) in s.facts
-                    or (term.op == "cat" and len(term.a) == 2 and is_const(term.a[1], 0) and no(same(term.a[0], const(0, term.a[0].w))) in s.facts)
-                    or (term.op == "sext" and no(same(term.a[0], const(0, term.a[0].w))) in s.facts)
-                ))):
-                    return s.heap[base]
+                if term.op == "cat" and len(term.a) == 2 and is_const(term.a[0], 0):
+                    stride *= 1 << term.a[0].w
+                    term = term.a[1]
+                if stride > 0:
+                    if k >= off + n:
+                        return s.heap[base]
+                    need = (off + n - k + stride - 1) // stride
+                    inner = term.a[0] if term.op == "sext" or (term.op == "cat" and len(term.a) == 2 and is_const(term.a[1], 0)) else term
+                    if need <= 1 and (no(same(term, const(0, term.w))) in s.facts or no(same(inner, const(0, inner.w))) in s.facts):
+                        return s.heap[base]
+                    for f in s.facts:
+                        if f.op == "slt" and f.a[1] is inner and f.a[0].op == "const":
+                            m = f.a[0].a[0]
+                            m = m - (1 << f.a[0].w) if m >> (f.a[0].w - 1) else m
+                            if m + 1 >= need:
+                                return s.heap[base]
+                        elif f.op == "not" and f.a[0].op == "slt" and f.a[0].a[0] is inner and f.a[0].a[1].op == "const":
+                            m = f.a[0].a[1].a[0]
+                            m = m - (1 << f.a[0].a[1].w) if m >> (f.a[0].a[1].w - 1) else m
+                            if m >= need:
+                                return s.heap[base]
+                        elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const" and f.a[0].a[0] + 1 >= need:
+                            return s.heap[base]
         raise NotPlain("unproven temporary allocation bounds")
 
     def gmalloc_call(self, slot, s):
@@ -2658,6 +2691,12 @@ class Reader:
         """Collapse `ite(c, heapN/0, caller_array_data)` back to `caller_array_data` when `heapN` is empty."""
         if depth > 6:
             return v
+        if v.op == "var" and (first := v.a[0].first.get(v)) is not None and first is not v:
+            u = self.unwrap_array_ptr(first, s, depth + 1)
+            if u.op == "leaf" and u.a[-1].kind == "data":
+                nxt = v.a[0].next.get(v)
+                if nxt is None or self.unwrap_array_ptr(nxt, s, depth + 1) is u:
+                    return u
         if v.op == "ite":
             a = self.unwrap_array_ptr(v.a[1], s, depth + 1)
             b = self.unwrap_array_ptr(v.a[2], s, depth + 1)
@@ -2831,6 +2870,44 @@ class Reader:
         s.regs["rax"] = const(1, 64)
         return s
 
+    def system_time(self, s, name):
+        """`GetSystemTime`: writes Thursday 1 January 2026, midnight (`SYSTEMTIME`, 16 bytes)."""
+        to = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("void *", to),)),)
+        self.assumed.add("the clock reads the offline sample")
+        raw = struct.pack("<8H", 2026, 1, 4, 1, 0, 0, 0, 0)
+        for off in (0, 8):
+            v = const(int.from_bytes(raw[off:off + 8], "little"), 64)
+            self.store(s, *self.deeper(*self.reach(add(to, const(off, 64)), s), 8), v)
+        self.forget(s)
+        return s
+
+    def tls_call(self, s, name):
+        """`TlsAlloc`, `TlsGetValue`, `TlsSetValue` on the single game thread."""
+        op = name.split("!")[1]
+        if op == "TlsAlloc":
+            self.tls_slots += 1
+            s.calls += ((">" + quoted(name), ()),)
+            self.forget(s)
+            s.regs["rax"] = const(self.tls_slots, 64)
+            return s
+        slot = ext(self.reg(s, "rcx"), 0, 32)
+        if op == "TlsGetValue":
+            s.calls += ((">" + quoted(name), (("unsigned long", slot),)),)
+            val = const(0, 64)
+            for k, v in s.tls.items():
+                val = ite(same(slot, k), v, val)
+            self.forget(s)
+            s.regs["rax"] = val
+            return s
+        val = self.reg(s, "rdx")
+        s.calls += ((">" + quoted(name), (("unsigned long", slot), ("void *", val))),)
+        s.tls.pop(slot, None)
+        s.tls[slot] = val
+        self.forget(s)
+        s.regs["rax"] = const(1, 64)
+        return s
+
     def lock(self, s, name):
         """Critical section operations on the single game thread."""
         at = self.reg(s, "rcx")
@@ -2888,11 +2965,12 @@ class Reader:
         return s
 
     def wcsnicmp_call(self, s, name):
-        """`_wcsnicmp(a, b, n)` for constant `n <= 256` and constant wide strings."""
+        """`_wcsnicmp` / `wcsncmp` for constant `n <= 256` and constant wide strings."""
         p1, p2, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         if count.op != "const" or count.a[0] > 256:
             raise NotPlain(f"calls {name}")
         n = count.a[0]
+        fold = name.endswith("_wcsnicmp")
         def read_wide(p):
             chars = []
             while len(chars) < n:
@@ -2902,7 +2980,7 @@ class Reader:
                 c = v.a[0]
                 if c == 0:
                     break
-                chars.append(chr(c + 32) if 65 <= c <= 90 else chr(c))
+                chars.append(chr(c + 32) if fold and 65 <= c <= 90 else chr(c))
             return "".join(chars)
         x, y = read_wide(p1), read_wide(p2)
         if x is None or y is None:
@@ -3045,6 +3123,36 @@ class Reader:
         s.regs["rax"] = const(val & 0xFFFFFFFF, 64)
         return s
 
+    def wcstoi64_call(self, s, name):
+        """`_wcstoi64` / `_wcstoui64(str, endptr, base)` on a constant wide string and base."""
+        p, rest, base_n = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        base_n = ext(base_n, 0, 32)
+        if base_n.op != "const":
+            raise NotPlain(f"calls {name}")
+        base = base_n.a[0]
+        if base != 0 and not (2 <= base <= 36):
+            raise NotPlain(f"calls {name}")
+        chars = []
+        while len(chars) < 64:
+            v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+            if v.op != "const":
+                raise NotPlain(f"calls {name}")
+            if v.a[0] == 0:
+                break
+            chars.append(chr(v.a[0]))
+        else:
+            raise NotPlain(f"calls {name}")
+        text = "".join(chars)
+        val, end = engine_calls._digits(text, base)
+        bits = 64 if name.endswith("_wcstoui64") else 63
+        res = engine_calls._whole(text, base, bits) if bits < 64 else min((1 << 64) - 1, val) & ((1 << 64) - 1)
+        s.calls += ((">" + quoted(name), (("const wchar_t *", p), ("wchar_t **", rest), ("int", base_n))),)
+        if not is_const(rest, 0):
+            self.store(s, *self.deeper(*self.reach(rest, s), 8), add(p, const(2 * end, 64)))
+        self.forget(s)
+        s.regs["rax"] = const(res, 64)
+        return s
+
     def wcsstr_call(self, s, name):
         """`wcsstr(haystack, needle)` on constant wide strings."""
         p1, p2 = self.reg(s, "rcx"), self.reg(s, "rdx")
@@ -3068,7 +3176,7 @@ class Reader:
         return s
 
     def wchar_rule(self, s, name):
-        """C-locale wide character helpers (`towupper`, `towlower`, `iswspace`)."""
+        """C-locale wide character helpers (`towupper`, `towlower`, `iswspace`, `iswdigit`)."""
         c = ext(self.reg(s, "rcx"), 0, 16)
         s.calls += ((">" + quoted(name), (("wchar_t", c),)),)
         op = name.split("!")[1]
@@ -3078,6 +3186,9 @@ class Reader:
         elif op == "towlower":
             lo, hi = const(65, 16), const(90, 16)
             v = ite(both(no(less("ult", c, lo)), no(less("ult", hi, c))), add(c, const(32, 16)), c)
+        elif op == "iswdigit":
+            lo, hi = const(48, 16), const(57, 16)
+            v = zext(both(no(less("ult", c, lo)), no(less("ult", hi, c))), 32)
         else:
             yes = ZERO
             for code in (32, 9, 10, 11, 12, 13):
@@ -3124,6 +3235,10 @@ class Reader:
     OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
                "KERNEL32!GetCurrentThreadId": thread,
                "KERNEL32!QueryPerformanceCounter": counter,
+               "KERNEL32!GetSystemTime": system_time,
+               "KERNEL32!TlsAlloc": tls_call,
+               "KERNEL32!TlsGetValue": tls_call,
+               "KERNEL32!TlsSetValue": tls_call,
                "KERNEL32!EnterCriticalSection": lock,
                "KERNEL32!TryEnterCriticalSection": lock,
                "KERNEL32!LeaveCriticalSection": lock,
@@ -3136,11 +3251,11 @@ class Reader:
                "LoadStringCacheProperty": string_cache,
                **{f"MSVCR120!{n}": f for n, f in dict(
                    memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, wcsncpy=strncpy_call,
-                   _wcsnicmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
-                   _vsnwprintf=vsnwprintf_call, _wtoi=wtoi_call, wcsstr=wcsstr_call,
+                   _wcsnicmp=wcsnicmp_call, wcsncmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
+                   _vsnwprintf=vsnwprintf_call, _wtoi=wtoi_call, _wcstoi64=wcstoi64_call, _wcstoui64=wcstoi64_call, wcsstr=wcsstr_call,
                    free=no_op_outside, _onexit=no_op_outside,
                    _isnan=odd_number, _finite=odd_number,
-                   towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
+                   towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule, iswdigit=wchar_rule).items()}}
 
     @cached_property
     def lookup_slots(self):
@@ -4382,6 +4497,17 @@ class Reader:
             for key, right in b_hc.items():
                 if key not in a_hc and key not in a_freed:
                     s_hc[key] = right
+        a_tls, b_tls = a.tls, b.tls
+        if a_tls or b_tls:
+            zero64 = const(0, 64)
+            tls = {}
+            for k, av in a_tls.items():
+                bv = b_tls.get(k, zero64)
+                tls[k] = av if av is bv else ite(c, av, bv)
+            for k, bv in b_tls.items():
+                if k not in a_tls:
+                    tls[k] = zero64 if bv is zero64 else ite(c, zero64, bv)
+            s.tls = tls
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts if a.facts and b.facts else frozenset()
@@ -4462,8 +4588,16 @@ class Reader:
         return self.lines[kind]
 
     def addr_of(self, base):
-        if isinstance(base, tuple) and base[0][0] == "*":
-            return base[1]
+        if isinstance(base, tuple):
+            at, idx = base
+            if at[0] == "*":
+                return idx
+            if idx.op != "pair" and at in self.lists:
+                owner, data_leaf = self.lists[at]
+                if not (isinstance(owner, tuple) and owner[1].op == "pair"):
+                    size = self.places.size(self.kinds[at])
+                    return add(self.initial(owner, data_leaf), mul(idx, const(size, 64)))
+            return self.addrs.get(base)
         return self.addrs.get(base)
 
     def resolve_aliases(self, s, base, leaf, orig):
@@ -4484,10 +4618,18 @@ class Reader:
                 else:
                     raise NotPlain("may read what it has just written through another name")
                 if not is_const(eq, 0):
-                    aliases.append((eq, wval, init))
-        if len(aliases) > 1:
+                    if wval.op == "ite" and wval.a[1] is init:
+                        aliases.append((both(eq, no(wval.a[0])), wval.a[2]))
+                    elif wval.op == "ite" and wval.a[2] is init:
+                        aliases.append((both(eq, wval.a[0]), wval.a[1]))
+                    else:
+                        aliases.append((eq, wval))
+        if len(aliases) > 8:
             raise NotPlain("may read what it has just written through another name")
-        return ite(aliases[0][0], aliases[0][1], orig) if aliases else orig
+        out = orig
+        for cond, val in aliases:
+            out = ite(cond, val, out)
+        return out
 
     def load(self, s, base, off, n):
         if base in self.allocations:
@@ -4816,13 +4958,29 @@ class Reader:
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or len(some) < 2:
             return None
-        if holders[0] is node("ptr", 64, "stack", 0):
+        if holders[0].op == "ptr" and (holders[0].a[0] == "stack" or holders[0].a[0] in self.allocations):
+            bname = holders[0].a[0]
             delta = const(off, 64)
             for x, k in sorted(some.items(), key=lambda t: t[0].n):
                 if x is not holders[0]:
                     delta = add(delta, x if k == 1 else mul(x, const(k, 64)))
             if cases := self.const_cases(delta, limit=16):
-                return [(c, node("ptr", 64, "stack", (v + (1 << 63)) % (1 << 64) - (1 << 63))) for c, v in cases]
+                alloc_sz = self.allocations.get(bname)
+                signed = [(c, (v + (1 << 63)) % (1 << 64) - (1 << 63)) for c, v in cases]
+                if bname == "stack" or not isinstance(alloc_sz, int) or all(0 <= v and v + n <= alloc_sz for _, v in signed):
+                    return [(c, node("ptr", 64, bname, v)) for c, v in signed]
+            if bname in self.allocations and isinstance(alloc_sz := self.allocations[bname], int):
+                rest = {x: k for x, k in some.items() if x is not holders[0]}
+                step = math.gcd(*rest.values()) if rest else 0
+                if step >= n and alloc_sz >= step and 0 <= off < alloc_sz:
+                    count = alloc_sz // step
+                    if count <= 32:
+                        first, more = divmod(off, step)
+                        index = const(first, 64)
+                        for x, k in sorted(rest.items(), key=lambda t: t[0].n):
+                            index = add(mul(x, const(k // step, 64)), index)
+                        self.assumed.add("a number that picks one of a row of a known length picks one that is there")
+                        return [(same(index, const(i, 64)), node("ptr", 64, bname, i * step + more)) for i in range(count)]
             return None
         holder, = holders
         kind = None if holder.op == "ptr" else holder.a[-1].to
@@ -4871,7 +5029,7 @@ class Reader:
             inner, held = self.solid(p.a[0])
             p = add(self.unwrap_array_ptr(inner, s), p.a[1])
         some, off = linear(p)
-        if any(x.op == "ite" for x in some):
+        if any(x.op in ("ite", "var") for x in some):
             unwrapped = {}
             for x, k in some.items():
                 lx = self.unwrap_array_ptr(x, s)
@@ -4902,7 +5060,16 @@ class Reader:
         leaf = p.a[-1]
         leaf = leaf._replace(to=self.to_level(p, leaf.to))
         if not leaf.to or leaf.to == "void":
-            raise NotPlain("through a pointer to anything")
+            if s:
+                for fact in sorted(s.facts, key=lambda f: -f.n):
+                    for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
+                        if one is p:
+                            leaf = leaf._replace(to=is_a)
+                            break
+                    if leaf.to and leaf.to != "void":
+                        break
+            if not leaf.to or leaf.to == "void":
+                raise NotPlain("through a pointer to anything")
         if p.op == "leaf":
             base = p.a[0]
             at = (base + leaf.paths[0].replace("#data", "[]")) if leaf.paths != ("",) else base + "*"
@@ -5044,10 +5211,12 @@ class Reader:
             check, left, right = base_p.a
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+            null1 = base_p.a[1].op == "const" and 0 <= base_p.a[1].a[0] < 4096
+            null2 = base_p.a[2].op == "const" and 0 <= base_p.a[2].a[0] < 4096
+            if not null1 and not null2:
                 return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
-            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
-                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+            if null1 != null2:
+                live, fact = (base_p.a[2], no(base_p.a[0])) if null1 else (base_p.a[1], base_p.a[0])
                 return self.fetch(add(live, more), n, self.where(s, fact))
         some, off = linear(p)
         if len(some) == 1 and next(iter(some)).op == "function":
@@ -5172,7 +5341,9 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+            null1 = base_p.a[1].op == "const" and 0 <= base_p.a[1].a[0] < 4096
+            null2 = base_p.a[2].op == "const" and 0 <= base_p.a[2].a[0] < 4096
+            if not null1 and not null2:
                 pt = pointee(base_p)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
@@ -5180,8 +5351,8 @@ class Reader:
                     self.write_at(add(base_p.a[1], more), given_facts(v, s1.facts), s1, both(guard, base_p.a[0]))
                     self.write_at(add(base_p.a[2], more), given_facts(v, s2.facts), s2, both(guard, no(base_p.a[0])))
                     return
-            if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
-                live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
+            if null1 != null2:
+                live, fact = (base_p.a[2], no(base_p.a[0])) if null1 else (base_p.a[1], base_p.a[0])
                 s1 = self.where(s, fact)
                 self.write_at(add(live, more), given_facts(v, s1.facts), s1, guard)
                 return

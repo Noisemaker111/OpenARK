@@ -55,9 +55,18 @@ def _find_undname():
 
 def demangle(names):
     tool = _find_undname()
+    use_fallback = Path(tool).name == "openark-undname"
+    sent = []
+    for n in names:
+        if use_fallback and "@@" in n:
+            head, tail = n.split("@@", 1)
+            sent.append(head + "@@" + re.sub(r"([PQ]E)I([ABCD])", r"\1\2", tail))
+        else:
+            sent.append(n)
     # llvm-undname echoes its input, so even one name it cannot read cannot shift the rest.
-    out = subprocess.run([tool], input="\n".join(names), text=True, capture_output=True)
-    return {pair[0]: pair[1] for entry in out.stdout.split("\n\n") if len(pair := entry.splitlines()) == 2}
+    out = subprocess.run([tool], input="\n".join(sent), text=True, capture_output=True)
+    raw = {pair[0]: pair[1] for entry in out.stdout.split("\n\n") if len(pair := entry.splitlines()) == 2}
+    return {orig: raw[s] for orig, s in zip(names, sent) if s in raw}
 
 
 def arguments(text):
@@ -73,6 +82,7 @@ def arguments(text):
 
 
 def clean(t):
+    t = re.sub(r"(?<=[0-9_])(const|volatile)\b", "", t)
     return re.sub(r"\b(class|struct|const|volatile|__restrict)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
 
 

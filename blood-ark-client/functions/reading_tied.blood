@@ -6881,15 +6881,93 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.LeaveTangentWeight"], f.heard.f32(this.leave_tangent_weight))
             f.give(if given { "T" } else { "F" })
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_1_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_1_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_1_1_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_1_1_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_2_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_2_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
         }
         "FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1 {  }
@@ -6901,15 +6979,93 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_3_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_3_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_3_1_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_3_1_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_4_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_4_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
         }
         "FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1 {  }
@@ -6921,15 +7077,93 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_5_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_5_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_5_1_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_5_1_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_6_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_6_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
         }
         "FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1 {  }
@@ -6941,15 +7175,93 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_7_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_7_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
         }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_7_1_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_7_1_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
+        }
         "FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1 {  }
             let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1.get_vertex_type(this)
             f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetAllVertexPositions" => {
+            let row1: Vec<FRuntimeMeshVertex_8_0_1> = []
+            for i in 0..f.count("this.VertexBuffer") {
+                row1.push(FRuntimeMeshVertex_8_0_1 { position_x: f.f32(["this.VertexBuffer.$i.Position.X"]), position_y: f.f32(["this.VertexBuffer.$i.Position.Y"]), position_z: f.f32(["this.VertexBuffer.$i.Position.Z"]) })
+            }
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1 { vertex_buffer: row1, vertex_buffer_data: f.thing(["this.VertexBuffer#data"]), vertex_buffer_count: f.number(["this.VertexBuffer#num"]).to_i32() }
+            let row2: Vec<FVector> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]), z: f.f32(["arg0.$i.Z"]) })
+            }
+            let arg0 = TArray_FVector_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1.get_all_vertex_positions(this, mut arg0, mut f.heard)
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.X"], f.heard.f32(arg0.items[i].x))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Y"], f.heard.f32(arg0.items[i].y))
+            }
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i.Z"], f.heard.f32(arg0.items[i].z))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("${given}")
         }
         "FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetVertexType" => {
             let this = FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1 {  }
@@ -7283,6 +7595,13 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.VPLParameterBuffer.NumResources"], "${this.vpl_parameter_buffer_num_resources}")
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FShaderComplexityApplyPS::Serialize" => {
             let this = FShaderComplexityApplyPS { postprocess_parameter_viewport_size_buffer_index: f.number(["this.PostprocessParameter.ViewportSize.BufferIndex"]).to_u16(), postprocess_parameter_viewport_size_base_index: f.number(["this.PostprocessParameter.ViewportSize.BaseIndex"]).to_u16(), postprocess_parameter_viewport_size_num_bytes: f.number(["this.PostprocessParameter.ViewportSize.NumBytes"]).to_u16(), postprocess_parameter_viewport_rect_buffer_index: f.number(["this.PostprocessParameter.ViewportRect.BufferIndex"]).to_u16(), postprocess_parameter_viewport_rect_base_index: f.number(["this.PostprocessParameter.ViewportRect.BaseIndex"]).to_u16(), postprocess_parameter_viewport_rect_num_bytes: f.number(["this.PostprocessParameter.ViewportRect.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameter.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_parameter_sampler_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputParameterSampler.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_0_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.0.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_1_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.1.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_2_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.2.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_3_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.3.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_4_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.4.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_5_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.5.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_new_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputNew.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_new_6_num_resources: f.number(["this.PostprocessParameter.PostprocessInputNew.6.NumResources"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.0.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.1.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.2.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.3.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.4.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.5.NumBytes"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BufferIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_base_index: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_postprocess_input_size_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostprocessInputSizeParameter.6.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_0_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.0.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_1_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.1.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_2_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.2.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_3_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.3.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_4_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.4.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_5_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.5.NumBytes"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_buffer_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BufferIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_base_index: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.BaseIndex"]).to_u16(), postprocess_parameter_post_process_input_min_max_parameter_6_num_bytes: f.number(["this.PostprocessParameter.PostProcessInputMinMaxParameter.6.NumBytes"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_buffer_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BufferIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_base_index: f.number(["this.PostprocessParameter.ScreenPosToPixel.BaseIndex"]).to_u16(), postprocess_parameter_screen_pos_to_pixel_num_bytes: f.number(["this.PostprocessParameter.ScreenPosToPixel.NumBytes"]).to_u16(), postprocess_parameter_bilinear_texture_sampler0_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler0.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler0_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler0.NumResources"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_base_index: f.number(["this.PostprocessParameter.BilinearTextureSampler1.BaseIndex"]).to_u16(), postprocess_parameter_bilinear_texture_sampler1_num_resources: f.number(["this.PostprocessParameter.BilinearTextureSampler1.NumResources"]).to_u16(), shader_complexity_colors_buffer_index: f.number(["this.ShaderComplexityColors.BufferIndex"]).to_u16(), shader_complexity_colors_base_index: f.number(["this.ShaderComplexityColors.BaseIndex"]).to_u16(), shader_complexity_colors_num_bytes: f.number(["this.ShaderComplexityColors.NumBytes"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -7685,13 +8004,6 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.SwitchVerticalAxis.NumBytes"], "${this.switch_vertical_axis_num_bytes}")
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FSimpleLightTranslucentLightingInjectPS::Serialize" => {
             let this = FSimpleLightTranslucentLightingInjectPS { volume_cascade_index_buffer_index: f.number(["this.VolumeCascadeIndex.BufferIndex"]).to_u16(), volume_cascade_index_base_index: f.number(["this.VolumeCascadeIndex.BaseIndex"]).to_u16(), volume_cascade_index_num_bytes: f.number(["this.VolumeCascadeIndex.NumBytes"]).to_u16(), simple_light_position_and_radius_buffer_index: f.number(["this.SimpleLightPositionAndRadius.BufferIndex"]).to_u16(), simple_light_position_and_radius_base_index: f.number(["this.SimpleLightPositionAndRadius.BaseIndex"]).to_u16(), simple_light_position_and_radius_num_bytes: f.number(["this.SimpleLightPositionAndRadius.NumBytes"]).to_u16(), simple_light_color_and_exponent_buffer_index: f.number(["this.SimpleLightColorAndExponent.BufferIndex"]).to_u16(), simple_light_color_and_exponent_base_index: f.number(["this.SimpleLightColorAndExponent.BaseIndex"]).to_u16(), simple_light_color_and_exponent_num_bytes: f.number(["this.SimpleLightColorAndExponent.NumBytes"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -7719,7 +8031,7 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i2.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.has_extra_bone_influences(this, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -7737,7 +8049,7 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i2.BoneMap#num"]).to_i32(), max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i2.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.requires_cpu_skinning(this, arg0, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -7832,7 +8144,7 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Chunks") {
                 row1.push(FSkelMeshChunk { max_bone_influences: f.number(["this.Chunks.$i.MaxBoneInfluences"]).to_i32() })
             }
-            let this = FStaticLODModel { chunks_: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
+            let this = FStaticLODModel { chunks: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
             let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this)
             f.give(if given { "T" } else { "F" })
         }
@@ -8472,7 +8784,7 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.CharRemap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures__: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
+            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u16()
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
@@ -8483,6 +8795,13 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             if arg2.to_bits() != was_1.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)
@@ -8601,13 +8920,6 @@ priv fn reading_tied_5(function: str, mut f: Frame) -> bool {
             let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FDateTime>::Serialize" => {
             let this = UScriptStruct_TCppStructOps_FDateTime {  }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

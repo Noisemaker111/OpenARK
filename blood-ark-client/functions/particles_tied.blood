@@ -4,6 +4,37 @@ namespace blood_ark_functions
 
 priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "FComposableDistribution::QuantizeVector4" => {
+            let arg0 = TArray_FColor_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg1 = FVector4 { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]), w: f.f32(["arg1.W"]) }
+            let arg2 = FVector4 { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]), w: f.f32(["arg2.W"]) }
+            let row1: Vec<f32> = []
+            for i in 0..f.count("arg3.LookupTable.Values") {
+                row1.push(f.f32(["arg3.LookupTable.Values.$i"]))
+            }
+            let arg3 = FVector4Distribution { lookup_table_entry_count: f.number(["arg3.LookupTable.EntryCount"]).to_u8(), lookup_table_values: row1 }
+            let was_0 = arg1.x
+            let was_1 = arg1.y
+            let was_2 = arg1.z
+            let was_3 = arg1.w
+            let was_4 = arg2.x
+            let was_5 = arg2.y
+            let was_6 = arg2.z
+            let was_7 = arg2.w
+            FComposableDistribution.quantize_vector4(mut arg0, mut arg1, mut arg2, arg3, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            if arg1.x.to_bits() != was_0.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
+            if arg1.y.to_bits() != was_1.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
+            if arg1.z.to_bits() != was_2.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
+            if arg1.w.to_bits() != was_3.to_bits() { f.put(["arg1.W"], f.heard.f32(arg1.w)) }
+            if arg2.x.to_bits() != was_4.to_bits() { f.put(["arg2.X"], f.heard.f32(arg2.x)) }
+            if arg2.y.to_bits() != was_5.to_bits() { f.put(["arg2.Y"], f.heard.f32(arg2.y)) }
+            if arg2.z.to_bits() != was_6.to_bits() { f.put(["arg2.Z"], f.heard.f32(arg2.z)) }
+            if arg2.w.to_bits() != was_7.to_bits() { f.put(["arg2.W"], f.heard.f32(arg2.w)) }
+            f.give("-")
+        }
         "FDynamicBeam2EmitterData::GetDynamicVertexStride" => {
             let this = FDynamicBeam2EmitterData {  }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -14,6 +45,38 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let this = FDynamicBeam2EmitterData {  }
             let given = FDynamicBeam2EmitterData.get_source(this)
             f.give(f.heard.thing(given))
+        }
+        "FDynamicEmitterReplayDataBase::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicEmitterReplayDataBase { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]) }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicEmitterReplayDataBase.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.give("-")
         }
         "FDynamicIndexBuffer::GetFriendlyName" => {
             let this = FDynamicIndexBuffer {  }
@@ -26,6 +89,61 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDynamicMeshEmitterData.get_dynamic_vertex_stride(this, arg0)
             f.give("${given}")
         }
+        "FDynamicMeshEmitterReplayData::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicMeshEmitterReplayData { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]), normals_sphere_center_x: f.f32(["this.NormalsSphereCenter.X"]), normals_sphere_center_y: f.f32(["this.NormalsSphereCenter.Y"]), normals_sphere_center_z: f.f32(["this.NormalsSphereCenter.Z"]), normals_cylinder_direction_x: f.f32(["this.NormalsCylinderDirection.X"]), normals_cylinder_direction_y: f.f32(["this.NormalsCylinderDirection.Y"]), normals_cylinder_direction_z: f.f32(["this.NormalsCylinderDirection.Z"]), max_draw_count: f.number(["this.MaxDrawCount"]).to_i32(), orbit_module_offset: f.number(["this.OrbitModuleOffset"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), b_use_local_space: f.bool(["this.bUseLocalSpace"]), b_lock_axis: f.bool(["this.bLockAxis"]), emitter_render_mode: f.number(["this.EmitterRenderMode"]).to_u8(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]), sub_uv_interp_method: f.number(["this.SubUVInterpMethod"]).to_i32(), b_scale_uv: f.bool(["this.bScaleUV"]), mesh_rotation_offset: f.number(["this.MeshRotationOffset"]).to_i32(), b_mesh_rotation_active: f.bool(["this.bMeshRotationActive"]), locked_axis_x: f.f32(["this.LockedAxis.X"]), locked_axis_y: f.f32(["this.LockedAxis.Y"]), locked_axis_z: f.f32(["this.LockedAxis.Z"]) }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicMeshEmitterReplayData.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.put(["this.NormalsSphereCenter.X"], f.heard.f32(this.normals_sphere_center_x))
+            f.put(["this.NormalsSphereCenter.Y"], f.heard.f32(this.normals_sphere_center_y))
+            f.put(["this.NormalsSphereCenter.Z"], f.heard.f32(this.normals_sphere_center_z))
+            f.put(["this.NormalsCylinderDirection.X"], f.heard.f32(this.normals_cylinder_direction_x))
+            f.put(["this.NormalsCylinderDirection.Y"], f.heard.f32(this.normals_cylinder_direction_y))
+            f.put(["this.NormalsCylinderDirection.Z"], f.heard.f32(this.normals_cylinder_direction_z))
+            f.put(["this.MaxDrawCount"], "${this.max_draw_count}")
+            f.put(["this.OrbitModuleOffset"], "${this.orbit_module_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.bUseLocalSpace"], if this.b_use_local_space { "T" } else { "F" })
+            f.put(["this.bLockAxis"], if this.b_lock_axis { "T" } else { "F" })
+            f.put(["this.EmitterRenderMode"], "${this.emitter_render_mode}")
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.put(["this.SubUVInterpMethod"], "${this.sub_uv_interp_method}")
+            f.put(["this.bScaleUV"], if this.b_scale_uv { "T" } else { "F" })
+            f.put(["this.MeshRotationOffset"], "${this.mesh_rotation_offset}")
+            f.put(["this.bMeshRotationActive"], if this.b_mesh_rotation_active { "T" } else { "F" })
+            f.put(["this.LockedAxis.X"], f.heard.f32(this.locked_axis_x))
+            f.put(["this.LockedAxis.Y"], f.heard.f32(this.locked_axis_y))
+            f.put(["this.LockedAxis.Z"], f.heard.f32(this.locked_axis_z))
+            f.give("-")
+        }
         "FDynamicRibbonEmitterData::GetSourceData" => {
             let this = FDynamicRibbonEmitterData {  }
             let given = FDynamicRibbonEmitterData.get_source_data(this)
@@ -35,6 +153,63 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let this = FDynamicRibbonEmitterData { render_axis_option: f.number(["this.RenderAxisOption"]).to_u8() }
             let given = FDynamicRibbonEmitterData.should_use_prerender_view(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FDynamicRibbonEmitterReplayData::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicRibbonEmitterReplayData { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]), normals_sphere_center_x: f.f32(["this.NormalsSphereCenter.X"]), normals_sphere_center_y: f.f32(["this.NormalsSphereCenter.Y"]), normals_sphere_center_z: f.f32(["this.NormalsSphereCenter.Z"]), normals_cylinder_direction_x: f.f32(["this.NormalsCylinderDirection.X"]), normals_cylinder_direction_y: f.f32(["this.NormalsCylinderDirection.Y"]), normals_cylinder_direction_z: f.f32(["this.NormalsCylinderDirection.Z"]), max_draw_count: f.number(["this.MaxDrawCount"]).to_i32(), orbit_module_offset: f.number(["this.OrbitModuleOffset"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), b_use_local_space: f.bool(["this.bUseLocalSpace"]), b_lock_axis: f.bool(["this.bLockAxis"]), emitter_render_mode: f.number(["this.EmitterRenderMode"]).to_u8(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]), primitive_count: f.number(["this.PrimitiveCount"]).to_i32(), vertex_count: f.number(["this.VertexCount"]).to_i32(), index_count: f.number(["this.IndexCount"]).to_i32(), index_stride: f.number(["this.IndexStride"]).to_i32(), trail_data_offset: f.number(["this.TrailDataOffset"]).to_i32(), max_active_particle_count: f.number(["this.MaxActiveParticleCount"]).to_i32(), trail_count: f.number(["this.TrailCount"]).to_i32(), sheets: f.number(["this.Sheets"]).to_i32(), max_tessellation_between_particles: f.number(["this.MaxTessellationBetweenParticles"]).to_i32() }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicRibbonEmitterReplayData.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.put(["this.NormalsSphereCenter.X"], f.heard.f32(this.normals_sphere_center_x))
+            f.put(["this.NormalsSphereCenter.Y"], f.heard.f32(this.normals_sphere_center_y))
+            f.put(["this.NormalsSphereCenter.Z"], f.heard.f32(this.normals_sphere_center_z))
+            f.put(["this.NormalsCylinderDirection.X"], f.heard.f32(this.normals_cylinder_direction_x))
+            f.put(["this.NormalsCylinderDirection.Y"], f.heard.f32(this.normals_cylinder_direction_y))
+            f.put(["this.NormalsCylinderDirection.Z"], f.heard.f32(this.normals_cylinder_direction_z))
+            f.put(["this.MaxDrawCount"], "${this.max_draw_count}")
+            f.put(["this.OrbitModuleOffset"], "${this.orbit_module_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.bUseLocalSpace"], if this.b_use_local_space { "T" } else { "F" })
+            f.put(["this.bLockAxis"], if this.b_lock_axis { "T" } else { "F" })
+            f.put(["this.EmitterRenderMode"], "${this.emitter_render_mode}")
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.put(["this.PrimitiveCount"], "${this.primitive_count}")
+            f.put(["this.VertexCount"], "${this.vertex_count}")
+            f.put(["this.IndexCount"], "${this.index_count}")
+            f.put(["this.IndexStride"], "${this.index_stride}")
+            f.put(["this.TrailDataOffset"], "${this.trail_data_offset}")
+            f.put(["this.MaxActiveParticleCount"], "${this.max_active_particle_count}")
+            f.put(["this.TrailCount"], "${this.trail_count}")
+            f.put(["this.Sheets"], "${this.sheets}")
+            f.put(["this.MaxTessellationBetweenParticles"], "${this.max_tessellation_between_particles}")
+            f.give("-")
         }
         "FDynamicSpriteEmitterData::GetDynamicVertexStride" => {
             let this = FDynamicSpriteEmitterData {  }
@@ -47,6 +222,158 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let given = FDynamicSpriteEmitterDataBase.get_material_render_proxy(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "FDynamicSpriteEmitterReplayData::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicSpriteEmitterReplayData { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]), normals_sphere_center_x: f.f32(["this.NormalsSphereCenter.X"]), normals_sphere_center_y: f.f32(["this.NormalsSphereCenter.Y"]), normals_sphere_center_z: f.f32(["this.NormalsSphereCenter.Z"]), normals_cylinder_direction_x: f.f32(["this.NormalsCylinderDirection.X"]), normals_cylinder_direction_y: f.f32(["this.NormalsCylinderDirection.Y"]), normals_cylinder_direction_z: f.f32(["this.NormalsCylinderDirection.Z"]), max_draw_count: f.number(["this.MaxDrawCount"]).to_i32(), orbit_module_offset: f.number(["this.OrbitModuleOffset"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), b_use_local_space: f.bool(["this.bUseLocalSpace"]), b_lock_axis: f.bool(["this.bLockAxis"]), emitter_render_mode: f.number(["this.EmitterRenderMode"]).to_u8(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]) }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicSpriteEmitterReplayData.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.put(["this.NormalsSphereCenter.X"], f.heard.f32(this.normals_sphere_center_x))
+            f.put(["this.NormalsSphereCenter.Y"], f.heard.f32(this.normals_sphere_center_y))
+            f.put(["this.NormalsSphereCenter.Z"], f.heard.f32(this.normals_sphere_center_z))
+            f.put(["this.NormalsCylinderDirection.X"], f.heard.f32(this.normals_cylinder_direction_x))
+            f.put(["this.NormalsCylinderDirection.Y"], f.heard.f32(this.normals_cylinder_direction_y))
+            f.put(["this.NormalsCylinderDirection.Z"], f.heard.f32(this.normals_cylinder_direction_z))
+            f.put(["this.MaxDrawCount"], "${this.max_draw_count}")
+            f.put(["this.OrbitModuleOffset"], "${this.orbit_module_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.bUseLocalSpace"], if this.b_use_local_space { "T" } else { "F" })
+            f.put(["this.bLockAxis"], if this.b_lock_axis { "T" } else { "F" })
+            f.put(["this.EmitterRenderMode"], "${this.emitter_render_mode}")
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.give("-")
+        }
+        "FDynamicSpriteEmitterReplayDataBase::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicSpriteEmitterReplayDataBase { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]), normals_sphere_center_x: f.f32(["this.NormalsSphereCenter.X"]), normals_sphere_center_y: f.f32(["this.NormalsSphereCenter.Y"]), normals_sphere_center_z: f.f32(["this.NormalsSphereCenter.Z"]), normals_cylinder_direction_x: f.f32(["this.NormalsCylinderDirection.X"]), normals_cylinder_direction_y: f.f32(["this.NormalsCylinderDirection.Y"]), normals_cylinder_direction_z: f.f32(["this.NormalsCylinderDirection.Z"]), max_draw_count: f.number(["this.MaxDrawCount"]).to_i32(), orbit_module_offset: f.number(["this.OrbitModuleOffset"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), b_use_local_space: f.bool(["this.bUseLocalSpace"]), b_lock_axis: f.bool(["this.bLockAxis"]), emitter_render_mode: f.number(["this.EmitterRenderMode"]).to_u8(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]) }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicSpriteEmitterReplayDataBase.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.put(["this.NormalsSphereCenter.X"], f.heard.f32(this.normals_sphere_center_x))
+            f.put(["this.NormalsSphereCenter.Y"], f.heard.f32(this.normals_sphere_center_y))
+            f.put(["this.NormalsSphereCenter.Z"], f.heard.f32(this.normals_sphere_center_z))
+            f.put(["this.NormalsCylinderDirection.X"], f.heard.f32(this.normals_cylinder_direction_x))
+            f.put(["this.NormalsCylinderDirection.Y"], f.heard.f32(this.normals_cylinder_direction_y))
+            f.put(["this.NormalsCylinderDirection.Z"], f.heard.f32(this.normals_cylinder_direction_z))
+            f.put(["this.MaxDrawCount"], "${this.max_draw_count}")
+            f.put(["this.OrbitModuleOffset"], "${this.orbit_module_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.bUseLocalSpace"], if this.b_use_local_space { "T" } else { "F" })
+            f.put(["this.bLockAxis"], if this.b_lock_axis { "T" } else { "F" })
+            f.put(["this.EmitterRenderMode"], "${this.emitter_render_mode}")
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.give("-")
+        }
+        "FDynamicTrailsEmitterReplayData::Serialize" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.ParticleIndices") {
+                row1.push(f.number(["this.ParticleIndices.$i"]).to_u16())
+            }
+            let this = FDynamicTrailsEmitterReplayData { e_emitter_type: f.number(["this.eEmitterType"]).to_u32(), active_particle_count: f.number(["this.ActiveParticleCount"]).to_i32(), particle_stride: f.number(["this.ParticleStride"]).to_i32(), particle_data_data: f.thing(["this.ParticleData#data"]), particle_data_count: f.number(["this.ParticleData#num"]).to_i32(), particle_data_room: f.number(["this.ParticleData#max"]).to_i32(), particle_indices: row1, particle_indices_data: f.thing(["this.ParticleIndices#data"]), particle_indices_count: f.number(["this.ParticleIndices#num"]).to_i32(), particle_indices_room: f.number(["this.ParticleIndices#max"]).to_i32(), scale_x: f.f32(["this.Scale.X"]), scale_y: f.f32(["this.Scale.Y"]), scale_z: f.f32(["this.Scale.Z"]), sort_mode: f.number(["this.SortMode"]).to_i32(), b_override_system_macro_uv: f.bool(["this.bOverrideSystemMacroUV"]), macro_uv_radius: f.f32(["this.MacroUVRadius"]), macro_uv_position_x: f.f32(["this.MacroUVPosition.X"]), macro_uv_position_y: f.f32(["this.MacroUVPosition.Y"]), macro_uv_position_z: f.f32(["this.MacroUVPosition.Z"]), normals_sphere_center_x: f.f32(["this.NormalsSphereCenter.X"]), normals_sphere_center_y: f.f32(["this.NormalsSphereCenter.Y"]), normals_sphere_center_z: f.f32(["this.NormalsSphereCenter.Z"]), normals_cylinder_direction_x: f.f32(["this.NormalsCylinderDirection.X"]), normals_cylinder_direction_y: f.f32(["this.NormalsCylinderDirection.Y"]), normals_cylinder_direction_z: f.f32(["this.NormalsCylinderDirection.Z"]), max_draw_count: f.number(["this.MaxDrawCount"]).to_i32(), orbit_module_offset: f.number(["this.OrbitModuleOffset"]).to_i32(), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), light_data_offset: f.number(["this.LightDataOffset"]).to_i32(), camera_payload_offset: f.number(["this.CameraPayloadOffset"]).to_i32(), b_use_local_space: f.bool(["this.bUseLocalSpace"]), b_lock_axis: f.bool(["this.bLockAxis"]), emitter_render_mode: f.number(["this.EmitterRenderMode"]).to_u8(), pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]), primitive_count: f.number(["this.PrimitiveCount"]).to_i32(), vertex_count: f.number(["this.VertexCount"]).to_i32(), index_count: f.number(["this.IndexCount"]).to_i32(), index_stride: f.number(["this.IndexStride"]).to_i32(), trail_data_offset: f.number(["this.TrailDataOffset"]).to_i32(), max_active_particle_count: f.number(["this.MaxActiveParticleCount"]).to_i32(), trail_count: f.number(["this.TrailCount"]).to_i32(), sheets: f.number(["this.Sheets"]).to_i32() }
+            let arg0 = FArchive { ar_ue4_ver: f.number(["arg0.ArUE4Ver"]).to_i32(), ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FDynamicTrailsEmitterReplayData.serialize(mut this, arg0, mut f.heard)
+            f.grow_list("this.ParticleIndices", this.particle_indices.len())
+            for i in 0..this.particle_indices.len() {
+                f.put(["this.ParticleIndices.$i"], "${this.particle_indices[i]}")
+            }
+            f.put(["this.eEmitterType"], "${this.e_emitter_type}")
+            f.put(["this.ActiveParticleCount"], "${this.active_particle_count}")
+            f.put(["this.ParticleStride"], "${this.particle_stride}")
+            f.put(["this.ParticleData#data"], f.heard.thing(this.particle_data_data))
+            f.put(["this.ParticleData#num"], "${this.particle_data_count}")
+            f.put(["this.ParticleData#max"], "${this.particle_data_room}")
+            f.put(["this.ParticleIndices#data"], f.heard.thing(this.particle_indices_data))
+            f.put(["this.ParticleIndices#num"], "${this.particle_indices_count}")
+            f.put(["this.ParticleIndices#max"], "${this.particle_indices_room}")
+            f.put(["this.Scale.X"], f.heard.f32(this.scale_x))
+            f.put(["this.Scale.Y"], f.heard.f32(this.scale_y))
+            f.put(["this.Scale.Z"], f.heard.f32(this.scale_z))
+            f.put(["this.SortMode"], "${this.sort_mode}")
+            f.put(["this.bOverrideSystemMacroUV"], if this.b_override_system_macro_uv { "T" } else { "F" })
+            f.put(["this.MacroUVRadius"], f.heard.f32(this.macro_uv_radius))
+            f.put(["this.MacroUVPosition.X"], f.heard.f32(this.macro_uv_position_x))
+            f.put(["this.MacroUVPosition.Y"], f.heard.f32(this.macro_uv_position_y))
+            f.put(["this.MacroUVPosition.Z"], f.heard.f32(this.macro_uv_position_z))
+            f.put(["this.NormalsSphereCenter.X"], f.heard.f32(this.normals_sphere_center_x))
+            f.put(["this.NormalsSphereCenter.Y"], f.heard.f32(this.normals_sphere_center_y))
+            f.put(["this.NormalsSphereCenter.Z"], f.heard.f32(this.normals_sphere_center_z))
+            f.put(["this.NormalsCylinderDirection.X"], f.heard.f32(this.normals_cylinder_direction_x))
+            f.put(["this.NormalsCylinderDirection.Y"], f.heard.f32(this.normals_cylinder_direction_y))
+            f.put(["this.NormalsCylinderDirection.Z"], f.heard.f32(this.normals_cylinder_direction_z))
+            f.put(["this.MaxDrawCount"], "${this.max_draw_count}")
+            f.put(["this.OrbitModuleOffset"], "${this.orbit_module_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.bUseLocalSpace"], if this.b_use_local_space { "T" } else { "F" })
+            f.put(["this.bLockAxis"], if this.b_lock_axis { "T" } else { "F" })
+            f.put(["this.EmitterRenderMode"], "${this.emitter_render_mode}")
+            f.put(["this.PivotOffset.X"], f.heard.f32(this.pivot_offset_x))
+            f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
+            f.put(["this.PrimitiveCount"], "${this.primitive_count}")
+            f.put(["this.VertexCount"], "${this.vertex_count}")
+            f.put(["this.IndexCount"], "${this.index_count}")
+            f.put(["this.IndexStride"], "${this.index_stride}")
+            f.put(["this.TrailDataOffset"], "${this.trail_data_offset}")
+            f.put(["this.MaxActiveParticleCount"], "${this.max_active_particle_count}")
+            f.put(["this.TrailCount"], "${this.trail_count}")
+            f.put(["this.Sheets"], "${this.sheets}")
+            f.give("-")
         }
         "FDynamicVertexBuffer::GetFriendlyName" => {
             let this = FDynamicVertexBuffer {  }
@@ -399,7 +726,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Component.EmitterInstances") {
                 row2.push(f.thing(["this.Component.EmitterInstances.$i"]))
             }
-            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances_: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
+            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances__: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
             let this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter> = []
             for i in 0..f.count("this.Component.EmitterInstances") {
                 this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
@@ -420,7 +747,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Component.EmitterInstances") {
                 row2.push(f.thing(["this.Component.EmitterInstances.$i"]))
             }
-            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances_: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
+            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances__: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
             let this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter> = []
             for i in 0..f.count("this.Component.EmitterInstances") {
                 this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
@@ -894,6 +1221,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             FParticleEmitterInstance.particle_prefetch(this)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FParticleEmitterInstance::ProcessParticleEvents" => {
             let this = FParticleEmitterInstance {  }
             let arg0 = f.f32(["arg0"])
@@ -1012,13 +1346,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             FParticleEmitterInstance.tick_module_post_update(this, arg0, arg1, arg1_at, arg1_at_type_data_module, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FParticleMeshEmitterInstance::GetAllocatedSize" => {
             let this = FParticleMeshEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -1558,6 +1885,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleCameraOffset.required_bytes(this, arg0, arg0_at)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleModuleCollision::SetToSensibleDefaults" => {
             let this = UParticleModuleCollision { max_collisions_distribution: f.thing(["this.MaxCollisions.Distribution"]) }
             let arg0 = f.thing(["arg0"])
@@ -1612,13 +1946,6 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLifetime_Seeded.required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleModuleLight::GetModuleType" => {
             let this = UParticleModuleLight {  }
             let given = UParticleModuleLight.get_module_type(this)
@@ -1967,7 +2294,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EmitterInstances") {
                 row1.push(f.thing(["this.EmitterInstances.$i"]))
             }
-            let this = UParticleSystemComponent { template: f.thing(["this.Template"]), b_forced_in_active: f.bool(["this.bForcedInActive"]), cached_bounding_box_min_x: f.f32(["this.CachedBoundingBox.Min.X"]), cached_bounding_box_min_y: f.f32(["this.CachedBoundingBox.Min.Y"]), cached_bounding_box_min_z: f.f32(["this.CachedBoundingBox.Min.Z"]), cached_bounding_box_max_x: f.f32(["this.CachedBoundingBox.Max.X"]), cached_bounding_box_max_y: f.f32(["this.CachedBoundingBox.Max.Y"]), cached_bounding_box_max_z: f.f32(["this.CachedBoundingBox.Max.Z"]), cached_bounding_box_is_valid: f.number(["this.CachedBoundingBox.IsValid"]).to_u8(), emitter_instances__: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this = UParticleSystemComponent { template: f.thing(["this.Template"]), b_forced_in_active: f.bool(["this.bForcedInActive"]), cached_bounding_box_min_x: f.f32(["this.CachedBoundingBox.Min.X"]), cached_bounding_box_min_y: f.f32(["this.CachedBoundingBox.Min.Y"]), cached_bounding_box_min_z: f.f32(["this.CachedBoundingBox.Min.Z"]), cached_bounding_box_max_x: f.f32(["this.CachedBoundingBox.Max.X"]), cached_bounding_box_max_y: f.f32(["this.CachedBoundingBox.Max.Y"]), cached_bounding_box_max_z: f.f32(["this.CachedBoundingBox.Max.Z"]), cached_bounding_box_is_valid: f.number(["this.CachedBoundingBox.IsValid"]).to_u8(), emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
             let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]) }
             let program = ArkProgram {}
             let this_emitter_instances_each_at: Vec<FParticleEmitterInstance> = []
@@ -2142,6 +2469,19 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             let given = UParticleSystemComponent.get_named_material_index(this, arg0, this_template)
             f.give("${given}")
         }
+        "UParticleSystemComponent::GetNumActiveParticles" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this_emitter_instances_each_at: Vec<FParticleEmitterInstance> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                this_emitter_instances_each_at.push(FParticleEmitterInstance { active_particles: f.number(["this.EmitterInstances.$i*.ActiveParticles"]).to_i32() })
+            }
+            let given = UParticleSystemComponent.get_num_active_particles(this, this_emitter_instances_each_at)
+            f.give("${given}")
+        }
         "UParticleSystemComponent::GetNumMaterials" => {
             let this = UParticleSystemComponent { template: f.thing(["this.Template"]) }
             let this_template = UParticleSystem { emitters_count: f.number(["this.Template.Emitters#num"]).to_i32() }
@@ -2153,7 +2493,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EmitterInstances") {
                 row1.push(f.thing(["this.EmitterInstances.$i"]))
             }
-            let this = UParticleSystemComponent { emitter_instances__: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
             let arg0 = TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32 {  }
             let arg1 = f.thing(["arg1"])
             let arg2 = f.bool(["arg2"])
@@ -2177,12 +2517,190 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Z"], f.heard.f32(arg1.z))
             f.give(if given { "T" } else { "F" })
         }
+        "UParticleSystemComponent::KillParticlesForced" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let every_unsigned_short: Map<u64, u16> = Map.new()
+            for who in f.holders() {
+                every_unsigned_short.insert(f.holder(who), f.number(["$who"]).to_u16())
+            }
+            let this_emitter_instances_each_at: Vec<FParticleEmitterInstance> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                this_emitter_instances_each_at.push(FParticleEmitterInstance { particle_indices_: f.thing(["this.EmitterInstances.$i*.ParticleIndices"]), active_particles: f.number(["this.EmitterInstances.$i*.ActiveParticles"]).to_i32(), particle_counter: f.number(["this.EmitterInstances.$i*.ParticleCounter"]).to_u32() })
+            }
+            UParticleSystemComponent.kill_particles_forced(this, mut every_unsigned_short, mut this_emitter_instances_each_at, mut f.heard)
+            for who in f.holders() {
+                if every_unsigned_short.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who"], "${left}")
+                }
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.ActiveParticles"], "${this_emitter_instances_each_at[i].active_particles}")
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.ParticleCounter"], "${this_emitter_instances_each_at[i].particle_counter}")
+            }
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamEndPoint" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = FVector {  }
+            UParticleSystemComponent.set_beam_end_point(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamSourcePoint" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = FVector {  }
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_source_point(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamSourceStrength" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_source_strength(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamSourceTangent" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = FVector {  }
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_source_tangent(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamTargetPoint" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = FVector {  }
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_target_point(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
+        "UParticleSystemComponent::SetBeamTargetStrength" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_target_strength(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetBeamTargetTangent" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = FVector {  }
+            let arg2 = f.number(["arg2"]).to_i32()
+            UParticleSystemComponent.set_beam_target_tangent(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetEmitterEnable" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                row1.push(f.thing(["this.EmitterInstances.$i"]))
+            }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let this_emitter_instances_each_at: Vec<FParticleEmitterInstance> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                this_emitter_instances_each_at.push(FParticleEmitterInstance { sprite_template: f.thing(["this.EmitterInstances.$i*.SpriteTemplate"]), b_kill_on_deactivate: f.bool(["this.EmitterInstances.$i*.bKillOnDeactivate"]), b_kill_on_completed: f.bool(["this.EmitterInstances.$i*.bKillOnCompleted"]), b_requires_sorting: f.bool(["this.EmitterInstances.$i*.bRequiresSorting"]), b_halt_spawning: f.bool(["this.EmitterInstances.$i*.bHaltSpawning"]), b_requires_loop_notification: f.bool(["this.EmitterInstances.$i*.bRequiresLoopNotification"]), b_ignore_component_scale: f.bool(["this.EmitterInstances.$i*.bIgnoreComponentScale"]), b_is_beam: f.bool(["this.EmitterInstances.$i*.bIsBeam"]) })
+            }
+            let this_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter> = []
+            for i in 0..f.count("this.EmitterInstances") {
+                this_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
+            }
+            UParticleSystemComponent.set_emitter_enable(this, arg0, arg1, mut this_emitter_instances_each_at, this_emitter_instances_each_at_sprite_template_at, mut f.heard)
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bKillOnDeactivate"], if this_emitter_instances_each_at[i].b_kill_on_deactivate { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bKillOnCompleted"], if this_emitter_instances_each_at[i].b_kill_on_completed { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bRequiresSorting"], if this_emitter_instances_each_at[i].b_requires_sorting { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bHaltSpawning"], if this_emitter_instances_each_at[i].b_halt_spawning { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bRequiresLoopNotification"], if this_emitter_instances_each_at[i].b_requires_loop_notification { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bIgnoreComponentScale"], if this_emitter_instances_each_at[i].b_ignore_component_scale { "T" } else { "F" })
+            }
+            for i in 0..this_emitter_instances_each_at.len() {
+                f.put(["this.EmitterInstances.$i*.bIsBeam"], if this_emitter_instances_each_at[i].b_is_beam { "T" } else { "F" })
+            }
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetMaterial" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EmitterMaterials") {
+                row1.push(f.thing(["this.EmitterMaterials.$i"]))
+            }
+            let this = UParticleSystemComponent { template: f.thing(["this.Template"]), emitter_materials_: row1, emitter_materials_data: f.thing(["this.EmitterMaterials#data"]), emitter_materials_count: f.number(["this.EmitterMaterials#num"]).to_i32(), emitter_materials_room: f.number(["this.EmitterMaterials#max"]).to_i32(), b_is_view_relevance_dirty: f.bool(["this.bIsViewRelevanceDirty"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.thing(["arg1"])
+            let this_template = UParticleSystem { emitters_count: f.number(["this.Template.Emitters#num"]).to_i32() }
+            UParticleSystemComponent.set_material(mut this, arg0, arg1, this_template, mut f.heard)
+            f.grow_list("this.EmitterMaterials", this.emitter_materials_.len())
+            for i in 0..this.emitter_materials_.len() {
+                f.put(["this.EmitterMaterials.$i"], f.heard.thing(this.emitter_materials_[i]))
+            }
+            f.put(["this.EmitterMaterials#data"], f.heard.thing(this.emitter_materials_data))
+            f.put(["this.EmitterMaterials#num"], "${this.emitter_materials_count}")
+            f.put(["this.EmitterMaterials#max"], "${this.emitter_materials_room}")
+            f.put(["this.bIsViewRelevanceDirty"], if this.b_is_view_relevance_dirty { "T" } else { "F" })
+            f.give("-")
+        }
         "UParticleSystemComponent::SetTrailSourceData" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EmitterInstances") {
                 row1.push(f.thing(["this.EmitterInstances.$i"]))
             }
-            let this = UParticleSystemComponent { emitter_instances__: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this = UParticleSystemComponent { emitter_instances___: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.name(["arg1"])
             let arg2 = f.number(["arg2"]).to_u32()
@@ -2245,17 +2763,17 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.CachedOwner.Outer.OwningWorld.PlayerControllerList") {
                 row4.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_cached_owner_outer_owning_world = UWorld { player_controller_list_: row4, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
+            let this_cached_owner_outer_owning_world = UWorld { player_controller_list__: row4, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
             let row5: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.Outer.PlayerControllerList") {
                 row5.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list: row5, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list_: row5, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
             let row6: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.World.PlayerControllerList") {
                 row6.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.World.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.World.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_world = UWorld { player_controller_list__: row6, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
+            let this_world = UWorld { player_controller_list___: row6, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
             let given = UParticleSystemComponent.should_compute_lod_from_game_thread(mut this, every_a_player_controller, every_fu_object_item, every_u_level, every_u_net_driver, every_u_object, every_u_world, program, program_g_engine, program_g_engine_world_list_array_each_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -2390,7 +2908,7 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let arg1_at_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data__: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data__: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let arg1_at_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data____: row4, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data____: row5, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["arg1*.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let program = ArkProgram {}
             let given = USkeletalMeshSocket.get_socket_matrix_with_offset(this, mut arg0, arg1, arg2, arg3, every_fu_object_item, every_u_skinned_mesh_component, arg1_at, arg1_at_skeletal_mesh, program, mut f.heard)
             f.put(["arg0.M.0"], f.heard.f32(arg0.m_0))

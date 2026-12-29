@@ -336,6 +336,39 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_pre_on_saddle_structures_added(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalDinoCharacter::GetRidingCarryingIgnoreList" => {
+            let this = APrimalDinoCharacter {  }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_AActor_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Mesh.Object.AttachChildren") {
+                row2.push(f.thing(["this.Mesh.Object.AttachChildren.$i"]))
+            }
+            let this_mesh_object = USkeletalMeshComponent { attach_children_: row2, attach_children_count: f.number(["this.Mesh.Object.AttachChildren#num"]).to_i32() }
+            let this_mesh_object_attach_children_each_at: Vec<USceneComponent> = []
+            for i in 0..f.count("this.Mesh.Object.AttachChildren") {
+                this_mesh_object_attach_children_each_at.push(USceneComponent { outer: f.thing(["this.Mesh.Object.AttachChildren.$i*.Outer"]), b_has_cached_owner: f.bool(["this.Mesh.Object.AttachChildren.$i*.bHasCachedOwner"]), cached_owner: f.thing(["this.Mesh.Object.AttachChildren.$i*.CachedOwner"]) })
+            }
+            APrimalDinoCharacter.get_riding_carrying_ignore_list(this, mut arg0, every_u_object, this_mesh_object, mut this_mesh_object_attach_children_each_at, mut f.heard)
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.thing(arg0.items[i]))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            for i in 0..this_mesh_object_attach_children_each_at.len() {
+                f.put(["this.Mesh.Object.AttachChildren.$i*.bHasCachedOwner"], if this_mesh_object_attach_children_each_at[i].b_has_cached_owner { "T" } else { "F" })
+            }
+            f.give("-")
+        }
         "APrimalDinoCharacter::OnSpawnedForItem" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -639,6 +672,13 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             APrimalStructure.multi_add_structures_placed_on_floor(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::OnClientReceiveStructuresPlacedOnFloor" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.StructuresPlacedOnFloor") {
@@ -661,13 +701,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bClientReceivedStructuresPlacedOnFloor"], if this.b_client_received_structures_placed_on_floor { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::OnStructurePlacementRefreshed" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -871,13 +904,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
                     row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
                 }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data__: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
             }
             let row3: Vec<FSetElementId> = []
             for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
                 row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data_: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data__: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
             let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             APrimalStructureSeaMine.on_trigger_begin_overlap(this, arg0, arg1, arg2, arg3, arg4, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, mut f.heard)
             f.give("-")
@@ -1135,7 +1168,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyPawn.Buffs") {
                 row1.push(f.thing(["this.MyPawn.Buffs.$i"]))
             }
-            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs__: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let this_my_pawn_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.MyPawn.Buffs") {
                 this_my_pawn_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.MyPawn.Buffs.$i*.ObjectFlags"]).to_u32(), b_use_bp_prevent_first_person: f.bool(["this.MyPawn.Buffs.$i*.bUseBPPreventFirstPerson"]) })
@@ -1383,7 +1416,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.EquippedItems") {
                 row2.push(f.thing(["arg0*.EquippedItems.$i"]))
             }
-            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
             let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("arg0*.EquippedItems") {
                 arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
@@ -1425,7 +1458,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.EquippedItems") {
                 row2.push(f.thing(["arg0*.EquippedItems.$i"]))
             }
-            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
             let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("arg0*.EquippedItems") {
                 arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
@@ -1455,12 +1488,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        "AShooterPlayerController::ForceCraftPressed" => {
-            let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
-            AShooterPlayerController.force_craft_pressed(mut this)
-            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -1468,6 +1495,12 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterPlayerController::ForceCraftPressed" => {
+            let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
+            AShooterPlayerController.force_craft_pressed(mut this)
+            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterPlayerController::ForceCraftReleased" => {
             let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
             AShooterPlayerController.force_craft_released(mut this)
@@ -2204,6 +2237,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon.bp_on_start_targeting(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::BPOnStopTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.bool(["arg0"])
@@ -2214,13 +2254,6 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon.bp_on_stop_targeting(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::BPOnWeaponAnimPlayedNotify" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = FWeaponAnim { pawn1_p: f.thing(["arg0.Pawn1P"]), pawn3_p: f.thing(["arg0.Pawn3P"]) }
@@ -2646,7 +2679,7 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyPawn.Buffs") {
                 row1.push(f.thing(["this.MyPawn.Buffs.$i"]))
             }
-            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs__: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let this_my_pawn_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.MyPawn.Buffs") {
                 this_my_pawn_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.MyPawn.Buffs.$i*.ObjectFlags"]).to_u32(), b_use_bp_prevent_first_person: f.bool(["this.MyPawn.Buffs.$i*.bUseBPPreventFirstPerson"]) })
@@ -2826,13 +2859,6 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon.server_stop_secondary_action_implementation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        "AShooterWeapon::SetAmmoInClip" => {
-            let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
-            let arg0 = f.number(["arg0"]).to_i32()
-            AShooterWeapon.set_ammo_in_clip(mut this, arg0)
-            f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -2840,6 +2866,13 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterWeapon::SetAmmoInClip" => {
+            let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            AShooterWeapon.set_ammo_in_clip(mut this, arg0)
+            f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
+            f.give("-")
+        }
         "AShooterWeapon::SetAutoReload" => {
             let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), time_to_auto_reload: f.f32(["this.TimeToAutoReload"]), auto_reload_timer: f.f32(["this.AutoReloadTimer"]) }
             let program = ArkProgram {}
@@ -3483,6 +3516,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Projectile.on_hide_projectile(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Projectile::OnUnHideProjectile" => {
             let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -3492,13 +3532,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Projectile.on_un_hide_projectile(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_Projectile::SetLockedTarget" => {
             let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), b_has_locked_target: f.bool(["this.bHasLockedTarget"]), lock_on_actor_object_index: f.number(["this.LockOnActor.ObjectIndex"]).to_i32(), lock_on_actor_object_serial_number: f.number(["this.LockOnActor.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -3567,13 +3600,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
                     row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
                 }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data__: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
             }
             let row3: Vec<FSetElementId> = []
             for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
                 row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data_: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data__: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
             let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             let given = AShooterWeapon_Whip.can_herd_dino(this, arg0, every_f_set_element_id, arg0_at, this_my_pawn, this_my_pawn_controller, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -3595,7 +3628,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
                     row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
                 }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data_: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data___: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
             }
             let row3: Vec<FSetElementId> = []
             for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data") {
@@ -3607,13 +3640,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
                     row5.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
                 }
-                row4.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row5, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                row4.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data__: row5, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
             }
             let row6: Vec<FSetElementId> = []
             for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
                 row6.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), b_server_pve: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bServerPVE"]), b_pv_e_allow_tribe_war: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bPvEAllowTribeWar"]), pv_e_active_tribe_wars_pairs_elements_data: row1, pv_e_active_tribe_wars_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data#data"]), pv_e_active_tribe_wars_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.InlineData.0"]).to_i32(), pv_e_active_tribe_wars_pairs_hash_secondary_data_data_: row3, pv_e_active_tribe_wars_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data"]), pv_e_active_tribe_wars_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.HashSize"]).to_i32(), tribe_allies_pairs_elements_data: row4, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row6, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
+            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), b_server_pve: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bServerPVE"]), b_pv_e_allow_tribe_war: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bPvEAllowTribeWar"]), pv_e_active_tribe_wars_pairs_elements_data_: row1, pv_e_active_tribe_wars_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data#data"]), pv_e_active_tribe_wars_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.InlineData.0"]).to_i32(), pv_e_active_tribe_wars_pairs_hash_secondary_data_data__: row3, pv_e_active_tribe_wars_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data"]), pv_e_active_tribe_wars_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.HashSize"]).to_i32(), tribe_allies_pairs_elements_data_: row4, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data__: row6, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
             let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
             let given = AShooterWeapon_Whip.can_stun_dino(this, arg0, every_f_set_element_id, arg0_at, this_my_pawn, this_my_pawn_controller, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -4338,6 +4371,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.bp_allow_add_inventory_item(this, arg0, arg1, arg2, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::BPAllowUseInInventory" => {
             let this = UPrimalInventoryComponent {  }
             let arg0 = f.thing(["arg0"])
@@ -4346,13 +4386,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.bp_allow_use_in_inventory(this, arg0, arg1, arg2, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::BPCraftingFinishedNotification" => {
             let this = UPrimalInventoryComponent {  }
             let arg0 = f.thing(["arg0"])
@@ -4387,7 +4420,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.number(["arg1"]).to_i32()
             let program = ArkProgram {}
@@ -4656,7 +4689,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.number(["arg1"]).to_u32()
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4734,7 +4767,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.bool(["arg1"])
             let arg2 = f.bool(["arg2"])
@@ -4792,7 +4825,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row1.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { equipped_items_: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]) }
+            let this = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]) }
             let arg0 = f.number(["arg0"]).to_u32()
             let every_a_actor: Map<u64, AActor> = Map.new()
             for who in f.holders() {
@@ -4808,7 +4841,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Buffs") {
                     row2.push(f.thing(["$who.Buffs.$i"]))
                 }
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { buffs_: row2, buffs_count: f.number(["$who.Buffs#num"]).to_i32() })
+                every_a_primal_character.insert(f.holder(who), APrimalCharacter { buffs___: row2, buffs_count: f.number(["$who.Buffs#num"]).to_i32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -4848,7 +4881,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row1.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { equipped_items_: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -4866,7 +4899,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row1.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { equipped_items_: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]) }
+            let this = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]) }
             let arg0 = f.number(["arg0"]).to_u32()
             let this_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.EquippedItems") {
@@ -4880,7 +4913,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ItemSlots") {
                 row1.push(f.thing(["this.ItemSlots.$i"]))
             }
-            let this = UPrimalInventoryComponent { item_slots: row1, item_slots_count: f.number(["this.ItemSlots#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { item_slots_: row1, item_slots_count: f.number(["this.ItemSlots#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let arg0_at = AShooterPlayerState { default_item_slot_classes_0_class: f.thing(["arg0*.DefaultItemSlotClasses.0.Class"]), default_item_slot_classes_1_class: f.thing(["arg0*.DefaultItemSlotClasses.1.Class"]), default_item_slot_classes_2_class: f.thing(["arg0*.DefaultItemSlotClasses.2.Class"]), default_item_slot_classes_3_class: f.thing(["arg0*.DefaultItemSlotClasses.3.Class"]), default_item_slot_classes_4_class: f.thing(["arg0*.DefaultItemSlotClasses.4.Class"]), default_item_slot_classes_5_class: f.thing(["arg0*.DefaultItemSlotClasses.5.Class"]), default_item_slot_classes_6_class: f.thing(["arg0*.DefaultItemSlotClasses.6.Class"]), default_item_slot_classes_7_class: f.thing(["arg0*.DefaultItemSlotClasses.7.Class"]), default_item_slot_classes_8_class: f.thing(["arg0*.DefaultItemSlotClasses.8.Class"]), default_item_slot_classes_9_class: f.thing(["arg0*.DefaultItemSlotClasses.9.Class"]) }
@@ -4939,7 +4972,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
@@ -5129,7 +5162,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -5151,7 +5184,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items___: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -5193,7 +5226,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ArkTributeItems") {
                 row2.push(f.thing(["this.ArkTributeItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { equipped_items_: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), ark_tribute_items: row2, ark_tribute_items_count: f.number(["this.ArkTributeItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { equipped_items___: row1, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), ark_tribute_items: row2, ark_tribute_items_count: f.number(["this.ArkTributeItems#num"]).to_i32() }
             let row3: Vec<TSubclassOf_UPrimalItem> = []
             for i in 0..f.count("arg0") {
                 row3.push(TSubclassOf_UPrimalItem { class: f.thing(["arg0.$i.Class"]) })
@@ -5218,12 +5251,19 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.has_items_equipped(this, arg0, arg1, arg2, arg3, every_u_class, program, this_ark_tribute_items_each_at, this_equipped_items_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::HasResources" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let row2: Vec<FCraftingResourceRequirement> = []
             for i in 0..f.count("arg0") {
                 row2.push(FCraftingResourceRequirement { base_resource_requirement: f.f32(["arg0.$i.BaseResourceRequirement"]), resource_item_type_class: f.thing(["arg0.$i.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["arg0.$i.bCraftingRequireExactResourceType"]) })
@@ -5240,13 +5280,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.has_resources(this, arg0, every_u_class, this_inventory_items_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::InventoryCustomFilter_Implementation" => {
             let this = UPrimalInventoryComponent {  }
             let row1: Vec<u64> = []
@@ -5493,7 +5526,7 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("$who.Buffs") {
                     row1.push(f.thing(["$who.Buffs.$i"]))
                 }
-                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), buffs__: row1, buffs_count: f.number(["$who.Buffs#num"]).to_i32() })
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), buffs: row1, buffs_count: f.number(["$who.Buffs#num"]).to_i32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -5579,7 +5612,7 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let every_u_object: Map<u64, UObject> = Map.new()
             for who in f.holders() {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
@@ -5698,7 +5731,7 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ItemSpoilingTimeMultipliers") {
                 row2.push(FItemMultiplier { item_class_class: f.thing(["this.ItemSpoilingTimeMultipliers.$i.ItemClass.Class"]), item_multiplier: f.f32(["this.ItemSpoilingTimeMultipliers.$i.ItemMultiplier"]) })
             }
-            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), item_spoiling_time_multipliers: row2, item_spoiling_time_multipliers_count: f.number(["this.ItemSpoilingTimeMultipliers#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), item_spoiling_time_multipliers: row2, item_spoiling_time_multipliers_count: f.number(["this.ItemSpoilingTimeMultipliers#num"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
@@ -5903,7 +5936,7 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items____: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.name(["arg1"])
             let arg2 = f.thing(["arg2"])
@@ -6274,11 +6307,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_get_custom_auto_decrease_durability_per_interval(this, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "UPrimalItem::BPGetCustomDurabilityText" => {
-            let this = UPrimalItem {  }
-            let given = UPrimalItem.bp_get_custom_durability_text(this, mut f.heard)
-            f.give("s;")
-        }
         _ => return false
     }
     true
@@ -6286,6 +6314,11 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_9(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalItem::BPGetCustomDurabilityText" => {
+            let this = UPrimalItem {  }
+            let given = UPrimalItem.bp_get_custom_durability_text(this, mut f.heard)
+            f.give("s;")
+        }
         "UPrimalItem::BPGetCustomDurabilityTextColor" => {
             let this = UPrimalItem {  }
             let given = UPrimalItem.bp_get_custom_durability_text_color(this, mut f.heard)
@@ -6937,7 +6970,7 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ItemAttachmentInfos") {
                 row4.push(FItemAttachmentInfo { b_disabled: f.bool(["this.ItemAttachmentInfos.$i.bDisabled"]), attached_comp_reference_object_index: f.number(["this.ItemAttachmentInfos.$i.AttachedCompReference.ObjectIndex"]).to_i32(), attached_comp_reference_object_serial_number: f.number(["this.ItemAttachmentInfos.$i.AttachedCompReference.ObjectSerialNumber"]).to_i32() })
             }
-            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items: row4, data: f.thing(["this.ItemAttachmentInfos#data"]), count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
+            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items_: row4, data: f.thing(["this.ItemAttachmentInfos#data"]), count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
             let given = UPrimalItem.get_attached_component(this, arg0, arg1, every_a_actor, every_fu_object_item, every_u_actor_component, every_u_level, every_u_net_driver, every_u_object, mut every_u_primal_inventory_component, every_u_world, arg1_at, arg1_at_outer, arg1_at_outer_owning_world, arg1_at_outer_owning_world_net_driver, program, program_g_engine, program_g_engine_world_list_array_each_at, this_item_attachment_infos, mut f.heard)
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
@@ -6946,12 +6979,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.thing(given))
         }
-        "UPrimalItem::GetAttachedComponentsNum" => {
-            let this = UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]) }
-            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
-            let given = UPrimalItem.get_attached_components_num(this, this_item_attachment_infos)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -6959,6 +6986,12 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_10(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalItem::GetAttachedComponentsNum" => {
+            let this = UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]) }
+            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
+            let given = UPrimalItem.get_attached_components_num(this, this_item_attachment_infos)
+            f.give("${given}")
+        }
         "UPrimalItem::GetComponentToAttach" => {
             let this = UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -7017,7 +7050,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ItemAttachmentInfos") {
                 row4.push(FItemAttachmentInfo { component_to_attach: f.thing(["this.ItemAttachmentInfos.$i.ComponentToAttach"]), b_disabled: f.bool(["this.ItemAttachmentInfos.$i.bDisabled"]) })
             }
-            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items: row4, count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
+            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items_: row4, count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
             let given = UPrimalItem.get_component_to_attach(this, arg0, arg1, every_a_actor, every_fu_object_item, every_u_level, every_u_net_driver, every_u_object, mut every_u_primal_inventory_component, every_u_world, arg1_at, arg1_at_outer, arg1_at_outer_owning_world, arg1_at_outer_owning_world_net_driver, program, program_g_engine, program_g_engine_world_list_array_each_at, this_item_attachment_infos, mut f.heard)
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
@@ -7638,7 +7671,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ItemAttachmentInfos") {
                 row4.push(FItemAttachmentInfo { b_disabled: f.bool(["this.ItemAttachmentInfos.$i.bDisabled"]), attached_comp_reference_object_index: f.number(["this.ItemAttachmentInfos.$i.AttachedCompReference.ObjectIndex"]).to_i32(), attached_comp_reference_object_serial_number: f.number(["this.ItemAttachmentInfos.$i.AttachedCompReference.ObjectSerialNumber"]).to_i32() })
             }
-            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items: row4, data: f.thing(["this.ItemAttachmentInfos#data"]), count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
+            let this_item_attachment_infos = TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items_: row4, data: f.thing(["this.ItemAttachmentInfos#data"]), count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
             UPrimalItem.set_attached_meshes_material_scalar_param_value(this, arg0, arg1, every_a_actor, every_fu_object_item, every_u_actor_component, every_u_level, every_u_net_driver, every_u_object, every_u_primal_inventory_component, every_u_world, program, program_g_engine, program_g_engine_world_list_array_each_at, this_item_attachment_infos, mut f.heard)
             f.give("-")
         }
@@ -7659,7 +7692,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             UPrimalItem.set_item_colors(mut this, arg0, mut f.heard)
             f.put(["this.ItemColorID.0"], "${this.item_color_id_0}")
             f.put(["this.ItemColorID.1"], "${this.item_color_id_1}")
