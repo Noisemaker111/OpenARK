@@ -196,7 +196,7 @@ pub fn try_ensure_ready(id: u64) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Full-Steam FSteamWorkshop hooks (strictly scoped to built-in OpenARK mod IDs)
+// Full-Steam FSteamWorkshop hooks (built-in mods and complete on-disk Workshop mods)
 // ---------------------------------------------------------------------------
 
 const SYM_IS_SUBSCRIBED: &str = "?IsSubscribedInSteam@FSteamWorkshop@@QEAA_N_K@Z";
@@ -242,8 +242,22 @@ unsafe fn assign_ue_fstring(out: *mut crate::ue::FString, text: &str) -> bool {
     true
 }
 
+/// Returns the on-disk `<mods_dir>/<mod_id>` path when `mod_id` is already complete on disk,
+/// so full-Steam `FSteamWorkshop` hooks accept it without requiring a Workshop subscription.
+fn install_dir_on_disk(mods_dir: &Path, mod_id: u64) -> Option<std::path::PathBuf> {
+    super::local_mod_installed_in(mods_dir, mod_id).then(|| mods_dir.join(mod_id.to_string()))
+}
+
+fn mod_ready_for_steam(mod_id: u64) -> Option<std::path::PathBuf> {
+    let mods_dir = super::anon::mods_dir_for(&crate::exe_dir())?;
+    if is_builtin(mod_id) {
+        return try_ensure_ready(mod_id).then(|| mods_dir.join(mod_id.to_string()));
+    }
+    install_dir_on_disk(&mods_dir, mod_id)
+}
+
 unsafe extern "system" fn is_subscribed_hook(this: *mut c_void, mod_id: u64) -> bool {
-    if is_builtin(mod_id) && try_ensure_ready(mod_id) {
+    if mod_ready_for_steam(mod_id).is_some() {
         return true;
     }
     ORIG_IS_SUBSCRIBED.load().is_some_and(|f| unsafe { f(this, mod_id) })
@@ -254,12 +268,9 @@ unsafe extern "system" fn get_install_info_hook(
     mod_id: u64,
     out_path: *mut crate::ue::FString,
 ) -> bool {
-    if is_builtin(mod_id)
-        && !out_path.is_null()
-        && let Some(mods_dir) = super::anon::mods_dir_for(&crate::exe_dir())
-        && try_ensure_ready(mod_id)
+    if !out_path.is_null()
+        && let Some(dir) = mod_ready_for_steam(mod_id)
     {
-        let dir = mods_dir.join(mod_id.to_string());
         let dir_str = dir.to_string_lossy().replace('\\', "/");
         if unsafe { assign_ue_fstring(out_path, &dir_str) } {
             return true;
@@ -268,8 +279,8 @@ unsafe extern "system" fn get_install_info_hook(
     ORIG_GET_INSTALL_INFO.load().is_some_and(|f| unsafe { f(this, mod_id, out_path) })
 }
 
-/// Installs full-Steam `FSteamWorkshop` hooks so built-in mod `999000095` loads from disk
-/// without enabling `-ForceModLoading` (keeping stock Steam Workshop behavior untouched).
+/// Installs full-Steam `FSteamWorkshop` hooks so built-in mod `999000095` and any Workshop mod
+/// already complete on disk load from `Content/Mods` without enabling `-ForceModLoading`.
 pub fn install_steam_hooks() {
     if HOOKED.swap(true, Ordering::AcqRel) {
         return;
@@ -311,6 +322,31 @@ mod tests {
         pack.pop();
         assert_eq!(unpack(&pack), None);
         assert_eq!(unpack(b"something else"), None);
+    }
+
+    #[test]
+    fn unsubscribed_workshop_mod_on_disk_is_accepted_and_missing_falls_back() {
+        const WIRELESS_POWER_GEN: u64 = 3_416_351_002;
+        const MISSING_MOD: u64 = 731_604_991;
+        let root = std::env::temp_dir().join(format!("openark-steam-hook-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mods = root.join("ShooterGame/Content/Mods");
+        let mod_dir = mods.join(WIRELESS_POWER_GEN.to_string());
+        std::fs::create_dir_all(&mod_dir).unwrap();
+
+        // Incomplete (missing .mod and mod.info) falls back to stock Steam.
+        assert_eq!(install_dir_on_disk(&mods, WIRELESS_POWER_GEN), None);
+        std::fs::write(mods.join(format!("{WIRELESS_POWER_GEN}.mod")), b"desc").unwrap();
+        assert_eq!(install_dir_on_disk(&mods, WIRELESS_POWER_GEN), None, "missing mod.info");
+
+        // Complete on disk returns the exact <mods_dir>/<mod_id> path.
+        std::fs::write(mod_dir.join("mod.info"), b"info").unwrap();
+        assert_eq!(install_dir_on_disk(&mods, WIRELESS_POWER_GEN), Some(mod_dir));
+
+        // Unrelated missing mod still falls back to stock Steam.
+        assert_eq!(install_dir_on_disk(&mods, MISSING_MOD), None);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
