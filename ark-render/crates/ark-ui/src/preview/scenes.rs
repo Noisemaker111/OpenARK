@@ -26,6 +26,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "wheel-commands", about: "middle-mouse COMMANDS wheel (dino orders right, player left), Follow Me hovered", w: 1920.0, h: 1080.0, build: wheel_commands },
     Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
+    Scene { name: "tame-card", about: "the card beside a pinged wild dino: icons, shot counts, captures, food/kibble, health and torpor gauges", w: 920.0, h: 480.0, build: tame_card },
     Scene { name: "dinobook-card", about: "the panel beside a pinged dino the viewer has learned, as the first, second and Tek books fill it", w: 1920.0, h: 1080.0, build: book_card },
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
     Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
@@ -68,6 +69,28 @@ fn reload_card(list: &mut DrawList) {
 
 /// As `pings::draw_creature_taming_card` (payload) builds it: a Tapejara with 3850 torpor to fill,
 /// mass 175 / drag weight 160 (net, both bear traps; too heavy for a bola).
+fn tame_card(list: &mut DrawList) {
+    use crate::tame_card::{Capture, Card, HotbarWeapon, Row, TranqWeapon, draw, size, tranq_shots};
+    let asc_xbow = HotbarWeapon { weapon: TranqWeapon::Crossbow, damage_mult: 2.985, quality: 5 };
+    let states: [(f32, f32, &[HotbarWeapon]); 3] = [(0.0, 1.0, &[]), (2100.0, 0.45, &[]), (2100.0, 0.45, &[asc_xbow])];
+    for (i, (torpor, health, hotbar)) in states.into_iter().enumerate() {
+        let card = Card {
+            title: "Tapejara  Lv 125".into(),
+            sex: Some(("F", Color::hex(0xFF8FC7, 0.98))),
+            chip: "PASSIVE",
+            accent: Color::hex(0xF2B84B, 1.0),
+            dist: "23 m".into(),
+            row: Some(Row::Tranq { shots: tranq_shots(torpor, 3850.0, hotbar), captures: vec![Capture::Net, Capture::BearTrap, Capture::LargeBearTrap] }),
+            tame_line: Some("Superior Kibble x8  14m 20s".into()),
+            health: Some(health),
+            torpor: Some(torpor / 3850.0),
+        };
+        let (w, h) = size(list, &card, 2.0);
+        draw(list, &card, 40.0, 20.0 + i as f32 * 150.0, w, h, 1.0, 2.0);
+    }
+}
+
+/// The Dino Book ping panel at all three tiers.
 fn book_card(list: &mut DrawList) {
     let facts = crate::spell_book::sample_facts();
     for tier in 1..=3u8 {
