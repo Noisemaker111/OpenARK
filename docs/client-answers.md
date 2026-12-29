@@ -148,7 +148,8 @@ Keep the output separate until the complete sheet has been checked. The order ma
 and delegate counters, which are inputs to each question.
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+separate cloud and sky libraries (pass `--family "call it answers"` to include client RPC bodies and their
+`_Implementation` entries). To cover the clouds family, run the same tool on both library images
 with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
 
 ```

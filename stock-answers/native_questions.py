@@ -1422,7 +1422,7 @@ def server_targets(name, family, functions):
         yield name
 
 
-def families(side, library=False, server_functions=None, wanted=None):
+def families(side, library=False, server_functions=None, wanted=None, client_functions=None):
     names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
@@ -1432,7 +1432,17 @@ def families(side, library=False, server_functions=None, wanted=None):
             if family == "clouds" and not why:
                 names[name] = family
             continue
-        if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
+        if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it sends"):
+            continue
+        if family == "call it answers":
+            if not wanted or family not in wanted:
+                continue
+            if client_functions is not None:
+                for target in (name + "_Implementation", name):
+                    if target in client_functions:
+                        names.setdefault(target, family)
+            else:
+                names.setdefault(name, family)
             continue
         if server_functions is not None:
             # A timer can fire a network call. Filter before deduplication
@@ -1517,7 +1527,7 @@ def main(args, destination=None, fill=0):
             from native_style import start_text
             start_text(ask)
     server = args.side == "server"
-    family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
+    family = families("client" if library else args.side, library, p.funcs if server else None, args.family, p.funcs if args.side == "client" else None)
     space = ""
     if library and not args.program:
         space = "simul::" + args.side + "::"
