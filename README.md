@@ -2,7 +2,7 @@
 
 # OpenARK client: 4667 of 12263 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`544d89127`](https://github.com/Noisemaker111/OpenARK/commit/544d89127bf7a2a799819328d747ae2fadeca739), 2026-12-29 02:23 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`544d89127`](https://github.com/Noisemaker111/OpenARK/commit/544d89127bf7a2a799819328d747ae2fadeca739), 2026-12-29 02:32 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`544d89127`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -32,3 +31,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
 - truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
 - truth-pack/score.ts: functions.APlayerController::GetSplitscreenPlayerCount, truth-pack/score.ts: functions.USkinnedMeshComponent::FindMorphTarget, truth-pack/score.ts: functions.AShooterPlayerController::ClientUpdateItemDurability_Implementation, truth-pack/score.ts: functions.APrimalStructureTurret::ShouldDealDamage, truth-pack/score.ts: functions.UStaticMeshComponent::UsesOnlyUnlitMaterials, truth-pack/score.ts: functions.UMaterialInterface::GetOpacityMaskClipValue, truth-pack/score.ts: functions.AShooterGameMode::AreTribesAllied, truth-pack/score.ts: functions.ACharacter::OnWalkingOffLedge, truth-pack/score.ts: functions.UDataListPanel::GetCustomFolderBlueprint, truth-pack/score.ts: functions.UMaterialInterface::IsTwoSided, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
