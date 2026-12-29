@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, const, is_const, native_flow, no, node, same
+from native_meaning import Leaf, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -356,6 +356,46 @@ def simple(leaf):
     return leaf.paths == ("",)
 
 
+def compact_calls(calls):
+    """Factor identical call sequences on mutually exclusive paths.
+
+    If both paths issue the same calls under different tests, select the
+    test first. Keep order and multiplicity within a path. Loops and list
+    writes carry state and are never moved across a branch.
+    """
+    def trace_only(seq):
+        return all(len(c) == 2 or len(c) == 3 and trace_only(c[1]) and trace_only(c[2]) for c in seq)
+
+    def guarded(seq):
+        if len(seq) == 1 and len(seq[0]) == 3:
+            condition, left, right = seq[0]
+            if not right:
+                return condition, left
+            if not left:
+                return no(condition), right
+        return (ONE if seq else ZERO), seq
+
+    out = []
+    for call in calls:
+        if len(call) != 3:
+            out.append(call)
+            continue
+        test, yes, other = call
+        left, right = compact_calls(yes), compact_calls(other)
+        a, on = guarded(left)
+        b, off = guarded(right)
+        if (not test.hole and not a.hole and not b.hole and (on == off or not on or not off)
+                and trace_only(on or off)):
+            condition = ite(test, a, b)
+            if condition is ONE:
+                out.extend(on or off)
+            elif condition is not ZERO:
+                out.append((condition, on or off, ()))
+        else:
+            out.append((test, left, right))
+    return tuple(out)
+
+
 class Function:
     """One function as Blood text, and what the comparer must hand it and take back."""
 
@@ -366,6 +406,9 @@ class Function:
         self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
         self.row_types = {}
         self.text = self.write()
+
+    def oversized(self):
+        return self.text.count("if ") > 700 or self.text.count("\n") > 2500
 
     def base_name(self, base):
         if base == "this":
@@ -1019,11 +1062,15 @@ class Made:
         before = len(self.fields), len(self.types), len(self.rdata_tables)
         try:
             fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
+            if fn.oversized():
+                calls = compact_calls(fn.m.calls)
+                if calls != fn.m.calls:
+                    fn = Function(self, fn.m._replace(calls=calls))
             fn.binding = self.bind(fn)
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
-            if fn.text.count("if ") > 700 or fn.text.count("\n") > 2500:
+            if fn.oversized():
                 raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
@@ -1085,12 +1132,17 @@ class Made:
                 stands = [f"{self.field('ArkProgram', x)}: {self.get(base, x)}" for x in fn.touched.get(base, ()) if x.paths[0] in STANDS]
                 lines.append(f"let program = ArkProgram {{ {', '.join(stands)} }}" if stands else "let program = ArkProgram {}")
                 # A frame can also carry the before value of a mutable global.
-                # Only a complete scalar with one matching PDB name is exposed.
+                # Object pointers are identities in the frame, never heap
+                # addresses. Container storage needs its own payload.
                 for b, x in sorted(m.writes, key=lambda item: item[1].at):
-                    if b != base or x.at % 8 or x.kind in ("obj", "data", "name"):
+                    if b != base or x.at % 8 or x.kind == "data":
                         continue
                     symbol = self.reader.p.scalars.get(BASE + x.at // 8)
                     if not symbol or x.paths != ("." + symbol[0],) or x.width != 8 * self.places.size(symbol[1]):
+                        continue
+                    if x.kind == "obj" and not symbol[1].endswith(("*", "&")):
+                        continue
+                    if x.kind == "name" and symbol[1] != "FName":
                         continue
                     field = "program." + self.field("ArkProgram", x)
                     test = f'f.values.contains("this.global{x.paths[0]}")'

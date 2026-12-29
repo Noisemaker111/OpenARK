@@ -1021,7 +1021,6 @@ pub fn APlayerController.client_update_level_streaming_status_implementation(thi
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APlayerController.client_voice_handshake_complete(mut this: APlayerController, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_mute_list_b_has_voice_handshake_completed = this.mute_list_b_has_voice_handshake_completed
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -1104,7 +1103,7 @@ pub fn APlayerController.client_voice_handshake_complete(mut this: APlayerContro
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.mute_list_b_has_voice_handshake_completed = (v9 || was_mute_list_b_has_voice_handshake_completed)
+            this.mute_list_b_has_voice_handshake_completed = (v9 || this.mute_list_b_has_voice_handshake_completed)
         }
     }
 }
@@ -1367,7 +1366,6 @@ pub fn APrimalBuff.net_reset_buff_start_implementation(mut this: APrimalBuff, th
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalBuff_Companion.client_allow_vr_teleport(mut this: APrimalBuff_Companion, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_debug_bypass_vr_teleport_restrictions = this.debug_bypass_vr_teleport_restrictions
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -1499,7 +1497,7 @@ pub fn APrimalBuff_Companion.client_allow_vr_teleport(mut this: APrimalBuff_Comp
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.debug_bypass_vr_teleport_restrictions = (v6 || was_debug_bypass_vr_teleport_restrictions)
+            this.debug_bypass_vr_teleport_restrictions = (v6 || this.debug_bypass_vr_teleport_restrictions)
         }
     }
 }
@@ -1516,7 +1514,6 @@ pub fn APrimalBuff_Companion.client_allow_vr_teleport_implementation(mut this: A
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalBuff_Companion.client_toggle_force_monologue(mut this: APrimalBuff_Companion, arg0: bool, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_forced_monologue_cheat = this.forced_monologue_cheat
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -2962,7 +2959,6 @@ pub fn APrimalDinoCharacter.added_imprinting_quality_implementation(this: APrima
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalDinoCharacter.client_should_notify_landed(this: APrimalDinoCharacter, every_a_actor: Map<u64, AActor>, program: ArkProgram, mut this_character_movement_object: UCharacterMovementComponent, this_controller: APlayerController, this_controller_player: UPlayer, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, this_owner_owner: AActor, mut heard: Heard) {
-    let was_movement_mode = this_character_movement_object.movement_mode
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -3607,13 +3603,8 @@ pub fn APrimalDinoCharacter.multicast_set_movement_speed_variables_implementatio
 /// Holds where it is of its own class, with no script's class below it.
 /// Holds where the allocator is initialized.
 pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDinoCharacter, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_next_baby_dino_ancestors_data = this.next_baby_dino_ancestors_data
-    let was_next_baby_dino_ancestors_count = this.next_baby_dino_ancestors_count
     let was_next_baby_dino_ancestors_room = this.next_baby_dino_ancestors_room
-    let was_next_baby_dino_ancestors_male_data = this.next_baby_dino_ancestors_male_data
-    let was_next_baby_dino_ancestors_male_count = this.next_baby_dino_ancestors_male_count
     let was_next_baby_dino_ancestors_male_room = this.next_baby_dino_ancestors_male_room
-    let was_gestation_gender_override = this.gestation_gender_override
     let x1: u32 = 0
     let round1: u64 = 0
     let x2: u32 = 0
@@ -3624,9 +3615,9 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this.role.to_u32().to_i32() < 3i32
     let v6 = was_next_baby_dino_ancestors_room == 0i32
-    let v7 = was_next_baby_dino_ancestors_data == 0u64
+    let v7 = this.next_baby_dino_ancestors_data == 0u64
     let v8 = was_next_baby_dino_ancestors_male_room == 0i32
-    let v9 = was_next_baby_dino_ancestors_male_data == 0u64
+    let v9 = this.next_baby_dino_ancestors_male_data == 0u64
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000027u64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000027u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65624;,nNotifyClientsEmbryoTerminated;)")
@@ -3666,7 +3657,7 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
             heard.call(">APrimalCharacter::GetRole(${heard.thing(ark_place(1, 0))})")
             if v5 {
                 heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8312))},${"${0i32}"})")
-                x1 = was_next_baby_dino_ancestors_count.to_u32()
+                x1 = this.next_baby_dino_ancestors_count.to_u32()
                 round1 = 0u64
                 loop {
                     let v10 = x1 == 0u32
@@ -3690,12 +3681,12 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
                 }
                 if was_next_baby_dino_ancestors_room != 0i32 {
                     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8312))},${"${0i32}"},${"${0i32}"},${"${48u64}"})")
-                    if was_next_baby_dino_ancestors_data != 0u64 {
-                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_next_baby_dino_ancestors_data)},${"${0u64}"},${"${0u32}"})")
+                    if this.next_baby_dino_ancestors_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_baby_dino_ancestors_data)},${"${0u64}"},${"${0u32}"})")
                     }
                 }
                 heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8328))},${"${0i32}"})")
-                x2 = was_next_baby_dino_ancestors_male_count.to_u32()
+                x2 = this.next_baby_dino_ancestors_male_count.to_u32()
                 round2 = 0u64
                 loop {
                     let v13 = x2 == 0u32
@@ -3719,8 +3710,8 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
                 }
                 if was_next_baby_dino_ancestors_male_room != 0i32 {
                     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8328))},${"${0i32}"},${"${0i32}"},${"${48u64}"})")
-                    if was_next_baby_dino_ancestors_male_data != 0u64 {
-                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_next_baby_dino_ancestors_male_data)},${"${0u64}"},${"${0u32}"})")
+                    if this.next_baby_dino_ancestors_male_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_baby_dino_ancestors_male_data)},${"${0u64}"},${"${0u32}"})")
                     }
                 }
             }
@@ -3739,13 +3730,13 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
                 this.gestation_gender_override = 0u8
                 if was_next_baby_dino_ancestors_room != 0i32 {
                     this.next_baby_dino_ancestors_room = 0i32
-                    if was_next_baby_dino_ancestors_data != 0u64 {
+                    if this.next_baby_dino_ancestors_data != 0u64 {
                         this.next_baby_dino_ancestors_data = 0u64
                     }
                 }
                 if was_next_baby_dino_ancestors_male_room != 0i32 {
                     this.next_baby_dino_ancestors_male_room = 0i32
-                    if was_next_baby_dino_ancestors_male_data != 0u64 {
+                    if this.next_baby_dino_ancestors_male_data != 0u64 {
                         this.next_baby_dino_ancestors_male_data = 0u64
                     }
                 }
@@ -3757,26 +3748,21 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated(mut this: APrimalDi
 /// @derived ShooterGameServer.exe APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation
 /// Holds where the allocator is initialized.
 pub fn APrimalDinoCharacter.notify_clients_embryo_terminated_implementation(mut this: APrimalDinoCharacter, mut heard: Heard) {
-    let was_next_baby_dino_ancestors_data = this.next_baby_dino_ancestors_data
-    let was_next_baby_dino_ancestors_count = this.next_baby_dino_ancestors_count
     let was_next_baby_dino_ancestors_room = this.next_baby_dino_ancestors_room
-    let was_next_baby_dino_ancestors_male_data = this.next_baby_dino_ancestors_male_data
-    let was_next_baby_dino_ancestors_male_count = this.next_baby_dino_ancestors_male_count
     let was_next_baby_dino_ancestors_male_room = this.next_baby_dino_ancestors_male_room
-    let was_gestation_gender_override = this.gestation_gender_override
     let x1: u32 = 0
     let round1: u64 = 0
     let x2: u32 = 0
     let round2: u64 = 0
     let v1 = this.role.to_u32().to_i32() < 3i32
     let v2 = was_next_baby_dino_ancestors_room == 0i32
-    let v3 = was_next_baby_dino_ancestors_data == 0u64
+    let v3 = this.next_baby_dino_ancestors_data == 0u64
     let v4 = was_next_baby_dino_ancestors_male_room == 0i32
-    let v5 = was_next_baby_dino_ancestors_male_data == 0u64
+    let v5 = this.next_baby_dino_ancestors_male_data == 0u64
     heard.call(">APrimalCharacter::GetRole(${heard.thing(ark_place(1, 0))})")
     if v1 {
         heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8312))},${"${0i32}"})")
-        x1 = was_next_baby_dino_ancestors_count.to_u32()
+        x1 = this.next_baby_dino_ancestors_count.to_u32()
         round1 = 0u64
         loop {
             let v6 = x1 == 0u32
@@ -3800,12 +3786,12 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated_implementation(mut 
         }
         if was_next_baby_dino_ancestors_room != 0i32 {
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8312))},${"${0i32}"},${"${0i32}"},${"${48u64}"})")
-            if was_next_baby_dino_ancestors_data != 0u64 {
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_next_baby_dino_ancestors_data)},${"${0u64}"},${"${0u32}"})")
+            if this.next_baby_dino_ancestors_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_baby_dino_ancestors_data)},${"${0u64}"},${"${0u32}"})")
             }
         }
         heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8328))},${"${0i32}"})")
-        x2 = was_next_baby_dino_ancestors_male_count.to_u32()
+        x2 = this.next_baby_dino_ancestors_male_count.to_u32()
         round2 = 0u64
         loop {
             let v9 = x2 == 0u32
@@ -3829,8 +3815,8 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated_implementation(mut 
         }
         if was_next_baby_dino_ancestors_male_room != 0i32 {
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8328))},${"${0i32}"},${"${0i32}"},${"${48u64}"})")
-            if was_next_baby_dino_ancestors_male_data != 0u64 {
-                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_next_baby_dino_ancestors_male_data)},${"${0u64}"},${"${0u32}"})")
+            if this.next_baby_dino_ancestors_male_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.next_baby_dino_ancestors_male_data)},${"${0u64}"},${"${0u32}"})")
             }
         }
     }
@@ -3840,13 +3826,13 @@ pub fn APrimalDinoCharacter.notify_clients_embryo_terminated_implementation(mut 
         this.gestation_gender_override = 0u8
         if was_next_baby_dino_ancestors_room != 0i32 {
             this.next_baby_dino_ancestors_room = 0i32
-            if was_next_baby_dino_ancestors_data != 0u64 {
+            if this.next_baby_dino_ancestors_data != 0u64 {
                 this.next_baby_dino_ancestors_data = 0u64
             }
         }
         if was_next_baby_dino_ancestors_male_room != 0i32 {
             this.next_baby_dino_ancestors_male_room = 0i32
-            if was_next_baby_dino_ancestors_male_data != 0u64 {
+            if this.next_baby_dino_ancestors_male_data != 0u64 {
                 this.next_baby_dino_ancestors_male_data = 0u64
             }
         }
@@ -4126,30 +4112,6 @@ pub fn APrimalDinoCharacter.play_hard_end_charging_shake_implementation(this: AP
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter, arg0: f32, every_u_object: Map<u64, UObject>, program: ArkProgram, program_g_engine_game_singleton: UPrimalGlobals, program_g_engine_game_singleton_primal_game_data: UPrimalGameData, program_g_engine_game_singleton_primal_game_data_override: UPrimalGameData, mut this_my_character_status_component: UPrimalCharacterStatusComponent, this_my_character_status_component_cached_owner: AActor, this_my_character_status_component_cached_owner_outer: ULevel, this_my_character_status_component_cached_owner_outer_owning_world: UWorld, this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode: AShooterGameMode, this_my_character_status_component_outer: UWorld, this_my_character_status_component_outer_authority_game_mode: AShooterGameMode, this_my_character_status_component_world: UWorld, this_my_character_status_component_world_authority_game_mode: AShooterGameMode, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
     let was_b_has_cached_owner = this_my_character_status_component.b_has_cached_owner
-    let was_max_status_values_0 = this_my_character_status_component.max_status_values_0
-    let was_max_status_values_1 = this_my_character_status_component.max_status_values_1
-    let was_max_status_values_2 = this_my_character_status_component.max_status_values_2
-    let was_max_status_values_3 = this_my_character_status_component.max_status_values_3
-    let was_max_status_values_4 = this_my_character_status_component.max_status_values_4
-    let was_max_status_values_5 = this_my_character_status_component.max_status_values_5
-    let was_max_status_values_6 = this_my_character_status_component.max_status_values_6
-    let was_max_status_values_7 = this_my_character_status_component.max_status_values_7
-    let was_max_status_values_8 = this_my_character_status_component.max_status_values_8
-    let was_max_status_values_9 = this_my_character_status_component.max_status_values_9
-    let was_max_status_values_10 = this_my_character_status_component.max_status_values_10
-    let was_max_status_values_11 = this_my_character_status_component.max_status_values_11
-    let was_current_status_values_0 = this_my_character_status_component.current_status_values_0
-    let was_current_status_values_1 = this_my_character_status_component.current_status_values_1
-    let was_current_status_values_2 = this_my_character_status_component.current_status_values_2
-    let was_current_status_values_3 = this_my_character_status_component.current_status_values_3
-    let was_current_status_values_4 = this_my_character_status_component.current_status_values_4
-    let was_current_status_values_5 = this_my_character_status_component.current_status_values_5
-    let was_current_status_values_6 = this_my_character_status_component.current_status_values_6
-    let was_current_status_values_8 = this_my_character_status_component.current_status_values_8
-    let was_current_status_values_9 = this_my_character_status_component.current_status_values_9
-    let was_current_status_values_10 = this_my_character_status_component.current_status_values_10
-    let was_current_status_values_11 = this_my_character_status_component.current_status_values_11
-    let was_dino_imprinting_quality = this_my_character_status_component.dino_imprinting_quality
     let x1: u64 = 0
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
@@ -4776,7 +4738,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                         } else {
                             this_my_character_status_component.max_status_values_0 = (1.0f32 * v14)
                         }
-                        if was_current_status_values_0 <= v17 {
+                        if this_my_character_status_component.current_status_values_0 <= v17 {
                             if v12 {
                                 this_my_character_status_component.current_status_values_0 = v16
                             }
@@ -4846,7 +4808,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                         } else {
                             this_my_character_status_component.max_status_values_11 = (1.0f32 * v68)
                         }
-                        if was_current_status_values_1 <= v22 {
+                        if this_my_character_status_component.current_status_values_1 <= v22 {
                             if v18 {
                                 this_my_character_status_component.current_status_values_1 = v21
                             }
@@ -4857,7 +4819,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_1 = (1.0f32 * v20)
                             }
                         }
-                        if was_current_status_values_2 <= v27 {
+                        if this_my_character_status_component.current_status_values_2 <= v27 {
                             if v23 {
                                 this_my_character_status_component.current_status_values_2 = v26
                             }
@@ -4868,7 +4830,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_2 = (1.0f32 * v25)
                             }
                         }
-                        if was_current_status_values_3 <= v32 {
+                        if this_my_character_status_component.current_status_values_3 <= v32 {
                             if v28 {
                                 this_my_character_status_component.current_status_values_3 = v31
                             }
@@ -4879,7 +4841,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_3 = (1.0f32 * v30)
                             }
                         }
-                        if was_current_status_values_4 <= v37 {
+                        if this_my_character_status_component.current_status_values_4 <= v37 {
                             if v33 {
                                 this_my_character_status_component.current_status_values_4 = v36
                             }
@@ -4890,7 +4852,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_4 = (1.0f32 * v35)
                             }
                         }
-                        if was_current_status_values_5 <= v42 {
+                        if this_my_character_status_component.current_status_values_5 <= v42 {
                             if v38 {
                                 this_my_character_status_component.current_status_values_5 = v41
                             }
@@ -4901,7 +4863,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_5 = (1.0f32 * v40)
                             }
                         }
-                        if was_current_status_values_6 <= v47 {
+                        if this_my_character_status_component.current_status_values_6 <= v47 {
                             if v43 {
                                 this_my_character_status_component.current_status_values_6 = v46
                             }
@@ -4912,7 +4874,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_6 = (1.0f32 * v45)
                             }
                         }
-                        if was_current_status_values_8 <= v55 {
+                        if this_my_character_status_component.current_status_values_8 <= v55 {
                             if v51 {
                                 this_my_character_status_component.current_status_values_8 = v54
                             }
@@ -4923,7 +4885,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_8 = (1.0f32 * v53)
                             }
                         }
-                        if was_current_status_values_9 <= v60 {
+                        if this_my_character_status_component.current_status_values_9 <= v60 {
                             if v56 {
                                 this_my_character_status_component.current_status_values_9 = v59
                             }
@@ -4934,7 +4896,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_9 = (1.0f32 * v58)
                             }
                         }
-                        if was_current_status_values_10 <= v65 {
+                        if this_my_character_status_component.current_status_values_10 <= v65 {
                             if v61 {
                                 this_my_character_status_component.current_status_values_10 = v64
                             }
@@ -4945,7 +4907,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
                                 this_my_character_status_component.current_status_values_10 = (1.0f32 * v63)
                             }
                         }
-                        if was_current_status_values_11 <= v70 {
+                        if this_my_character_status_component.current_status_values_11 <= v70 {
                             if v66 {
                                 this_my_character_status_component.current_status_values_11 = v69
                             }
@@ -4969,30 +4931,6 @@ pub fn APrimalDinoCharacter.update_imprinting_quality(this: APrimalDinoCharacter
 /// Holds where a `UPrimalCharacterStatusComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrimalDinoCharacter, arg0: f32, every_u_object: Map<u64, UObject>, program_g_engine_game_singleton: UPrimalGlobals, program_g_engine_game_singleton_primal_game_data: UPrimalGameData, program_g_engine_game_singleton_primal_game_data_override: UPrimalGameData, mut this_my_character_status_component: UPrimalCharacterStatusComponent, this_my_character_status_component_cached_owner: AActor, this_my_character_status_component_cached_owner_outer: ULevel, this_my_character_status_component_cached_owner_outer_owning_world: UWorld, this_my_character_status_component_cached_owner_outer_owning_world_authority_game_mode: AShooterGameMode, this_my_character_status_component_outer: UWorld, this_my_character_status_component_outer_authority_game_mode: AShooterGameMode, this_my_character_status_component_world: UWorld, this_my_character_status_component_world_authority_game_mode: AShooterGameMode, mut heard: Heard) {
     let was_b_has_cached_owner = this_my_character_status_component.b_has_cached_owner
-    let was_max_status_values_0 = this_my_character_status_component.max_status_values_0
-    let was_max_status_values_1 = this_my_character_status_component.max_status_values_1
-    let was_max_status_values_2 = this_my_character_status_component.max_status_values_2
-    let was_max_status_values_3 = this_my_character_status_component.max_status_values_3
-    let was_max_status_values_4 = this_my_character_status_component.max_status_values_4
-    let was_max_status_values_5 = this_my_character_status_component.max_status_values_5
-    let was_max_status_values_6 = this_my_character_status_component.max_status_values_6
-    let was_max_status_values_7 = this_my_character_status_component.max_status_values_7
-    let was_max_status_values_8 = this_my_character_status_component.max_status_values_8
-    let was_max_status_values_9 = this_my_character_status_component.max_status_values_9
-    let was_max_status_values_10 = this_my_character_status_component.max_status_values_10
-    let was_max_status_values_11 = this_my_character_status_component.max_status_values_11
-    let was_current_status_values_0 = this_my_character_status_component.current_status_values_0
-    let was_current_status_values_1 = this_my_character_status_component.current_status_values_1
-    let was_current_status_values_2 = this_my_character_status_component.current_status_values_2
-    let was_current_status_values_3 = this_my_character_status_component.current_status_values_3
-    let was_current_status_values_4 = this_my_character_status_component.current_status_values_4
-    let was_current_status_values_5 = this_my_character_status_component.current_status_values_5
-    let was_current_status_values_6 = this_my_character_status_component.current_status_values_6
-    let was_current_status_values_8 = this_my_character_status_component.current_status_values_8
-    let was_current_status_values_9 = this_my_character_status_component.current_status_values_9
-    let was_current_status_values_10 = this_my_character_status_component.current_status_values_10
-    let was_current_status_values_11 = this_my_character_status_component.current_status_values_11
-    let was_dino_imprinting_quality = this_my_character_status_component.dino_imprinting_quality
     let x1: u64 = 0
     let v1 = this.my_character_status_component == 0u64
     let v2 = this_my_character_status_component.cached_owner == 0u64
@@ -5567,7 +5505,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                 } else {
                     this_my_character_status_component.max_status_values_0 = (1.0f32 * v10)
                 }
-                if was_current_status_values_0 <= v13 {
+                if this_my_character_status_component.current_status_values_0 <= v13 {
                     if v8 {
                         this_my_character_status_component.current_status_values_0 = v12
                     }
@@ -5637,7 +5575,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                 } else {
                     this_my_character_status_component.max_status_values_11 = (1.0f32 * v64)
                 }
-                if was_current_status_values_1 <= v18 {
+                if this_my_character_status_component.current_status_values_1 <= v18 {
                     if v14 {
                         this_my_character_status_component.current_status_values_1 = v17
                     }
@@ -5648,7 +5586,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_1 = (1.0f32 * v16)
                     }
                 }
-                if was_current_status_values_2 <= v23 {
+                if this_my_character_status_component.current_status_values_2 <= v23 {
                     if v19 {
                         this_my_character_status_component.current_status_values_2 = v22
                     }
@@ -5659,7 +5597,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_2 = (1.0f32 * v21)
                     }
                 }
-                if was_current_status_values_3 <= v28 {
+                if this_my_character_status_component.current_status_values_3 <= v28 {
                     if v24 {
                         this_my_character_status_component.current_status_values_3 = v27
                     }
@@ -5670,7 +5608,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_3 = (1.0f32 * v26)
                     }
                 }
-                if was_current_status_values_4 <= v33 {
+                if this_my_character_status_component.current_status_values_4 <= v33 {
                     if v29 {
                         this_my_character_status_component.current_status_values_4 = v32
                     }
@@ -5681,7 +5619,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_4 = (1.0f32 * v31)
                     }
                 }
-                if was_current_status_values_5 <= v38 {
+                if this_my_character_status_component.current_status_values_5 <= v38 {
                     if v34 {
                         this_my_character_status_component.current_status_values_5 = v37
                     }
@@ -5692,7 +5630,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_5 = (1.0f32 * v36)
                     }
                 }
-                if was_current_status_values_6 <= v43 {
+                if this_my_character_status_component.current_status_values_6 <= v43 {
                     if v39 {
                         this_my_character_status_component.current_status_values_6 = v42
                     }
@@ -5703,7 +5641,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_6 = (1.0f32 * v41)
                     }
                 }
-                if was_current_status_values_8 <= v51 {
+                if this_my_character_status_component.current_status_values_8 <= v51 {
                     if v47 {
                         this_my_character_status_component.current_status_values_8 = v50
                     }
@@ -5714,7 +5652,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_8 = (1.0f32 * v49)
                     }
                 }
-                if was_current_status_values_9 <= v56 {
+                if this_my_character_status_component.current_status_values_9 <= v56 {
                     if v52 {
                         this_my_character_status_component.current_status_values_9 = v55
                     }
@@ -5725,7 +5663,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_9 = (1.0f32 * v54)
                     }
                 }
-                if was_current_status_values_10 <= v61 {
+                if this_my_character_status_component.current_status_values_10 <= v61 {
                     if v57 {
                         this_my_character_status_component.current_status_values_10 = v60
                     }
@@ -5736,7 +5674,7 @@ pub fn APrimalDinoCharacter.update_imprinting_quality_implementation(this: APrim
                         this_my_character_status_component.current_status_values_10 = (1.0f32 * v59)
                     }
                 }
-                if was_current_status_values_11 <= v66 {
+                if this_my_character_status_component.current_status_values_11 <= v66 {
                     if v62 {
                         this_my_character_status_component.current_status_values_11 = v65
                     }
@@ -5830,7 +5768,6 @@ pub fn APrimalDinoCharacter.update_tribe_group_ranks_implementation(mut this: AP
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalShip.multicast_spawn_vfx(this: APrimalShip, arg0: u64, arg1: FVector, arg2: FRotator, arg3: bool, arg4: bool, arg5: f32, arg6: bool, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_b_get_world_overriden = program.b_get_world_overriden
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -5904,7 +5841,7 @@ pub fn APrimalShip.multicast_spawn_vfx(this: APrimalShip, arg0: u64, arg1: FVect
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
             if arg0 != 0u64 {
-                program.b_get_world_overriden = (!v1 || was_b_get_world_overriden)
+                program.b_get_world_overriden = (!v1 || program.b_get_world_overriden)
             }
         }
     }
@@ -5913,7 +5850,6 @@ pub fn APrimalShip.multicast_spawn_vfx(this: APrimalShip, arg0: u64, arg1: FVect
 /// @derived ShooterGameServer.exe APrimalShip::Multicast_SpawnVFX_Implementation
 /// Holds where a `APrimalShip` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalShip.multicast_spawn_vfx_implementation(this: APrimalShip, arg0: u64, arg1: FVector, arg2: FRotator, arg3: bool, arg4: bool, arg5: f32, arg6: bool, mut program: ArkProgram, this_outer: ULevel, mut heard: Heard) {
-    let was_b_get_world_overriden = program.b_get_world_overriden
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -5923,7 +5859,7 @@ pub fn APrimalShip.multicast_spawn_vfx_implementation(this: APrimalShip, arg0: u
         }
     }
     if arg0 != 0u64 {
-        program.b_get_world_overriden = (!(((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))) || was_b_get_world_overriden)
+        program.b_get_world_overriden = (!(((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))) || program.b_get_world_overriden)
     }
 }
 
@@ -5933,7 +5869,6 @@ pub fn APrimalShip.multicast_spawn_vfx_implementation(this: APrimalShip, arg0: u
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_b_using_structure_colors = this.b_using_structure_colors
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -5974,7 +5909,7 @@ pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program:
             heard.call(">UFunction::Invoke(${"@function APrimalStructure::ClearCustomColors;"},${heard.thing(ark_place(1, 0))},${"@stack65848;"},${"@no result;"})")
             heard.call(">APrimalStructure::execClearCustomColors(${heard.thing(ark_place(1, 0))},${"@stack65848;"},${"@no result;"})")
             heard.call(">APrimalStructure::ClearCustomColors_Implementation(${heard.thing(ark_place(1, 0))})")
-            if was_b_using_structure_colors {
+            if this.b_using_structure_colors {
                 heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                 if this.b_use_bp_refreshed_structure_colors {
                     heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(ark_place(1, 0))})")
@@ -6003,7 +5938,7 @@ pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program:
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     if v4 {
-        this.b_using_structure_colors = (((this.object_flags & 0x4000u32) != 0u32) && was_b_using_structure_colors)
+        this.b_using_structure_colors = (((this.object_flags & 0x4000u32) != 0u32) && this.b_using_structure_colors)
         if !((this.object_flags & 0x4000u32) != 0u32) {
             this.structure_colors_0 = 0i16
             this.structure_colors_1 = 0i16
@@ -6019,11 +5954,10 @@ pub fn APrimalStructure.clear_custom_colors(mut this: APrimalStructure, program:
 /// Holds where a `APrimalStructure` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalStructure.clear_custom_colors_implementation(mut this: APrimalStructure, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_b_using_structure_colors = this.b_using_structure_colors
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    if was_b_using_structure_colors {
+    if this.b_using_structure_colors {
         heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
         if this.b_use_bp_refreshed_structure_colors {
             heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(ark_place(1, 0))})")
@@ -6195,7 +6129,6 @@ pub fn APrimalStructure.multi_refresh_variant_settings_implementation(this: APri
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time(mut this: APrimalStructure, arg0: f64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_b_allow_picking_up_structure_after_placement = this.b_allow_picking_up_structure_after_placement
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -6248,7 +6181,7 @@ pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time(mut this: A
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.b_allow_picking_up_structure_after_placement = (!((arg0 == (-1.0f64)) || std.f64.is_nan(arg0)) && was_b_allow_picking_up_structure_after_placement)
+            this.b_allow_picking_up_structure_after_placement = (!((arg0 == (-1.0f64)) || std.f64.is_nan(arg0)) && this.b_allow_picking_up_structure_after_placement)
             this.pickup_allowed_before_network_time = arg0
         }
     }
@@ -6256,8 +6189,7 @@ pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time(mut this: A
 
 /// @derived ShooterGameServer.exe APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime_Implementation
 pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time_implementation(mut this: APrimalStructure, arg0: f64) {
-    let was_b_allow_picking_up_structure_after_placement = this.b_allow_picking_up_structure_after_placement
-    this.b_allow_picking_up_structure_after_placement = (!((arg0 == (-1.0f64)) || std.f64.is_nan(arg0)) && was_b_allow_picking_up_structure_after_placement)
+    this.b_allow_picking_up_structure_after_placement = (!((arg0 == (-1.0f64)) || std.f64.is_nan(arg0)) && this.b_allow_picking_up_structure_after_placement)
     this.pickup_allowed_before_network_time = arg0
 }
 
@@ -6471,7 +6403,6 @@ pub fn APrimalStructure.update_tribe_group_structure_rank_implementation(mut thi
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn APrimalStructureElevatorTrack.client_has_platform(mut this: APrimalStructureElevatorTrack, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_b_has_base = this.b_has_base
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -6603,7 +6534,7 @@ pub fn APrimalStructureElevatorTrack.client_has_platform(mut this: APrimalStruct
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.b_has_base = (v6 || was_b_has_base)
+            this.b_has_base = (v6 || this.b_has_base)
         }
     }
 }
@@ -6898,7 +6829,6 @@ pub fn APrimalStructureUnderwaterBase.set_porthole_locked_implementation(mut thi
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterCharacter.client_clear_tribe_request(mut this: AShooterCharacter, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_controller: APlayerController, this_controller_player: UPlayer, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, this_owner_owner: AActor, mut heard: Heard) {
-    let was_last_requested_tribe_time = this.last_requested_tribe_time
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -7157,8 +7087,6 @@ pub fn AShooterCharacter.client_clear_tribe_request_implementation(mut this: ASh
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterCharacter.client_receive_next_weapon_id(mut this: AShooterCharacter, arg0: FItemNetID, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_controller: APlayerController, this_controller_player: UPlayer, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, this_owner_owner: AActor, mut heard: Heard) {
-    let was_pre_inventory_weapon_item_net_id_item_id1 = this.pre_inventory_weapon_item_net_id_item_id1
-    let was_pre_inventory_weapon_item_net_id_item_id2 = this.pre_inventory_weapon_item_net_id_item_id2
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -7422,8 +7350,6 @@ pub fn AShooterCharacter.client_receive_next_weapon_id_implementation(mut this: 
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterCharacter.client_set_expected_base(mut this: AShooterCharacter, arg0: u32, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_controller: APlayerController, this_controller_player: UPlayer, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, this_owner_owner: AActor, mut heard: Heard) {
-    let was_expected_base_id = this.expected_base_id
-    let was_last_expected_base_time = this.last_expected_base_time
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -7906,7 +7832,6 @@ pub fn AShooterCharacter.net_set_override_head_hair_color_implementation(mut thi
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterCharacter.sync_grap_hook_distance(mut this: AShooterCharacter, arg0: f32, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_controller: APlayerController, this_controller_player: UPlayer, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, this_owner_owner: AActor, mut heard: Heard) {
-    let was_grap_hook_pulled_rope_distance = this.grap_hook_pulled_rope_distance
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -8601,7 +8526,6 @@ pub fn AShooterPlayerController.client_draw_undermesh_sphere_implementation(this
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPlayerController, arg0: u64, mut arg0_at: UPrimalInventoryComponent, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_b_receiving_ark_inventory_items = arg0_at.b_receiving_ark_inventory_items
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -8696,7 +8620,7 @@ pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPla
         if !((this.object_flags & 0x4000u32) != 0u32) {
             if v9 {
                 if this.role != 3u8 {
-                    arg0_at.b_receiving_ark_inventory_items = (v10 && was_b_receiving_ark_inventory_items)
+                    arg0_at.b_receiving_ark_inventory_items = (v10 && arg0_at.b_receiving_ark_inventory_items)
                 }
             }
         }
@@ -8705,7 +8629,6 @@ pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPla
 
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientFinishedLoadArkItems_Implementation
 pub fn AShooterPlayerController.client_finished_load_ark_items_implementation(this: AShooterPlayerController, arg0: u64, mut arg0_at: UPrimalInventoryComponent, mut heard: Heard) {
-    let was_b_receiving_ark_inventory_items = arg0_at.b_receiving_ark_inventory_items
     let v1 = this.role == 3u8
     let v2 = arg0 == 0u64
     if this.role != 3u8 {
@@ -8714,7 +8637,7 @@ pub fn AShooterPlayerController.client_finished_load_ark_items_implementation(th
         }
     }
     if this.role != 3u8 {
-        arg0_at.b_receiving_ark_inventory_items = (v2 && was_b_receiving_ark_inventory_items)
+        arg0_at.b_receiving_ark_inventory_items = (v2 && arg0_at.b_receiving_ark_inventory_items)
     }
 }
 
@@ -8724,7 +8647,6 @@ pub fn AShooterPlayerController.client_finished_load_ark_items_implementation(th
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterPlayerController.client_notify_admin(mut this: AShooterPlayerController, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_b_is_admin = this.b_is_admin
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -8808,7 +8730,7 @@ pub fn AShooterPlayerController.client_notify_admin(mut this: AShooterPlayerCont
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.b_is_admin = (v9 || was_b_is_admin)
+            this.b_is_admin = (v9 || this.b_is_admin)
         }
     }
 }
@@ -8824,8 +8746,6 @@ pub fn AShooterPlayerController.client_notify_admin_implementation(mut this: ASh
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterPlayerController.client_notify_paint_finished(mut this: AShooterPlayerController, arg0: bool, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_b_server_is_painting = this.b_server_is_painting
-    let was_b_server_painting_success = this.b_server_painting_success
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -8912,7 +8832,7 @@ pub fn AShooterPlayerController.client_notify_paint_finished(mut this: AShooterP
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.b_server_is_painting = (!v9 && was_b_server_is_painting)
+            this.b_server_is_painting = (!v9 && this.b_server_is_painting)
             if v9 {
                 this.b_server_painting_success = arg0
             }
@@ -9055,8 +8975,6 @@ pub fn AShooterPlayerController.client_notify_torpidity_increase_implementation(
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerController, arg0: u64, arg1: bool, every_u_object: Map<u64, UObject>, mut program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_pawn: APawn, mut this_pawn_root_component: USceneComponent, this_pawn_root_component_cached_owner: AActor, this_pawn_root_component_cached_owner_outer: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_b_get_world_overriden = program.b_get_world_overriden
-    let was_b_has_cached_owner = this_pawn_root_component.b_has_cached_owner
     let x1: u64 = 0
     let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64))
@@ -9070,7 +8988,7 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
     let v10 = program.g_allow_actor_script_execution_in_editor || (v2 || (((this.object_flags & 0x4000u32) != 0u32) || (v6 && (v8 && ((this.player != 0u64) && !v9)))))
     let v11 = arg0 == 0u64
     let v12 = this.pawn == 0u64
-    let v13 = (arg0 != 0u64) || was_b_get_world_overriden
+    let v13 = (arg0 != 0u64) || program.b_get_world_overriden
     let v14 = this_pawn.root_component == 0u64
     let v15 = this_pawn_root_component.world == 0u64
     let v16 = this_net_connection.driver == 0u64
@@ -9199,7 +9117,7 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
                                     heard.call(">UActorComponent::GetWorld(${heard.thing(this_pawn.root_component)})")
                                     if v15 {
                                         heard.call(">UActorComponent::GetOwner(${heard.thing(this_pawn.root_component)})")
-                                        if !was_b_has_cached_owner {
+                                        if !this_pawn_root_component.b_has_cached_owner {
                                             if this_pawn_root_component.outer != 0u64 {
                                                 x1 = this_pawn_root_component.outer
                                                 loop {
@@ -9210,13 +9128,13 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
                                                 }
                                             }
                                         }
-                                        if !was_b_has_cached_owner || (this_pawn_root_component.cached_owner == 0u64) {
+                                        if !this_pawn_root_component.b_has_cached_owner || (this_pawn_root_component.cached_owner == 0u64) {
                                             heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                                         } else {
                                             if (this_pawn_root_component_cached_owner.object_flags & 0x10u32) != 0u32 {
                                                 heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                                             } else {
-                                                heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this_pawn_root_component.cached_owner } else { 0u64 }))})")
+                                                heard.call(">AActor::GetWorld(${heard.thing((if this_pawn_root_component.b_has_cached_owner { this_pawn_root_component.cached_owner } else { 0u64 }))})")
                                                 if ((this_pawn_root_component_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_pawn_root_component_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_pawn_root_component_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_pawn_root_component_cached_owner_outer.owning_world == 0u64)) {
                                                     heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                                                 }
@@ -9247,7 +9165,7 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
                         } else {
                             if arg0 != 0u64 {
                                 if this_pawn.root_component != 0u64 {
-                                    this_pawn_root_component.b_has_cached_owner = (v15 || was_b_has_cached_owner)
+                                    this_pawn_root_component.b_has_cached_owner = (v15 || this_pawn_root_component.b_has_cached_owner)
                                 }
                             }
                         }
@@ -9268,12 +9186,10 @@ pub fn AShooterPlayerController.client_play_local_sound(this: AShooterPlayerCont
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UWorld` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.client_play_local_sound_implementation(this: AShooterPlayerController, arg0: u64, arg1: bool, every_u_object: Map<u64, UObject>, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_pawn: APawn, mut this_pawn_root_component: USceneComponent, this_pawn_root_component_cached_owner: AActor, this_pawn_root_component_cached_owner_outer: ULevel, mut heard: Heard) {
-    let was_b_get_world_overriden = program.b_get_world_overriden
-    let was_b_has_cached_owner = this_pawn_root_component.b_has_cached_owner
     let x1: u64 = 0
     let v1 = arg0 == 0u64
     let v2 = this.pawn == 0u64
-    let v3 = (arg0 != 0u64) || was_b_get_world_overriden
+    let v3 = (arg0 != 0u64) || program.b_get_world_overriden
     let v4 = this_pawn.root_component == 0u64
     let v5 = this_pawn_root_component.world == 0u64
     let v6 = if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }
@@ -9333,7 +9249,7 @@ pub fn AShooterPlayerController.client_play_local_sound_implementation(this: ASh
                         heard.call(">UActorComponent::GetWorld(${heard.thing(this_pawn.root_component)})")
                         if v5 {
                             heard.call(">UActorComponent::GetOwner(${heard.thing(this_pawn.root_component)})")
-                            if !was_b_has_cached_owner {
+                            if !this_pawn_root_component.b_has_cached_owner {
                                 if this_pawn_root_component.outer != 0u64 {
                                     x1 = this_pawn_root_component.outer
                                     loop {
@@ -9344,13 +9260,13 @@ pub fn AShooterPlayerController.client_play_local_sound_implementation(this: ASh
                                     }
                                 }
                             }
-                            if !was_b_has_cached_owner || (this_pawn_root_component.cached_owner == 0u64) {
+                            if !this_pawn_root_component.b_has_cached_owner || (this_pawn_root_component.cached_owner == 0u64) {
                                 heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                             } else {
                                 if (this_pawn_root_component_cached_owner.object_flags & 0x10u32) != 0u32 {
                                     heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                                 } else {
-                                    heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this_pawn_root_component.cached_owner } else { 0u64 }))})")
+                                    heard.call(">AActor::GetWorld(${heard.thing((if this_pawn_root_component.b_has_cached_owner { this_pawn_root_component.cached_owner } else { 0u64 }))})")
                                     if ((this_pawn_root_component_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_pawn_root_component_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_pawn_root_component_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_pawn_root_component_cached_owner_outer.owning_world == 0u64)) {
                                         heard.call(">Cast<UWorld%3e(${heard.thing(this_pawn_root_component.outer)})")
                                     }
@@ -9370,7 +9286,7 @@ pub fn AShooterPlayerController.client_play_local_sound_implementation(this: ASh
             } else {
                 if arg0 != 0u64 {
                     if this_pawn.root_component != 0u64 {
-                        this_pawn_root_component.b_has_cached_owner = (v5 || was_b_has_cached_owner)
+                        this_pawn_root_component.b_has_cached_owner = (v5 || this_pawn_root_component.b_has_cached_owner)
                     }
                 }
             }
@@ -9383,30 +9299,6 @@ pub fn AShooterPlayerController.client_play_local_sound_implementation(this: ASh
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientReceiveDinoCharStats_Implementation
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn AShooterPlayerController.client_receive_dino_char_stats_implementation(this: AShooterPlayerController, arg0: u64, arg1: TArray_float_TSizedDefaultAllocator_32, arg2: TArray_float_TSizedDefaultAllocator_32, arg0_at: APrimalDinoCharacter, mut arg0_at_my_character_status_component: UPrimalCharacterStatusComponent) {
-    let was_max_status_values_0 = arg0_at_my_character_status_component.max_status_values_0
-    let was_max_status_values_1 = arg0_at_my_character_status_component.max_status_values_1
-    let was_max_status_values_2 = arg0_at_my_character_status_component.max_status_values_2
-    let was_max_status_values_3 = arg0_at_my_character_status_component.max_status_values_3
-    let was_max_status_values_4 = arg0_at_my_character_status_component.max_status_values_4
-    let was_max_status_values_5 = arg0_at_my_character_status_component.max_status_values_5
-    let was_max_status_values_6 = arg0_at_my_character_status_component.max_status_values_6
-    let was_max_status_values_7 = arg0_at_my_character_status_component.max_status_values_7
-    let was_max_status_values_8 = arg0_at_my_character_status_component.max_status_values_8
-    let was_max_status_values_9 = arg0_at_my_character_status_component.max_status_values_9
-    let was_max_status_values_10 = arg0_at_my_character_status_component.max_status_values_10
-    let was_max_status_values_11 = arg0_at_my_character_status_component.max_status_values_11
-    let was_current_status_values_0 = arg0_at_my_character_status_component.current_status_values_0
-    let was_current_status_values_1 = arg0_at_my_character_status_component.current_status_values_1
-    let was_current_status_values_2 = arg0_at_my_character_status_component.current_status_values_2
-    let was_current_status_values_3 = arg0_at_my_character_status_component.current_status_values_3
-    let was_current_status_values_4 = arg0_at_my_character_status_component.current_status_values_4
-    let was_current_status_values_5 = arg0_at_my_character_status_component.current_status_values_5
-    let was_current_status_values_6 = arg0_at_my_character_status_component.current_status_values_6
-    let was_current_status_values_7 = arg0_at_my_character_status_component.current_status_values_7
-    let was_current_status_values_8 = arg0_at_my_character_status_component.current_status_values_8
-    let was_current_status_values_9 = arg0_at_my_character_status_component.current_status_values_9
-    let was_current_status_values_10 = arg0_at_my_character_status_component.current_status_values_10
-    let was_current_status_values_11 = arg0_at_my_character_status_component.current_status_values_11
     let current_status_values_01: f32 = 0.0
     let x1: u32 = 0
     let current_status_values_11: f32 = 0.0
@@ -9437,19 +9329,19 @@ pub fn AShooterPlayerController.client_receive_dino_char_stats_implementation(th
     let v2 = arg0_at.my_character_status_component == 0u64
     if arg0 != 0u64 {
         if arg0_at.my_character_status_component != 0u64 {
-            current_status_values_01 = was_current_status_values_0
+            current_status_values_01 = arg0_at_my_character_status_component.current_status_values_0
             x1 = 0u32
-            current_status_values_11 = was_current_status_values_1
-            current_status_values_21 = was_current_status_values_2
-            current_status_values_31 = was_current_status_values_3
-            current_status_values_41 = was_current_status_values_4
-            current_status_values_51 = was_current_status_values_5
-            current_status_values_61 = was_current_status_values_6
-            current_status_values_71 = was_current_status_values_7
-            current_status_values_81 = was_current_status_values_8
-            current_status_values_91 = was_current_status_values_9
-            current_status_values_101 = was_current_status_values_10
-            current_status_values_111 = was_current_status_values_11
+            current_status_values_11 = arg0_at_my_character_status_component.current_status_values_1
+            current_status_values_21 = arg0_at_my_character_status_component.current_status_values_2
+            current_status_values_31 = arg0_at_my_character_status_component.current_status_values_3
+            current_status_values_41 = arg0_at_my_character_status_component.current_status_values_4
+            current_status_values_51 = arg0_at_my_character_status_component.current_status_values_5
+            current_status_values_61 = arg0_at_my_character_status_component.current_status_values_6
+            current_status_values_71 = arg0_at_my_character_status_component.current_status_values_7
+            current_status_values_81 = arg0_at_my_character_status_component.current_status_values_8
+            current_status_values_91 = arg0_at_my_character_status_component.current_status_values_9
+            current_status_values_101 = arg0_at_my_character_status_component.current_status_values_10
+            current_status_values_111 = arg0_at_my_character_status_component.current_status_values_11
             loop {
                 let v3 = arg1.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0.0f32
                 if !(x1.to_i32() < arg1.count) { break }
@@ -9480,19 +9372,19 @@ pub fn AShooterPlayerController.client_receive_dino_char_stats_implementation(th
                 current_status_values_101 = next_current_status_values_101
                 current_status_values_111 = next_current_status_values_111
             }
-            max_status_values_01 = was_max_status_values_0
+            max_status_values_01 = arg0_at_my_character_status_component.max_status_values_0
             x2 = 0u32
-            max_status_values_11 = was_max_status_values_1
-            max_status_values_21 = was_max_status_values_2
-            max_status_values_31 = was_max_status_values_3
-            max_status_values_41 = was_max_status_values_4
-            max_status_values_51 = was_max_status_values_5
-            max_status_values_61 = was_max_status_values_6
-            max_status_values_71 = was_max_status_values_7
-            max_status_values_81 = was_max_status_values_8
-            max_status_values_91 = was_max_status_values_9
-            max_status_values_101 = was_max_status_values_10
-            max_status_values_111 = was_max_status_values_11
+            max_status_values_11 = arg0_at_my_character_status_component.max_status_values_1
+            max_status_values_21 = arg0_at_my_character_status_component.max_status_values_2
+            max_status_values_31 = arg0_at_my_character_status_component.max_status_values_3
+            max_status_values_41 = arg0_at_my_character_status_component.max_status_values_4
+            max_status_values_51 = arg0_at_my_character_status_component.max_status_values_5
+            max_status_values_61 = arg0_at_my_character_status_component.max_status_values_6
+            max_status_values_71 = arg0_at_my_character_status_component.max_status_values_7
+            max_status_values_81 = arg0_at_my_character_status_component.max_status_values_8
+            max_status_values_91 = arg0_at_my_character_status_component.max_status_values_9
+            max_status_values_101 = arg0_at_my_character_status_component.max_status_values_10
+            max_status_values_111 = arg0_at_my_character_status_component.max_status_values_11
             loop {
                 let v4 = arg2.items_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0.0f32
                 if !(x2.to_i32() < arg2.count) { break }
@@ -9561,7 +9453,6 @@ pub fn AShooterPlayerController.client_receive_dino_char_stats_implementation(th
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterPlayerController.client_reset_respawning_flag(mut this: AShooterPlayerController, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, this_player: UPlayer, mut heard: Heard) {
-    let was_b_is_respawning = this.b_is_respawning
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -9649,7 +9540,7 @@ pub fn AShooterPlayerController.client_reset_respawning_flag(mut this: AShooterP
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
             if v9 {
-                this.b_is_respawning = (!((0.0f32 == v10) || std.f32.is_nan(v10)) && was_b_is_respawning)
+                this.b_is_respawning = (!((0.0f32 == v10) || std.f32.is_nan(v10)) && this.b_is_respawning)
             }
         }
     }
@@ -9658,11 +9549,10 @@ pub fn AShooterPlayerController.client_reset_respawning_flag(mut this: AShooterP
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientResetRespawningFlag_Implementation
 /// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.client_reset_respawning_flag_implementation(mut this: AShooterPlayerController, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings>, mut heard: Heard) {
-    let was_b_is_respawning = this.b_is_respawning
     let v1 = (this_outer_owning_world_persistent_level_actors_items_data_each_at.get_cloned(0u64) ?? APrimalWorldSettings {}).first_spawn_not_targetable_for_time
     heard.call(">AActor::GetWorldSettings(${heard.thing(ark_place(1, 0))})")
     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    this.b_is_respawning = (!((0.0f32 == v1) || std.f32.is_nan(v1)) && was_b_is_respawning)
+    this.b_is_respawning = (!((0.0f32 == v1) || std.f32.is_nan(v1)) && this.b_is_respawning)
 }
 
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientSendFolderData_Implementation
@@ -9788,9 +9678,6 @@ pub fn AShooterPlayerController.client_set_personal_dino_tame_count_implementati
 /// Holds where it is of its own class, with no script's class below it.
 /// Holds where the allocator is initialized.
 pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShooterPlayerController, program: ArkProgram, this_net_connection: UNetConnection, this_net_connection_driver: UNetDriver, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_player: UPlayer, mut heard: Heard) {
-    let was_b_client_received_tribe_log = this.b_client_received_tribe_log
-    let was_current_tribe_log_data = this.current_tribe_log_data
-    let was_current_tribe_log_count = this.current_tribe_log_count
     let was_current_tribe_log_room = this.current_tribe_log_room
     let x1: u32 = 0
     let round1: u64 = 0
@@ -9804,7 +9691,7 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
     let v8 = v6 || (!heard.is_a(this_player.class, "ULocalPlayer") || v6)
     let v9 = program.g_allow_actor_script_execution_in_editor || (v1 || (((this.object_flags & 0x4000u32) != 0u32) || (v5 && (v7 && ((this.player != 0u64) && !v8)))))
     let v10 = was_current_tribe_log_room == 0i32
-    let v11 = was_current_tribe_log_data == 0u64
+    let v11 = this.current_tribe_log_data == 0u64
     let v12 = this_net_connection.driver == 0u64
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000004au64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000004au64)},${"~"})")
@@ -9870,7 +9757,7 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
                 heard.call(">AShooterPlayerController::execClientStartReceivingTribeLog(${heard.thing(ark_place(1, 0))},${"@stack65848;"},${"@no result;"})")
                 heard.call(">AShooterPlayerController::ClientStartReceivingTribeLog_Implementation(${heard.thing(ark_place(1, 0))})")
                 heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 3896))},${"${0i32}"})")
-                x1 = was_current_tribe_log_count.to_u32()
+                x1 = this.current_tribe_log_count.to_u32()
                 round1 = 0u64
                 loop {
                     let v13 = x1 == 0u32
@@ -9889,8 +9776,8 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
                 }
                 if was_current_tribe_log_room != 0i32 {
                     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3896))},${"${0i32}"},${"${0i32}"},${"${16u64}"})")
-                    if was_current_tribe_log_data != 0u64 {
-                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_current_tribe_log_data)},${"${0u64}"},${"${0u32}"})")
+                    if this.current_tribe_log_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.current_tribe_log_data)},${"${0u64}"},${"${0u32}"})")
                     }
                 }
                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
@@ -9903,12 +9790,12 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
     }
     if v4 {
         if !((this.object_flags & 0x4000u32) != 0u32) {
-            this.b_client_received_tribe_log = (!v9 && was_b_client_received_tribe_log)
+            this.b_client_received_tribe_log = (!v9 && this.b_client_received_tribe_log)
             if v9 {
                 this.current_tribe_log_count = 0i32
                 if was_current_tribe_log_room != 0i32 {
                     this.current_tribe_log_room = 0i32
-                    if was_current_tribe_log_data != 0u64 {
+                    if this.current_tribe_log_data != 0u64 {
                         this.current_tribe_log_data = 0u64
                     }
                 }
@@ -9920,15 +9807,13 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log(mut this: AShoo
 /// @derived ShooterGameServer.exe AShooterPlayerController::ClientStartReceivingTribeLog_Implementation
 /// Holds where the allocator is initialized.
 pub fn AShooterPlayerController.client_start_receiving_tribe_log_implementation(mut this: AShooterPlayerController, mut heard: Heard) {
-    let was_current_tribe_log_data = this.current_tribe_log_data
-    let was_current_tribe_log_count = this.current_tribe_log_count
     let was_current_tribe_log_room = this.current_tribe_log_room
     let x1: u32 = 0
     let round1: u64 = 0
     let v1 = was_current_tribe_log_room == 0i32
-    let v2 = was_current_tribe_log_data == 0u64
+    let v2 = this.current_tribe_log_data == 0u64
     heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 3896))},${"${0i32}"})")
-    x1 = was_current_tribe_log_count.to_u32()
+    x1 = this.current_tribe_log_count.to_u32()
     round1 = 0u64
     loop {
         let v3 = x1 == 0u32
@@ -9947,15 +9832,15 @@ pub fn AShooterPlayerController.client_start_receiving_tribe_log_implementation(
     }
     if was_current_tribe_log_room != 0i32 {
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3896))},${"${0i32}"},${"${0i32}"},${"${16u64}"})")
-        if was_current_tribe_log_data != 0u64 {
-            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_current_tribe_log_data)},${"${0u64}"},${"${0u32}"})")
+        if this.current_tribe_log_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.current_tribe_log_data)},${"${0u64}"},${"${0u32}"})")
         }
     }
     this.b_client_received_tribe_log = false
     this.current_tribe_log_count = 0i32
     if was_current_tribe_log_room != 0i32 {
         this.current_tribe_log_room = 0i32
-        if was_current_tribe_log_data != 0u64 {
+        if this.current_tribe_log_data != 0u64 {
             this.current_tribe_log_data = 0u64
         }
     }
@@ -11286,6 +11171,55 @@ pub fn AShooterProjectile.client_net_impact_fx_implementation(this: AShooterProj
     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
 }
 
+/// @derived ShooterGameServer.exe AShooterProjectile_Swarm::MultiSyncSwarm_Implementation
+pub fn AShooterProjectile_Swarm.multi_sync_swarm_implementation(mut this: AShooterProjectile_Swarm, arg0: TArray_FBoid_TSizedDefaultAllocator_32, mut heard: Heard) {
+    let x1: u32 = 0
+    if arg0.count == this.swarm_data_count {
+        x1 = 0u32
+        loop {
+            let v1 = x1.to_i32().to_i64().to_u64().wrapping_mul(84u64)
+            let v2 = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).b_use_targeting
+            let v3 = (this.swarm_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).b_has_reached_target
+            let v4 = (this.swarm_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).b_is_alive
+            let v5 = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).b_has_reached_target
+            if x1.to_i32() < arg0.count {
+                heard.call(">FBoid::operator%3d(${heard.thing(this.swarm_data_data.wrapping_add(v1))},${heard.thing(arg0.data.wrapping_add(v1))})")
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].location_x = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).location_x }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].location_y = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).location_y }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].location_z = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).location_z }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].rotation_pitch = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).rotation_pitch }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].rotation_yaw = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).rotation_yaw }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].rotation_roll = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).rotation_roll }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].velocity_x = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).velocity_x }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].velocity_y = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).velocity_y }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].velocity_z = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).velocity_z }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].acceleration_x = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).acceleration_x }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].acceleration_y = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).acceleration_y }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].acceleration_z = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).acceleration_z }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].max_speed = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).max_speed }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].max_force = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).max_force }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].turn_rate = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).turn_rate }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_use_targeting = v2 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_has_reached_target = v3 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_is_alive = v4 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_use_targeting = v2 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_has_reached_target = v5 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_is_alive = v4 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_use_targeting = v2 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_has_reached_target = v5 }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].b_is_alive = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).b_is_alive }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].spiral_time = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).spiral_time }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].target_location_x = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).target_location_x }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].target_location_y = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).target_location_y }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].target_location_z = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).target_location_z }
+                if x1.to_i32().to_i64().to_u64() < this.swarm_data.len() { this.swarm_data[x1.to_i32().to_i64().to_u64()].type_ = (arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FBoid {}).type_ }
+            }
+            if !(x1.to_i32() < arg0.count) { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    }
+}
+
 /// @derived ShooterGameServer.exe AShooterWeapon::ClientSetClipAmmo
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterWeapon` is taken to be of that class itself: one of a class made from it may do something else.
@@ -11293,9 +11227,6 @@ pub fn AShooterProjectile.client_net_impact_fx_implementation(this: AShooterProj
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterWeapon.client_set_clip_ammo(mut this: AShooterWeapon, arg0: i32, arg1: bool, every_a_actor: Map<u64, AActor>, program: ArkProgram, mut this_associated_primal_item: UPrimalItem, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_current_ammo_in_clip = this.current_ammo_in_clip
-    let was_weapon_clip_ammo = this_associated_primal_item.weapon_clip_ammo
-    let was_upload_earliest_valid_time = this_associated_primal_item.upload_earliest_valid_time
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -12072,7 +12003,6 @@ pub fn AShooterWeapon_Instant.simulate_instant_hit_implementation(this: AShooter
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders(mut this: AShooterWeapon_PlacerTransGPS, arg0: bool, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_b_show_transponders_info = this.b_show_transponders_info
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -12324,18 +12254,17 @@ pub fn ATestBeaconClient.client_ping_implementation(this: ATestBeaconClient) {}
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstancedStaticMeshComponent, arg0: i32, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     let v1 = arg0.to_u32().wrapping_add((if (arg0 < 0i32) { -1i8 } else { 0i8 }).to_u8().to_u32())
     let v2 = this.instances_visibility.get_cloned((((v1 >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64()) ?? 0u32
     let v3 = this.cached_owner == 0u64
-    let v4 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v5 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v4 = this.b_has_cached_owner && (this.cached_owner != 0u64)
+    let v5 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     let v6 = v4 || ((v5 & 0x2u32) != 0u32)
     let v7 = (((v1 >> 5u32) << 5u32).to_i32() >> 5i32) < this.instances_visibility_count
     let v8 = 1u32 << ((v1 & 0x1fu32).wrapping_sub((if (arg0 < 0i32) { -1i8 } else { 0i8 }).to_u8().to_u32()) & 0x1fu32)
     let v9 = (v8 & v2) == 0u32
-    let v10 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v10 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v11 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     let v12 = this.instance_attached_components_array.get_cloned(arg0.to_i64().to_u64()) ?? 0u64
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000061u64)},${"~"})")
@@ -12347,7 +12276,7 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstance
     if !((this.object_flags & 0x4000u32) != 0u32) {
         heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UInstancedStaticMeshComponent::MulticastShowInstance;"},${"@stack65520;{originalIndex=${arg0}}"},${heard.thing(0u64)})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
@@ -12422,7 +12351,7 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance(mut this: UInstance
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     let which1 = (((v1 >> 5u32) << 5u32).to_i32() >> 5i32).to_i64().to_u64()
     let left1 = if ((this.object_flags & 0x4000u32) != 0u32) { v2 } else { (if v6 { (if ((v1 & 0x80000000u32) != 0u32) { v2 } else { (if v7 { (if this.b_ignore_visibility_check { v2 } else { (if ((v1 & 0x80000000u32) != 0u32) { v2 } else { (if v7 { (if v9 { (if this.b_ignore_visibility_check { v2 } else { (v8 | v2) }) } else { v2 }) } else { v2 }) }) }) } else { v2 }) }) } else { v2 }) }
-    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || was_b_has_cached_owner)
+    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || this.b_has_cached_owner)
     if which1 < this.instances_visibility.len() { this.instances_visibility[which1] = left1 }
 }
 
@@ -12468,31 +12397,6 @@ pub fn UInstancedStaticMeshComponent.multicast_show_instance_implementation(mut 
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPrimalCharacterStatusComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalCharacterStatusComponent.client_sync_max_status_values_implementation(mut this: UPrimalCharacterStatusComponent, arg0: TArray_float_TSizedDefaultAllocator_32, arg1: TArray_float_TSizedDefaultAllocator_32, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_max_status_values_0 = this.max_status_values_0
-    let was_max_status_values_1 = this.max_status_values_1
-    let was_max_status_values_2 = this.max_status_values_2
-    let was_max_status_values_3 = this.max_status_values_3
-    let was_max_status_values_4 = this.max_status_values_4
-    let was_max_status_values_5 = this.max_status_values_5
-    let was_max_status_values_6 = this.max_status_values_6
-    let was_max_status_values_7 = this.max_status_values_7
-    let was_max_status_values_8 = this.max_status_values_8
-    let was_max_status_values_9 = this.max_status_values_9
-    let was_max_status_values_10 = this.max_status_values_10
-    let was_max_status_values_11 = this.max_status_values_11
-    let was_base_level_max_status_values_0 = this.base_level_max_status_values_0
-    let was_base_level_max_status_values_1 = this.base_level_max_status_values_1
-    let was_base_level_max_status_values_2 = this.base_level_max_status_values_2
-    let was_base_level_max_status_values_3 = this.base_level_max_status_values_3
-    let was_base_level_max_status_values_4 = this.base_level_max_status_values_4
-    let was_base_level_max_status_values_5 = this.base_level_max_status_values_5
-    let was_base_level_max_status_values_6 = this.base_level_max_status_values_6
-    let was_base_level_max_status_values_7 = this.base_level_max_status_values_7
-    let was_base_level_max_status_values_8 = this.base_level_max_status_values_8
-    let was_base_level_max_status_values_9 = this.base_level_max_status_values_9
-    let was_base_level_max_status_values_10 = this.base_level_max_status_values_10
-    let was_base_level_max_status_values_11 = this.base_level_max_status_values_11
     let was_replicated_global_max_status_values_0 = this.replicated_global_max_status_values_0
     let was_replicated_global_max_status_values_1 = this.replicated_global_max_status_values_1
     let was_replicated_global_max_status_values_2 = this.replicated_global_max_status_values_2
@@ -12544,7 +12448,7 @@ pub fn UPrimalCharacterStatusComponent.client_sync_max_status_values_implementat
     let v24 = if (10i32 < arg1.count) { (arg1.items.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_10 }
     let v25 = if (11i32 < arg1.count) { (arg1.items.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_11 }
     heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !was_b_has_cached_owner {
+    if !this.b_has_cached_owner {
         if this.outer != 0u64 {
             x1 = this.outer
             loop {
@@ -12715,31 +12619,6 @@ pub fn UPrimalCharacterStatusComponent.client_sync_max_status_values_implementat
 /// @derived ShooterGameServer.exe UPrimalCharacterStatusComponent::NetSyncMaxStatusValues_Implementation
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalCharacterStatusComponent.net_sync_max_status_values_implementation(mut this: UPrimalCharacterStatusComponent, arg0: TArray_float_TSizedDefaultAllocator_32, arg1: TArray_float_TSizedDefaultAllocator_32, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_max_status_values_0 = this.max_status_values_0
-    let was_max_status_values_1 = this.max_status_values_1
-    let was_max_status_values_2 = this.max_status_values_2
-    let was_max_status_values_3 = this.max_status_values_3
-    let was_max_status_values_4 = this.max_status_values_4
-    let was_max_status_values_5 = this.max_status_values_5
-    let was_max_status_values_6 = this.max_status_values_6
-    let was_max_status_values_7 = this.max_status_values_7
-    let was_max_status_values_8 = this.max_status_values_8
-    let was_max_status_values_9 = this.max_status_values_9
-    let was_max_status_values_10 = this.max_status_values_10
-    let was_max_status_values_11 = this.max_status_values_11
-    let was_base_level_max_status_values_0 = this.base_level_max_status_values_0
-    let was_base_level_max_status_values_1 = this.base_level_max_status_values_1
-    let was_base_level_max_status_values_2 = this.base_level_max_status_values_2
-    let was_base_level_max_status_values_3 = this.base_level_max_status_values_3
-    let was_base_level_max_status_values_4 = this.base_level_max_status_values_4
-    let was_base_level_max_status_values_5 = this.base_level_max_status_values_5
-    let was_base_level_max_status_values_6 = this.base_level_max_status_values_6
-    let was_base_level_max_status_values_7 = this.base_level_max_status_values_7
-    let was_base_level_max_status_values_8 = this.base_level_max_status_values_8
-    let was_base_level_max_status_values_9 = this.base_level_max_status_values_9
-    let was_base_level_max_status_values_10 = this.base_level_max_status_values_10
-    let was_base_level_max_status_values_11 = this.base_level_max_status_values_11
     let was_replicated_global_max_status_values_0 = this.replicated_global_max_status_values_0
     let was_replicated_global_max_status_values_1 = this.replicated_global_max_status_values_1
     let was_replicated_global_max_status_values_2 = this.replicated_global_max_status_values_2
@@ -12791,7 +12670,7 @@ pub fn UPrimalCharacterStatusComponent.net_sync_max_status_values_implementation
     let v24 = if (10i32 < arg1.count) { (arg1.items.get_cloned(10u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_10 }
     let v25 = if (11i32 < arg1.count) { (arg1.items.get_cloned(11u64) ?? 0.0f32) } else { was_replicated_base_level_max_status_values_11 }
     heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !was_b_has_cached_owner {
+    if !this.b_has_cached_owner {
         if this.outer != 0u64 {
             x1 = this.outer
             loop {
@@ -12966,7 +12845,6 @@ pub fn UPrimalCharacterStatusComponent.net_sync_max_status_values_implementation
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPrimalInventoryComponent, arg0: FItemNetID, arg1: u32, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: APrimalCharacter, this_cached_owner_controller: AShooterPlayerController, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_owner: AActor, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -12982,14 +12860,14 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
     let x10: u32 = 0
     let way4: u8 = 0
     let v1 = this.cached_owner == 0u64
-    let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v3 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v2 = this.b_has_cached_owner && (this.cached_owner != 0u64)
+    let v3 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v4 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     let v5 = v3.wrapping_add(304u64)
     let v6 = this_cached_owner.role == 3u8
     let v7 = this_cached_owner.owner == 0u64
     let v8 = this_cached_owner_owner.owner == 0u64
-    let v9 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v9 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     let v10 = this_cached_owner.controller == 0u64
     let v11 = heard.is_a(this_cached_owner_controller.class, "AShooterPlayerController")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000063u64)})")
@@ -13002,7 +12880,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
     if !((this.object_flags & 0x4000u32) != 0u32) {
         heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalInventoryComponent::ClientItemMessageNotification;"},${"@stack65568;{ItemID=(ItemNetID ItemID1=${arg0.item_id1},ItemID2=${arg0.item_id2}),ItemMessageType=${arg1.to_u8()}}"},${heard.thing(0u64)})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
@@ -13203,7 +13081,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
         }
     }
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || was_b_has_cached_owner)
+    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || this.b_has_cached_owner)
 }
 
 /// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientItemMessageNotification_Implementation
@@ -13212,7 +13090,6 @@ pub fn UPrimalInventoryComponent.client_item_message_notification(mut this: UPri
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalInventoryComponent.client_item_message_notification_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID, arg1: u32, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: APrimalCharacter, this_cached_owner_controller: AShooterPlayerController, this_cached_owner_outer_owning_world: UWorld, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -13222,7 +13099,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification_implementation
     let x4: u32 = 0
     let way4: u8 = 0
     let x5: u64 = 0
-    let v1 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v1 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v2 = this_cached_owner.controller == 0u64
     let v3 = heard.is_a(this_cached_owner_controller.class, "AShooterPlayerController")
     heard.call(">UPrimalInventoryComponent::FindItem(${heard.thing(ark_place(1, 0))},${"@stack65520;"},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })},${heard.thing(0u64)})")
@@ -13276,7 +13153,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification_implementation
     if (if program.g_world_is_save_game { (if v14 { (if (way2 == 1u8) { 0u64 } else { v15 }) } else { v16 }) } else { (if v17 { (if (way4 == 1u8) { 0u64 } else { v18 }) } else { v19 }) }) != 0u64 {
         heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(ark_place(1, 0))})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x5 = this.outer
                 loop {
@@ -13287,7 +13164,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification_implementation
                 }
             }
         }
-        if was_b_has_cached_owner && (this.cached_owner != 0u64) {
+        if this.b_has_cached_owner && (this.cached_owner != 0u64) {
             if 1i32 < this_cached_owner.role.to_u32().to_i32() {
                 heard.call(">APrimalCharacter::StaticClass()")
                 heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
@@ -13314,7 +13191,7 @@ pub fn UPrimalInventoryComponent.client_item_message_notification_implementation
             }
         }
     }
-    this.b_has_cached_owner = (((if program.g_world_is_save_game { (if v14 { (if (way2 == 1u8) { 0u64 } else { v15 }) } else { v16 }) } else { (if v17 { (if (way4 == 1u8) { 0u64 } else { v18 }) } else { v19 }) }) != 0u64) || was_b_has_cached_owner)
+    this.b_has_cached_owner = (((if program.g_world_is_save_game { (if v14 { (if (way2 == 1u8) { 0u64 } else { v15 }) } else { v16 }) } else { (if v17 { (if (way4 == 1u8) { 0u64 } else { v18 }) } else { v19 }) }) != 0u64) || this.b_has_cached_owner)
 }
 
 /// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
@@ -13326,7 +13203,6 @@ pub fn UPrimalInventoryComponent.client_item_message_notification_implementation
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalInventoryComponent.client_update_free_crafting_mode(mut this: UPrimalInventoryComponent, arg0: bool, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_owner: AActor, mut heard: Heard) {
     let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_b_free_crafting_mode = this.b_free_crafting_mode
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -13496,8 +13372,6 @@ pub fn UPrimalInventoryComponent.client_update_free_crafting_mode_implementation
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalInventoryComponent.set_next_item_consumption_id(mut this: UPrimalInventoryComponent, arg0: FItemNetID, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_owner: AActor, mut heard: Heard) {
     let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_next_item_consumption_id_item_id1 = this.next_item_consumption_id_item_id1
-    let was_next_item_consumption_id_item_id2 = this.next_item_consumption_id_item_id2
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -13669,8 +13543,6 @@ pub fn UPrimalInventoryComponent.set_next_item_consumption_id_implementation(mut
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalInventoryComponent.set_next_item_spoiling_id(mut this: UPrimalInventoryComponent, arg0: FItemNetID, every_a_actor: Map<u64, AActor>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_owner: AActor, mut heard: Heard) {
     let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_next_item_spoiling_id_item_id1 = this.next_item_spoiling_id_item_id1
-    let was_next_item_spoiling_id_item_id2 = this.next_item_spoiling_id_item_id2
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -13842,7 +13714,6 @@ pub fn UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut th
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this: UPrimalInventoryComponent, arg0: u8, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
     let was_b_has_cached_owner = this.b_has_cached_owner
-    let was_tribe_group_inventory_rank = this.tribe_group_inventory_rank
     let x1: u64 = 0
     let v1 = this.cached_owner == 0u64
     let v2 = was_b_has_cached_owner && (this.cached_owner != 0u64)
@@ -13926,11 +13797,10 @@ pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank(mut this: UPr
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementation(mut this: UPrimalInventoryComponent, arg0: u8, every_u_object: Map<u64, UObject>, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
-    if !was_b_has_cached_owner {
+    if !this.b_has_cached_owner {
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
@@ -13942,7 +13812,7 @@ pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementatio
             }
         }
     }
-    if was_b_has_cached_owner && (this.cached_owner != 0u64) {
+    if this.b_has_cached_owner && (this.cached_owner != 0u64) {
         heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.cached_owner)})")
         heard.call(">AActor::IsPrimalStructure(${heard.thing(this.cached_owner)})")
     }
@@ -13958,15 +13828,14 @@ pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementatio
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalShipAbilityComponent.multicast_update_ability_state(mut this: UPrimalShipAbilityComponent, arg0: i32, arg1: u32, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     let v1 = (this.cached_ability_info.get_cloned(arg0.to_i64().to_u64()) ?? FAbilityData {}).ability_state
     let v2 = this.cached_owner == 0u64
-    let v3 = was_b_has_cached_owner && (this.cached_owner != 0u64)
-    let v4 = (if was_b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
+    let v3 = this.b_has_cached_owner && (this.cached_owner != 0u64)
+    let v4 = (if this.b_has_cached_owner { this.cached_owner.to_u32() } else { 0u32 }).wrapping_add(2u32)
     let v5 = v3 || ((v4 & 0x2u32) != 0u32)
     let v6 = this_cached_owner.role == 3u8
-    let v7 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v7 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     let v8 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000067u64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 38))},${heard.name(0x80000067u64)},${"~"})")
@@ -13978,7 +13847,7 @@ pub fn UPrimalShipAbilityComponent.multicast_update_ability_state(mut this: UPri
     if !((this.object_flags & 0x4000u32) != 0u32) {
         heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;"},${"@stack65560;{Index=${arg0},NewState=${arg1.to_u8()}}"},${heard.thing(0u64)})")
         heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if !was_b_has_cached_owner {
+        if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
                 loop {
@@ -14038,19 +13907,18 @@ pub fn UPrimalShipAbilityComponent.multicast_update_ability_state(mut this: UPri
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     let which1 = arg0.to_i64().to_u64()
     let left1 = if ((this.object_flags & 0x4000u32) != 0u32) { v1 } else { (if v5 { (if v6 { v1 } else { arg1.to_u8() }) } else { v1 }) }
-    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || was_b_has_cached_owner)
+    this.b_has_cached_owner = (!((this.object_flags & 0x4000u32) != 0u32) || this.b_has_cached_owner)
     if which1 < this.cached_ability_info.len() { this.cached_ability_info[which1].ability_state = left1 }
 }
 
 /// @derived ShooterGameServer.exe UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPrimalShipAbilityComponent.multicast_update_ability_state_implementation(mut this: UPrimalShipAbilityComponent, arg0: i32, arg1: u32, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     let v1 = this_cached_owner.role == 3u8
-    let v2 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v2 = if this.b_has_cached_owner { this.cached_owner } else { 0u64 }
     heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !was_b_has_cached_owner {
+    if !this.b_has_cached_owner {
         if this.outer != 0u64 {
             x1 = this.outer
             loop {

@@ -145,9 +145,14 @@ pub struct AMissionDispatcher {
     pub remote_role: u8 = 0
     pub role: u8 = 0
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_allow_concurrent_missions: bool = false
@@ -278,41 +283,68 @@ pub struct APrimalBotCharacter {
     pub last_exit_stasis_time: f64 = 0.0
     pub targeting_team: i32 = 0
     pub creation_time: f64 = 0.0
+    pub root_component: u64 = 0
+    pub controller: u64 = 0
+    pub character_movement_object: u64 = 0
     pub based_movement_movement_base: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
     pub b_is_dead: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_prevent_immobilization: bool = false
+    pub b_is_water_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
+    pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub b_prevent_running_while_walking: bool = false
     pub b_use_bp_get_gravity: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub kill_xp_base: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
     pub my_character_status_component: u64 = 0
     pub corpse_lifespan: f32 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_blueprint_anim_notify_custom_state: bool = false
     pub attack_infos: Vec<FDinoAttackInfo> = []
     pub attack_infos_data: u64 = 0
     pub attack_infos_count: i32 = 0
     pub current_attack_index: u8 = 0
     pub last_attack_index: u8 = 0
+    pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub attack_index_of_played_animation: u8 = 0
+    pub b_is_flying: bool = false
     pub b_is_waking_tame: bool = false
+    pub b_has_rider: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_is_female: bool = false
     pub b_can_be_tamed: bool = false
     pub b_is_held_jump_slow_falling: bool = false
+    pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
+    pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub flying_run_speed_modifier: f32 = 0.0
     pub held_jump_slow_falling_gravity_z_scale: f32 = 0.0
     pub b_no_kill_xp: bool = false
     pub b_is_ocean_manager_dino: bool = false
     pub b_use_wild_dino_map_multipliers: bool = false
     pub owner_mission: u64 = 0
     pub b_is_horde_dino: bool = false
+    pub swimming_run_speed_modifier: f32 = 0.0
+    pub riding_swimming_run_speed_modifier: f32 = 0.0
     pub alternate_dino_riding_animation: u64 = 0
     pub alternate_dino_riding_move_animation: u64 = 0
     pub default_dino_riding_animation: u64 = 0
@@ -355,6 +387,7 @@ pub struct APrimalBuff {
     pub b_use_bp_prevent_running: bool = false
     pub b_use_bp_prevent_flight: bool = false
     pub b_check_prevent_input: bool = false
+    pub b_use_bp_prevent_first_person: bool = false
     pub b_use_bp_prevent_instigator_movement_mode: bool = false
     pub b_use_bp_prevent_instigator_attack: bool = false
     pub ao_e_classes_to_include: Vec<TSubclassOf_AActor> = []
@@ -397,6 +430,8 @@ pub struct APrimalBuff_Companion {
     pub b_override_buff_type: bool = false
     pub b_use_buff_tick_client: bool = false
     pub b_use_blueprint_anim_notifications: bool = false
+    pub my_player_object_index: i32 = 0
+    pub my_player_object_serial_number: i32 = 0
     pub debug_bypass_vr_teleport_restrictions: bool = false
     pub forced_monologue_cheat: bool = false
 }
@@ -459,6 +494,7 @@ pub struct APrimalCharacter {
     pub role: u8 = 0
     pub targeting_team: i32 = 0
     pub creation_time: f64 = 0.0
+    pub root_component: u64 = 0
     pub player_state: u64 = 0
     pub controller: u64 = 0
     pub mesh_object: u64 = 0
@@ -477,7 +513,11 @@ pub struct APrimalCharacter {
     pub prone_water_submerged_depth_threshold: f32 = 0.0
     pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
     pub b_is_being_dragged: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_use_bp_override_camera_target_origin_location: bool = false
     pub b_use_bp_get_override_camera_interp_speed: bool = false
     pub b_ik_enabled: bool = false
@@ -488,6 +528,8 @@ pub struct APrimalCharacter {
     pub b_is_dead: bool = false
     pub b_can_drag: bool = false
     pub b_can_be_dragged: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_current_frame_anim_prevent_input: bool = false
     pub b_enable_ik: bool = false
     pub b_prevent_immobilization: bool = false
@@ -497,21 +539,27 @@ pub struct APrimalCharacter {
     pub b_is_amphibious: bool = false
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
+    pub b_allow_running_while_swimming: bool = false
     pub b_use_bp_notify_bumped_by_pawn: bool = false
     pub b_use_bp_notify_bumped_pawn: bool = false
     pub b_is_mounted: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
     pub b_prevent_targeting_and_movement: bool = false
     pub b_bp_prevent_input_type: bool = false
     pub b_force_prevent_all_input: bool = false
+    pub b_allow_run: bool = false
     pub b_use_bp_force_camera_style: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
     pub b_in_ragdoll: bool = false
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_use_bp_get_gravity: bool = false
     pub b_use_bp_override_character_new_fall_velocity: bool = false
     pub b_force_turret_fast_targeting: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_override_flying_velocity: bool = false
     pub b_prevent_hurt_anim: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
@@ -532,8 +580,10 @@ pub struct APrimalCharacter {
     pub max_cursor_hud_distance: f32 = 0.0
     pub mesh_stop_force_updating_at_time: f64 = 0.0
     pub corpse_dragged_decay_rate: f32 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
     pub extra_max_speed_modifier: f32 = 0.0
     pub extra_rotation_rate_modifier: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_bp_on_mass_teleport_event: bool = false
     pub b_use_blueprint_anim_notify_custom_state: bool = false
     pub b_use_bp_modify_saved_move_acceleration_post_rep: bool = false
@@ -591,8 +641,11 @@ pub struct APrimalDinoCharacter {
     pub buffs_count: i32 = 0
     pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
     pub b_is_being_dragged: bool = false
     pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_use_bp_override_camera_target_origin_location: bool = false
     pub b_use_bp_get_override_camera_interp_speed: bool = false
     pub b_is_carried: bool = false
@@ -603,6 +656,8 @@ pub struct APrimalDinoCharacter {
     pub b_is_dead: bool = false
     pub b_can_drag: bool = false
     pub b_can_be_dragged: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_orbit_camera: bool = false
     pub b_prevent_immobilization: bool = false
     pub b_sleeping_use_ragdoll: bool = false
@@ -611,22 +666,28 @@ pub struct APrimalDinoCharacter {
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
     pub b_is_flyer_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
+    pub b_allow_running_while_swimming: bool = false
     pub b_use_bp_notify_bumped_by_pawn: bool = false
     pub b_use_bp_notify_bumped_pawn: bool = false
     pub b_is_mounted: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
     pub b_bp_prevent_input_type: bool = false
     pub b_use_heavy_combat_music: bool = false
+    pub b_allow_run: bool = false
     pub b_use_bp_force_camera_style: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
     pub b_in_ragdoll: bool = false
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
     pub b_use_bp_get_gravity: bool = false
     pub b_use_bp_override_character_new_fall_velocity: bool = false
     pub b_force_turret_fast_targeting: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_override_flying_velocity: bool = false
     pub b_prevent_hurt_anim: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
@@ -644,6 +705,8 @@ pub struct APrimalDinoCharacter {
     pub corpse_lifespan: f32 = 0.0
     pub orbit_cam_rot_yaw: f32 = 0.0
     pub mesh_stop_force_updating_at_time: f64 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_bp_on_mass_teleport_event: bool = false
     pub b_use_blueprint_anim_notify_custom_state: bool = false
     pub attack_infos: Vec<FDinoAttackInfo> = []
@@ -652,12 +715,14 @@ pub struct APrimalDinoCharacter {
     pub attack_infos_count: i32 = 0
     pub current_attack_index: u8 = 0
     pub last_attack_index: u8 = 0
+    pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
     pub carried_character_object_index: i32 = 0
     pub carried_character_object_serial_number: i32 = 0
     pub active_state_object_index: i32 = 0
     pub active_state_object_serial_number: i32 = 0
+    pub last_played_attack_animation: i32 = 0
     pub attack_index_of_played_animation: u8 = 0
     pub b_is_charging: bool = false
     pub b_replicate_pitch_while_swimming: bool = false
@@ -671,8 +736,11 @@ pub struct APrimalDinoCharacter {
     pub b_use_colorization: bool = false
     pub b_override_platform_structure_limit: bool = false
     pub b_use_inteprolated_velocity: bool = false
+    pub b_target_everything: bool = false
     pub b_enable_tamed_wandering: bool = false
     pub b_enable_tamed_mating: bool = false
+    pub b_prevent_basing_when_untamed: bool = false
+    pub b_force_always_allow_basing: bool = false
     pub b_use_low_quality_animation_tick: bool = false
     pub baby_gestation_speed: f32 = 0.0
     pub b_poop_is_egg: bool = false
@@ -684,6 +752,7 @@ pub struct APrimalDinoCharacter {
     pub b_is_baby: bool = false
     pub b_allow_wild_dino_equipment: bool = false
     pub b_is_held_jump_slow_falling: bool = false
+    pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
     pub b_prevent_movement_mode_change_for_dino_passengers: bool = false
     pub baby_gestation_progress: f32 = 0.0
     pub last_baby_gestation_progress: f32 = 0.0
@@ -712,6 +781,7 @@ pub struct APrimalDinoCharacter {
     pub b_use_bp_is_based_on_actor: bool = false
     pub last_frame_use_low_quality_animation_tick: i32 = 0
     pub b_use_bp_is_valid_un_stasis_caster: bool = false
+    pub taming_team_id: i32 = 0
     pub owning_player_id: i32 = 0
     pub egg_laying_animation: u64 = 0
     pub untamed_running_speed_modifier: f32 = 0.0
@@ -733,6 +803,7 @@ pub struct APrimalDinoCharacter {
     pub interpolated_velocity_y: f32 = 0.0
     pub interpolated_velocity_z: f32 = 0.0
     pub held_jump_slow_falling_gravity_z_scale: f32 = 0.0
+    pub b_use_player_mounted_carrying_dino_animation: bool = false
     pub b_is_carrying_character: bool = false
     pub rider_attack_target_object_index: i32 = 0
     pub rider_attack_target_object_serial_number: i32 = 0
@@ -768,6 +839,7 @@ pub struct APrimalDinoCharacter {
     pub b_use_wild_dino_map_multipliers: bool = false
     pub b_force_allow_backwards_movement: bool = false
     pub b_prevent_backwards_walking: bool = false
+    pub b_force_allow_mounted_carry_running: bool = false
     pub b_is_latched: bool = false
     pub b_allow_mounted_weaponry: bool = false
     pub b_use_bp_fed_waking_tame_event: bool = false
@@ -838,37 +910,59 @@ pub struct APrimalRaft {
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub controller: u64 = 0
+    pub character_movement_object: u64 = 0
+    pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_use_bp_override_camera_target_origin_location: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
     pub b_is_dead: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_prevent_immobilization: bool = false
     pub b_is_amphibious: bool = false
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
+    pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
     pub current_aim_rot_yaw: f32 = 0.0
     pub my_character_status_component: u64 = 0
     pub corpse_lifespan: f32 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub b_use_bp_modify_saved_move_acceleration_post_rep: bool = false
+    pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
     pub b_is_charging: bool = false
+    pub b_is_flying: bool = false
     pub b_is_waking_tame: bool = false
     pub b_has_rider: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_can_be_tamed: bool = false
     pub b_include_carry_weight_of_based_pawns: bool = false
+    pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
     pub play_anim_below_health: u64 = 0
+    pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub flying_run_speed_modifier: f32 = 0.0
     pub b_is_carrying_passenger: bool = false
     pub b_use_bp_modify_desired_rotation: bool = false
     pub b_is_ocean_manager_dino: bool = false
@@ -884,6 +978,8 @@ pub struct APrimalRaft {
     pub last_movement_desired_rotation_mounted_weaponry_pitch: f32 = 0.0
     pub last_movement_desired_rotation_mounted_weaponry_yaw: f32 = 0.0
     pub last_movement_desired_rotation_mounted_weaponry_roll: f32 = 0.0
+    pub swimming_run_speed_modifier: f32 = 0.0
+    pub riding_swimming_run_speed_modifier: f32 = 0.0
     pub b_raft_allow_crafting: bool = false
     pub b_bp_override_swimming_acceleration: bool = false
     pub b_allow_override_updates_when_no_raft_rider: bool = false
@@ -896,24 +992,57 @@ pub struct APrimalShip {
     pub b_prevent_character_basing: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
+    pub role: u8 = 0
     pub targeting_team: i32 = 0
+    pub root_component: u64 = 0
+    pub controller: u64 = 0
+    pub character_movement_object: u64 = 0
+    pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_ignore_all_immobilization_traps: bool = false
     pub b_force_trigger_ignored_traps: bool = false
     pub b_is_dead: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_prevent_immobilization: bool = false
     pub b_is_amphibious: bool = false
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
+    pub b_allow_run: bool = false
     pub immobilization_traps_to_ignore: Vec<TSubclassOf_APrimalStructure> = []
     pub immobilization_traps_to_ignore_count: i32 = 0
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
+    pub my_character_status_component: u64 = 0
     pub corpse_lifespan: f32 = 0.0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
+    pub hud_overlay_tool_tip_widget_class: u64 = 0
+    pub b_is_flying: bool = false
+    pub b_is_waking_tame: bool = false
+    pub b_has_rider: bool = false
+    pub b_always_set_taming_team_on_item_add: bool = false
+    pub b_can_be_tamed: bool = false
+    pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
+    pub taming_team_id: i32 = 0
     pub tamed_corpse_lifespan: f32 = 0.0
     pub corpse_lifespan_non_relevant: f32 = 0.0
+    pub flying_run_speed_modifier: f32 = 0.0
     pub b_is_ocean_manager_dino: bool = false
+    pub swimming_run_speed_modifier: f32 = 0.0
+    pub riding_swimming_run_speed_modifier: f32 = 0.0
     pub ship_movement_speed_full: f32 = 0.0
     pub ship_movement_speed_half: f32 = 0.0
     pub ship_movement_speed_slow: f32 = 0.0
@@ -926,24 +1055,45 @@ pub struct APrimalStingerShip {
     pub object_flags: u32 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
+    pub role: u8 = 0
     pub targeting_team: i32 = 0
+    pub root_component: u64 = 0
     pub controller: u64 = 0
+    pub character_movement_object: u64 = 0
     pub buffs: Vec<u64> = []
     pub buffs_count: i32 = 0
+    pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
     pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_is_carried_as_passenger: bool = false
+    pub b_is_dead: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
     pub b_has_dynamic_base: bool = false
     pub b_is_amphibious: bool = false
     pub b_use_amphibious_targeting: bool = false
     pub b_is_water_dino: bool = false
     pub b_is_flyer_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
+    pub b_allow_run: bool = false
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
+    pub b_prevent_running_while_walking: bool = false
     pub b_can_land_on_water: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub kill_xp_base: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
     pub my_character_status_component: u64 = 0
     pub my_inventory_component: u64 = 0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
+    pub b_is_flying: bool = false
+    pub b_has_rider: bool = false
     pub b_enable_tamed_wandering: bool = false
     pub b_enable_tamed_mating: bool = false
     pub b_is_baby: bool = false
@@ -951,6 +1101,7 @@ pub struct APrimalStingerShip {
     pub target_object_serial_number: i32 = 0
     pub tamed_follow_target_object_index: i32 = 0
     pub tamed_follow_target_object_serial_number: i32 = 0
+    pub flying_run_speed_modifier: f32 = 0.0
     pub b_is_carrying_character: bool = false
     pub baby_max_cuddle_interval: f32 = 0.0
     pub baby_imprinting_quality_total_maturation_time: f32 = 0.0
@@ -958,6 +1109,8 @@ pub struct APrimalStingerShip {
     pub b_no_kill_xp: bool = false
     pub b_use_wild_dino_map_multipliers: bool = false
     pub owner_mission: u64 = 0
+    pub swimming_run_speed_modifier: f32 = 0.0
+    pub riding_swimming_run_speed_modifier: f32 = 0.0
     pub last_tick_delay_frame_count: i32 = 0
     pub next_tick_delay_allow_time: f64 = 0.0
     pub last_temp_dampen_movement_input_acceleration_frame: i32 = 0
@@ -969,6 +1122,8 @@ pub struct APrimalStingerShip {
 /// @derived ShooterGameServer.pdb APrimalStructure
 pub struct APrimalStructure {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_prevent_saving: bool = false
     pub b_force_allow_net_multicast: bool = false
@@ -976,11 +1131,14 @@ pub struct APrimalStructure {
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub custom_tag: u64 = 0
     pub b_can_be_damaged: bool = false
+    pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub owned_components: Vec<u64> = []
     pub owned_components_count: i32 = 0
     pub b_ignore_destruction_effects: bool = false
     pub destroyed_mesh: u64 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub variants: Vec<FStructureVariant> = []
     pub variants_count: i32 = 0
     pub current_variant: i32 = 0
@@ -1000,11 +1158,14 @@ pub struct APrimalStructure {
     pub b_using_structure_colors: bool = false
     pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_use_blueprint_anim_notify_custom_event: bool = false
+    pub b_uses_health: bool = false
     pub b_stationary_structure: bool = false
+    pub b_allow_placing_on_other_team_structures: bool = false
     pub b_uses_painting_component: bool = false
     pub b_force_create_dynamic_materials: bool = false
     pub b_immune_to_auto_demolish: bool = false
     pub b_per_instance_snap_points: bool = false
+    pub owning_player_id: i32 = 0
     pub pickup_allowed_before_network_time: f64 = 0.0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
@@ -1016,13 +1177,18 @@ pub struct APrimalStructure {
     pub structure_colors_4: i16 = 0
     pub structure_colors_5: i16 = 0
     pub attached_to_dino_id1: u32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
+    pub b_bp_override_allow_snapping_with: bool = false
+    pub b_bp_override_allow_snapping_with_but_also_call_super: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_no_collision: bool = false
     pub b_uses_world_space_material: bool = false
     pub b_ignored_by_targeting: bool = false
     pub tribe_group_structure_rank: u8 = 0
+    pub snap_structure_class_class: u64 = 0
     pub my_sk_comp: u64 = 0
     pub b_client_received_structures_placed_on_floor: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub last_attached_ship_object_index: i32 = 0
     pub last_attached_ship_object_serial_number: i32 = 0
     pub b_manual_placement_on_ship: bool = false
@@ -1040,6 +1206,11 @@ pub struct APrimalStructureBed {
     pub b_blueprint_multi_use_entries: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1063,19 +1234,40 @@ pub struct APrimalStructureBed {
 /// @derived ShooterGameServer.pdb APrimalStructureDoor
 pub struct APrimalStructureDoor {
     pub object_flags: u32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
+    pub b_prevent_basing_while_moving: bool = false
+    pub b_is_door_moving: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureElevatorPlatform
 pub struct APrimalStructureElevatorPlatform {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub targeting_team: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub owning_player_id: i32 = 0
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
+    pub tribe_group_structure_rank: u8 = 0
     pub max_carry_weight: f32 = 0.0
     pub current_lifted_weight: f32 = 0.0
 }
@@ -1090,9 +1282,14 @@ pub struct APrimalStructureElevatorTrack {
     pub b_can_be_damaged: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_container_activated: bool = false
@@ -1112,7 +1309,13 @@ pub struct APrimalStructureElevatorTrack {
 
 /// @derived ShooterGameServer.pdb APrimalStructureExplosive
 pub struct APrimalStructureExplosive {
+    pub object_flags: u32 = 0
     pub b_ignore_destruction_effects: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureExplosiveTransGPS
@@ -1125,27 +1328,42 @@ pub struct APrimalStructureExplosiveTransGPS {
 pub struct APrimalStructureItemContainer {
     pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub b_can_be_damaged: bool = false
     pub b_use_bp_inventory_item_used: bool = false
+    pub targeting_team: i32 = 0
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_use_bp_post_loaded_from_save_game: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub owning_player_id: i32 = 0
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
+    pub tribe_group_structure_rank: u8 = 0
+    pub b_use_bp_prevent_character_basing: bool = false
     pub my_inventory_component: u64 = 0
     pub b_container_activated: bool = false
     pub b_only_use_spoiling_multipliers_if_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
+    pub b_is_locked: bool = false
+    pub b_is_pin_locked: bool = false
     pub b_has_fuel: bool = false
     pub b_is_underwater: bool = false
     pub b_disable_activation_underwater: bool = false
@@ -1166,23 +1384,36 @@ pub struct APrimalStructureItemContainer {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot
 pub struct APrimalStructureItemContainer_CropPlot {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub role: u8 = 0
     pub b_can_be_damaged: bool = false
     pub b_use_bp_inventory_item_used: bool = false
     pub b_use_bp_force_allows_inventory_use: bool = false
+    pub targeting_team: i32 = 0
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub owning_player_id: i32 = 0
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
+    pub tribe_group_structure_rank: u8 = 0
     pub b_container_activated: bool = false
     pub b_only_use_spoiling_multipliers_if_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
+    pub b_is_locked: bool = false
+    pub b_is_pin_locked: bool = false
     pub b_has_fuel: bool = false
     pub b_is_underwater: bool = false
     pub b_disable_activation_underwater: bool = false
@@ -1194,6 +1425,8 @@ pub struct APrimalStructureItemContainer_CropPlot {
     pub alternate_active_requires_fuel_items_count: i32 = 0
     pub current_fuel_time_cache: f64 = 0.0
     pub b_use_bp_set_player_constructor: bool = false
+    pub validated_by_pin_code_player_controllers: Vec<TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject> = []
+    pub validated_by_pin_code_player_controllers_count: i32 = 0
     pub b_uses_crop: bool = false
     pub b_is_fertilized: bool = false
     pub b_is_watered: bool = false
@@ -1212,9 +1445,14 @@ pub struct APrimalStructureItemContainer_CropPlot_VisualItems {
     pub b_use_bp_force_allows_inventory_use: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1237,22 +1475,36 @@ pub struct APrimalStructureItemContainer_CropPlot_VisualItems {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate
 pub struct APrimalStructureItemContainer_HordeCrate {
     pub object_flags: u32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate
 pub struct APrimalStructureItemContainer_SupplyCrate {
     pub object_flags: u32 = 0
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_bp_notify_remote_viewer_change: bool = false
@@ -1263,19 +1515,31 @@ pub struct APrimalStructureItemContainer_SupplyCrate {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems
 pub struct APrimalStructureItemContainer_VisualItems {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
     pub b_use_bp_inventory_item_used: bool = false
     pub b_use_bp_inventory_item_dropped: bool = false
+    pub targeting_team: i32 = 0
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub owning_player_id: i32 = 0
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
+    pub tribe_group_structure_rank: u8 = 0
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
+    pub b_is_locked: bool = false
+    pub b_is_pin_locked: bool = false
     pub b_has_fuel: bool = false
     pub b_is_underwater: bool = false
     pub b_disable_activation_underwater: bool = false
@@ -1315,9 +1579,14 @@ pub struct APrimalStructureLadder {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
 }
@@ -1326,6 +1595,11 @@ pub struct APrimalStructureLadder {
 pub struct APrimalStructureMovingContainer {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructurePortableLadder
@@ -1333,35 +1607,55 @@ pub struct APrimalStructurePortableLadder {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureSeaMine
 pub struct APrimalStructureSeaMine {
+    pub object_flags: u32 = 0
     pub role: u8 = 0
     pub targeting_team: i32 = 0
     pub b_is_dead: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub owner_targeting_team: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureSeating
 pub struct APrimalStructureSeating {
     pub object_flags: u32 = 0
+    pub b_prevent_character_basing: bool = false
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
     pub b_use_blueprint_anim_notify_custom_event: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub saddle_dino_object_index: i32 = 0
+    pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
+    pub b_use_bp_prevent_character_basing: bool = false
     pub seated_character_object_index: i32 = 0
     pub seated_character_object_serial_number: i32 = 0
     pub character_per_seat: Vec<TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject> = []
@@ -1370,9 +1664,24 @@ pub struct APrimalStructureSeating {
     pub seating_anim_override: u64 = 0
 }
 
+/// @derived ShooterGameServer.pdb APrimalStructureSeatingMusic
+pub struct APrimalStructureSeatingMusic {
+    pub object_flags: u32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructureSeating_DriverSeat
 pub struct APrimalStructureSeating_DriverSeat {
     pub object_flags: u32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
     pub last_attached_ship_object_index: i32 = 0
@@ -1384,28 +1693,52 @@ pub struct APrimalStructureSeating_DriverSeat {
 /// @derived ShooterGameServer.pdb APrimalStructureSign
 pub struct APrimalStructureSign {
     pub object_flags: u32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureSkeletalDoor
+pub struct APrimalStructureSkeletalDoor {
+    pub object_flags: u32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret
 pub struct APrimalStructureTurret {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub custom_tag: u64 = 0
     pub b_can_be_damaged: bool = false
     pub targeting_team: i32 = 0
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_use_bp_post_loaded_from_save_game: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub owning_player_id: i32 = 0
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
     pub linked_structures_count: i32 = 0
+    pub b_bp_override_allow_structure_access: bool = false
     pub b_attach_to_static_mesh_socket: bool = false
+    pub tribe_group_structure_rank: u8 = 0
     pub prevent_saddle_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
     pub prevent_saddle_dino_classes_count: i32 = 0
     pub allow_saddle_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
@@ -1413,6 +1746,8 @@ pub struct APrimalStructureTurret {
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_powered_using_battery: bool = false
+    pub b_is_locked: bool = false
+    pub b_is_pin_locked: bool = false
     pub b_has_fuel: bool = false
     pub b_is_underwater: bool = false
     pub b_disable_activation_underwater: bool = false
@@ -1432,6 +1767,11 @@ pub struct APrimalStructureTurret {
 pub struct APrimalStructureTurretBallista {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub b_use_bp_set_player_constructor: bool = false
     pub unboard_distance: f32 = 0.0
     pub ammo_item_template_class: u64 = 0
@@ -1445,7 +1785,12 @@ pub struct APrimalStructureTurretPlant {
     pub b_blueprint_multi_use_entries: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_post_loaded_from_save_game: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub b_container_activated: bool = false
     pub b_fuel_allow_activation_when_no_power: bool = false
     pub b_has_fuel: bool = false
@@ -1472,9 +1817,14 @@ pub struct APrimalStructureUnderwaterBase {
     pub tags_count: i32 = 0
     pub owned_components: Vec<u64> = []
     pub owned_components_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_container_activated: bool = false
@@ -1500,13 +1850,18 @@ pub struct APrimalStructureUnderwaterBubble {
     pub b_can_be_damaged: bool = false
     pub tags: Vec<u64> = []
     pub tags_count: i32 = 0
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_use_bp_post_loaded_from_save_game: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
     pub b_container_activated: bool = false
@@ -1528,12 +1883,17 @@ pub struct APrimalStructureWaterPipe {
     pub object_flags: u32 = 0
     pub b_blueprint_multi_use_entries: bool = false
     pub b_can_be_damaged: bool = false
+    pub health: f32 = 0.0
+    pub max_health: f32 = 0.0
     pub b_use_bp_refreshed_structure_colors: bool = false
     pub b_is_core_structure: bool = false
     pub b_only_foundation_if_snapped_to_foundation: bool = false
     pub b_allow_structure_colors: bool = false
     pub b_using_structure_colors: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub b_uses_health: bool = false
     pub b_immune_to_auto_demolish: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
     pub linked_structures_count: i32 = 0
     pub b_attach_to_static_mesh_socket: bool = false
 }
@@ -1691,19 +2051,43 @@ pub struct APrimalWeaponUncookGrenade {
 pub struct APrimalWheeledVehicleCharacter {
     pub object_flags: u32 = 0
     pub b_prevent_character_basing: bool = false
+    pub role: u8 = 0
     pub targeting_team: i32 = 0
     pub root_component: u64 = 0
     pub controller: u64 = 0
+    pub character_movement_object: u64 = 0
+    pub buffs: Vec<u64> = []
+    pub buffs_count: i32 = 0
+    pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_is_dead: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_only_allow_running_while_flying: bool = false
+    pub b_is_water_dino: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
     pub b_is_playing_low_health_anim: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
+    pub b_allow_run: bool = false
+    pub b_prevent_running_while_walking: bool = false
+    pub b_flying_or_water_dino_prevent_backwards_run: bool = false
     pub b_use_bp_can_be_base_for_character: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub client_rotation_interp_speed: f32 = 0.0
     pub current_aim_rot_yaw: f32 = 0.0
+    pub my_character_status_component: u64 = 0
+    pub running_max_desired_rot_delta: f32 = 0.0
+    pub run_min_velocity_rot_dot: f32 = 0.0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
     pub b_is_charging: bool = false
+    pub b_is_flying: bool = false
     pub b_has_rider: bool = false
     pub play_anim_below_health: u64 = 0
+    pub flying_run_speed_modifier: f32 = 0.0
     pub b_use_bp_modify_desired_rotation: bool = false
     pub b_is_latched: bool = false
     pub b_allow_mounted_weaponry: bool = false
@@ -1716,6 +2100,8 @@ pub struct APrimalWheeledVehicleCharacter {
     pub last_movement_desired_rotation_mounted_weaponry_pitch: f32 = 0.0
     pub last_movement_desired_rotation_mounted_weaponry_yaw: f32 = 0.0
     pub last_movement_desired_rotation_mounted_weaponry_roll: f32 = 0.0
+    pub swimming_run_speed_modifier: f32 = 0.0
+    pub riding_swimming_run_speed_modifier: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb APrimalWorldSettings
@@ -1752,31 +2138,44 @@ pub struct ASOTFNotification {
 /// @derived ShooterGameServer.pdb AShooterCharacter
 pub struct AShooterCharacter {
     pub object_flags: u32 = 0
+    pub outer: u64 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub owner: u64 = 0
     pub role: u8 = 0
     pub targeting_team: i32 = 0
+    pub root_component: u64 = 0
     pub player_state: u64 = 0
     pub controller: u64 = 0
     pub character_movement_object: u64 = 0
+    pub b_is_crouched: bool = false
     pub b_is_prone: bool = false
     pub buffs: Vec<u64> = []
     pub buffs_: Vec<u64> = []
+    pub buffs__: Vec<u64> = []
     pub buffs_count: i32 = 0
     pub start_dragging_time: f64 = 0.0
     pub b_is_sleeping: bool = false
+    pub b_wants_to_run: bool = false
     pub b_is_being_dragged: bool = false
+    pub b_is_dragging: bool = false
+    pub b_remote_running: bool = false
+    pub b_can_run: bool = false
     pub b_is_carried: bool = false
     pub b_is_carried_as_passenger: bool = false
     pub b_is_immobilized: bool = false
     pub b_is_dead: bool = false
     pub b_can_drag: bool = false
     pub b_can_be_dragged: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
+    pub b_allow_running_while_swimming: bool = false
     pub b_is_mounted: bool = false
+    pub b_only_has_running_animation_when_walking: bool = false
     pub carrying_dino_object_index: i32 = 0
     pub carrying_dino_object_serial_number: i32 = 0
     pub b_in_ragdoll: bool = false
+    pub running_speed_modifier: f32 = 0.0
     pub mounted_dino_object_index: i32 = 0
     pub mounted_dino_object_serial_number: i32 = 0
     pub kill_xp_base: f32 = 0.0
@@ -1789,6 +2188,7 @@ pub struct AShooterCharacter {
     pub b_is_actively_talking: bool = false
     pub b_was_already_yelling: bool = false
     pub b_is_targeting: bool = false
+    pub b_is_crafting: bool = false
     pub b_is_riding: bool = false
     pub b_is_viewing_inventory: bool = false
     pub b_is_female: bool = false
@@ -1845,6 +2245,7 @@ pub struct AShooterGameMode {
     pub game_state: u64 = 0
     pub b_server_pve: bool = false
     pub b_clamp_item_stats: bool = false
+    pub b_always_allow_structure_pickup: bool = false
     pub override_engram_entries: Vec<FEngramEntryOverride> = []
     pub override_engram_entries_: Vec<FEngramEntryOverride> = []
     pub override_engram_entries_count: i32 = 0
@@ -1921,10 +2322,13 @@ pub struct AShooterGameState {
     pub network_time: f64 = 0.0
     pub b_is_official_server: bool = false
     pub b_server_pve: bool = false
+    pub b_pv_e_disable_friendly_fire: bool = false
     pub b_prevent_structure_painting: bool = false
     pub egg_hatch_speed_multiplier: f32 = 0.0
     pub last_server_save_time: f64 = 0.0
     pub server_save_interval: f32 = 0.0
+    pub b_always_allow_structure_pickup: bool = false
+    pub structure_pickup_time_after_placement: f32 = 0.0
     pub level_experience_ramp_overrides: Vec<FLevelExperienceRamp> = []
     pub level_experience_ramp_overrides_: Vec<FLevelExperienceRamp> = []
     pub level_experience_ramp_overrides_count: i32 = 0
@@ -1962,6 +2366,7 @@ pub struct AShooterGameState {
 
 /// @derived ShooterGameServer.pdb AShooterHUD
 pub struct AShooterHUD {
+    pub my_overlay_hud: u64 = 0
     pub last_torpidity_increase_time: f64 = 0.0
 }
 
@@ -1998,16 +2403,32 @@ pub struct AShooterPlayerController {
 /// @derived ShooterGameServer.pdb AShooterPlayerState
 pub struct AShooterPlayerState {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
     pub targeting_team: i32 = 0
     pub my_player_data: u64 = 0
+    pub my_player_data_struct_player_data_id: u64 = 0
+    pub my_tribe_data_owner_player_data_id: u32 = 0
     pub my_tribe_data_tribe_id: i32 = 0
+    pub my_tribe_data_members_player_data_id: Vec<u32> = []
+    pub my_tribe_data_members_player_data_id_data: u64 = 0
+    pub my_tribe_data_members_player_data_id_count: i32 = 0
+    pub my_tribe_data_members_rank_groups: Vec<u8> = []
+    pub my_tribe_data_members_rank_groups_count: i32 = 0
+    pub my_tribe_data_tribe_admins: Vec<u32> = []
+    pub my_tribe_data_tribe_admins_data: u64 = 0
+    pub my_tribe_data_tribe_admins_: Vec<u32> = []
+    pub my_tribe_data_tribe_admins_count: i32 = 0
     pub my_tribe_data_tribe_alliances: Vec<FTribeAlliance> = []
     pub my_tribe_data_tribe_alliances_data: u64 = 0
     pub my_tribe_data_tribe_alliances_: Vec<FTribeAlliance> = []
     pub my_tribe_data_tribe_alliances_count: i32 = 0
+    pub my_tribe_data_tribe_government_tribe_govern_pin_code: i32 = 0
     pub my_tribe_data_tribe_government_tribe_govern_dino_ownership: i32 = 0
+    pub my_tribe_data_tribe_government_tribe_govern_structure_ownership: i32 = 0
+    pub my_tribe_data_tribe_rank_groups: Vec<FTribeRankGroup> = []
+    pub my_tribe_data_tribe_rank_groups_count: i32 = 0
     pub currently_selected_dino_order_group: i32 = 0
 }
 
@@ -2018,6 +2439,13 @@ pub struct AShooterProjectile {
     pub network_and_stasis_range_multiplier: f32 = 0.0
     pub b_use_weapon_colorization: bool = false
     pub b_use_bp_ignore_radial_damage_victim: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile_Swarm
+pub struct AShooterProjectile_Swarm {
+    pub swarm_data: Vec<FBoid> = []
+    pub swarm_data_data: u64 = 0
+    pub swarm_data_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon
@@ -2314,13 +2742,17 @@ pub struct ATestBeaconClient {
 
 /// @derived ShooterGameServer.pdb AVRMainBoss_Character
 pub struct AVRMainBoss_Character {
+    pub object_flags: u32 = 0
     pub b_prevent_saving: bool = false
     pub targeting_team: i32 = 0
     pub b_is_sleeping: bool = false
     pub b_is_dead: bool = false
+    pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub b_is_waking_tame: bool = false
     pub b_always_set_taming_team_on_item_add: bool = false
     pub b_can_be_tamed: bool = false
+    pub b_use_bp_dino_tooltip_custom_progress_bar: bool = false
+    pub taming_team_id: i32 = 0
     pub b_is_ocean_manager_dino: bool = false
     pub owner_mission: u64 = 0
     pub b_is_horde_dino: bool = false
@@ -2431,6 +2863,33 @@ pub struct FBodyInstance {
     pub body_setup_object_serial_number: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb FBoid
+pub struct FBoid {
+    pub location_x: f32 = 0.0
+    pub location_y: f32 = 0.0
+    pub location_z: f32 = 0.0
+    pub rotation_pitch: f32 = 0.0
+    pub rotation_yaw: f32 = 0.0
+    pub rotation_roll: f32 = 0.0
+    pub velocity_x: f32 = 0.0
+    pub velocity_y: f32 = 0.0
+    pub velocity_z: f32 = 0.0
+    pub acceleration_x: f32 = 0.0
+    pub acceleration_y: f32 = 0.0
+    pub acceleration_z: f32 = 0.0
+    pub max_speed: f32 = 0.0
+    pub max_force: f32 = 0.0
+    pub turn_rate: f32 = 0.0
+    pub b_use_targeting: bool = false
+    pub b_has_reached_target: bool = false
+    pub b_is_alive: bool = false
+    pub spiral_time: f32 = 0.0
+    pub target_location_x: f32 = 0.0
+    pub target_location_y: f32 = 0.0
+    pub target_location_z: f32 = 0.0
+    pub type_: u8 = 0
+}
+
 /// @derived ShooterGameServer.pdb FBox
 pub struct FBox {
     pub min_x: f32 = 0.0
@@ -2524,6 +2983,11 @@ pub struct FDinoAttackInfo {
     pub b_disable_running_when_attacking: bool = false
     pub last_attack_time: f64 = 0.0
     pub attack_selection_time: f64 = 0.0
+    pub attack_animations: Vec<u64> = []
+    pub attack_animations_: Vec<UAnimMontage> = []
+    pub attack_animations_count: i32 = 0
+    pub attack_animations_time_from_end_to_consider_finished: Vec<f32> = []
+    pub attack_animations_time_from_end_to_consider_finished_count: i32 = 0
     pub attack_state_type: u64 = 0
 }
 
@@ -2696,6 +3160,7 @@ pub struct FMatrix {
 /// @derived ShooterGameServer.pdb FMeshBoneInfo
 pub struct FMeshBoneInfo {
     pub name: u64 = 0
+    pub parent_index: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb FMissionPhase
@@ -2901,6 +3366,11 @@ pub struct FTribeAlliance {
     pub members_tribe_id_count: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb FTribeRankGroup
+pub struct FTribeRankGroup {
+    pub structure_activation_rank: u8 = 0
+}
+
 /// @derived ShooterGameServer.pdb FUObjectItem
 pub struct FUObjectItem {
     pub object: u64 = 0
@@ -2970,6 +3440,13 @@ pub struct Physx_PxVehicleDrive {
     pub m_drive_dyn_data_m_use_auto_gears: bool = false
     pub m_drive_dyn_data_m_current_gear: u32 = 0
     pub m_drive_dyn_data_m_target_gear: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb TArray<FBoid,TSizedDefaultAllocator<32>>
+pub struct TArray_FBoid_TSizedDefaultAllocator_32 {
+    pub items: Vec<FBoid> = []
+    pub data: u64 = 0
+    pub count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb TArray<FHitResult,TSizedDefaultAllocator<32>>
@@ -3168,6 +3645,12 @@ pub struct TSubclassOf_UPrimalItem {
 
 /// @derived ShooterGameServer.pdb TWeakObjectPtr<AShooterCharacter,FWeakObjectPtr,FIndexToObject>
 pub struct TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject {
+    pub object_index: i32 = 0
+    pub object_serial_number: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb TWeakObjectPtr<AShooterPlayerController,FWeakObjectPtr,FIndexToObject>
+pub struct TWeakObjectPtr_AShooterPlayerController_FWeakObjectPtr_FIndexToObject {
     pub object_index: i32 = 0
     pub object_serial_number: i32 = 0
 }
@@ -3782,6 +4265,7 @@ pub struct UPrimalCharacterStatusComponent {
     pub current_status_values_10: f32 = 0.0
     pub current_status_values_11: f32 = 0.0
     pub additional_status_values_7: f32 = 0.0
+    pub additional_status_values_9: f32 = 0.0
     pub additional_status_values_11: f32 = 0.0
     pub replicated_global_max_status_values_0: f32 = 0.0
     pub replicated_global_max_status_values_1: f32 = 0.0
@@ -3807,6 +4291,18 @@ pub struct UPrimalCharacterStatusComponent {
     pub replicated_base_level_max_status_values_9: f32 = 0.0
     pub replicated_base_level_max_status_values_10: f32 = 0.0
     pub replicated_base_level_max_status_values_11: f32 = 0.0
+    pub current_status_states_0: i8 = 0
+    pub current_status_states_1: i8 = 0
+    pub current_status_states_2: i8 = 0
+    pub current_status_states_3: i8 = 0
+    pub current_status_states_4: i8 = 0
+    pub current_status_states_5: i8 = 0
+    pub current_status_states_6: i8 = 0
+    pub current_status_states_7: i8 = 0
+    pub current_status_states_8: i8 = 0
+    pub current_status_states_9: i8 = 0
+    pub current_status_states_10: i8 = 0
+    pub current_status_states_11: i8 = 0
     pub dino_imprinting_quality: f32 = 0.0
     pub b_freeze_status_values: bool = false
     pub b_use_bp_modify_max_level: bool = false
@@ -3890,6 +4386,15 @@ pub struct UPrimalGameData {
     pub status_value_definitions_9_b_display_as_percent: bool = false
     pub status_value_definitions_10_b_display_as_percent: bool = false
     pub status_value_definitions_11_b_display_as_percent: bool = false
+    pub status_state_definitions_1_status_value_type: u8 = 0
+    pub status_state_definitions_1_status_value_threshold_index: i32 = 0
+    pub status_state_definitions_1_b_used: bool = false
+    pub status_state_definitions_5_status_value_type: u8 = 0
+    pub status_state_definitions_5_status_value_threshold_index: i32 = 0
+    pub status_state_definitions_5_b_used: bool = false
+    pub status_state_definitions_8_status_value_type: u8 = 0
+    pub status_state_definitions_8_status_value_threshold_index: i32 = 0
+    pub status_state_definitions_8_b_used: bool = false
     pub master_item_list_data: u64 = 0
     pub master_item_list: Vec<TSubclassOf_UPrimalItem> = []
     pub master_item_list_: Vec<TSubclassOf_UPrimalItem> = []
@@ -3970,6 +4475,7 @@ pub struct UPrimalHarvestingComponent {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent
 pub struct UPrimalInventoryComponent {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub outer: u64 = 0
     pub b_has_cached_owner: bool = false
@@ -4231,6 +4737,7 @@ pub struct UPrimalItem {
     pub creation_time: f64 = 0.0
     pub my_item_skin: u64 = 0
     pub my_map_override_item_skin: u64 = 0
+    pub skinned_onto_item: u64 = 0
     pub override_cooldown_time_item_class_class: u64 = 0
     pub min_durability_for_crafting_resource: f32 = 0.0
     pub next_spoiling_time: f64 = 0.0
@@ -4239,6 +4746,7 @@ pub struct UPrimalItem {
     pub egg_dino_class_to_spawn_class: u64 = 0
     pub egg_lose_durability_per_second: f32 = 0.0
     pub extra_egg_lose_durability_per_second_multiplier: f32 = 0.0
+    pub equipping_requires_engrams_count: i32 = 0
     pub custom_item_datas: Vec<FCustomItemData> = []
     pub custom_item_datas_count: i32 = 0
     pub single_player_crafting_speed_multiplier: f32 = 0.0
@@ -4274,6 +4782,8 @@ pub struct UPrimalItem_CruiseMissile {
     pub item_quantity: i32 = 0
     pub my_item_skin: u64 = 0
     pub my_map_override_item_skin: u64 = 0
+    pub skinned_onto_item: u64 = 0
+    pub equipping_requires_engrams_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem_Dye
@@ -4476,6 +4986,22 @@ pub struct USceneComponent {
     pub component_velocity_z: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb UShooterCharacterMovement
+pub struct UShooterCharacterMovement {
+    pub velocity_x: f32 = 0.0
+    pub velocity_y: f32 = 0.0
+    pub velocity_z: f32 = 0.0
+    pub pawn_owner: u64 = 0
+    pub character_owner: u64 = 0
+    pub movement_mode: u8 = 0
+    pub max_walk_speed: f32 = 0.0
+    pub max_walk_speed_crouched: f32 = 0.0
+    pub max_walk_speed_prone: f32 = 0.0
+    pub max_custom_movement_speed: f32 = 0.0
+    pub max_swim_speed: f32 = 0.0
+    pub max_fly_speed: f32 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb UShooterDamageType
 pub struct UShooterDamageType {
     pub buff_to_give_victim_character_class: u64 = 0
@@ -4536,7 +5062,11 @@ pub struct USkeletalMeshComponent {
     pub attach_parent: u64 = 0
     pub attach_socket_name: u64 = 0
     pub skeletal_mesh: u64 = 0
+    pub master_pose_component_object_index: i32 = 0
+    pub master_pose_component_object_serial_number: i32 = 0
     pub physics_asset_override: u64 = 0
+    pub bone_visibility_states: Vec<u8> = []
+    pub bone_visibility_states_count: i32 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
     pub override_ticking_visiblity_mesh: u64 = 0
@@ -4549,8 +5079,10 @@ pub struct USkeletalMeshComponent {
     pub based_pawns_count: i32 = 0
     pub true_based_pawns_count: i32 = 0
     pub anim_script_instance: u64 = 0
+    pub local_atoms: Vec<FTransform> = []
     pub last_mesh_gameplay_relevant_time: f64 = 0.0
     pub b_has_valid_bodies: bool = false
+    pub b_required_bones_up_to_date: bool = false
     pub root_body_index: i32 = 0
     pub bodies: Vec<u64> = []
     pub bodies_count: i32 = 0

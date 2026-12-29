@@ -55,12 +55,9 @@ pub fn APrimalCharacter.play_footstep(this: APrimalCharacter, mut heard: Heard) 
 
 /// @derived ShooterGameServer.exe APrimalDinoCharacter::AddFlyerTakeOffImpulse
 pub fn APrimalDinoCharacter.add_flyer_take_off_impulse(this: APrimalDinoCharacter, mut this_character_movement_object: UCharacterMovementComponent) {
-    let was_velocity_x = this_character_movement_object.velocity_x
-    let was_velocity_y = this_character_movement_object.velocity_y
-    let was_velocity_z = this_character_movement_object.velocity_z
-    this_character_movement_object.velocity_x = (was_velocity_x + this.flyer_take_off_additional_velocity_x)
-    this_character_movement_object.velocity_y = (was_velocity_y + this.flyer_take_off_additional_velocity_y)
-    this_character_movement_object.velocity_z = (was_velocity_z + this.flyer_take_off_additional_velocity_z)
+    this_character_movement_object.velocity_x = (this_character_movement_object.velocity_x + this.flyer_take_off_additional_velocity_x)
+    this_character_movement_object.velocity_y = (this_character_movement_object.velocity_y + this.flyer_take_off_additional_velocity_y)
+    this_character_movement_object.velocity_z = (this_character_movement_object.velocity_z + this.flyer_take_off_additional_velocity_z)
 }
 
 /// @derived ShooterGameServer.exe APrimalDinoCharacter::ResetTakingOff
@@ -158,8 +155,6 @@ pub fn AShooterWeapon.end_do_melee_swing(mut this: AShooterWeapon) {
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameThrower, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let was_b_allow_local_execution = this.b_allow_local_execution
-    let was_fx_delay_completed = this.fx_delay_completed
     let v1 = this.current_state == 1u32
     let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
@@ -296,8 +291,8 @@ pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameTh
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
-    this.b_allow_local_execution = ((this.current_state != 1u32) && was_b_allow_local_execution)
-    this.fx_delay_completed = (v1 || was_fx_delay_completed)
+    this.b_allow_local_execution = ((this.current_state != 1u32) && this.b_allow_local_execution)
+    this.fx_delay_completed = (v1 || this.fx_delay_completed)
 }
 
 /// @derived ShooterGameServer.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
@@ -317,7 +312,6 @@ pub fn AShooterWeapon_Placer.un_hide_left_arm(mut this: AShooterWeapon_Placer) {
 /// Holds where an actor speaks through the game's own net driver.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWeapon_PlacerTransGPS, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let was_b_show_transponders_info = this.b_show_transponders_info
     let x1: u64 = 0
     let x2: u64 = 0
     let x3: u64 = 0
@@ -463,7 +457,7 @@ pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWe
             }
         }
     }
-    this.b_show_transponders_info = ((this.role != 3u8) && was_b_show_transponders_info)
+    this.b_show_transponders_info = ((this.role != 3u8) && this.b_show_transponders_info)
 }
 
 /// @derived ShooterGameServer.exe UChannel::Tick
@@ -524,23 +518,22 @@ pub fn UShooterGameInstance.tick(this: UShooterGameInstance, arg0: f32) -> bool 
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: UStructurePaintingComponent, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) {
-    let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     let x2: u64 = 0
     let v1 = this.world == 0u64
     let v2 = this.cached_owner == 0u64
-    let v3 = !was_b_has_cached_owner || v2
+    let v3 = !this.b_has_cached_owner || v2
     let v4 = this.outer == 0u64
     let v5 = if v4 { 0u64 } else { (if (this_outer.class == 0u64) { 0u64 } else { (if heard.is_a(this_outer.class, "UWorld") { this.outer } else { 0u64 }) }) }
     let v6 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
     let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v6 || (this_cached_owner_outer.owning_world == 0u64))
     let v8 = (if v1 { (if v3 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v5 } else { (if v7 { v5 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v6 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) == 0u64
-    let v9 = v1 || was_b_has_cached_owner
+    let v9 = v1 || this.b_has_cached_owner
     if this.b_is_extra_dino_saddle_canvas {
         heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
         if v1 {
             heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if !was_b_has_cached_owner {
+            if !this.b_has_cached_owner {
                 if this.outer != 0u64 {
                     x1 = this.outer
                     loop {
@@ -557,7 +550,7 @@ pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: 
                 if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
                     heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                 } else {
-                    heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
+                    heard.call(">AActor::GetWorld(${heard.thing((if this.b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
                     if v7 {
                         heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
                     }

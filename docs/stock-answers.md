@@ -93,9 +93,12 @@ A `%!` line names a body the emulator could not ask and why. A `%?` line gives t
 
 ### Reading those functions as Blood
 
-Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. To compare, first generate the private server questions above and use the same executable for both steps.
+Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. To compare, first generate the private server questions above and use the same executable for both steps. The reader uses LLVM’s `llvm-undname` for C++ signatures. Set `ARK_DIR` to the directory containing `ShooterGame` when the image is outside the default installation. The registration reader imports `registry` from `client-answers`. Set `PYTHONPATH` as shown here for the reader and the setting tools below.
 
 ```sh
+export PYTHONPATH="$PWD/stock-answers:$PWD/client-answers"
+# For the server image fetched by tools/stock-answers.sh ask
+export ARK_DIR=/var/tmp/stock-answers/server
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
 ```
@@ -107,6 +110,12 @@ To update the server questions in a recorder change, append `--action-sheet stoc
 With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
 
 The same write runs the server's class registration and name initialization. It groups 792 network functions by their 281 parameter signatures and records the reflected fields of nested structs. The live server uses these declarations to pass decoded arguments to the generated validators and implementations. It preserves numbered names, escaped strings, object identities and array order. A generated validator must return true. An unknown argument shape, a missing field or a wrong type cannot be substituted with zero. Custom movement and unique ID encodings still need adapters. The argument table alone earns no credit.
+
+The shared reader resolves secondary virtual tables by matching a base subobject’s offset with the decorated table symbol for that receiver. A second possible offset or table leaves the address unresolved. The generated function uses the actual adjusted receiver. It can also read and write named global object references and names when the input frame supplies them and their widths and declarations agree with the PDB.
+
+Temporary heap storage is private to a native invocation. Direct `FMemory` and virtual `FMalloc` calls retain their separate arguments in the call trace. Resizing preserves the initialized prefix up to the new extent. A branch join retains only bytes written on both paths. Unproven bounds, resizing a caller’s live storage to a nonzero extent and escaping temporary addresses remain unsupported. A method that reaches a later stop still earns no credit.
+
+For an oversized method the generator first combines identical ordered call sequences behind a single conditional test. It keeps both the order and the number of calls on each path. It does not move list writes or loops. Compare all prior setting effects and native actions after regenerating, including methods that were already translated. A larger count can hide a lost method.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
 
