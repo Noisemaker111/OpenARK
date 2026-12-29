@@ -214,7 +214,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @runs AActor::BPClientHandleNetExecCommand
         "serversendexeccommandtoplayer" => {
             if !host.lists_nobody { return .None }
-            if who.is_some() && arg_at(args, 5).as_bool() { let _ = host.raise(id, "BPClientHandleNetExecCommand", [arg_at(args, 1), arg_at(args, 2)]) }
+            if who.is_some() && arg_at(args, 5).as_bool() { let _ = host.raise(id, "BPClientHandleNetExecCommand", [arg_at(args, 1), arg_at(args, 2), .Object(who)]) }
             .None
         }
         // @derived ShooterGameServer.pdb AActor::GetOwnerController, APawn::GetOwnerController, UPrimalInventoryComponent::GetOwnerController Controller, Owner

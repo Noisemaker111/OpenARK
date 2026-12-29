@@ -34,6 +34,8 @@ MODS = mod_folders()
 
 def package_file(package):
     """A package's file: a map's is named otherwise."""
+    if package.startswith("/Engine/"):
+        return CONTENT.parent.parent / "Engine/Content" / (package.removeprefix("/Engine/") + ".uasset")
     parts = package.removeprefix("/Game/").split("/")
     if parts[0] == "Mods" and len(parts) > 2:
         parts[1] = MODS.get(parts[1].lower(), parts[1])

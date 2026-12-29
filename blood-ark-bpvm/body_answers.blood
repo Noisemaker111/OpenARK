@@ -17,7 +17,8 @@ fn has_body_answer(lower: str) -> bool {
         | "setmissiontimeremaining" | "netforceupdateaimedcharacters" | "getbasedmovementcomponent"
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
         | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
-        | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier" => true
+        | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier"
+        | "reverseteleportcharacter" | "clearmountcharacter" | "setcameramode" | "preventactortargeting" => true
         _ => false
     }
 }
@@ -580,6 +581,21 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let v = match host.held(id, "CurrentStatusValues[9]") { .Float(f) => f, _ => 0.0f32 }
             .Some(.Float(if v > 0.0f32 { 1.0f32 + v } else { 1.0f32 }))
         }
+        // @derived ShooterGameServer.pdb AMissionType::ReverseTeleportCharacter
+        "reverseteleportcharacter" => .Some(.Bool(first.as_object().is_some()))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearMountCharacter (0x6b37b0)
+        "clearmountcharacter" => {
+            let prev = host.held(id, "Rider").as_object()
+            host.keep(id, "Rider", .Object(.None))
+            host.keep(id, "bHasRider", .Bool(false))
+            if prev is .Some(r) {
+                host.keep(r, "RidingDino", .Object(.None))
+                host.keep(r, "bIsRiding", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::SetCameraMode, APlayerController::SetCameraMode, APrimalCharacter::PreventActorTargeting
+        "setcameramode" | "preventactortargeting" => .None
         _ => return .None
     }
     .Some(answer)
