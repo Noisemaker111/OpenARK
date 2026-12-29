@@ -437,7 +437,14 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @runs APrimalDinoAIController::CalculateAndSetWonderingAIStateEvent
         "calculateandsetwonderingaistate" => .Some(.Bool((host.raise(id, "CalculateAndSetWonderingAIStateEvent", [first.clone()]) ?? .Bool(false)).as_bool()))
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::IsGrappledCharHardAttached_Implementation, GetMinTetherLength_Implementation, ShouldTetherBreak_Implementation, CanPullChar_Implementation, AddGrappleTether
-        "isgrappledcharhardattached" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        "isgrappledcharhardattached" => {
+            let .Some(c) = who else { return .Some(.Some(.Bool(false))) }
+            let hard = match host.try_native(c, "IsCharacterHardAttached", [.Bool(false), .Bool(false)]) {
+                .Some(v) => v.as_bool()
+                .None => host.held_flag(c, "bIsCarried") || host.held_flag(c, "bIsMounted") || host.held_flag(c, "bIsBeingDragged")
+            }
+            .Some(.Bool(hard))
+        }
         "getmintetherlength" => if !rope_holds(host, first) { .Some(.Float(-1.0f32)) } else { return .None }
         "shouldtetherbreak" => if arg_at(args, 1).as_object().is_none() || !rope_holds(host, first) || first.get_struct_field("TetherLength_Current").as_f32() <= 0.0f32 { .Some(.Bool(true)) } else { return .None }
         "canpullchar" => {

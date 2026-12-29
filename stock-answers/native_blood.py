@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, ONE, ZERO, const, is_const, ite, no, node, same
+from native_meaning import Leaf, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -1428,6 +1428,8 @@ class Unread:
         for module in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
                        "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions"):
             code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
+        for file in ("package.blood", "flow.blood"):
+            code.update(hashlib.sha256((here / "native-flow" / file).read_bytes()).digest())
         for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
             stamp = path.stat() if path.exists() else None
             identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
@@ -1455,6 +1457,7 @@ class Unread:
         previous = emitted_names()
         if all(name in previous for name in names):
             return
+        native_flow()  # Build and bind once before forking the reader pool.
         workers = min(4, os.cpu_count() or 2)
         children = []
         parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
@@ -1546,14 +1549,28 @@ def audit_against(rev="origin/main", answers_out=None):
     return added, removed, diffs
 
 
-def family_names(families, asked, only):
-    """Keep request order and stock order within each family, including duplicate entries."""
+def family_names(families, only):
+    """Read the answer headers and the client inventory together, preserving order and overloads."""
+    import subprocess
+    import tempfile
+    source = Path(__file__).resolve().parent / "native-inputs"
+    digest = hashlib.sha256()
+    for path in sorted(p for p in source.glob("*.blood") if p.is_file()):
+        digest.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    digest.update(subprocess.check_output(["blood", "--version"]))
+    binary = image.KEEP / ("native-inputs-" + digest.hexdigest()[:20])
+    if not binary.is_file():
+        image.KEEP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=image.KEEP) as d:
+            part = Path(d).resolve() / "reader"
+            subprocess.run(["blood", "build", "--release", "-o", part], cwd=source, check=True, stdout=subprocess.DEVNULL)
+            part.replace(binary)
+    files = sorted((ROOT / "client-answers" / "answers").glob("native-*.tsv"))
+    rows = subprocess.check_output([binary, ROOT / "ark-client-list" / "stock.tsv", only, *families, "--", *files])
     groups = {family: [] for family in families}
-    with (ROOT / "ark-client-list" / "stock.tsv").open() as lines:
-        for line in lines:
-            fields = line.rstrip("\r\n").split("\t", 2)
-            if fields[0] in groups and fields[1] in asked and only in fields[1]:
-                groups[fields[0]].append(fields[1])
+    for row in rows.decode().splitlines():
+        family, name = row.split("\t")
+        groups[family].append(name)
     return groups
 
 
@@ -1591,12 +1608,8 @@ def main():
         return
     if not args.families:
         parser.error("families are required unless --audit or --probe is given")
-    asked = set()
-    for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
-        with file.open() as lines:
-            asked.update(line[2:].split("\t")[0] for line in lines if line.startswith("# "))
     families, count, all_names, unread = {}, 0, {}, Unread()
-    for family, names in family_names(args.families, asked, args.only).items():
+    for family, names in family_names(args.families, args.only).items():
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])

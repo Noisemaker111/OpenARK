@@ -93,6 +93,7 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 - `.uasset` round-trip check: `blood-ark-core inspect-uasset <ARK_DIR>/.../Asset.uasset`
 - Studio 3D & asset preview: `openark-blood-studio inspect-uasset <file.uasset>` and `openark-blood-studio render3d <out_dir> --asset <file.uasset>`
 - Standalone client asset decode: `blood-ark-client inspect <file.uasset>` (scene renders: `blood-ark-client island <out.png>` or `showcase <out.png>`)
+- The [native reader](docs/client-answers.md) builds its Blood input scanner and control-flow library automatically and decodes client functions one basic block at a time.
 - Blueprint VM opcode census on cooked mods/maps: `blood-ark-bpvm census <file.uasset>`
 - [Script comparisons](docs/script-answers.md) use the compiled Blueprint reader to find dependencies in batches automatically.
 - Real `.ark` v9 world save parity: `blood-ark-server inspect-save <save.ark>`

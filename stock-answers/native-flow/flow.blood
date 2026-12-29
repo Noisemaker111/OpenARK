@@ -1,0 +1,63 @@
+namespace native_flow
+
+/// Each row is the bit set of blocks on every path to the block. A root has
+/// only itself. A non-root starts with every bit and intersects its neighbours
+/// until stable. The exit pass uses the same rule with all edges reversed.
+fn paths(n: u64, width: u64, edges: [u64], root: u64, mut sets: [u64]) {
+    for b in 0u64..n {
+        let fixed = b == root || edges[b] == edges[b+1u64]
+        for j in 0u64..width {
+            let own = if b / 64u64 == j { 1u64 << (b % 64u64) } else { 0u64 }
+            sets[b*width+j] = if fixed { own } else if j+1u64 == width && n % 64u64 != 0u64 {
+                (1u64 << (n % 64u64)) - 1u64
+            } else { 0xffffffffffffffffu64 }
+        }
+    }
+    let change = true
+    while change {
+        change = false
+        for b in 0u64..n {
+            if b == root || edges[b] == edges[b+1u64] { continue }
+            for j in 0u64..width {
+                let at = b*width+j
+                let bits = sets[at]
+                for k in edges[b]..edges[b+1u64] {
+                    bits &= sets[edges[k]*width+j]
+                }
+                if b / 64u64 == j { bits |= 1u64 << (b % 64u64) }
+                if bits != sets[at] {
+                    sets[at] = bits
+                    change = true
+                }
+            }
+        }
+    }
+}
+
+/// Dense block indices in the original discovery order. Each adjacency list
+/// starts with n+1 offsets followed by its targets. Results occupy disjoint rows.
+@export("ark_flow")
+pub fn flow(n: u64, start: u64, before: [u64], after: [u64], mut first: [u64], mut last: [u64], mut meet: [u64]) -> u64 {
+    if n == 0u64 || start >= n || n > 0xffffffffu64 { return 0u64 }
+    let width = (n+63u64)/64u64
+    if first.len() != n*width || last.len() != n*width || meet.len() != n || before.len() <= n || after.len() <= n { return 0u64 }
+    paths(n, width, before, start, mut first)
+    paths(n, width, after, n, mut last)
+    let count = Vec.new<u64>()
+    for b in 0u64..n {
+        let total = 0u64
+        for j in 0u64..width { total += last[b*width+j].popcount() }
+        count.push(total)
+    }
+    for b in 0u64..n {
+        meet[b] = n
+        for p in 0u64..n {
+            if p == b || count[p]+1u64 != count[b] { continue }
+            if (last[b*width+p/64u64] & (1u64 << (p%64u64))) != 0u64 {
+                if meet[b] < n { meet[b] = n+1u64; break }
+                meet[b] = p
+            }
+        }
+    }
+    1u64
+}
