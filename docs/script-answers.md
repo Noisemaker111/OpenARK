@@ -185,6 +185,14 @@ non-character, non-buff actor, and the cooked flag on the class whose ancestry d
 A use reply requires both the controller receiver and the actor dispatch. Neither path
 starts the server selection handler.
 
+Placement bindings name the proposed structure, `StructureToBuild`, the package-qualified handler
+and the held item. To rebuild them, `script-actor-events` accepts lines beginning with `item` and
+a tab followed by the cooked item package. The item must name that structure through its cooked
+defaults. The structure's `bUseBPIsAllowedToBuildEx` flag chooses which event to resolve up its parents.
+The list requires a reachable item and structure in the cooked inventory, the defining event on that
+native ancestry and the client placement hook. A child with no scripts of its own can reach its parent's
+handler. Multiple items leading to the same handler count once.
+
 Jump bindings require a default control the window can send and the pawn input dispatch. The generator
 checks riding permission on dinosaurs and omits the inner press when the rider toggles flight.
 A movement or jump listener on a buff requires both the wearer connection and its event flag.

@@ -179,18 +179,18 @@ test "actor starts require a reachable receiver, enabled flag, defining handler 
     let rows = "/Game/Child\tbUseBuffTickClient\t/Game/Base::BuffTickClient\n/Game/Child\tbUseBuffTickClient\t/Game/Unrelated::BuffTickClient\n/Game/Child\tbUseBPSetupForInstigator\t/Game/Child::BPSetupForInstigator\n/Game/Child\tbUseBPSetupForInstigator\t/Game/Child::BPPreSetupForInstigator\n/Game/Child\tbUseBuffTickClient\t/Game/Child::BPDeactivated\n/Game/Missing\tbUseBuffTickClient\t/Game/Absent::BuffTickClient\n/Game/Dino\tbUseBPTimerNonDedicated\t/Game/Dino::BPTimerNonDedicated\n/Game/Dino\tbUseBPTimerNonDedicated\t/Game/Dino::BPTimerServer\n"
     let runs: Set<str> = Set.new()
     let _ = runs.insert("AActor::UserConstructionScript")
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
     let _ = runs.insert("APrimalBuff::NextBuffTickTimeClient")
     let _ = runs.insert("APrimalBuff::bUseBPSetupForInstigator")
     let _ = runs.insert("APrimalBuff::bUseBPDeactivated")
     let _ = runs.insert("APrimalCharacter::NextBPTimerNonDedicated")
-    assert(actor_starts(client, runs, rows).len() == 1u64)
+    assert(actor_starts(client, runs, rows, "").len() == 1u64)
     let _ = runs.insert("AActor::ReceiveTick")
-    let roots = actor_starts(client, runs, rows)
+    let roots = actor_starts(client, runs, rows, "")
     assert(roots.len() == 3u64 && roots.contains("/Game/Base::BuffTickClient"))
     assert(roots.contains("/Game/Child::BPSetupForInstigator") && roots.contains("/Game/Dino::BPTimerNonDedicated"))
     let _ = runs.insert("not APrimalDinoCharacter::ReceiveTick")
-    assert(actor_starts(client, runs, rows).len() == 2u64)
+    assert(actor_starts(client, runs, rows, "").len() == 2u64)
 }
 
 test "an aimed menu needs its own client hook, a cooked flag and the same actor lineage" {
@@ -206,17 +206,17 @@ test "an aimed menu needs its own client hook, a cooked flag and the same actor 
     for hook in ["AActor::UserConstructionScript", "APrimalStructure::bBlueprintMultiUseEntries", "AActor::ClientMultiUse",
                  "AShooterPlayerController::ClientDoMultiUse"] { let _ = runs.insert(hook.clone()) }
     let row = "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\taimed"
-    assert(actor_starts(client, runs, row).is_empty())
+    assert(actor_starts(client, runs, row, "").is_empty())
     let _ = runs.insert("AActor::GetMultiUseEntries")
-    assert(actor_starts(client, runs, row).contains("/Game/Chest::BPGetMultiUseEntries"))
+    assert(actor_starts(client, runs, row, "").contains("/Game/Chest::BPGetMultiUseEntries"))
     for bad in ["$row\tother", "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Buff::BPGetMultiUseEntries\taimed",
                 "/Game/Buff\tbBlueprintMultiUseEntries\t/Game/Buff::BPGetMultiUseEntries\taimed",
                 "/Game/Wall\tbBlueprintMultiUseEntries\t/Game/Chest::BPClientDoMultiUse\taimed",
                 "/Game/Wall\tbUseBuffTickClient\t/Game/Chest::BPGetMultiUseEntries\taimed"] {
-        assert(actor_starts(client, runs, bad).is_empty())
+        assert(actor_starts(client, runs, bad, "").is_empty())
     }
     let _ = runs.insert("not APrimalStructure::GetMultiUseEntries")
-    assert(actor_starts(client, runs, row).is_empty())
+    assert(actor_starts(client, runs, row, "").is_empty())
 }
 
 test "a client use reply needs the controller while opening a menu needs an eligible receiver" {
@@ -234,15 +234,15 @@ test "a client use reply needs the controller while opening a menu needs an elig
     let rows = "/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPClientDoMultiUse\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n/Game/Chest\tbBlueprintMultiUseEntries\t/Game/Chest::BPTryMultiUse\n/Game/Child\tbBlueprintMultiUseEntries\t/Game/Else::BPGetMultiUseEntries\n/Game/Unbound\tbUseBuffTickClient\t/Game/Unbound::BPGetMultiUseEntries\n"
     let runs: Set<str> = Set.new()
     for hook in ["AActor::UserConstructionScript", "AActor::ClientMultiUse", "APrimalStructure::bBlueprintMultiUseEntries"] { let _ = runs.insert(hook.clone()) }
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
     let _ = runs.insert("AShooterPlayerController::ClientDoMultiUse")
-    let reply = actor_starts(client, runs, rows)
+    let reply = actor_starts(client, runs, rows, "")
     assert(reply.len() == 1u64 && reply.contains("/Game/Chest::BPClientDoMultiUse"))
     let child = "/Game/Child\tbBlueprintMultiUseEntries\t/Game/Chest::BPGetMultiUseEntries\n"
-    let both = actor_starts(client, runs, "$rows$child")
+    let both = actor_starts(client, runs, "$rows$child", "")
     assert(both.len() == 2u64 && both.contains("/Game/Chest::BPGetMultiUseEntries"))
     let _ = runs.insert("not APrimalStructureDoor::UserConstructionScript")
-    assert(actor_starts(client, runs, "$rows$child").len() == 1u64)
+    assert(actor_starts(client, runs, "$rows$child", "").len() == 1u64)
 }
 
 test "custom montage bindings need the right flag on a playable primary mesh" {
@@ -288,17 +288,17 @@ test "jump and movement starts require the input or wearer path, the matching fl
     let runs: Set<str> = Set.new()
     for hook in ["AActor::UserConstructionScript", "APrimalDinoCharacter::bAllowRiding", "APrimalCharacter::bUseBlueprintJumpInputEvents",
         "APrimalBuff::bUseBPPreventInstigatorMovementMode", "APrimalBuff::bUseBPPreventOnStartJump"] { let _ = runs.insert(hook.clone()) }
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
     let _ = runs.insert("APrimalCharacter::bUseBPOnMovementModeChangedNotify")
-    assert(actor_starts(client, runs, rows).len() == 1u64)
+    assert(actor_starts(client, runs, rows, "").len() == 1u64)
     let _ = runs.insert("APrimalBuff::bUsesInstigator")
-    assert(actor_starts(client, runs, rows).len() == 2u64)
+    assert(actor_starts(client, runs, rows, "").len() == 2u64)
     let _ = runs.insert("APawn::InputDelegateBinding")
-    let all = actor_starts(client, runs, rows)
+    let all = actor_starts(client, runs, rows, "")
     assert(all.len() == 5u64 && all.contains("/Game/Buff::BPPreventOnStartJump"))
-    assert(actor_starts(client, runs, rows.replace("bAllowRiding", "bUseBlueprintJumpInputEvents")).len() == 4u64)
+    assert(actor_starts(client, runs, rows.replace("bAllowRiding", "bUseBlueprintJumpInputEvents"), "").len() == 4u64)
     let _ = runs.insert("not APrimalDinoCharacter::InputDelegateBinding")
-    assert(actor_starts(client, runs, rows).len() == 3u64)
+    assert(actor_starts(client, runs, rows, "").len() == 3u64)
 }
 
 test "an incoming script needs a real actor channel, exact package, network slot and event" {
@@ -331,13 +331,13 @@ test "dying calls require the matching receiver, event and enabled flag on the c
     let rows = "/Game/Dino\tbUseBPPlayDying\t/Game/Dino::BlueprintPlayDying\n/Game/Buff\tbUsesInstigator\t/Game/Buff::BPInstigatorDied\n/Game/Dino\tbUsesInstigator\t/Game/Parent::BPInstigatorDied"
     let runs: Set<str> = Set.new()
     for name in ["AActor::UserConstructionScript", "APrimalBuff::bUsesInstigator", "APrimalDinoCharacter::bUseBPPlayDying"] { let _ = runs.insert(name.clone()) }
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
     let _ = runs.insert("APrimalCharacter::PlayDying")
-    let both = actor_starts(client, runs, rows)
+    let both = actor_starts(client, runs, rows, "")
     assert(both.len() == 2u64 && !both.contains("/Game/Parent::BPInstigatorDied"))
-    assert(actor_starts(client, runs, rows.replace("bUseBPPlayDying", "bUsesInstigator")).len() == 1u64)
+    assert(actor_starts(client, runs, rows.replace("bUseBPPlayDying", "bUsesInstigator"), "").len() == 1u64)
     let _ = runs.remove("APrimalBuff::bUsesInstigator")
-    assert(actor_starts(client, runs, rows).len() == 1u64)
+    assert(actor_starts(client, runs, rows, "").len() == 1u64)
 }
 
 test "mount input needs the right button, event owner, enabled handler and live controller" {
@@ -353,16 +353,50 @@ test "mount input needs the right button, event owner, enabled handler and live 
     let runs: Set<str> = Set.new()
     for hook in ["AActor::UserConstructionScript", "APawn::InputDelegateBinding", "APrimalDinoCharacter::OnControllerInitiatedAttack",
                  "APrimalDinoCharacter::bUseBPAdjustAttackIndex", "APrimalBuff::bUseBPHandleOnStopFire"] { let _ = runs.insert(hook.clone()) }
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
     let _ = runs.insert("AShooterPlayerController::OnStartTargeting")
-    let secondary = actor_starts(client, runs, rows)
+    let secondary = actor_starts(client, runs, rows, "")
     assert(secondary.len() == 3u64 && secondary.contains("/Game/Mount::BPHandleOnStopTargeting"))
     let _ = runs.insert("AShooterPlayerController::OnStartFire")
-    assert(actor_starts(client, runs, rows).len() == 4u64)
+    assert(actor_starts(client, runs, rows, "").len() == 4u64)
     let _ = runs.insert("APrimalBuff::bUsesInstigator")
-    let both = actor_starts(client, runs, rows)
+    let both = actor_starts(client, runs, rows, "")
     assert(both.len() == 5u64 && !both.contains("/Game/Other::BPHandleOnStopFire"))
-    assert(actor_starts(client, runs, rows.replace("bUseBPAdjustAttackIndex", "bAllowRiding")).len() == 4u64)
+    assert(actor_starts(client, runs, rows.replace("bUseBPAdjustAttackIndex", "bAllowRiding"), "").len() == 4u64)
     let _ = runs.remove("APawn::InputDelegateBinding")
-    assert(actor_starts(client, runs, rows).is_empty())
+    assert(actor_starts(client, runs, rows, "").is_empty())
+}
+
+test "placement needs a reachable inventory item, the placement hook and a handler on the structure's line" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/Chest::BPIsAllowedToBuild", "APrimalStructure", true),
+        client_entry("/Game/Box::BPIsAllowedToBuildEx", "APrimalStructureItemContainer", true),
+        client_entry("/Game/Box::ReceiveTick", "APrimalStructureItemContainer", true),
+        client_entry("/Game/Buff::BPIsAllowedToBuild", "APrimalBuff", true),
+    ] }
+    client.bases.insert("APrimalStructureItemContainer", "APrimalStructure")
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("AActor::UserConstructionScript")
+    let kit = "item\t/Game/Kit\tUPrimalItem\tARK\t\tvalues"
+    let piece = "structure\t/Game/Box\tAPrimalStructureItemContainer\tARK\t\t"
+    let item = "$kit\n$piece"
+    let row = "/Game/Box\tStructureToBuild\t/Game/Chest::BPIsAllowedToBuild\t/Game/Kit"
+    let ex = "/Game/Box\tStructureToBuild\t/Game/Box::BPIsAllowedToBuildEx\t/Game/Kit"
+    assert(actor_starts(client, runs, row, item).is_empty())
+    let _ = runs.insert("APrimalStructure::IsAllowedToBuild")
+    assert(actor_starts(client, runs, "$row\n$ex", item).len() == 2u64)
+    assert(actor_starts(client, runs, row, kit).is_empty())
+    assert(actor_starts(client, runs, row, "$kit\nstructure\t/Game/Box\tAPrimalBuff\tARK\t\t").is_empty())
+    assert(actor_starts(client, runs, row.replace("/Game/Box", "/Game/Child"), "$kit\nstructure\t/Game/Child\tAPrimalStructureItemContainer\tARK\t\t").len() == 1u64)
+    for missing in ["", "item\t/Game/Kit\tUPrimalItem\tARK\tremoved\t", "item\t/Game/Other\tUPrimalItem\tARK\t\t"] {
+        assert(actor_starts(client, runs, row, "$missing\n$piece").is_empty())
+    }
+    for bad in ["/Game/Box\tStructureToBuild\t/Game/Buff::BPIsAllowedToBuild\t/Game/Kit",
+                "/Game/Box\tStructureToBuild\t/Game/Box::ReceiveTick\t/Game/Kit",
+                "/Game/Chest\tStructureToBuild\t/Game/Box::BPIsAllowedToBuildEx\t/Game/Kit",
+                "/Game/Box\tStructureToBuild\t/Game/Box::BPIsAllowedToBuildEx"] {
+        assert(actor_starts(client, runs, bad, item).is_empty())
+    }
+    let _ = runs.insert("not APrimalStructureItemContainer::IsAllowedToBuild")
+    assert(actor_starts(client, runs, row, item).is_empty())
 }
