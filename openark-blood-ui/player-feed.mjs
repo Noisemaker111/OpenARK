@@ -16,11 +16,16 @@ createServer({ pfx: readFileSync(join(root, "feed.pfx")), passphrase: "feed" }, 
   if (!file) return res.writeHead(404).end();
   const body = readFileSync(file);
   res.writeHead(200, { "content-length": statSync(file).size, "content-type": "application/octet-stream" });
-  if (kind === "stall") return res.write(body.subarray(0, body.length >> 1));
+  // Signal only after the socket accepted the partial body. Each scenario
+  // has its own marker, so a previous request cannot satisfy the next one.
+  const sent = (err) => { if (!err) appendFileSync(join(root, kind + ".ready"), "sent\n"); };
+  if (kind === "stall") return res.write(body.subarray(0, body.length >> 1), sent);
   if (kind !== "slow") return res.end(body);
   let at = 0;
   const step = setInterval(() => {
     if (res.destroyed || at >= body.length) { clearInterval(step); return res.end(); }
-    res.write(body.subarray(at, (at += 32768)));
+    const chunk = body.subarray(at, at + 32768);
+    at += chunk.length;
+    res.write(chunk, at === 65536 ? sent : undefined);
   }, 100);
 }).listen(443, "127.0.0.1", () => console.log("feed up"));

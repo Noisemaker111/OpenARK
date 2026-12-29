@@ -16,7 +16,7 @@ ark-modkit = { path = "../../../helpers/ark-modkit" }
 ark-ui = { path = "../ark-ui" }
 ark-stream = { path = "../ark-stream" }
 dino-motion = { path = "../dino-motion" }
-arkpdb = { path = "../../../games/evolved/arkpdb" }
+arkpdb = { path = "../../../games/evolved/arkpdb", default-features = false }
 arkrcon = { path = "../arkrcon" }
 dxbc = { path = "../dxbc" }
 flate2 = "1"
@@ -53,7 +53,7 @@ ark-mesh-preview = { path = "../ark-mesh-preview" }
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
 
 [build-dependencies]
-arkpdb = { path = "../../../games/evolved/arkpdb" }
+arkpdb = { path = "../../../games/evolved/arkpdb", default-features = false }
 pdb = "0.8"
 
 [lints]

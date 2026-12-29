@@ -966,6 +966,7 @@ class Made:
 
     def __init__(self, reader):
         self.reader, self.places = reader, reader.places
+        self.new_fields = []
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
         self.built_in = {v: k.removeprefix("NAME_") for k, v in reversed(reader.a.layouts.enum("EName").items())}
         self.functions, self.why, self.symbols, self.classes, self.names, self.rdata_tables = [], {}, {}, {}, {}, {}
@@ -984,6 +985,7 @@ class Made:
             while name in names:
                 name += "_"
             mine[leaf] = name
+            self.new_fields.append((mine, leaf))
         return mine[leaf]
 
     def method(self, owner, name, whole):
@@ -993,9 +995,10 @@ class Made:
         return name
 
     def add(self, name, receiver=None):
-        before = {k: dict(v) for k, v in self.fields.items()}
-        types = dict(self.types)
-        rdata_tables = dict(self.rdata_tables)
+        # These dictionaries only grow during a read. Roll back the additions
+        # on refusal without copying every class already read on each attempt.
+        self.new_fields.clear()
+        before = len(self.fields), len(self.types), len(self.rdata_tables)
         try:
             fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
             fn.binding = self.bind(fn)
@@ -1011,9 +1014,13 @@ class Made:
             return fn
         except (NotPlain, Unanswered) as e:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
-            self.fields = defaultdict(dict, before)
-            self.types = types
-            self.rdata_tables = rdata_tables
+            for fields, leaf in self.new_fields:
+                del fields[leaf]
+            for table, size in zip((self.fields, self.types, self.rdata_tables), before):
+                while len(table) > size:
+                    table.popitem()
+        finally:
+            self.new_fields.clear()
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -1302,9 +1309,14 @@ class Unread:
 
     def __init__(self):
         here = Path(__file__).resolve().parent
-        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
-        stamp = image.PROGRAM.stat()
-        code.update(f"{stamp.st_size} {int(stamp.st_mtime)}".encode())
+        code = hashlib.sha256()
+        for module in ("native_blood", "native_meaning", "native_interfaces", "native_program", "native_codeview",
+                       "native_ranges", "native_calls", "ark_image", "engine_calls", "native_registry", "script_questions"):
+            code.update(hashlib.sha256((here / f"{module}.py").read_bytes()).digest())
+        for path in (image.PROGRAM, image.PROGRAM.with_suffix(".pdb")):
+            stamp = path.stat() if path.exists() else None
+            identity = (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) if stamp else None
+            code.update(repr((path.name, identity)).encode())
         self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"
         self.known = {}
         self.read()
@@ -1319,9 +1331,11 @@ class Unread:
     def find(self, made, names):
         """Reads those nobody read yet, in parallel."""
         names = [n for n in names if n not in self.known]
-        workers = min(4, os.cpu_count() or 2) if len(names) > 40 else 0
+        if len(names) <= 40:
+            return  # the caller reads small sets inline
+        workers = min(4, os.cpu_count() or 2)
         children = []
-        parts = [self.path.with_suffix(f".part{k}") for k in range(workers)]
+        parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
         for k, part in enumerate(parts):
             if pid := os.fork():
                 children.append(pid)
@@ -1338,14 +1352,20 @@ class Unread:
                 import traceback
                 traceback.print_exc()
                 os._exit(1)
-        if any(os.waitpid(pid, 0)[1] for pid in children):
-            raise SystemExit("reading the functions failed")
-        if parts:
+        # Wait for every writer, even after a failure. Concurrent commands
+        # own separate parts and append complete batches under the same lock.
+        import fcntl
+        try:
+            statuses = [os.waitpid(pid, 0)[1] for pid in children]
+            if any(statuses):
+                raise SystemExit("reading the functions failed")
             with self.path.open("a") as out:
+                fcntl.flock(out, fcntl.LOCK_EX)
                 for part in parts:
-                    if part.exists():
-                        out.write(part.read_text())
-                        part.unlink()
+                    out.write(part.read_text())
+        finally:
+            for part in parts:
+                part.unlink(missing_ok=True)
         self.read()
 
 
@@ -1366,18 +1386,23 @@ def emitted_names(rev=None):
     """All `@derived ShooterGame.exe` function names in `blood-ark-client/functions/*.blood` (current tree or git `rev`)."""
     import subprocess
     skip = {"things.blood", "classes.blood", "tied.blood", "frame.blood", "numbers.blood", "frame_tests.blood"}
-    out = set()
-    for p in sorted(OUT.glob("*.blood")):
-        if not p.is_file() or p.name.endswith("_tied.blood") or p.name in skip:
-            continue
-        if rev:
-            rel = p.relative_to(ROOT).as_posix()
-            res = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT, capture_output=True, text=True)
-            txt = res.stdout if res.returncode == 0 else ""
-        else:
-            txt = p.read_text()
-        out.update(re.findall(r"/// @derived ShooterGame\.exe ([^\n]+)", txt))
-    return out
+    marker = re.compile(r"/// @derived ShooterGame\.exe ([^\n]+)")
+    if rev:
+        # Search the revision itself. Iterating today's files hides every
+        # removed family and used to launch a separate git show for each file.
+        prefix = OUT.relative_to(ROOT).as_posix() + "/"
+        tree = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", rev + "^{tree}"],
+                                       cwd=ROOT, text=True).strip()
+        paths = [":(glob)" + prefix + "*.blood", ":!" + prefix + "*_tied.blood",
+                 *(":!" + prefix + name for name in sorted(skip))]
+        result = subprocess.run(["git", "grep", "-h", "--no-color", "-F", "/// @derived ShooterGame.exe ",
+                                 tree, "--", *paths], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        if result.returncode != 1:  # git grep reports no matches with 1
+            result.check_returncode()
+        return set(marker.findall(result.stdout))
+    return {name for p in OUT.glob("*.blood")
+            if p.is_file() and not p.name.endswith("_tied.blood") and p.name not in skip
+            for name in marker.findall(p.read_text())}
 
 
 def audit_against(rev="origin/main", answers_out=None):
@@ -1395,6 +1420,27 @@ def audit_against(rev="origin/main", answers_out=None):
         for f, r in diffs:
             print(f"  DIFF: {f} -> {r}")
     return added, removed, diffs
+
+
+def family_names(families, asked, only):
+    """Keep request order and stock order within each family, including duplicate entries."""
+    groups = {family: [] for family in families}
+    with (ROOT / "ark-client-list" / "stock.tsv").open() as lines:
+        for line in lines:
+            fields = line.rstrip("\r\n").split("\t", 2)
+            if fields[0] in groups and fields[1] in asked and only in fields[1]:
+                groups[fields[0]].append(fields[1])
+    return groups
+
+
+def write_package(files):
+    """An unchanged generated source must not invalidate Blood's source index."""
+    OUT.mkdir(exist_ok=True)
+    for name, text in files.items():
+        dest = OUT / name
+        content = text.encode()
+        if not dest.exists() or dest.read_bytes() != content:
+            dest.write_bytes(content)
 
 
 def main():
@@ -1426,9 +1472,7 @@ def main():
         with file.open() as lines:
             asked.update(line[2:].split("\t")[0] for line in lines if line.startswith("# "))
     families, count, all_names, unread = {}, 0, {}, Unread()
-    for family in args.families:
-        names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and c[1] in asked and args.only in c[1]]
+    for family, names in family_names(args.families, asked, args.only).items():
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])
@@ -1449,9 +1493,7 @@ def main():
     if not args.only:
         # Registration installs hooks. Keep them out of symbolic reading and its workers.
         start_level(made.reader.p)
-        OUT.mkdir(exist_ok=True)
-        for name, text in package(made, families).items():
-            (OUT / name).write_text(text)
+        write_package(package(made, families))
     else:
         for f in made.functions:
             print(f.text)

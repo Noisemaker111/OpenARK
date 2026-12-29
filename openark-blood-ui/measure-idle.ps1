@@ -26,14 +26,31 @@ $managed = (Get-ChildItem $win64 -Recurse -File | Measure-Object Length -Sum).Su
 $log = Join-Path $win64 'ark-render-diag.jsonl'
 $beat = '{"kind":"heartbeat","map":"TheIsland","frame_ms":16.4,"loading":false,"in_body":true,"pad":"' + ('x' * 160) + '"}'
 [IO.File]::WriteAllText($log, (($beat + "`n") * 16000))
+$backlog = (Get-Item $log).Length
 $ark = Start-Process (Join-Path $win64 'ShooterGame.exe') -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
 $writer = Start-Job { param($log, $beat) while ($true) { [IO.File]::AppendAllText($log, $beat + "`n"); Start-Sleep 1 } } -ArgumentList $log, $beat
 $p = Start-Process $app -PassThru
 function Counters { $c = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"; if (-not $c) { throw 'OpenARK.exe closed' }; $c }
-Start-Sleep $SettleSeconds
+# The first diagnostic cursor is initialized to EOF, before startup work
+# finishes. Keep the fixed warmup independent of CPU and I/O. Log five-second
+# deltas so startup bursts can be separated from sustained activity.
+$setup = [Diagnostics.Stopwatch]::StartNew()
+$previous = $p.TotalProcessorTime
+for ($at = 5; $at -lt $SettleSeconds; $at += 5) {
+  Start-Sleep -Milliseconds ([math]::Max(0L, $at * 1000L - $setup.ElapsedMilliseconds))
+  $p.Refresh()
+  $now = $p.TotalProcessorTime
+  Write-Host "Startup at ${at}s: $(($now - $previous).TotalMilliseconds) ms CPU since last sample"
+  $previous = $now
+}
+Start-Sleep -Milliseconds ([math]::Max(0L, $SettleSeconds * 1000L - $setup.ElapsedMilliseconds))
+$p.Refresh()
+if ($p.HasExited -or !$p.Responding -or !$p.MainWindowHandle -or $ark.HasExited -or
+    $writer.State -ne 'Running' -or (Get-Item $log).Length -le $backlog) { throw 'Idle workload failed to start' }
 $a = Counters; $t = [Diagnostics.Stopwatch]::StartNew()
 Start-Sleep $Seconds
 $b = Counters; $s = $t.Elapsed.TotalSeconds
+if ($ark.HasExited -or $writer.State -ne 'Running') { throw 'Idle workload ended during measurement' }
 $cpu = (($b.KernelModeTime + $b.UserModeTime) - ($a.KernelModeTime + $a.UserModeTime)) / 1e7
 [ordered]@{
   exe = (Split-Path $Exe -Leaf); seconds = [math]::Round($s, 1); managed_files_mb = [math]::Round($managed / 1MB, 1)

@@ -12,13 +12,15 @@ public static class Win {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int c, uint f);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  public struct POINT { public int X, Y; } public struct RECT { public int L, T, R, B; }
+  public struct POINT { public int X, Y; }
+  public struct RECT { public int L, T, R, B; }
 }
 '@
 [void][Win]::SetProcessDPIAware()
@@ -79,7 +81,7 @@ function New-PC($name) {
   Fault $null; Offer $null
 }
 function Put-App($from = $Exe) { Copy-Item $from "$pc\app\OpenARK.exe" -Force; "$pc\app\OpenARK.exe" }
-function Apps { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($work) -and $_.Name -like 'OpenARK*' }) }
+function Apps { @(Get-Process -Name 'OpenARK*' -ErrorAction Ignore | Where-Object { $_.Path -and $_.Path.StartsWith($work) -and $_.Name -like 'OpenARK*' }) }
 # The apps a player sees; each has a small helper that watches for a crash.
 function Copies { @(Get-CimInstance Win32_Process -Filter "Name = 'OpenARK.exe'" | Where-Object { $_.CommandLine -notmatch '--crash-watch' }) }
 function Until($what, [int]$seconds, [scriptblock]$test) {
@@ -138,9 +140,21 @@ try {
     & $old install --perf --game-dir $ark --steam-root $steam --json | Out-Null
     Offer $tag
     $p = Start-App $old
-    Start-Sleep 12; Shot 'upgrade-1-offered'
     $h = Window $p; $r = New-Object Win+RECT; [void][Win]::GetClientRect($h, [ref]$r); $o = New-Object Win+POINT; [void][Win]::ClientToScreen($h, [ref]$o)
-    Click-At ($o.X + 92) ($o.Y + $r.B - 82)
+    # The legacy control is owner-drawn. Its two edges turn cyan when the
+    # update is offered, even on desktops with no visible mouse cursor.
+    $x = $o.X + 92; $y = $o.Y + $r.B - 82
+    $strip = [Drawing.Bitmap]::new(99, 1)
+    $graphics = [Drawing.Graphics]::FromImage($strip)
+    try {
+      Until 'The old update button being painted' 12 {
+        $graphics.CopyFromScreen(($x - 49), ($y - 10), 0, 0, $strip.Size)
+        $left = $strip.GetPixel(0, 0); $right = $strip.GetPixel(98, 0)
+        $left.G -gt 200 -and $left.B -gt 200 -and $left.R -lt 200 -and $right -eq $left
+      } | Out-Null
+    } finally { $graphics.Dispose(); $strip.Dispose() }
+    Shot 'upgrade-1-offered'
+    Click-At $x $y
     $new = Until 'The new app' 60 { Apps | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
     Check (Same $old "$feed\new.exe") 'the file was not replaced by the release'
     Until 'The old copy closing' 10 { $p.HasExited } | Out-Null
@@ -154,16 +168,21 @@ try {
 
   Scenario 'closing and reopening during an app update' {
     $app = Put-App; Offer $next; Fault 'OpenARK.exe' 'slow'; $p = Start-App
-    Press $p "Update to $next" 25; Start-Sleep 3; Close-App $p
+    Press $p "Update to $next" 25
+    Until 'The slow download reaching the socket' 15 { Test-Path "$feed\slow.ready" } | Out-Null
+    Close-App $p
     Check (Same $app $Exe) 'the app was changed'
     Fault $null; $p = Start-App; Press $p "Update to $next" 25
     Until 'The update' 40 { Same $app "$feed\next.exe" } | Out-Null
-    Start-Sleep 4; $left = Leftovers "$pc\app"; Check (-not $left) "left behind: $left"; 'the update works after reopening'
+    Until 'The updater cleaning its staging files' 4 { $p.HasExited -and !(Leftovers "$pc\app") } | Out-Null
+    $left = Leftovers "$pc\app"; Check (-not $left) "left behind: $left"; 'the update works after reopening'
   }
 
   Scenario 'closing when a download has stopped moving' {
     Put-App | Out-Null; Offer $next; Fault 'OpenARK.exe' 'stall'; $p = Start-App
-    Press $p "Update to $next" 25; Start-Sleep 3; Close-App $p
+    Press $p "Update to $next" 25
+    Until 'The stall download reaching the socket' 15 { Test-Path "$feed\stall.ready" } | Out-Null
+    Close-App $p
   }
 
   function Dialog($p) { Until 'The folder dialog' 15 { [Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ClassNameProperty, '#32770'))) | Where-Object { $_.Current.ProcessId -eq $p.Id } | Select-Object -First 1 } }
@@ -174,10 +193,19 @@ try {
   }
 
   Scenario 'two copies started at once' {
-    $app = Put-App; $a = Start-Process $app -PassThru; $b = Start-Process $app -PassThru; Start-Sleep 6
+    $app = Put-App; $a = Start-Process $app -PassThru; $b = Start-Process $app -PassThru
+    Until 'One instance winning startup' 6 {
+      $a.Refresh(); $b.Refresh()
+      ($a.HasExited -and !$b.HasExited -and $b.MainWindowHandle -ne 0) -or ($b.HasExited -and !$a.HasExited -and $a.MainWindowHandle -ne 0)
+    } | Out-Null
     $open = @(Apps | Where-Object MainWindowHandle -ne 0); Check ($open.Count -eq 1) "$($open.Count) windows are open"
-    $one = $open[0]; [void][Win]::ShowWindow($one.MainWindowHandle, 6); Start-Sleep 1
-    Start-Process $app; Start-Sleep 3; $one.Refresh(); Check (@(Copies).Count -eq 1) 'a third copy stayed'
+    $one = $open[0]; [void][Win]::ShowWindow($one.MainWindowHandle, 6)
+    Until 'The first window minimizing' 3 { [Win]::IsIconic($one.MainWindowHandle) } | Out-Null
+    $third = Start-Process $app -PassThru
+    Until 'The third copy handing off to the first' 3 {
+      $third.HasExited -and ![Win]::IsIconic($one.MainWindowHandle) -and [Win]::GetForegroundWindow() -eq $one.MainWindowHandle
+    } | Out-Null
+    $one.Refresh(); Check (@(Copies).Count -eq 1) 'a third copy stayed'
     Check ([Win]::GetForegroundWindow() -eq $one.MainWindowHandle) 'the open window did not come forward'; 'one window, brought forward'
   }
 } finally {

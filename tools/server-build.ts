@@ -3,7 +3,7 @@
 // libraries, website, map tool, built-in mods, server.json, the players' files and OpenARK.exe. Making one shows it to nobody:
 // `openark ship` releases it (tools/release.ts). Only .github/workflows/build.yml runs this.
 //
-//   bun tools/server-build.ts plan                    what this commit has to compile (the rest comes from the build before)
+//   bun tools/server-build.ts plan [full|client]      what this commit has to compile (the rest comes from the build before)
 //   bun tools/server-build.ts pack <compiled> <out>   the server's archive and the players' signed files, which OpenARK.exe carries
 //   bun tools/server-build.ts keep <out> <app> [--publish]   checks OpenARK.exe and keeps the whole build, hidden from players
 //
@@ -99,8 +99,12 @@ export function changesSince(build: Build, head = "HEAD"): Changes {
   return changesOf(changed, ROOT, file(build.commit) !== file(head));
 }
 
-function plan(): Record<string, string> {
+export function plan(target = "full"): Record<string, string> {
   requireSymbolsFresh();
+  // A manual payload compile produces only the two unsigned DLLs. No release
+  // lookup, signing, archive reuse or publication on this path, even on main.
+  if (target === "client") return { build: "false", client: "true", server: "false", panel: "false" };
+  if (target !== "full") throw new Error("Unknown build target");
   const files = serverFiles();
   const releases = JSON.parse(gh("release", "list", "--limit", "200", "--json", "tagName")) as { tagName: string }[];
   const version = nextVersion([...files, ...releases.map((r) => r.tagName), appVersion(ROOT)]);
@@ -241,7 +245,7 @@ if (import.meta.main) {
   const [verb, a, b] = process.argv.slice(2);
   try {
     if (verb === "plan") {
-      const p = plan();
+      const p = plan(a);
       console.log(p);
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, [...Object.entries(p), ["json", JSON.stringify(p)]].map(([k, v]) => `${k}=${v}\n`).join(""));
     } else if (verb === "pack" && a && b) pack(resolve(a), resolve(b));
