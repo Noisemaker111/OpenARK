@@ -1,0 +1,36 @@
+/// Wave 158 parity tests:
+/// - `APrimalCharacter` C++ constructor boolean defaults (`bCanBeDamaged`, `bCollectVictimItems`, `bDeathUseRagdoll`, `bEnableMultiUse`).
+/// - `UPrimalGameData::GetBPDinoAncestorsFromNonBP` / `GetNonBPDinoAncestorsFromBP` (`0x73b840`).
+namespace blood_ark_bpvm
+
+test "wave158_primal_character_bool_defaults" {
+    let host = ArkNativeHost.new()
+    let cdo = host.resolve_object("Default__PrimalDinoCharacter") ?? ObjectId { id: 0 }
+    assert(host.held_flag(cdo, "bCanBeDamaged"))
+    assert(host.held_flag(cdo, "bCollectVictimItems"))
+    assert(host.held_flag(cdo, "bDeathUseRagdoll"))
+    assert(host.held_flag(cdo, "bEnableMultiUse"))
+    let .Some(cm) = host.held(cdo, "CharacterMovement").as_object() else { assert(false); return }
+    assert(host.held(cm, "Buoyancy") == .Float(0.94f32))
+}
+
+test "wave158_get_bp_dino_ancestors_from_non_bp" {
+    let host = ArkNativeHost.new()
+    let entry = Value.Struct {
+        type_name: "DinoAncestorsEntry",
+        fields: [
+            StructFieldEntry { name: "MaleName", val: .Str("RexM") },
+            StructFieldEntry { name: "MaleDinoID1", val: .Int(11i32) },
+            StructFieldEntry { name: "MaleDinoID2", val: .Int(22i32) },
+            StructFieldEntry { name: "FemaleName", val: .Str("RexF") },
+            StructFieldEntry { name: "FemaleDinoID1", val: .Int(33i32) },
+            StructFieldEntry { name: "FemaleDinoID2", val: .Int(44i32) },
+        ],
+    }
+    let args: Vec<Value> = [.Array([move entry])]
+    let got = host.call_native(.Some(host.singleton_game_data), .Some("PrimalGameData"), "GetBPDinoAncestorsFromNonBP", mut args) catch { _ => .None }
+    let .Some(.Array(res)) = got else { assert(false); return }
+    assert(res.len() == 1u64)
+    assert(res[0].get_struct_field("MaleName") == .Str("RexM"))
+    assert(res[0].get_struct_field("FemaleDinoID2") == .Int(44i32))
+}

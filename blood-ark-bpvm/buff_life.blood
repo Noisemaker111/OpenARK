@@ -73,6 +73,7 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     // @derived ShooterGameServer.pdb UShooterCharacterMovement::UShooterCharacterMovement
     let scm = ClassDef.new("ShooterCharacterMovement", .Some("CharacterMovementComponent"))
     scm.defaults = [
+        PropertyEntry { name: "Buoyancy", val: .Float(0.94f32) },
         PropertyEntry { name: "DinoClientPositionErrorToleranceMovingFlying", val: .Float(122500.0f32) },
         PropertyEntry { name: "DinoClientPositionErrorToleranceStopped", val: .Float(3600.0f32) },
     ]
@@ -87,6 +88,10 @@ fn MemoryHost.know_buff_classes(mut host: MemoryHost) {
     for i in 0..pc_ones.len() { pc.defaults.push(PropertyEntry { name: pc_ones[i].clone(), val: .Float(1.0f32) }) }
     pc.defaults.push(PropertyEntry { name: "BPTimerServerMin", val: .Float(2.5f32) })
     pc.defaults.push(PropertyEntry { name: "BPTimerServerMax", val: .Float(5.0f32) })
+    pc.defaults.push(PropertyEntry { name: "bCanBeDamaged", val: .Bool(true) })
+    pc.defaults.push(PropertyEntry { name: "bCollectVictimItems", val: .Bool(true) })
+    pc.defaults.push(PropertyEntry { name: "bDeathUseRagdoll", val: .Bool(true) })
+    pc.defaults.push(PropertyEntry { name: "bEnableMultiUse", val: .Bool(true) })
     host.register_class(move pc)
     host.register_class(ClassDef.new("PrimalDinoCharacter", .Some("PrimalCharacter")))
     host.register_class(ClassDef.new("ShooterCharacter", .Some("PrimalCharacter")))
