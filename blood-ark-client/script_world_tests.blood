@@ -692,3 +692,83 @@ test "client HUD, stasis, inventory, item equip, and dino attack dispatches run"
         assert(s.host.has_run("W28Dino", "BPOverrideGetAttackAnimationIndex"))
     }
 }
+
+test "client attack, placement, item use, buff add/status, and dino/character input dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Dino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Char", .Some("ShooterCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Melee", .Some("ShooterWeapon_Melee")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Struct", .Some("PrimalStructure")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Inv", .Some("PrimalInventoryComponent")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Item", .Some("PrimalItem")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Buff", .Some("PrimalBuff")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W2Status", .Some("PrimalCharacterStatusComponent")))
+
+        for ev in ["BPGetCrosshairColor", "BPShouldCancelDoAttack", "BPDoAttack", "BPPreventFirstPerson", "BPCanBeBaseForCharacter", "BPCanBaseOnCharacter", "BPAllowCarryCharacter", "BPGetDragSocketDinoName", "BPModifyAimOffsetNoTarget", "BPPreventOrderAllowed", "BPOverrideMoveToOrder", "ReceivePossessed", "BPOnStaminaDrained", "BPHandlePoop", "BP_ForceAllowAddBuff"] {
+            make_bp_event(mut s, "W2Dino", ev)
+        }
+        make_bp_event(mut s, "W2Melee", "BPHandleMeleeAttack")
+        make_bp_event(mut s, "W2Struct", "BPPlacedStructure")
+        for ev in ["OverrideUseItem", "BPInventoryRefresh"] { make_bp_event(mut s, "W2Inv", ev) }
+        for ev in ["BlueprintUsed", "BPCrafted"] { make_bp_event(mut s, "W2Item", ev) }
+        for ev in ["BPCustomAllowAddBuff", "BPPreventAddingOtherBuff", "BPSetupForInstigator", "BPAdjustStatusValueModification", "BPPreventFirstPerson", "BPCanBeCarried"] {
+            make_bp_event(mut s, "W2Buff", ev)
+        }
+        make_bp_event(mut s, "W2Status", "BPAdjustStatusValueModification")
+
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let dino = s.host.spawn_actor_at("W2Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let ch = s.host.spawn_actor_at("W2Char", blood_ark_bpvm.Vec3.zero(), .None)
+        let melee = s.host.spawn_actor_at("W2Melee", blood_ark_bpvm.Vec3.zero(), .Some(ch))
+        let st = s.host.spawn_actor_at("W2Struct", blood_ark_bpvm.Vec3.zero(), .None)
+        let inv = s.host.memory.spawn_object("Inv2", "W2Inv")
+        let item = s.host.memory.spawn_object("Item2", "W2Item")
+        let buff = s.host.spawn_actor_at("W2Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
+        s.host.post_net_init(buff)
+        let status = s.host.memory.spawn_object("Status2", "W2Status")
+        s.host.keep(ch, "CurrentWeapon", .Object(.Some(melee)))
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        s.host.keep(buff, "Instigator", .Object(.Some(dino)))
+        s.host.client_buff_wearer(buff, .Some(dino))
+
+        let btn1 = AttackButton { keys: 1u32, owner: .None }
+        btn1.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
+        for ev in ["BPGetCrosshairColor", "BPShouldCancelDoAttack", "BPDoAttack"] {
+            assert(s.host.has_run("W2Dino", ev))
+        }
+
+        let btn2 = AttackButton { keys: 1u32, owner: .None }
+        btn2.edge(mut s.host, ch, true, 0u32, 1u32, 0u32)
+        assert(s.host.has_run("W2Melee", "BPHandleMeleeAttack"))
+
+        s.structure_placed(st, .Some(pc))
+        assert(s.host.has_run("W2Struct", "BPPlacedStructure"))
+
+        assert(s.allow_inventory_item_use(inv, item, pc))
+        s.refresh_inventory(inv)
+        s.notify_item_crafted(item)
+        for ev in ["OverrideUseItem", "BPInventoryRefresh"] { assert(s.host.has_run("W2Inv", ev)) }
+        for ev in ["BlueprintUsed", "BPCrafted"] { assert(s.host.has_run("W2Item", ev)) }
+
+        assert(s.allow_add_buff(dino, buff, .Some(pc)))
+        let _ = s.adjust_status_modification(status, dino, 0u8, 10.0f32, false)
+        assert(s.host.has_run("W2Dino", "BP_ForceAllowAddBuff"))
+        assert(s.host.has_run("W2Status", "BPAdjustStatusValueModification"))
+        assert(s.host.has_run("W2Buff", "BPCustomAllowAddBuff"))
+        assert(s.host.has_run("W2Buff", "BPPreventAddingOtherBuff"))
+        assert(s.host.has_run("W2Buff", "BPSetupForInstigator"))
+        assert(s.host.has_run("W2Buff", "BPAdjustStatusValueModification"))
+
+        let _ = ScriptControls.move_axes(mut s.host, dino, 0u8, 1.0f32, 0.0f32)
+        ScriptControls.notify_possessed(mut s.host, dino, pc)
+        ScriptControls.notify_stamina_drained(mut s.host, dino)
+        let _ = ScriptControls.try_poop(mut s.host, dino)
+        assert(ScriptControls.try_tamed_order(mut s.host, dino, ch, 1u8, blood_ark_bpvm.Vec3.zero()))
+        for ev in ["BPPreventFirstPerson", "BPCanBeBaseForCharacter", "BPCanBaseOnCharacter", "BPAllowCarryCharacter", "BPGetDragSocketDinoName", "BPModifyAimOffsetNoTarget", "BPPreventOrderAllowed", "BPOverrideMoveToOrder", "ReceivePossessed", "BPOnStaminaDrained", "BPHandlePoop"] {
+            assert(s.host.has_run("W2Dino", ev))
+        }
+        assert(s.host.has_run("W2Buff", "BPPreventFirstPerson"))
+        assert(s.host.has_run("W2Buff", "BPCanBeCarried"))
+    }
+}
