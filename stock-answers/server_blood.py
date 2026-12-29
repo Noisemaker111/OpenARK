@@ -176,7 +176,7 @@ SERVER_OUT = ROOT / "blood-ark-server" / "functions"
 SERVER_NAMESPACE = "blood_ark_server_functions"
 
 
-def share_traces(source):
+def share_traces(source, prefix="setting_trace"):
     """Emit repeated, closed sequences once, with the same Heard instance.
 
     Use only whole lines of adjacent calls. A branch, write or local operand
@@ -200,7 +200,7 @@ def share_traces(source):
             lines.extend(run)
             continue
         indent = run[0][:len(run[0]) - len(key[0])]
-        name = helpers.setdefault(key, f"setting_trace_{len(helpers)}")
+        name = helpers.setdefault(key, f"{prefix}_{len(helpers)}")
         lines.append(indent + name + "(mut heard)")
     for calls, name in helpers.items():
         lines.extend(["", f"priv fn {name}(mut heard: Heard) {{"])
@@ -218,9 +218,15 @@ def write_package(made, groups, out=SERVER_OUT):
     all_groups = dict(groups)
     inputs = extend(made, all_groups)
     generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
-    generated["setting_methods.blood"] = share_traces(generated["setting_methods.blood"])
+    for name in list(generated):
+        if re.fullmatch(r"setting_methods(?:_\d+)?\.blood", name):
+            suffix = name.removeprefix("setting_methods").removesuffix(".blood")
+            generated[name] = share_traces(generated[name], prefix=f"setting_trace{suffix}")
     generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
+    for stale in out.glob("setting_methods*.blood"):
+        if stale.name not in generated:
+            stale.unlink()
     for name, text in generated.items():
         (out / name).write_text(text)
     write_support(out)

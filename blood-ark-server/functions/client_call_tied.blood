@@ -335,6 +335,24 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.server_character_upload_with_items_upload_item_implementation(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation_Implementation" => {
+            let this = AShooterPlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
+            let arg0 = FVector {  }
+            let arg1 = FRotator {  }
+            let program = ArkProgram {}
+            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
+            let this_cheat_manager = UShooterCheatManager { class: f.thing(["this.CheatManager.Class"]), outer: f.thing(["this.CheatManager.Outer"]), my_pc: f.thing(["this.CheatManager.MyPC"]) }
+            let this_cheat_manager_my_pc = AShooterPlayerController { object_flags: f.number(["this.CheatManager.MyPC.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CheatManager.MyPC.RemoteRole"]).to_u8(), role: f.number(["this.CheatManager.MyPC.Role"]).to_u8(), player: f.thing(["this.CheatManager.MyPC.Player"]), net_connection: f.thing(["this.CheatManager.MyPC.NetConnection"]) }
+            let this_cheat_manager_my_pc_net_connection = UNetConnection { driver: f.thing(["this.CheatManager.MyPC.NetConnection.Driver"]) }
+            let this_cheat_manager_my_pc_net_connection_driver = UNetDriver { world: f.thing(["this.CheatManager.MyPC.NetConnection.Driver.World"]) }
+            let this_cheat_manager_my_pc_outer = ULevel { object_flags: f.number(["this.CheatManager.MyPC.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CheatManager.MyPC.Outer.OwningWorld"]) }
+            let this_cheat_manager_my_pc_outer_owning_world = UWorld { persistent_level: f.thing(["this.CheatManager.MyPC.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.CheatManager.MyPC.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_cheat_manager_my_pc_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.CheatManager.MyPC.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_cheat_manager_my_pc_player = UPlayer { class: f.thing(["this.CheatManager.MyPC.Player.Class"]) }
+            AShooterPlayerController.server_recieve_spectator_location_and_rotation_implementation(this, arg0, arg1, mut program, this_cheat_manager, this_cheat_manager_my_pc, this_cheat_manager_my_pc_net_connection, this_cheat_manager_my_pc_net_connection_driver, this_cheat_manager_my_pc_outer, this_cheat_manager_my_pc_outer_owning_world, this_cheat_manager_my_pc_outer_owning_world_persistent_level, this_cheat_manager_my_pc_player, mut f.heard)
+            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
+            f.give("-")
+        }
         "AShooterPlayerController::ServerRemovePawnItem_Implementation" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
@@ -604,6 +622,13 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.server_move_dual_with_rotation_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UCharacterMovementComponent::ServerMoveDual_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])
@@ -622,13 +647,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             let given = UCharacterMovementComponent.server_move_dual_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UCharacterMovementComponent::ServerMoveOldWithRotation_Validate" => {
             let this = UCharacterMovementComponent {  }
             let arg0 = f.f32(["arg0"])

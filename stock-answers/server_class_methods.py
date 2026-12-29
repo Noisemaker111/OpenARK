@@ -169,9 +169,19 @@ def extend(made, groups):
     print(len(methods), "class methods on", len({kind for kind, _, _ in methods.values()}),
           "owners,", len({(kind, k) for kind, fields, _ in methods.values() for k, _ in fields}), "inputs")
     print("First stops:", stops.most_common(8))
-    groups["setting_methods"] = extra
     calls = dispatch(made, methods, dependent, settings, extra)
     calls += self_dispatch(made, methods, aliases, settings, extra)
+    # Balance generated setting methods across 8 compilation units so clang/Blood
+    # compiles them in parallel instead of choking one core on a single 90K+ line file.
+    shards = [[] for _ in range(8)]
+    weights = [0] * 8
+    for fn in extra:
+        idx = min(range(len(shards)), key=weights.__getitem__)
+        shards[idx].append(fn)
+        weights[idx] += len(fn.text)
+    for idx, shard in enumerate(shards):
+        if shard:
+            groups[f"setting_methods_{idx}"] = shard
     out = ['''namespace blood_ark_server_functions
 
 /// A reflected class may have no sparse constructor row, yet still have

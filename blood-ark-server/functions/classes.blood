@@ -24,6 +24,7 @@ pub struct AActor {
     pub b_use_bp_inventory_item_used: bool = false
     pub b_use_bp_inventory_item_dropped: bool = false
     pub b_use_bp_force_allows_inventory_use: bool = false
+    pub b_use_bp_get_bones_to_hide_on_allocation: bool = false
     pub targeting_team: i32 = 0
     pub instigator: u64 = 0
     pub root_component: u64 = 0
@@ -34,6 +35,75 @@ pub struct AActor {
 
 /// @derived ShooterGameServer.pdb ABasePlayerController
 pub struct ABasePlayerController {}
+
+/// @derived ShooterGameServer.pdb ABiomeZoneSettings
+pub struct ABiomeZoneSettings {
+    pub biome_zone_name_data: u64 = 0
+    pub biome_zone_name: Vec<u16> = []
+    pub biome_zone_name_count: i32 = 0
+    pub final_temperature_multiplier: f32 = 0.0
+    pub final_temperature_exponent: f32 = 0.0
+    pub final_temperature_addition: f32 = 0.0
+    pub pre_offset_temperature_multiplier: f32 = 0.0
+    pub pre_offset_temperature_exponent: f32 = 0.0
+    pub pre_offset_temperature_addition: f32 = 0.0
+    pub above_temperature_offset_threshold: f32 = 0.0
+    pub above_temperature_offset_multiplier: f32 = 0.0
+    pub above_temperature_offset_exponent: f32 = 0.0
+    pub below_temperature_offset_threshold: f32 = 0.0
+    pub below_temperature_offset_multiplier: f32 = 0.0
+    pub below_temperature_offset_exponent: f32 = 0.0
+    pub absolute_temperature_override: f32 = 0.0
+    pub b_prevent_crops: bool = false
+    pub egg_range_maximum_number_override: f32 = 0.0
+    pub egg_maximum_number_override: i32 = 0
+    pub egg_chance_to_spawn_override: f32 = 0.0
+    pub egg_interval_unstasis_chance_to_spawn_override: f32 = 0.0
+    pub override_egg_limits_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
+    pub override_egg_limits_dino_classes_count: i32 = 0
+    pub biome_zone_priority: i32 = 0
+    pub max_multiplier: f32 = 0.0
+    pub override_combat_music_day: u64 = 0
+    pub override_combat_music_night: u64 = 0
+    pub override_combat_music_day_heavy: u64 = 0
+    pub override_combat_music_night_heavy: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb ABiomeZoneVolume
+pub struct ABiomeZoneVolume {
+    pub biome_zone_name_data: u64 = 0
+    pub biome_zone_name: Vec<u16> = []
+    pub biome_zone_name_count: i32 = 0
+    pub biome_zone_name_room: i32 = 0
+    pub final_temperature_multiplier: f32 = 0.0
+    pub final_temperature_exponent: f32 = 0.0
+    pub final_temperature_addition: f32 = 0.0
+    pub pre_offset_temperature_multiplier: f32 = 0.0
+    pub pre_offset_temperature_exponent: f32 = 0.0
+    pub pre_offset_temperature_addition: f32 = 0.0
+    pub above_temperature_offset_threshold: f32 = 0.0
+    pub above_temperature_offset_multiplier: f32 = 0.0
+    pub above_temperature_offset_exponent: f32 = 0.0
+    pub below_temperature_offset_threshold: f32 = 0.0
+    pub below_temperature_offset_multiplier: f32 = 0.0
+    pub below_temperature_offset_exponent: f32 = 0.0
+    pub absolute_temperature_override: f32 = 0.0
+    pub b_prevent_crops: bool = false
+    pub egg_range_maximum_number_override: f32 = 0.0
+    pub egg_maximum_number_override: i32 = 0
+    pub egg_chance_to_spawn_override: f32 = 0.0
+    pub egg_interval_unstasis_chance_to_spawn_override: f32 = 0.0
+    pub override_egg_limits_dino_classes_data: u64 = 0
+    pub override_egg_limits_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
+    pub override_egg_limits_dino_classes_count: i32 = 0
+    pub override_egg_limits_dino_classes_room: i32 = 0
+    pub biome_zone_priority: i32 = 0
+    pub max_multiplier: f32 = 0.0
+    pub override_combat_music_day: u64 = 0
+    pub override_combat_music_day_heavy: u64 = 0
+    pub override_combat_music_night: u64 = 0
+    pub override_combat_music_night_heavy: u64 = 0
+}
 
 /// @derived ShooterGameServer.pdb ACharacter
 pub struct ACharacter {
@@ -579,6 +649,10 @@ pub struct APrimalCharacter {
     pub buffs_count: i32 = 0
     pub b_use_blueprint_jump_input_events: bool = false
     pub b_has_buff_pre_serialize_for_instigator: bool = false
+    pub tribe_name_data: u64 = 0
+    pub tribe_name: Vec<u16> = []
+    pub tribe_name_count: i32 = 0
+    pub tribe_name_room: i32 = 0
     pub water_submerged_depth_threshold: f32 = 0.0
     pub prone_water_submerged_depth_threshold: f32 = 0.0
     pub start_dragging_time: f64 = 0.0
@@ -811,6 +885,14 @@ pub struct APrimalDinoCharacter {
     pub attack_infos_count: i32 = 0
     pub current_attack_index: u8 = 0
     pub last_attack_index: u8 = 0
+    pub tamer_string_data: u64 = 0
+    pub tamer_string: Vec<u16> = []
+    pub tamer_string_count: i32 = 0
+    pub tamer_string_room: i32 = 0
+    pub tamed_name_data: u64 = 0
+    pub tamed_name: Vec<u16> = []
+    pub tamed_name_count: i32 = 0
+    pub tamed_name_room: i32 = 0
     pub hud_overlay_tool_tip_widget_class: u64 = 0
     pub rider_object_index: i32 = 0
     pub rider_object_serial_number: i32 = 0
@@ -885,6 +967,10 @@ pub struct APrimalDinoCharacter {
     pub b_use_bp_is_valid_un_stasis_caster: bool = false
     pub taming_team_id: i32 = 0
     pub owning_player_id: i32 = 0
+    pub owning_player_name_data: u64 = 0
+    pub owning_player_name: Vec<u16> = []
+    pub owning_player_name_count: i32 = 0
+    pub owning_player_name_room: i32 = 0
     pub egg_laying_animation: u64 = 0
     pub untamed_running_speed_modifier: f32 = 0.0
     pub tamed_running_speed_modifier: f32 = 0.0
@@ -916,6 +1002,11 @@ pub struct APrimalDinoCharacter {
     pub rider_attack_location_z: f32 = 0.0
     pub tribe_group_pet_ordering_rank: u8 = 0
     pub tribe_group_pet_riding_rank: u8 = 0
+    pub imprinter_name_data: u64 = 0
+    pub imprinter_name: Vec<u16> = []
+    pub imprinter_name_count: i32 = 0
+    pub imprinter_name_room: i32 = 0
+    pub imprinter_player_data_id: u64 = 0
     pub baby_max_cuddle_interval: f32 = 0.0
     pub baby_imprinting_quality_total_maturation_time: f32 = 0.0
     pub b_is_vehicle: bool = false
@@ -1390,6 +1481,10 @@ pub struct APrimalStructure {
     pub b_immune_to_auto_demolish: bool = false
     pub b_per_instance_snap_points: bool = false
     pub owning_player_id: i32 = 0
+    pub owning_player_name_data: u64 = 0
+    pub owning_player_name: Vec<u16> = []
+    pub owning_player_name_count: i32 = 0
+    pub owning_player_name_room: i32 = 0
     pub pickup_allowed_before_network_time: f64 = 0.0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
@@ -1642,6 +1737,10 @@ pub struct APrimalStructureItemContainer {
     pub b_is_pin_locked: bool = false
     pub b_has_fuel: bool = false
     pub b_is_underwater: bool = false
+    pub box_name_data: u64 = 0
+    pub box_name: Vec<u16> = []
+    pub box_name_count: i32 = 0
+    pub box_name_room: i32 = 0
     pub b_disable_activation_underwater: bool = false
     pub b_powered_water_source_when_active: bool = false
     pub b_active_requires_power: bool = false
@@ -2081,9 +2180,14 @@ pub struct APrimalStructureTripwire {
     pub object_flags: u32 = 0
     pub internal_index: i32 = 0
     pub b_prevent_character_basing: bool = false
+    pub role: u8 = 0
     pub saddle_dino_object_index: i32 = 0
     pub saddle_dino_object_serial_number: i32 = 0
     pub b_use_bp_prevent_character_basing: bool = false
+    pub box_name_data: u64 = 0
+    pub box_name: Vec<u16> = []
+    pub box_name_count: i32 = 0
+    pub box_name_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret
@@ -2592,6 +2696,10 @@ pub struct APrimalWheeledVehicleCharacter {
 
 /// @derived ShooterGameServer.pdb APrimalWorldSettings
 pub struct APrimalWorldSettings {
+    pub actor_lists_14_data: u64 = 0
+    pub actor_lists_14: Vec<u64> = []
+    pub actor_lists_14_count: i32 = 0
+    pub actor_lists_14_room: i32 = 0
     pub regular_wild_dino_xp_multiplier: f32 = 0.0
     pub b_use_missions: bool = false
     pub first_spawn_not_targetable_for_time: f32 = 0.0
@@ -2625,6 +2733,7 @@ pub struct ASOTFNotification {
 /// @derived ShooterGameServer.pdb AShooterCharacter
 pub struct AShooterCharacter {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub outer: u64 = 0
     pub b_stasised: bool = false
     pub b_force_allow_net_multicast: bool = false
@@ -2707,6 +2816,10 @@ pub struct AShooterCharacter {
     pub b_play_first_spawn_anim: bool = false
     pub default_weapon_class: u64 = 0
     pub override_default_weapon_class: u64 = 0
+    pub player_name_data: u64 = 0
+    pub player_name: Vec<u16> = []
+    pub player_name_count: i32 = 0
+    pub player_name_room: i32 = 0
     pub riding_dino_object_index: i32 = 0
     pub riding_dino_object_serial_number: i32 = 0
     pub last_fired_boomerang: u64 = 0
@@ -2719,6 +2832,12 @@ pub struct AShooterCharacter {
     pub current_weapon: u64 = 0
     pub linked_player_data_id: u64 = 0
     pub last_requested_tribe_time: f64 = 0.0
+    pub last_requested_tribe_name_data: u64 = 0
+    pub last_requested_tribe_name: Vec<u16> = []
+    pub last_requested_tribe_name_count: i32 = 0
+    pub last_requested_tribe_name_room: i32 = 0
+    pub last_requested_tribe_player_character_object_index: i32 = 0
+    pub last_requested_tribe_player_character_object_serial_number: i32 = 0
     pub pre_inventory_weapon_item_net_id_item_id1: u32 = 0
     pub pre_inventory_weapon_item_net_id_item_id2: u32 = 0
     pub override_anim_blueprints: Vec<FOverrideAnimBlueprintEntry> = []
@@ -2840,6 +2959,7 @@ pub struct AShooterGameState {
     pub b_pv_e_disable_friendly_fire: bool = false
     pub b_prevent_structure_painting: bool = false
     pub egg_hatch_speed_multiplier: f32 = 0.0
+    pub b_enable_extra_structure_prevention_volumes: bool = false
     pub last_server_save_time: f64 = 0.0
     pub server_save_interval: f32 = 0.0
     pub b_always_allow_structure_pickup: bool = false
@@ -2852,10 +2972,20 @@ pub struct AShooterGameState {
     pub override_engram_entries_count: i32 = 0
     pub b_prevent_offline_pv_p: bool = false
     pub b_overide_structure_platform_prevention: bool = false
-    pub prevent_offline_pv_p_live_teams: Vec<i32> = []
     pub prevent_offline_pv_p_live_teams_data: u64 = 0
+    pub prevent_offline_pv_p_live_teams: Vec<i32> = []
     pub prevent_offline_pv_p_live_teams_: Vec<i32> = []
+    pub prevent_offline_pv_p_live_teams__: Vec<i32> = []
     pub prevent_offline_pv_p_live_teams_count: i32 = 0
+    pub prevent_offline_pv_p_live_teams_room: i32 = 0
+    pub prevent_offline_pv_p_expiring_teams_data: u64 = 0
+    pub prevent_offline_pv_p_expiring_teams: Vec<i32> = []
+    pub prevent_offline_pv_p_expiring_teams_count: i32 = 0
+    pub prevent_offline_pv_p_expiring_teams_room: i32 = 0
+    pub prevent_offline_pv_p_expiring_times_data: u64 = 0
+    pub prevent_offline_pv_p_expiring_times: Vec<f64> = []
+    pub prevent_offline_pv_p_expiring_times_count: i32 = 0
+    pub prevent_offline_pv_p_expiring_times_room: i32 = 0
     pub prevent_offline_pv_p_live_times_pairs_elements_data: Vec<TSetElement_TPair_int_double> = []
     pub prevent_offline_pv_p_live_times_pairs_elements_data_data: u64 = 0
     pub prevent_offline_pv_p_live_times_pairs_elements_data_: Vec<TSetElement_TPair_int_double> = []
@@ -2877,6 +3007,10 @@ pub struct AShooterGameState {
     pub b_only_decay_unsnapped_core_structures: bool = false
     pub b_use_singleplayer_settings: bool = false
     pub prevent_offline_pv_p_connection_invincible_interval: f32 = 0.0
+    pub active_mission_tags_data: u64 = 0
+    pub active_mission_tags: Vec<u64> = []
+    pub active_mission_tags_count: i32 = 0
+    pub active_mission_tags_room: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb AShooterHUD
@@ -2910,6 +3044,7 @@ pub struct AShooterPlayerController {
     pub player: u64 = 0
     pub my_hud: u64 = 0
     pub player_camera_manager: u64 = 0
+    pub cheat_manager: u64 = 0
     pub b_cinematic_mode: bool = false
     pub b_is_admin: bool = false
     pub net_connection: u64 = 0
@@ -3305,6 +3440,53 @@ pub struct AShooterWeapon_Whip {
     pub b_can_be_damaged: bool = false
     pub b_use_bp_should_deal_damage: bool = false
     pub b_only_damage_pawns: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AStructurePreventionZoneVolume
+pub struct AStructurePreventionZoneVolume {
+    pub object_flags: u32 = 0
+    pub b_disabled: bool = false
+    pub b_optionally_enabled: bool = false
+}
+
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningSettings
+pub struct ASupplyCrateSpawningSettings {
+    pub linked_supply_crate_entries: Vec<FSupplyCrateSpawnEntry> = []
+    pub linked_supply_crate_entries_count: i32 = 0
+    pub b_use_spawn_point_weights: bool = false
+    pub max_num_crates: i32 = 0
+    pub delay_before_first_crate: f32 = 0.0
+    pub max_delay_before_first_crate: f32 = 0.0
+    pub zone_volume_max_number_of_npc_buffer: i32 = 0
+    pub interval_between_crate_spawns: f32 = 0.0
+    pub max_interval_between_crate_spawns: f32 = 0.0
+    pub interval_between_maxed_crate_spawns: f32 = 0.0
+    pub max_interval_between_maxed_crate_spawns: f32 = 0.0
+    pub min_crate_distance_from_player: f32 = 0.0
+    pub min_crate_distance_from_structure: f32 = 0.0
+    pub no_valid_spawn_re_check_interval: f32 = 0.0
+    pub min_time_between_crate_spawns_at_same_point: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume
+pub struct ASupplyCrateSpawningVolume {
+    pub linked_supply_crate_entries_data: u64 = 0
+    pub linked_supply_crate_entries: Vec<FSupplyCrateSpawnEntry> = []
+    pub linked_supply_crate_entries_count: i32 = 0
+    pub linked_supply_crate_entries_room: i32 = 0
+    pub b_use_spawn_point_weights: bool = false
+    pub max_num_crates: i32 = 0
+    pub delay_before_first_crate: f32 = 0.0
+    pub max_delay_before_first_crate: f32 = 0.0
+    pub zone_volume_max_number_of_npc_buffer: i32 = 0
+    pub interval_between_crate_spawns: f32 = 0.0
+    pub max_interval_between_crate_spawns: f32 = 0.0
+    pub interval_between_maxed_crate_spawns: f32 = 0.0
+    pub max_interval_between_maxed_crate_spawns: f32 = 0.0
+    pub min_crate_distance_from_player: f32 = 0.0
+    pub min_crate_distance_from_structure: f32 = 0.0
+    pub no_valid_spawn_re_check_interval: f32 = 0.0
+    pub min_time_between_crate_spawns_at_same_point: f32 = 0.0
 }
 
 /// @derived ShooterGameServer.pdb ATestBeaconClient
@@ -3730,6 +3912,17 @@ pub struct FItemAttachmentInfo {
     pub attached_comp_reference_object_serial_number: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb FItemCraftQueueEntry
+pub struct FItemCraftQueueEntry {
+    pub item_id_item_id1: u32 = 0
+    pub item_id_item_id2: u32 = 0
+    pub quantity: i32 = 0
+    pub b_is_repair: bool = false
+    pub b_ignore_inventory_requirement: bool = false
+    pub repair_percentage: f32 = 0.0
+    pub repair_speed_multiplier: f32 = 0.0
+}
+
 /// @derived ShooterGameServer.pdb FItemMultiplier
 pub struct FItemMultiplier {
     pub item_class_class: u64 = 0
@@ -4074,6 +4267,7 @@ pub struct FStingerFuel {
 pub struct FString {
     pub data: u64 = 0
     pub items: Vec<u16> = []
+    pub items_: Vec<u16> = []
     pub count: i32 = 0
     pub room: i32 = 0
 }
@@ -4081,6 +4275,13 @@ pub struct FString {
 /// @derived ShooterGameServer.pdb FStructureVariant
 pub struct FStructureVariant {
     pub destroyed_mesh_override: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb FSupplyCrateSpawnEntry
+pub struct FSupplyCrateSpawnEntry {
+    pub entry_weight: f32 = 0.0
+    pub crate_template_class: u64 = 0
+    pub crate_enemy_spawn_entries_class: u64 = 0
 }
 
 /// @derived ShooterGameServer.pdb FTransform
@@ -4204,8 +4405,20 @@ pub struct TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {
     pub count: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb TArray<FItemCraftQueueEntry,TSizedDefaultAllocator<32>>
+pub struct TArray_FItemCraftQueueEntry_TSizedDefaultAllocator_32 {
+    pub items: Vec<FItemCraftQueueEntry> = []
+    pub count: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb TArray<FMultiUseEntry,TSizedDefaultAllocator<32>>
 pub struct TArray_FMultiUseEntry_TSizedDefaultAllocator_32 {}
+
+/// @derived ShooterGameServer.pdb TArray<FName,TSizedDefaultAllocator<32>>
+pub struct TArray_FName_TSizedDefaultAllocator_32 {
+    pub items: Vec<u64> = []
+    pub count: i32 = 0
+}
 
 /// @derived ShooterGameServer.pdb TArray<FPaintItem,TSizedDefaultAllocator<32>>
 pub struct TArray_FPaintItem_TSizedDefaultAllocator_32 {}
@@ -4221,11 +4434,23 @@ pub struct TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32 {
     pub count: i32 = 0
 }
 
+/// @derived ShooterGameServer.pdb TArray<double,TSizedDefaultAllocator<32>>
+pub struct TArray_double_TSizedDefaultAllocator_32 {
+    pub items: Vec<f64> = []
+    pub count: i32 = 0
+}
+
 /// @derived ShooterGameServer.pdb TArray<float,TSizedDefaultAllocator<32>>
 pub struct TArray_float_TSizedDefaultAllocator_32 {
     pub items: Vec<f32> = []
     pub items_: Vec<f32> = []
     pub items__: Vec<f32> = []
+    pub count: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb TArray<int,TSizedDefaultAllocator<32>>
+pub struct TArray_int_TSizedDefaultAllocator_32 {
+    pub items: Vec<i32> = []
     pub count: i32 = 0
 }
 
@@ -6087,6 +6312,10 @@ pub struct UPrimalInventoryComponent {
     pub equipped_items___: Vec<u64> = []
     pub equipped_items____: Vec<u64> = []
     pub equipped_items_count: i32 = 0
+    pub item_craft_queue_entries_data: u64 = 0
+    pub item_craft_queue_entries: Vec<FItemCraftQueueEntry> = []
+    pub item_craft_queue_entries_count: i32 = 0
+    pub item_craft_queue_entries_room: i32 = 0
     pub b_receiving_equipped_items: bool = false
     pub b_receiving_inventory_items: bool = false
     pub b_receiving_ark_inventory_items: bool = false
@@ -6759,6 +6988,13 @@ pub struct UShooterCharacterMovement {
     pub acceleration_z: f32 = 0.0
 }
 
+/// @derived ShooterGameServer.pdb UShooterCheatManager
+pub struct UShooterCheatManager {
+    pub class: u64 = 0
+    pub outer: u64 = 0
+    pub my_pc: u64 = 0
+}
+
 /// @derived ShooterGameServer.pdb UShooterDamageType
 pub struct UShooterDamageType {
     pub buff_to_give_victim_character_class: u64 = 0
@@ -6807,6 +7043,7 @@ pub struct USkeletalMesh {
     pub ref_skeleton_ref_bone_info_count: i32 = 0
     pub ref_skeleton_name_to_index_map_pairs_elements_data: Vec<TSetElement_TPair_FName_int> = []
     pub ref_skeleton_name_to_index_map_pairs_elements_data_data: u64 = 0
+    pub ref_skeleton_name_to_index_map_pairs_elements_data_: Vec<TSetElement_TPair_FName_int> = []
     pub ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: i32 = 0
     pub ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: u64 = 0
     pub ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
@@ -6842,11 +7079,16 @@ pub struct USkeletalMeshComponent {
     pub attach_parent: u64 = 0
     pub attach_socket_name: u64 = 0
     pub skeletal_mesh: u64 = 0
+    pub space_bases_data: u64 = 0
+    pub space_bases_count: i32 = 0
+    pub space_bases_room: i32 = 0
     pub master_pose_component_object_index: i32 = 0
     pub master_pose_component_object_serial_number: i32 = 0
     pub physics_asset_override: u64 = 0
     pub bone_visibility_states: Vec<u8> = []
+    pub bone_visibility_states_data: u64 = 0
     pub bone_visibility_states_count: i32 = 0
+    pub bone_visibility_states_room: i32 = 0
     pub mesh_component_update_flag: u8 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
@@ -6863,6 +7105,9 @@ pub struct USkeletalMeshComponent {
     pub true_based_pawns_count: i32 = 0
     pub anim_script_instance: u64 = 0
     pub local_atoms: Vec<FTransform> = []
+    pub local_atoms_data: u64 = 0
+    pub local_atoms_count: i32 = 0
+    pub local_atoms_room: i32 = 0
     pub last_mesh_gameplay_relevant_time: f64 = 0.0
     pub global_anim_rate_scale: f32 = 0.0
     pub b_has_valid_bodies: bool = false
@@ -6921,11 +7166,15 @@ pub struct USkinnedMeshComponent {
     pub skeletal_mesh: u64 = 0
     pub space_bases: Vec<FTransform> = []
     pub space_bases_: Vec<FTransform> = []
+    pub space_bases_data: u64 = 0
     pub space_bases_count: i32 = 0
+    pub space_bases_room: i32 = 0
     pub master_pose_component_object_index: i32 = 0
     pub master_pose_component_object_serial_number: i32 = 0
     pub master_bone_map: Vec<i32> = []
+    pub master_bone_map_data: u64 = 0
     pub master_bone_map_count: i32 = 0
+    pub master_bone_map_room: i32 = 0
     pub physics_asset_override: u64 = 0
     pub forced_lod_model: i32 = 0
     pub min_lod_model: i32 = 0
@@ -6933,8 +7182,10 @@ pub struct USkinnedMeshComponent {
     pub old_predicted_lod_level: i32 = 0
     pub max_distance_factor: f32 = 0.0
     pub b_force_tick_pose_within_range: bool = false
+    pub bone_visibility_states_data: u64 = 0
     pub bone_visibility_states: Vec<u8> = []
     pub bone_visibility_states_count: i32 = 0
+    pub bone_visibility_states_room: i32 = 0
     pub mesh_component_update_flag: u8 = 0
     pub b_force_update_mesh: bool = false
     pub b_force_tick_pose: bool = false
