@@ -1061,6 +1061,7 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
     if host.held_flag(buff, "bAllowReceiveTickEventOnDedicatedServer") || !host.is_dedicated_server { let _ = host.raise(buff, "ReceiveTick", [.Float(dt)]) }
     if host.is_a(buff, "PrimalBuff_Grappled") { host.tick_grappled_buff(buff, dt) }
     if host.is_a(buff, "PrimalBuff_Companion") { host.tick_companion_buff(buff, dt) }
+    host.tick_buff_extended(buff)
     if host.held_flag(buff, "bFollowTarget") {
         match host.held(buff, "Target").as_object() {
             .Some(t) => if host.is_valid_object(t) { let at = host.get_actor_location(t); host.set_actor_location(buff, at) } else { host.end_buff(buff) }

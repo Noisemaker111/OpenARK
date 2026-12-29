@@ -54,3 +54,32 @@ test "horde crate day cycle player data and mission lifecycles" {
     assert host.held(trig, "TriggerKey").as_str_value() == "ZoneA"
     host.set_mission_trigger_state(trig, "", false)
 }
+
+test "wave51 extended lifecycles and wave52 missing engine functions" {
+    let host = ArkNativeHost.new()
+    let dino = host.memory.spawn_object("Dino_W51", "PrimalDinoCharacter")
+    host.tick_dino_extended(dino, 0.033f32)
+    let buff = host.memory.spawn_object("Buff_W51", "PrimalBuff")
+    host.tick_buff_extended(buff)
+    let trade = host.memory.spawn_object("Trade_W51", "HexagonTradableOption")
+    host.tick_misc_world_extended(trade, 0.033f32)
+
+    // Wave 52: SP_GetInventoryCapacityForItem & SP_SafeRemoveFromInventory
+    let inv = host.memory.spawn_object("Inv_W52", "PrimalInventoryComponent")
+    let item = host.memory.spawn_object("Item_W52", "PrimalItem")
+    host.keep(inv, "MaxInventoryItems", .Int(10i32))
+    host.keep(inv, "InventoryItems", .Array([.Object(.Some(item))]))
+    let cap_args: Vec<Value> = [.Object(.Some(inv))]
+    assert (host.call_native(.None, .None, "SP_GetInventoryCapacityForItem", mut cap_args) catch { _ => .None }) == .Some(.Int(9i32))
+    let rem_args: Vec<Value> = [.Object(.Some(inv)), .Object(.Some(item))]
+    assert (host.call_native(.None, .None, "SP_SafeRemoveFromInventory", mut rem_args) catch { _ => .None }) == .Some(.Bool(true))
+    let cap_args2: Vec<Value> = [.Object(.Some(inv))]
+    assert (host.call_native(.None, .None, "SP_GetInventoryCapacityForItem", mut cap_args2) catch { _ => .None }) == .Some(.Int(10i32))
+
+    // Wave 52: AdjustMovementVectorIfAgainstSurface
+    let grap = host.memory.spawn_object("Grap_W52", "PrimalBuff_Grappled")
+    host.keep(grap, "bIsOwnerAgainstSurface", .Bool(true))
+    host.keep(grap, "AgainstSurfaceNormal", .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)))
+    let mv_args: Vec<Value> = [.Vector(Vec3.new(5.0f32, 0.0f32, -3.0f32))]
+    assert (host.call_native(.Some(grap), .None, "AdjustMovementVectorIfAgainstSurface", mut mv_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(5.0f32, 0.0f32, 0.0f32)))
+}
