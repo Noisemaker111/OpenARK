@@ -1,0 +1,37 @@
+namespace blood_ark_bpvm
+
+// Wave 124 parity test: UVictoryCore::FindValidLocationNextToTarget (0x1278020) writes
+// TargetCharacter's location into OutLocation (args[1]) even when no ground trace hits in lists_nobody.
+
+test "wave124 find_valid_location_next_to_target_writes_out_loc" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let src = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let tgt = host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    let args: Vec<Value> = [.Object(.Some(src)), .Vector(Vec3.zero()), .Object(.Some(src)), .Object(.Some(tgt)), .Float(25.0f32)]
+    let ok = host.call_native(.None, .Some("VictoryCore"), "FindValidLocationNextToTarget", mut args) catch { _ => .None }
+    assert ok == .Some(.Bool(false))
+    assert args[1] == .Vector(Vec3.new(1500.0f32, -3000.0f32, 600.0f32))
+}
+
+test "wave124 capsule_sweep_projectile_arc_miss_keeps_empty_hit" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let arc = Value.Struct {
+        type_name: "ProjectileArc",
+        fields: [
+            StructFieldEntry { name: "StartLocation", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "LaunchSpeed", val: .Float(1500.0f32) },
+        ],
+    }
+    let args: Vec<Value> = [
+        .Object(.Some(actor)), arc, .Rotator(Rotator.zero()), .Float(34.0f32), .Float(88.0f32),
+        .Bool(true), .Bool(false), empty_hit_result_value(), .Vector(Vec3.zero()), .Float(0.0f32),
+        .Float(5000.0f32), .Array([]), .Bool(true), .Float(0.5f32),
+    ]
+    let ok = host.call_native(.None, .Some("VictoryCore"), "CapsuleSweepProjectileArc", mut args) catch { _ => .None }
+    assert ok == .Some(.Bool(false))
+    assert args[7u64].get_struct_field("TraceEnd") == .Vector(Vec3.zero())
+}

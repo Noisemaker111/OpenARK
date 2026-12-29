@@ -2236,9 +2236,15 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Str(path))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationNextToTarget (0x1278020)
+        // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationNextToTarget (0x1278020): writes TargetCharacter location to OutLocation even when trace fails
         "findvalidlocationnexttotarget" => {
-            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let target_char = arg_at(args, 3).as_object()
+            if host.lists_nobody {
+                if target_char is .Some(tid) && args.len() > 1u64 {
+                    args[1] = .Vector(host.get_actor_location(tid))
+                }
+                return .Some(.Some(.Bool(false)))
+            }
             let margin = arg_at(args, 4).as_f32()
             match target_char {
                 .Some(tid) => {
