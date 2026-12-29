@@ -608,8 +608,10 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
 def bitwise(op, a, b):
     # One of two without a jump: `-(c)` is all ones or none, and `a | (b & -(a == 0))` is `a`, or `b` where `a` is nothing.
     for x, y in ((a, b), (b, a)):
-        if op == "and" and y.op == "sext" and y.a[0].w == 1 and x.op != "const" and x.w >= 32:
+        if op == "and" and y.op == "sext" and y.a[0].w == 1 and (x.op != "const" or (x.w == 64 and BASE <= x.a[0] < image.TRAPS)) and x.w >= 32:
             return ite(y.a[0], x, const(0, x.w))
+        if x.op == "ite" and a.w > 1 and all(k.op == "const" and k.a[0] in (0, (1 << a.w) - 1) for k in x.a[1:]):
+            return ite(x.a[0], bitwise(op, y, x.a[1]), bitwise(op, y, x.a[2]))
         if op == "or" and y.op == "ite" and is_const(y.a[2], 0) and y.a[0] is same(x, const(0, x.w)):
             return ite(y.a[0], y.a[1], x)
         if op == "or" and x.op == "ite" and y.op == "ite":
@@ -5562,6 +5564,14 @@ class Reader:
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
+            if not holders and BASE <= off < image.TRAPS:
+                try:
+                    bit = 8 * (off - BASE)
+                    leaves = self.globe(bit, bit + 32)
+                except NotPlain:
+                    leaves = ()
+                if any(l.at == bit and l.paths[0].endswith(".Hash.InlineData.0") for l in leaves):
+                    return "program", off - BASE
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
                 if kind := self.to_level(p, pointee(p, resolve=self.to_level)):

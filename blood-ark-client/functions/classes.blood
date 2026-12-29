@@ -2468,6 +2468,24 @@ pub struct ArkProgram {
     pub g_slate_shader_color_vision_deficiency_type: u32 = 0
     pub f_dino_key_invalid_dino_id1: u32 = 0
     pub f_dino_key_invalid_dino_id2: u32 = 0
+    pub script_package_names_pairs_elements_data: Vec<TSetElement_TPair_FName_FName> = []
+    pub script_package_names_pairs_elements_data_data: u64 = 0
+    pub script_package_names_pairs_hash_inline_data_0: i32 = 0
+    pub script_package_names_pairs_hash_secondary_data_data: u64 = 0
+    pub script_package_names_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub script_package_names_pairs_hash_size: i32 = 0
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data: Vec<TSetElement_TPair_UObject_int> = []
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data_data: u64 = 0
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_hash_inline_data_0: i32 = 0
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_hash_secondary_data_data: u64 = 0
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub f_preload_mark_cdo_cdo_preload_depth_pairs_hash_size: i32 = 0
+    pub g_obj_loaders_pairs_elements_data: Vec<TSetElement_TPair_UPackage_ULinkerLoad> = []
+    pub g_obj_loaders_pairs_elements_data_data: u64 = 0
+    pub g_obj_loaders_pairs_hash_inline_data_0: i32 = 0
+    pub g_obj_loaders_pairs_hash_secondary_data_data: u64 = 0
+    pub g_obj_loaders_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub g_obj_loaders_pairs_hash_size: i32 = 0
     pub g_obj_async_packages_list_array_count: i32 = 0
     pub f_package_name_total_conversion_mod_id: u64 = 0
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
@@ -16002,6 +16020,12 @@ pub struct FSceneViewProjectionData {
     pub constrained_view_rect_max_y: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FScopePreloadCDO
+pub struct FScopePreloadCDO {
+    pub current_depth: i32 = 0
+    pub search_object: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FScopedMovementUpdate
 pub struct FScopedMovementUpdate {
     pub owner: u64 = 0
@@ -20560,6 +20584,20 @@ pub struct TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {
     pub value_value_view_point_rotation_yaw: f32 = 0.0
     pub value_value_view_point_rotation_roll: f32 = 0.0
     pub value_value_b_locked: bool = false
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<UObject *,int> >
+pub struct TSetElement_TPair_UObject_int {
+    pub value_key: u64 = 0
+    pub value_value: i32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<UPackage *,ULinkerLoad *> >
+pub struct TSetElement_TPair_UPackage_ULinkerLoad {
+    pub value_key: u64 = 0
+    pub value_value: u64 = 0
     pub hash_next_id_index: i32 = 0
 }
 
@@ -26601,6 +26639,10 @@ priv fn ark_row_TSetElement_TPair_UClass_TSharedPtr_FNavigationQueryFilter_const
 priv fn ark_row_TSetElement_TPair_UClass_UPrimalEngramEntry(items: Vec<TSetElement_TPair_UClass_UPrimalEngramEntry>, i: u64) -> TSetElement_TPair_UClass_UPrimalEngramEntry { items.get_cloned(i) ?? TSetElement_TPair_UClass_UPrimalEngramEntry {} }
 
 priv fn ark_row_TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState(items: Vec<TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState>, i: u64) -> TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState { items.get_cloned(i) ?? TSetElement_TPair_UObjectBase_const_FLockedViewState_FPlayerState {} }
+
+priv fn ark_row_TSetElement_TPair_UObject_int(items: Vec<TSetElement_TPair_UObject_int>, i: u64) -> TSetElement_TPair_UObject_int { items.get_cloned(i) ?? TSetElement_TPair_UObject_int {} }
+
+priv fn ark_row_TSetElement_TPair_UPackage_ULinkerLoad(items: Vec<TSetElement_TPair_UPackage_ULinkerLoad>, i: u64) -> TSetElement_TPair_UPackage_ULinkerLoad { items.get_cloned(i) ?? TSetElement_TPair_UPackage_ULinkerLoad {} }
 
 priv fn ark_row_TSetElement_TPair_UParticleModule_unsigned_int(items: Vec<TSetElement_TPair_UParticleModule_unsigned_int>, i: u64) -> TSetElement_TPair_UParticleModule_unsigned_int { items.get_cloned(i) ?? TSetElement_TPair_UParticleModule_unsigned_int {} }
 

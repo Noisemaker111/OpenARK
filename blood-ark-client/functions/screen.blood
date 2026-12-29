@@ -1474,7 +1474,7 @@ pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
 pub fn FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this: FDragDropEvent, mut heard: Heard) -> TSharedPtr_FItemWidgetDragDropOp_0 {
     if this.content_object != 0u64 {
         heard.call(">FItemWidgetDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 634))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 636))})")
     }
     TSharedPtr_FItemWidgetDragDropOp_0 { object: 0u64, shared_reference_count_reference_controller: 0u64 }
 }
@@ -1822,7 +1822,7 @@ pub fn SCustomButtonWidget.set_button_extended_style(mut this: SCustomButtonWidg
         heard.call(">FCustomButtonWidgetStyle::GetDefault()")
     }
     if v1 {
-        this.extended_style = ark_place(3, 635)
+        this.extended_style = ark_place(3, 637)
     } else {
         this.extended_style = arg0
     }
@@ -1932,10 +1932,10 @@ pub fn UContextMenu.get_active_item(this: UContextMenu) -> u64 {
 pub fn UContextMenu.get_main_container(this: UContextMenu, this_components_each_at: Vec<UWidget>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
-    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 636))},${"${1u32}"},${(if true { "T" } else { "F" })})")
-    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 636))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
+    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 638))},${"${1u32}"},${(if true { "T" } else { "F" })})")
+    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 638))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
     heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::ResizeAllocation(${"@stack65992;"},${"${0i32}"},${"${14i32}"},${"${2u64}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${14i32}"},${heard.thing(ark_place(3, 636))},${"${14i32}"},${"~"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${14i32}"},${heard.thing(ark_place(3, 638))},${"${14i32}"},${"~"})")
     heard.call(">FName::Init(${"@stack65552;"},${"@stack65992;"},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
     heard.call(">FName::SplitNameWithCheck(${"@stack65992;"},${"@stack68136;"},${"${0i32}"},${"@stack69336;"})")
     heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${"@stack69320;"},${"@stack65992;"})")
@@ -6966,7 +6966,7 @@ pub fn UInventoryArkCreaturesPanel.get_selected_dino_for_upload(this: UInventory
     let v136 = v131 ^ ((v133 >> 20u32).to_u8() & 0x1fu8)
     let v137 = (v132.to_u8() & 0x7fu8) ^ (v133 >> 25u32).to_u8()
     let v138 = (v124.to_u32() | (v125.to_u32() << 11u32) | (v126.to_u32() << 13u32) | (v127.to_u32() << 18u32) | (v123 & 0xf8000000u32)).wrapping_sub(((v133 & 0x3ffu32) | (v134.to_u32() << 10u32) | (v135.to_u32() << 18u32) | (v136.to_u32() << 20u32) | (v137.to_u32() << 25u32))).wrapping_sub((v129.to_u32() | (v130.to_u32() << 8u32) | (v131.to_u32() << 10u32) | (v132.to_u32() << 15u32) | (((v123 >> 27u32).to_u8() ^ ((v128 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v128 & 0xe0000000u32)))
-    heard.call(">FDinoKey::operator%21%3d(${"@stack65584;"},${heard.thing(ark_place(3, 637))})")
+    heard.call(">FDinoKey::operator%21%3d(${"@stack65584;"},${heard.thing(ark_place(3, 639))})")
     if v106 {
         heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(ark_place(2, 0))},${heard.thing(0u64)})")
     } else {
@@ -10160,7 +10160,7 @@ pub fn UPrimalUI.initialize_button_name_with_click(this: UPrimalUI, arg0: u64, m
         heard.call(">DefaultCalculateSlack<int%3e(${"${26i32}"},${"${0i32}"},${"${2u64}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65592;"},${"${0i32}"},${"${51i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${102u64}"},${"${0u32}"})")
-        heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${26i32}"},${heard.thing(ark_place(3, 638))},${"${26i32}"},${"${63u16}"})")
+        heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${26i32}"},${heard.thing(ark_place(3, 640))},${"${26i32}"},${"${63u16}"})")
         heard.call(">one of several functions with the same code()")
         heard.call(">TScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e(${"@stack65760;"})")
         heard.call(">FWeakObjectPtr::operator%3d(${"@stack65760;"},${heard.thing(0u64)})")
@@ -10265,7 +10265,7 @@ pub fn UPrimalUI.initialize_button_name_with_click(this: UPrimalUI, arg0: u64, m
         heard.call(">DefaultCalculateSlack<int%3e(${"${35i32}"},${"${0i32}"},${"${2u64}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65608;"},${"${0i32}"},${"${64i32}"},${"${2u64}"})")
         heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${128u64}"},${"${0u32}"})")
-        heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${35i32}"},${heard.thing(ark_place(3, 639))},${"${35i32}"},${"${63u16}"})")
+        heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${35i32}"},${heard.thing(ark_place(3, 641))},${"${35i32}"},${"${63u16}"})")
         heard.call(">one of several functions with the same code()")
         heard.call(">TScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e(${"@stack65760;"})")
         heard.call(">FWeakObjectPtr::operator%3d(${"@stack65760;"},${heard.thing(0u64)})")
@@ -20309,10 +20309,10 @@ pub fn UUI_Spawn.saved_preset_list_button_selected(this: UUI_Spawn, arg0: u64, t
 pub fn UUI_SpawnPoint.get_name_label(this: UUI_SpawnPoint, this_components_each_at: Vec<UWidget>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
-    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 640))},${"${1u32}"},${(if true { "T" } else { "F" })})")
-    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 640))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
+    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 642))},${"${1u32}"},${(if true { "T" } else { "F" })})")
+    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 642))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
     heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::ResizeAllocation(${"@stack65992;"},${"${0i32}"},${"${10i32}"},${"${2u64}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${10i32}"},${heard.thing(ark_place(3, 640))},${"${10i32}"},${"~"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${10i32}"},${heard.thing(ark_place(3, 642))},${"${10i32}"},${"~"})")
     heard.call(">FName::Init(${"@stack65552;"},${"@stack65992;"},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
     heard.call(">FName::SplitNameWithCheck(${"@stack65992;"},${"@stack68136;"},${"${0i32}"},${"@stack69336;"})")
     heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${"@stack69320;"},${"@stack65992;"})")
@@ -22568,10 +22568,10 @@ pub fn UUI_SurvivorProfile.unload_async_loaded_dino_texture(mut this: UUI_Surviv
         heard.call(">folded%5bTBaseDelegate_OneParam<void%2cint%3e::~TBaseDelegate_OneParam<void%2cint%3e/+67%5d(${"@stack65680;"})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::Unbind(${"@stack65680;"})")
     }
-    heard.call(">folded%5bFModInfo::GetId/+10%5d(${heard.thing(ark_place(3, 641))})")
+    heard.call(">folded%5bFModInfo::GetId/+10%5d(${heard.thing(ark_place(3, 643))})")
     if program.g_world_world != 0u64 {
         if was_async_loading_dino_entry != 0u64 {
-            heard.call(">folded%5bFModInfo::GetId/+10%5d(${heard.thing(ark_place(3, 641))})")
+            heard.call(">folded%5bFModInfo::GetId/+10%5d(${heard.thing(ark_place(3, 643))})")
             heard.call(">UWorld::ForceGarbageCollection(${heard.thing(program.g_world_world)},${(if true { "T" } else { "F" })})")
         }
     }

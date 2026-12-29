@@ -6133,6 +6133,32 @@ pub fn FPackageName.dlc_to_app_id(arg0: u64) -> u64 {
     (if (arg0 == 0x69f6bc7u64) { 0x7c0f6u64 } else { 0u64 })
 }
 
+/// @derived ShooterGame.exe FPackageName::FindScriptPackageName
+pub fn FPackageName.find_script_package_name(arg0: u64, program: ArkProgram) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = program.script_package_names_pairs_hash_size == 0i32
+    let v2 = if (program.script_package_names_pairs_hash_secondary_data_data == 0u64) { program.script_package_names_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(program.script_package_names_pairs_hash_secondary_data_data_, (program.script_package_names_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())).index.to_u32() }
+    let v3 = v2 == 0xffffffffu32
+    if program.script_package_names_pairs_hash_size != 0i32 {
+        if v2 != 0xffffffffu32 {
+            x1 = v2
+            loop {
+                let v4 = ark_row_TSetElement_TPair_FName_FName(program.script_package_names_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key
+                let v5 = v4.to_u32() == arg0.to_u32()
+                let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                let v7 = ark_row_TSetElement_TPair_FName_FName(program.script_package_names_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                let v8 = v7.to_u32() == 0xffffffffu32
+                way1 = if if v5 { (((v4 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v8) } else { v8 } { 1u8 } else if v5 && v6 { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v7.to_u32()
+            }
+        }
+    }
+    let v9 = program.script_package_names_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    (if v1 { 0u64 } else { (if v3 { 0u64 } else { (if (way1 == 1u8) { 0u64 } else { (if (x1 == 0xffffffffu32) { 0u64 } else { (if (v9 == 0u64) { 0u64 } else { v9.wrapping_add(8u64) }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe FPackageName::IsDLCMod
 pub fn FPackageName.is_dlc_mod(arg0: u64) -> bool {
     (arg0 == 0x69f6bc7u64)
@@ -26979,6 +27005,58 @@ pub fn FSaveStartIndexCS.serialize(mut this: FSaveStartIndexCS, arg0: FArchive, 
     false
 }
 
+/// @derived ShooterGame.exe FScopePreloadCDO::IsComplete
+pub fn FScopePreloadCDO.is_complete(this: FScopePreloadCDO, program: ArkProgram, mut heard: Heard) -> bool {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_size == 0i32
+    let v2 = 0x9e3779b9u32.wrapping_sub((this.search_object >> 4u64).to_u32())
+    let v3 = ((this.search_object >> 4u64).to_u32() & 0xffffffu32) ^ (v2 >> 8u32)
+    let v4 = 0u32.wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32)).wrapping_add((this.search_object >> 4u64).to_u32()))
+    let v5 = (v3 >> 5u32) ^ (v4 & 0x7ffffu32)
+    let v6 = (this.search_object >> 4u64).to_u32().wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v7 = (v5 >> 12u32).to_u8() ^ (v6.to_u8() & 0x7fu8)
+    let v8 = (v4 >> 19u32).to_u16() ^ ((v6 >> 7u32).to_u16() & 0x1fffu16)
+    let v9 = ((v2 & 0xffu32) | (v3 << 8u32)).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v10 = v7 ^ ((v9 >> 16u32).to_u8() & 0x7fu8)
+    let v11 = (v8 & 0x1ffu16) ^ (v9 >> 23u32).to_u16()
+    let v12 = (v5 | (v4 & 0xfff80000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)))
+    let v13 = ((v9 >> 5u32).to_u16() & 0x7ffu16) ^ (v12.to_u16() & 0x7ffu16)
+    let v14 = v10 ^ ((v12 >> 11u32).to_u8() & 0x7fu8)
+    let v15 = v11 ^ ((v12 >> 18u32).to_u16() & 0x1ffu16)
+    let v16 = (v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v17 = (v13 >> 3u16).to_u8() ^ v16.to_u8()
+    let v18 = v14 ^ ((v16 >> 8u32).to_u8() & 0x7fu8)
+    let v19 = v15 ^ ((v16 >> 15u32).to_u16() & 0x1ffu16)
+    let v20 = ((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32)).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v21 = v17 ^ (v20 >> 10u32).to_u8()
+    let v22 = v18 ^ ((v20 >> 18u32).to_u8() & 0x7fu8)
+    let v23 = (v19.to_u8() & 0x7fu8) ^ (v20 >> 25u32).to_u8()
+    let v24 = (v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)).wrapping_sub(((v20 & 0x3ffu32) | (v21.to_u32() << 10u32) | (v22.to_u32() << 18u32) | (v23.to_u32() << 25u32))).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32)))
+    let v25 = program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v26 = if (program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_secondary_data_data == 0u64) { program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_secondary_data_data_, ((((v21 >> 5u8) ^ (v24.to_u8() & 0x7u8)) & (v25.to_u8() & 0x7u8)).to_u64() | (((v22 ^ ((v24 >> 3u32).to_u8() & 0x7fu8)) & ((v25 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v23 ^ ((v24 >> 10u32).to_u8() & 0x7fu8)) & ((v25 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v24 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))).index.to_u32() }
+    let v27 = v26 == 0xffffffffu32
+    let v28 = this.current_depth == 0i32
+    heard.call(">folded%5bTSet<TPair<UObject *%2cint%3e%2cTDefaultMapKeyFuncs<UObject *%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+57%5d(${heard.thing(ark_place(3, 47))},${"@stack65528;"},${heard.thing(this.search_object)})")
+    if program.f_preload_mark_cdo_cdo_preload_depth_pairs_hash_size != 0i32 {
+        if v26 != 0xffffffffu32 {
+            x1 = v26
+            loop {
+                let v29 = ark_row_TSetElement_TPair_UObject_int(program.f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == this.search_object
+                let v30 = ark_row_TSetElement_TPair_UObject_int(program.f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v29 { 1u8 } else if (ark_row_TSetElement_TPair_UObject_int(program.f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != this.search_object) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v30.to_u32()
+            }
+        }
+    }
+    let v31 = way1 == 1u8
+    let v32 = v27 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+    let v33 = if v1 { 0xffffffffu32 } else { (if v27 { 0xffffffffu32 } else { (if v31 { x1 } else { 0xffffffffu32 }) }) }
+    let v34 = if (program.f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data_data.wrapping_add((v33.to_i32().to_i64().to_u64().wrapping_add((v33.to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0u64) { v28 } else { (this.current_depth == ark_row_TSetElement_TPair_UObject_int(program.f_preload_mark_cdo_cdo_preload_depth_pairs_elements_data, v33.to_i32().to_i64().to_u64()).value_value) }
+    !(if (v1 || v32) { (this.current_depth != 0i32) } else { !v34 })
+}
+
 /// @derived ShooterGame.exe FSelfShadowedTranslucencyPolicy::PixelParametersType::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSelfShadowedTranslucencyPolicy_PixelParametersType.serialize(mut this: FSelfShadowedTranslucencyPolicy_PixelParametersType, arg0: FArchive, mut heard: Heard) {
@@ -29816,7 +29894,7 @@ pub fn UEngine.cancel_pending_map_change(this: UEngine, mut arg0: FWorldContext,
     let v2 = arg0.levels_to_load_for_pending_map_change_data == 0u64
     let v3 = was_loaded_levels_for_pending_map_change_room == 0i32
     let v4 = arg0.loaded_levels_for_pending_map_change_data == 0u64
-    let v5 = was_pending_map_change_failure_description_data == ark_place(3, 47)
+    let v5 = was_pending_map_change_failure_description_data == ark_place(3, 48)
     let v6 = was_pending_map_change_failure_description_room == 0i32
     let v7 = was_pending_map_change_failure_description_data == 0u64
     let v8 = arg0.this_current_world == 0u64
@@ -29836,7 +29914,7 @@ pub fn UEngine.cancel_pending_map_change(this: UEngine, mut arg0: FWorldContext,
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(arg0.loaded_levels_for_pending_map_change_data)},${"${0u64}"},${"${0u32}"})")
         }
     }
-    if was_pending_map_change_failure_description_data != ark_place(3, 47) {
+    if was_pending_map_change_failure_description_data != ark_place(3, 48) {
         if was_pending_map_change_failure_description_room != 0i32 {
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(16, 456))},${"~"},${"${0i32}"},${"${2u64}"})")
             if was_pending_map_change_failure_description_data != 0u64 {
@@ -29868,7 +29946,7 @@ pub fn UEngine.cancel_pending_map_change(this: UEngine, mut arg0: FWorldContext,
             arg0.loaded_levels_for_pending_map_change_data = 0u64
         }
     }
-    if was_pending_map_change_failure_description_data != ark_place(3, 47) {
+    if was_pending_map_change_failure_description_data != ark_place(3, 48) {
         arg0.pending_map_change_failure_description_count = 0i32
         arg0.pending_map_change_failure_description_room = 0i32
         if was_pending_map_change_failure_description_room != 0i32 {
@@ -30381,6 +30459,56 @@ pub fn ULevelStreamingKismet.should_be_loaded(this: ULevelStreamingKismet, arg0:
 /// @derived ShooterGame.exe ULevelStreamingKismet::ShouldBeVisible
 pub fn ULevelStreamingKismet.should_be_visible(this: ULevelStreamingKismet, arg0: FVector) -> bool {
     this.b_should_be_visible
+}
+
+/// @derived ShooterGame.exe ULinkerLoad::FindExistingLinkerForPackage
+pub fn ULinkerLoad.find_existing_linker_for_package(arg0: u64, program: ArkProgram, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = program.g_obj_loaders_pairs_hash_size == 0i32
+    let v2 = 0x9e3779b9u32.wrapping_sub((arg0 >> 4u64).to_u32())
+    let v3 = ((arg0 >> 4u64).to_u32() & 0xffffffu32) ^ (v2 >> 8u32)
+    let v4 = 0u32.wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32)).wrapping_add((arg0 >> 4u64).to_u32()))
+    let v5 = (v3 >> 5u32) ^ (v4 & 0x7ffffu32)
+    let v6 = (arg0 >> 4u64).to_u32().wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v7 = (v5 >> 12u32).to_u8() ^ (v6.to_u8() & 0x7fu8)
+    let v8 = (v4 >> 19u32).to_u16() ^ ((v6 >> 7u32).to_u16() & 0x1fffu16)
+    let v9 = ((v2 & 0xffu32) | (v3 << 8u32)).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v10 = v7 ^ ((v9 >> 16u32).to_u8() & 0x7fu8)
+    let v11 = (v8 & 0x1ffu16) ^ (v9 >> 23u32).to_u16()
+    let v12 = (v5 | (v4 & 0xfff80000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)))
+    let v13 = ((v9 >> 5u32).to_u16() & 0x7ffu16) ^ (v12.to_u16() & 0x7ffu16)
+    let v14 = v10 ^ ((v12 >> 11u32).to_u8() & 0x7fu8)
+    let v15 = v11 ^ ((v12 >> 18u32).to_u16() & 0x1ffu16)
+    let v16 = (v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v17 = (v13 >> 3u16).to_u8() ^ v16.to_u8()
+    let v18 = v14 ^ ((v16 >> 8u32).to_u8() & 0x7fu8)
+    let v19 = v15 ^ ((v16 >> 15u32).to_u16() & 0x1ffu16)
+    let v20 = ((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32)).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v21 = v17 ^ (v20 >> 10u32).to_u8()
+    let v22 = v18 ^ ((v20 >> 18u32).to_u8() & 0x7fu8)
+    let v23 = (v19.to_u8() & 0x7fu8) ^ (v20 >> 25u32).to_u8()
+    let v24 = (v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)).wrapping_sub(((v20 & 0x3ffu32) | (v21.to_u32() << 10u32) | (v22.to_u32() << 18u32) | (v23.to_u32() << 25u32))).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32)))
+    let v25 = program.g_obj_loaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v26 = if (program.g_obj_loaders_pairs_hash_secondary_data_data == 0u64) { program.g_obj_loaders_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(program.g_obj_loaders_pairs_hash_secondary_data_data_, ((((v21 >> 5u8) ^ (v24.to_u8() & 0x7u8)) & (v25.to_u8() & 0x7u8)).to_u64() | (((v22 ^ ((v24 >> 3u32).to_u8() & 0x7fu8)) & ((v25 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v23 ^ ((v24 >> 10u32).to_u8() & 0x7fu8)) & ((v25 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v24 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))).index.to_u32() }
+    let v27 = v26 == 0xffffffffu32
+    heard.call(">folded%5bTSet<TPair<UObject *%2cint%3e%2cTDefaultMapKeyFuncs<UObject *%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+57%5d(${heard.thing(ark_place(3, 49))},${"@stack65520;"},${heard.thing(arg0)})")
+    if program.g_obj_loaders_pairs_hash_size != 0i32 {
+        if v26 != 0xffffffffu32 {
+            x1 = v26
+            loop {
+                let v28 = ark_row_TSetElement_TPair_UPackage_ULinkerLoad(program.g_obj_loaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                let v29 = ark_row_TSetElement_TPair_UPackage_ULinkerLoad(program.g_obj_loaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                way1 = if v28 { 1u8 } else if (ark_row_TSetElement_TPair_UPackage_ULinkerLoad(program.g_obj_loaders_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v29.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v29.to_u32()
+            }
+        }
+    }
+    let v30 = way1 == 1u8
+    let v31 = v27 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+    let v32 = if v1 { 0xffffffffu32 } else { (if v27 { 0xffffffffu32 } else { (if v30 { x1 } else { 0xffffffffu32 }) }) }
+    (if (v1 || v31) { 0u64 } else { (if (program.g_obj_loaders_pairs_elements_data_data.wrapping_add((v32.to_i32().to_i64().to_u64().wrapping_add((v32.to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0u64) { 0u64 } else { ark_row_TSetElement_TPair_UPackage_ULinkerLoad(program.g_obj_loaders_pairs_elements_data, v32.to_i32().to_i64().to_u64()).value_value }) })
 }
 
 /// @derived ShooterGame.exe ULinkerLoad::IsTimeLimitExceeded
