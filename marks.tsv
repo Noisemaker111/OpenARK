@@ -58,6 +58,7 @@ exact	HUD	AShooterHUD::NotifyOutOfAmmo
 exact	HUD	AShooterHUD::ReturnChatBoxToIntialLocation
 exact	HUD	AShooterHUD::SetRadialSelectorDirection
 exact	HUD	AShooterHUD::ShowMissionAlert
+exact	HUD	AShooterHUD::ShowPinEntryUI
 exact	HUD	AShooterHUD::ShowSpawnUI
 exact	HUD	AShooterHUD::TryCreateChatWidget
 exact	HUD	AShooterSpectatorPawn::GetOcclusionAlpha
@@ -566,6 +567,7 @@ exact	answering	APrimalStructureItemContainer::NetUpdateBoxName_Implementation
 there	answering	APrimalStructureItemContainer::TryMultiUse
 exact	answering	APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals
 exact	answering	APrimalStructurePortableLadder::BuildLadder
+exact	answering	APrimalStructureTripwire::DisconnectMe
 exact	answering	APrimalStructureTripwire::HideWireComponent
 exact	answering	APrimalStructureTripwire::NetUpdateBoxName_Implementation
 exact	answering	APrimalStructureTurret::BPCopyCustomSettingsFromTurret
@@ -926,7 +928,7 @@ partly	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
 exact	call it answers	APrimalStructureItemContainer::NetUpdateBoxName
 partly	call it answers	APrimalStructureItemContainer::NetUpdateLocation
 partly	call it answers	APrimalStructureItemContainer::UpdateTribeGroupInventoryRank
-partly	call it answers	APrimalStructureTripwire::DisconnectMe
+exact	call it answers	APrimalStructureTripwire::DisconnectMe
 exact	call it answers	APrimalStructureTripwire::NetUpdateBoxName
 partly	call it answers	APrimalStructureTurret::ClientsFireProjectile
 partly	call it answers	APrimalStructureTurretBallista::ClientsFireProjectile
@@ -3840,6 +3842,7 @@ exact	player	APrimalStructureSeaMine::OnTriggerEndOverlap
 exact	player	APrimalStructureSeating_DriverSeat::CanPlaceCriticalShipStructure
 exact	player	APrimalStructureSeating_DriverSeat::CanPlaceDriverSeat
 exact	player	APrimalStructureTripwire::CanDetonateMe
+exact	player	APrimalStructureTripwire::DisconnectMe_Implementation
 exact	player	APrimalStructureTripwire::IsDoingWireCheck
 exact	player	APrimalWeaponBoomerang::CanReload
 exact	player	APrimalWeaponBoomerang::IsValidBoomerangAirborn
@@ -4892,7 +4895,9 @@ exact	screen	UDataListEntryButton::DoubleClickedButton
 there	screen	UDataListEntryButton::DrawWidget
 exact	screen	UDataListEntryButton::GetDataListPanel
 exact	screen	UDataListEntryButton::GetEntryObject
+exact	screen	UDataListEntryButton::GetInventoryUI
 exact	screen	UDataListEntryButton::GetTintColor
+exact	screen	UDataListEntryButton::IsDoubleClick
 exact	screen	UDataListEntryButton::IsEnabled
 exact	screen	UDataListEntryButton::OnAfterContextMenuCreated
 exact	screen	UDataListEntryButton::SetEnabled
@@ -4921,6 +4926,7 @@ exact	screen	UDataListEntryButton_PrimalFolder::DrawWidget_NewPath
 there	screen	UDataListEntryButton_PrimalFolder::DrawWidget_OldPath
 exact	screen	UDataListEntryButton_PrimalFolder::GetTintColor
 exact	screen	UDataListEntryButton_PrimalItem::DrawWidget
+exact	screen	UDataListEntryButton_PrimalItem::GetEntryWidgetBeingDragged
 exact	screen	UDataListEntryButton_PrimalItem::GetPC
 exact	screen	UDataListEntryButton_PrimalItem::GetTintColor
 exact	screen	UDataListEntryButton_PrimalItem::GetViewerInventoryComponent
@@ -5031,6 +5037,7 @@ exact	screen	UPrimalUI::CanControlScene
 exact	screen	UPrimalUI::CheckGamepadActiveChanged
 exact	screen	UPrimalUI::CloseTooltip
 exact	screen	UPrimalUI::GetPC
+exact	screen	UPrimalUI::GetParentPrimalUI
 exact	screen	UPrimalUI::GetPawn
 exact	screen	UPrimalUI::GetPlayerOwner
 exact	screen	UPrimalUI::GetPlayerState
@@ -5041,6 +5048,7 @@ exact	screen	UPrimalUI::InitForObjects
 exact	screen	UPrimalUI::OnConfirmationDialogClosed
 exact	screen	UPrimalUI::OnGamepadActiveChanged
 exact	screen	UPrimalUI::OnHoldSelectButton
+exact	screen	UPrimalUI::RemoveWidget
 exact	screen	UPrimalUI::RemovedFromViewport
 exact	screen	UPrimalUI::SetItemContainer
 exact	screen	UPrimalUI::SetOverlayWidget
@@ -5201,6 +5209,7 @@ exact	screen	UUI_MissionList::GetMissionIndexAtSortOrder
 exact	screen	UUI_MissionList::GetMissionRequirementEntryByTag
 exact	screen	UUI_MissionList::GetSelectedMissionIndex
 exact	screen	UUI_MissionList::OnHide
+exact	screen	UUI_MissionList::SortHelperGetDifficultyInts
 exact	screen	UUI_OptionsMenu::OnGraphicsPresetValueChanged
 there	screen	UUI_PreviewWidget::AddToViewport
 exact	screen	UUI_PreviewWidget::CanBePainted
@@ -5950,6 +5959,7 @@ exact	shared	APrimalBuff_Grappled::GetActorAttachParentChar
 exact	shared	APrimalBuff_Grappled::SyncGrappleTetherLengths
 exact	shared	APrimalBuff_MissionData::GetActiveMission
 exact	shared	APrimalBuff_MissionData::IsMissionTypeActive
+exact	shared	APrimalBuff_MissionData::SetupClientMissionCallbacks
 exact	shared	APrimalCharacter::AttachToOtherCharacter
 exact	shared	APrimalCharacter::BPGetOverrideCameraInterpSpeed
 exact	shared	APrimalCharacter::BPHandleLeftShoulderButton
@@ -6137,6 +6147,7 @@ exact	shared	AShooterGameMode::AllowTaming
 exact	shared	AShooterGameMode::AreTribesAllied
 exact	shared	AShooterGameMode::IsLoginLockDisabled
 exact	shared	AShooterGameMode::IsTribeWar
+exact	shared	AShooterGameMode::PrintToGameplayLog
 exact	shared	AShooterGameMode::PrintToServerGameLog
 exact	shared	AShooterGameSession::OnFindSessionsComplete
 exact	shared	AShooterGameSession::OnJoinSessionComplete
@@ -6803,6 +6814,8 @@ exact	shared	UScriptStruct::TCppStructOps<FMargin>::Copy
 exact	shared	UShooterCharacterMovement::GetDefaultMaxSpeed
 exact	shared	UShooterGameInstance::GetInitialState
 exact	shared	UShooterGameInstance::GetIsOnline
+exact	shared	UShooterGameInstance::GotoInitialState
+exact	shared	UShooterGameInstance::GotoState
 exact	shared	UShooterGameViewportClient::GetGameWorld
 exact	shared	UShooterGameViewportClient::GetUISceneFromClass
 exact	shared	UShooterGameViewportClient::GetViewportClient
