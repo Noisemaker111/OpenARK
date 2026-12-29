@@ -2,7 +2,7 @@
 
 # OpenARK client: 4867 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 07:56 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`a113d2cf4`](https://github.com/Noisemaker111/OpenARK/commit/a113d2cf45073061896e62eec5930e15aeaa5ccd), 2026-12-29 08:09 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -33,5 +33,5 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter, truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter, since a merge nobody can name
 - truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor, truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject, truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo, since #1007
 - truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
-- truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge that is being looked for
+- truth-pack/score.ts: functions.UUserWidget::RemoveFromViewport, since a merge nobody can name
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
