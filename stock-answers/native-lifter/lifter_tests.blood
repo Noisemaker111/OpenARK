@@ -1,0 +1,59 @@
+namespace native_lifter
+
+test "parse_type parses class fields, bitfields, fnptrs, bases, and skips __vfptr" {
+    let text = "class AActor  // size 0x478 (1144)\n  // AActor : base UObject, at 0x000, size 0x28\n  0x000     +0x8     void** __vfptr;\n  0x010     +0x8     UClass* Class;\n  0x038.2   +0x1     unsigned char bHidden : 1;\n  0x040     +0x10    float Vals[4];\n  0x050     +0x8     void (*OnTick)(void);\n"
+    let bytes = std.bytes.of_str(text)
+    let out = Vec.new<i64>()
+    for _ in 0u64..128u64 { out.push(0i64) }
+    let used = parse_type(bytes, mut out)
+    assert(used == 3u64 + 5u64 * 8u64)
+    assert(out[0u64] == 5i64) // "class"
+    assert(out[1u64] == 0x478i64)
+    assert(out[2u64] == 5i64) // 1 base + 4 fields (__vfptr skipped)
+    // Base record
+    assert(out[3u64] == 2i64)
+    assert(out[4u64] == 0i64)
+    // Field 1: Class
+    assert(out[11u64] == 1i64)
+    assert(out[12u64] == 0x10i64)
+    assert(out[13u64] == 8i64)
+    // Field 2: bHidden (bit_off=2, bits=1)
+    assert(out[19u64] == 1i64)
+    assert(out[20u64] == 0x38i64)
+    assert(out[22u64] == 2i64)
+    assert(out[23u64] == 1i64)
+}
+
+test "parse_type parses enum values including negative" {
+    let text = "enum EMode  // size 0x4 (4)\n  MODE_Neg = -1\n  MODE_Zero = 0\n  MODE_Max = 42\n"
+    let bytes = std.bytes.of_str(text)
+    let out = Vec.new<i64>()
+    for _ in 0u64..64u64 { out.push(0i64) }
+    let used = parse_type(bytes, mut out)
+    assert(used == 3u64 + 3u64 * 8u64)
+    assert(out[0u64] == 4i64)
+    assert(out[1u64] == 4i64)
+    assert(out[2u64] == 3i64)
+    assert(out[3u64] == 3i64)
+    assert(out[4u64] == -1i64)
+    assert(out[12u64] == 0i64)
+    assert(out[20u64] == 42i64)
+}
+
+test "template_keys strips spaces around template punctuation only" {
+    let inp = std.bytes.of_str("TArray< FVector , FDefaultAllocator >\nconst Foo * & Bar")
+    let out = Vec.new<u8>()
+    for _ in 0u64..inp.len() { out.push(0u8) }
+    let w = template_keys(inp, mut out)
+    let res = std.text.from_utf8_slice(out.view_of()[0u64..w]) catch { _ => "" }
+    assert(res == "TArray<FVector,FDefaultAllocator>\nconst Foo*&Bar")
+}
+
+test "layout_keys strips enum const __ptr64 and whitespace" {
+    let inp = std.bytes.of_str("enum ENetRole\nconst struct Foo * __ptr64\nmy_const_enum")
+    let out = Vec.new<u8>()
+    for _ in 0u64..inp.len() { out.push(0u8) }
+    let w = layout_keys(inp, mut out)
+    let res = std.text.from_utf8_slice(out.view_of()[0u64..w]) catch { _ => "" }
+    assert(res == "ENetRole\nstructFoo*\nmy_const_enum")
+}

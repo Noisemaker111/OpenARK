@@ -52,7 +52,13 @@ computes which blocks every route passes through,
 from the entry and back from all exits, using one bit per block and count-bucketed immediate post-dominator lookup
 for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arrays directly in a single pass with a
 fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
-data references in native code instead of a Python loop.
+data references in native code instead of a Python loop. Alongside it, the in-repo compiled Blood library
+`stock-answers/native-lifter/` (auto-built and content-hashed into `STOCK_ANSWERS_CACHE/native-lifter-<hash>.so` via
+`ark_image.native_lifter()`, with its `.blood` sources included in `reader_fingerprint()`) accelerates PDB type-dump
+parsing (`ark_parse_type`), batch template-key normalization (`ark_template_keys`), and batch layout-alias normalization
+(`ark_layout_keys`); `Ark.answer_all()` narrows prefix-anchored regexes by binary search over sorted symbol names,
+`Program.signatures`/`Program.private` load lazily (and pre-warm before fork), and `Reader.__init__` combines its symbol
+scans and reuses `Ark.sorted`.
 The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
 `parallel_meanings()` checks an automatic content-addressed `MeaningCache` (`image.KEEP/meanings-<fp>.pkl`, keyed by
 `reader_fingerprint()` over the reader/emitter Python sources, `BLOOD_RE_REV`, target binary/PDB identity, and
