@@ -22,6 +22,8 @@ exact	HUD	APrimalWeaponGPS::DrawHUD
 exact	HUD	AShooterCharacter::ForceCrosshair
 exact	HUD	AShooterGameState::BPDrawGameStateHUD
 exact	HUD	AShooterHUD::AddChatLine
+exact	HUD	AShooterHUD::BPAddHUDRichTextOverlay
+exact	HUD	AShooterHUD::BPAddHUDRichTextOverlayAtIndex
 exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlay
 exact	HUD	AShooterHUD::BPRemoveHUDRichTextOverlaysByInstigator
 exact	HUD	AShooterHUD::ClearHUDNotifications
@@ -101,6 +103,7 @@ exact	HUD	UGameInstance::GetLocalPlayerIterator
 exact	HUD	UHUDActiveMissionWidget::GetActiveMissionWidget
 exact	HUD	UHUDActiveMissionWidget::HaveActiveMission
 exact	HUD	UHUDActiveMissionWidget::IsMissionAlertVisible
+exact	HUD	UHUDActiveMissionWidget::SetMissionUIVisible
 exact	HUD	UHUDCustomStatusWidget::GetHUDElementRootWidget
 exact	HUD	UHUDCustomStatusWidget::SetHUDElementAnchor
 exact	HUD	UHUDCustomStatusWidget::SetHUDElementBackgroundImageColor
@@ -126,6 +129,8 @@ exact	HUD	UOverlaySlot::SetHorizontalAlignment
 exact	HUD	UOverlaySlot::SetPadding
 exact	HUD	UOverlaySlot::SetVerticalAlignment
 there	HUD	UPlayerHUDUI::AddToViewport
+exact	HUD	UPlayerHUDUI::HideExtraProgressBar
+exact	HUD	UPlayerHUDUI::ShowExtraProgressBar
 there	HUD	UPlayerHUDUI::Tick_Implementation
 there	HUD	UPlayerHUDUI::UpdateQuickBarScaling
 exact	HUD	URadialSelectorHUD::GetCurrentSelectionIndex
@@ -431,6 +436,7 @@ exact	answering	AMissionType::BPOnMissionTimedOut
 exact	answering	AMissionType::OnRep_MissionPhaseIndex
 there	answering	AMissionType::OnThrottledClientTick
 exact	answering	ANPCZoneManager::GetBestNPCToAutoKill
+exact	answering	ANavigationData::PurgeUnusedPaths
 exact	answering	AOnlineBeacon::GetNetConnection
 exact	answering	AOnlineBeacon::OnActorChannelOpen
 exact	answering	AOnlineBeacon::SetNetConnection
@@ -446,6 +452,8 @@ exact	answering	APlayerController::ClientIgnoreLookInput_Implementation
 exact	answering	APlayerController::ClientIgnoreMoveInput_Implementation
 there	answering	APlayerController::ClientProcessNetExecCommandBP_Implementation
 exact	answering	APlayerController::ClientProcessNetExecCommandUnreliable_Implementation
+exact	answering	APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation
+exact	answering	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation
 exact	answering	APlayerController::ClientRepObjRef_Implementation
 exact	answering	APlayerController::ClientSetBlockOnAsyncLoading_Implementation
 exact	answering	APlayerController::ClientSetCameraFade_Implementation
@@ -561,6 +569,7 @@ exact	answering	AShooterCharacter::ClientClearTribeRequest_Implementation
 exact	answering	AShooterCharacter::ClientNotifyLevelUp_Implementation
 exact	answering	AShooterCharacter::ClientReceiveNextWeaponID_Implementation
 exact	answering	AShooterCharacter::ClientSetExpectedBase_Implementation
+exact	answering	AShooterCharacter::PlayeReloadBallistaAnimation
 there	answering	AShooterCharacter::TryMultiUse
 exact	answering	AShooterGameState::UpdateFunctionExpense
 exact	answering	AShooterPlayerController::Clear3DValuesAreDirty
@@ -600,6 +609,8 @@ exact	answering	FAvoidanceArea::GetWorldLocation
 exact	answering	FAvoidanceArea::IsPointInside
 exact	answering	FAvoidanceArea::IsPointNear
 exact	answering	FAvoidanceArea::MakeRelative
+exact	answering	FBoid::GetMaxForce
+exact	answering	FBoid::GetMaxSpeed
 exact	answering	FCollisionObjectQueryParams::IsValid
 exact	answering	FCurrentLoginAuthCheck::IsFinished
 exact	answering	FCurrentLoginAuthCheck::WasSuccessfulLogin
@@ -629,6 +640,7 @@ exact	answering	UActorComponent::IsPhysicsStateCreated
 exact	answering	UBTCompositeNode::GetMatchingChildIndex
 exact	answering	UBeamWeaponComponent::DoDamageToActor
 exact	answering	UBeamWeaponComponent::UpdateBeamVisuals
+exact	answering	UBrainComponent::TickComponent
 exact	answering	UDestructibleComponent::ApplyRadiusDamage
 exact	answering	UFogOfWar::GetLatitudeOrigin
 exact	answering	UFogOfWar::GetLatitudeScale
@@ -746,8 +758,8 @@ partly	call it answers	APlayerController::ClientProcessNetExecCommand
 partly	call it answers	APlayerController::ClientProcessNetExecCommandBP
 exact	call it answers	APlayerController::ClientProcessNetExecCommandUnreliable
 partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableBP
-partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
-partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP
+exact	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
+exact	call it answers	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP
 partly	call it answers	APlayerController::ClientReceiveLocalizedMessage
 exact	call it answers	APlayerController::ClientRepObjRef
 partly	call it answers	APlayerController::ClientReset
@@ -1468,6 +1480,7 @@ exact	camera	APrimalCharacter::BPCameraRotationFinal
 exact	camera	APrimalCharacter::BPModifyFOV
 exact	camera	APrimalCharacter::BPModifyFOVInterpSpeed
 exact	camera	APrimalCharacter::GetBuffForPostEffect
+exact	camera	AShooterCharacter::GetRecoilMultiplier
 there	camera	AShooterPlayerController::GetPlayerViewPoint
 there	camera	FFinalPostProcessSettings::LerpTo
 exact	camera	FMinimalViewInfo::Equals
@@ -1691,6 +1704,7 @@ exact	drawing	FMatineeUtils::PropertyMatchesClassRequirements
 exact	drawing	FMatrix::GetMaximumAxisScale
 exact	drawing	FMatrix::TransposeAdjoint
 exact	drawing	FMeshDrawingPolicy::GetTypeHash
+exact	drawing	FMeshElementCollector::ClearViewMeshArrays
 exact	drawing	FModelSceneProxy::CanBeOccluded
 exact	drawing	FModelSceneProxy::GetMemoryFootprint
 exact	drawing	FMorphVertexBuffer::GetFriendlyName
@@ -1730,6 +1744,7 @@ exact	drawing	FPrimitiveSceneProxy::IsSelected
 exact	drawing	FPrimitiveSceneProxy::IsShown
 exact	drawing	FPrimitiveSceneProxy::SetCollisionEnabled_RenderThread
 there	drawing	FProjectedShadowInfo::AddSubjectPrimitive
+exact	drawing	FProjectedShadowInfo::ClearTransientArrays
 exact	drawing	FProjectedShadowInfo::GetWorldToShadowMatrix
 there	drawing	FProjectedShadowInfo::RenderDepth
 there	drawing	FProjectedShadowInfo::UpdateShaderDepthBias
@@ -2407,7 +2422,9 @@ exact	drawing	UBoxReflectionCaptureComponent::UpdatePreviewShape
 there	drawing	UGroundClutterComponent::CreateSceneProxy
 there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
 exact	drawing	UInterpGroupDirector::GetAudioMasterTrack
+exact	drawing	UInterpTrackInstFloatMaterialParam::TermTrackInst
 exact	drawing	UInterpTrackInstProperty::TermTrackInst
+exact	drawing	UInterpTrackInstVectorMaterialParam::TermTrackInst
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
 there	drawing	ULandscapeComponent::CreateSceneProxy
 there	drawing	UMaterial::AppendReferencedTextures
@@ -2549,6 +2566,7 @@ exact	drawing	UScriptStruct::TCppStructOps<FLayerBlendInput>::Destruct
 exact	drawing	UScriptStruct::TCppStructOps<FSplineMeshParams>::Construct
 there	drawing	USkeletalMeshComponent::CalcBounds
 exact	drawing	USkeletalMeshComponent::CanEditSimulatePhysics
+exact	drawing	USkeletalMeshComponent::DeallocateTransformData
 exact	drawing	USkeletalMeshComponent::DecrementIKLegMute
 exact	drawing	USkeletalMeshComponent::GetAnimInstance
 exact	drawing	USkeletalMeshComponent::GetBodyInstance
@@ -2832,6 +2850,7 @@ exact	particles	FParticleBeam2EmitterInstance::ResolveTarget
 exact	particles	FParticleBeam2EmitterInstance::UpdateDynamicData
 exact	particles	FParticleBeamTrailVertexFactory::GetType
 there	particles	FParticleCurveTexture::AddCurve
+exact	particles	FParticleDynamicData::ClearEmitterDataArray
 exact	particles	FParticleEmitterInstance::ApplyWorldOffset
 exact	particles	FParticleEmitterInstance::CalculateOrbitOffset
 there	particles	FParticleEmitterInstance::FillReplayData
@@ -3134,6 +3153,7 @@ exact	player	APrimalBuff::BPModifyArmorValue
 exact	player	APrimalBuff::BPNotifyExperienceGained
 exact	player	APrimalBuff::BPOnPreventedFiringDisabledWeapon
 exact	player	APrimalBuff::BPPreventThrowingItem
+exact	player	APrimalBuff::GetBuffType
 exact	player	APrimalBuff::HideBuffFromHUD
 exact	player	APrimalBuff::PreventJump
 exact	player	APrimalBuff::SetBuffCauser
@@ -3410,6 +3430,7 @@ exact	player	AShooterWeapon_Instant::GetCurrentSpread
 exact	player	AShooterWeapon_InstantCharging::ServerSetCharging_Implementation
 exact	player	AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess
 exact	player	AShooterWeapon_Melee::FireWeapon
+exact	player	AShooterWeapon_MeleeLock::GetWeaponAttackPlayRate
 exact	player	AShooterWeapon_MeleeLock::PreMeleeAttackCheck
 exact	player	AShooterWeapon_MeleeLock::SetMeleeHitActor
 exact	player	AShooterWeapon_Placer::BPPrefireAction
@@ -3447,6 +3468,7 @@ exact	player	UInstancedStaticMeshComponent::GetHitInstanceAttachedComponent
 exact	player	UPlayerInput::ClearSmoothing
 there	player	UPlayerInput::ConditionalBuildKeyMappings
 there	player	UPlayerInput::DetermineAxisValue
+exact	player	UPlayerInput::EnableActionMappingByName
 exact	player	UPlayerInput::IsAltPressed
 exact	player	UPlayerInput::IsCmdPressed
 exact	player	UPlayerInput::IsCtrlPressed
@@ -4062,6 +4084,7 @@ exact	reading	TDownsampleLightShaftsPixelShader<1,1>::Serialize
 exact	reading	TGPUSkinAPEXClothVertexFactoryShaderParameters::Serialize
 there	reading	UArrayProperty::SerializeItem
 there	reading	UDestructibleMesh::Serialize
+exact	reading	UEngine::CancelPendingMapChange
 there	reading	UEngine::LoadMap
 exact	reading	UEnum::GetEnum
 exact	reading	UFont::GenerateRenderData
@@ -4207,12 +4230,15 @@ exact	screen	UDataListEntryButton_HostSession::GetButton
 exact	screen	UDataListEntryButton_HostSession::GetSaveDataButton
 exact	screen	UDataListEntryButton_HostSession::GetServerDataButton
 exact	screen	UDataListEntryButton_HostSession::IsSelected
+exact	screen	UDataListEntryButton_HostSession::SetHasSaveData
+exact	screen	UDataListEntryButton_HostSession::SetHasServerData
 exact	screen	UDataListEntryButton_HostSession::SetTextJustification
 exact	screen	UDataListEntryButton_ListSession::ClickedButton
 exact	screen	UDataListEntryButton_ListSession::GetButton
 exact	screen	UDataListEntryButton_ListSession::IsSelected
 exact	screen	UDataListEntryButton_ListSession::SetParentScrollBox
 exact	screen	UDataListEntryButton_ListSession::SetSelected
+exact	screen	UDataListEntryButton_ListSession::SetShowBuildColumn
 exact	screen	UDataListEntryButton_MainMenu::ClickedButton
 exact	screen	UDataListEntryButton_MainMenu::GetButton
 exact	screen	UDataListEntryButton_MainMenu::IsSelected
@@ -4259,6 +4285,7 @@ there	screen	UDataListPanel::RefreshDataList
 exact	screen	UDataListPanel::SelectedButton
 exact	screen	UDataListPanel::SetMinimalRefreshMode
 exact	screen	UDataListPanel::UpdateEntryWidgetAdjacents
+exact	screen	UDinoAncestryEntryWidget::SetIconVisibility
 exact	screen	UDinoListButtonWidget::ClickedButton
 exact	screen	UDinoListButtonWidget::GetButton
 exact	screen	UDinoListButtonWidget::GetDinoInfo
@@ -4268,6 +4295,7 @@ exact	screen	UDinoListButtonWidget::IsValidForUpload
 exact	screen	UDinoListButtonWidget::OnAfterContextMenuCreated
 exact	screen	UDinoListButtonWidget::SetContextMenuClass
 exact	screen	UDinoListButtonWidget::SetSelected
+exact	screen	UDinoListButtonWidget::SetSelectedMarkerVisibility
 exact	screen	UDyeRegionButtonWidget::ClickedButton
 exact	screen	UDyeRegionButtonWidget::IsEnabled
 exact	screen	UEditableTextBox::ClearError
@@ -4312,12 +4340,14 @@ exact	screen	UMissionListEntryWidget::IsSelected
 exact	screen	UMissionListEntryWidget::SetDistanceToDispatcher
 exact	screen	UMissionListEntryWidget::SetIsEnabled
 exact	screen	UMissionListEntryWidget::SetSelected
+exact	screen	UMissionObjectiveEntryWidget::SetShowProgressBar
 exact	screen	UMissionRequirementEntryWidget::SetCustomTag
+exact	screen	UMissionTimerWidget::SetTimeProgress
 exact	screen	UMultiLineEditableTextBox::GetText
 exact	screen	UMultiLineEditableTextBox::SetForegroundColor
 exact	screen	UMultiLineEditableTextBox::SetText
 exact	screen	UPaintingTexture::MarkForSaving
-there	screen	UPanelWidget::RemoveChild
+exact	screen	UPanelWidget::RemoveChild
 exact	screen	UPrimalGameData::ShouldHideSpawnRegionFromSpawnUI
 exact	screen	UPrimalItemInventoryToolTipWidget::InitToolTip
 exact	screen	UPrimalItemToolTipWidget::InitToolTip
@@ -4422,6 +4452,7 @@ exact	screen	UUI_DyeItem::WasErasingLastFrame
 exact	screen	UUI_DyeItem::WasPaintingLastFrame
 exact	screen	UUI_EngramsMenu::ConfirmationDialogCancelled
 exact	screen	UUI_EngramsMenu::GetEngramsFilterBitmask
+exact	screen	UUI_GenericConfirmationDialog::OnGamepadActiveChanged
 exact	screen	UUI_Hairstyle::GetSelectedFacialHairStyleIndex
 exact	screen	UUI_Hairstyle::GetSelectedHeadHairStyleIndex
 exact	screen	UUI_Hairstyle::ResetCamera
@@ -4432,6 +4463,7 @@ exact	screen	UUI_HostSession::EngramDoubleClicked
 exact	screen	UUI_HostSession::GetSelectedActiveModButtonIndex
 exact	screen	UUI_HostSession::GetSelectedModButtonIndex
 exact	screen	UUI_HostSession::GetSelectedSlotButtonIndex
+exact	screen	UUI_HostSession::HideSessionPanel
 exact	screen	UUI_HostSession::ShowRightColumnSubPanel
 there	screen	UUI_Hub::AddToViewport
 exact	screen	UUI_Hub::GetActiveSubMenu
@@ -4464,6 +4496,10 @@ exact	screen	UUI_Inventory::RenameFolder
 exact	screen	UUI_Inventory::SetLastSelectedDataList
 exact	screen	UUI_Inventory::SetupSpecialWidgetAdjacents
 exact	screen	UUI_Inventory::StoreHighlightedState
+exact	screen	UUI_LeaderboardWidget::ClickedButton
+exact	screen	UUI_LeaderboardWidget::SetHUDVisibleInternal
+exact	screen	UUI_LeaderboardWidget::SetLeaderboardWidgetVisible
+exact	screen	UUI_LeaderboardWidget::UpdateVisibility
 exact	screen	UUI_ListCharacterData::GetSelectedSlotButtonIndex
 exact	screen	UUI_ListCharacterData::WantsVisible
 exact	screen	UUI_ListSessions::FindSessions
@@ -4505,6 +4541,7 @@ exact	screen	UUI_SessionSortArrow::SetDownImage
 exact	screen	UUI_SessionSortArrow::SetUpImage
 exact	screen	UUI_Spawn::MultiSelectSpawnPointButtonSelected
 exact	screen	UUI_Spawn::SavedPresetListButtonSelected
+exact	screen	UUI_Subtitles::HideSubtitles
 exact	screen	UUI_Subtitles::IsIconVisible
 exact	screen	UUI_Subtitles::OnHideSubtitles
 exact	screen	UUI_Subtitles::OnShowSubtitles
@@ -4513,6 +4550,7 @@ exact	screen	UUI_SurvivorProfile::GetDataListTypeForPanel
 exact	screen	UUI_SurvivorProfile::GetNumPanels
 exact	screen	UUI_SurvivorProfile::GetProfileSettingsIndex
 exact	screen	UUI_SurvivorProfile::GetSelectedEntryWidget
+exact	screen	UUI_SurvivorProfile::HideDossier
 exact	screen	UUI_SurvivorProfile::IsDisplayFull
 exact	screen	UUI_SurvivorProfile::IsPanelDisplayed
 exact	screen	UUI_SurvivorProfile::PopDisplay
@@ -5310,7 +5348,7 @@ exact	shared	APrimalDinoCharacter::RemovePassenger
 exact	shared	APrimalDinoCharacter::RequestDisplayEmbryoData
 exact	shared	APrimalDinoCharacter::ResetCurrentAttackIndex
 there	shared	APrimalDinoCharacter::ServerRequestAttack
-exact	shared	APrimalDinoCharacter::SetBabyAge
+there	shared	APrimalDinoCharacter::SetBabyAge
 exact	shared	APrimalDinoCharacter::UpdateAttackTargets
 exact	shared	APrimalRift::RefreshActiveTime
 exact	shared	APrimalShip::BPHandleDeathSink
@@ -5405,8 +5443,11 @@ exact	shared	AShooterPlayerController::BPActivatedMultiUseSelection
 exact	shared	AShooterPlayerController::CanPingPlayer
 exact	shared	AShooterPlayerController::CancelMultiUseSelection
 there	shared	AShooterPlayerController::ClientDoMultiUse
+exact	shared	AShooterPlayerController::ConditonalEndGamepadModiferState
 exact	shared	AShooterPlayerController::DoPingTrace
 exact	shared	AShooterPlayerController::DoesPlayerOwnPing
+exact	shared	AShooterPlayerController::EndArkGamepadLeftShoulder
+exact	shared	AShooterPlayerController::EndArkGamepadRightShoulder
 exact	shared	AShooterPlayerController::FlushPrimalStats
 exact	shared	AShooterPlayerController::GetControllerPlayer
 exact	shared	AShooterPlayerController::GetLinkedPlayerID64
@@ -5439,6 +5480,7 @@ there	shared	AShooterPlayerController::ServerTransferToRemoteInventory
 exact	shared	AShooterPlayerController::SetGodMode
 exact	shared	AShooterPlayerController::SetMissionWaypointVisible
 exact	shared	AShooterPlayerController::ShouldHideGameplayUI
+exact	shared	AShooterPlayerController::StartArkGamepadLeftShoulder
 exact	shared	AShooterPlayerController::StartSurfaceCameraForPassenger
 exact	shared	AShooterPlayerController::Tick_UpdatePings
 exact	shared	AShooterPlayerController::UnlockEmote
@@ -5720,6 +5762,7 @@ exact	shared	FString::RemoveFromEnd
 exact	shared	FString::TrimToNullTerminator
 exact	shared	FStringAssetReference::GetCurrentTag
 exact	shared	FStringAssetReference::IsValid
+exact	shared	FStringAssetReference::Reset
 exact	shared	FStubRenderTarget::GetSizeXY
 exact	shared	FTaskThreadBase::GetSingleThreadInterface
 there	shared	FText::AsNumber
@@ -5733,6 +5776,7 @@ exact	shared	FThreadSafeCounter::Decrement
 exact	shared	FThreadSafeCounter::Increment
 exact	shared	FTickFunction::IsTickFunctionEnabled
 exact	shared	FTickFunction::IsTickFunctionRegistered
+exact	shared	FTimeline::GetLastKeyframeTime
 there	shared	FTimeline::SetPlaybackPosition
 there	shared	FTimerManager::Tick
 exact	shared	FTransform2D::Concatenate
@@ -5847,6 +5891,8 @@ exact	shared	UActorComponent::GetNetMode
 exact	shared	UActorComponent::GetOwner
 exact	shared	UActorComponent::GetScene
 exact	shared	UActorComponent::IsActive
+exact	shared	UActorComponent::OnComponentCreated
+exact	shared	UActorComponent::OnComponentDestroyed
 exact	shared	UActorComponent::RecreatePhysicsState
 exact	shared	UActorComponent::RecreateRenderState_Concurrent
 exact	shared	UActorComponent::SetTickGroup
@@ -6068,6 +6114,7 @@ exact	shared	UWorld::IsInSeamlessTravel
 exact	shared	UWorld::IsPaused
 exact	shared	UWorld::IsPreparingMapChange
 there	shared	UWorld::LineTraceSingle
+exact	shared	UWorld::RemoveController
 exact	shared	UWorld::TimeSince
 exact	shared	UWorldComposition::FindTileByShortHandName
 exact	sky	ADayCycleManager::AdjustStructureItemInsulation
@@ -6103,6 +6150,7 @@ exact	sky	FShader::GetAllocatedSize
 exact	sky	FShader::GetTypeSize
 exact	sky	FTrueSkyPlugin::GetActiveSequence
 exact	sky	FTrueSkyPlugin::GetAssetIndex
+exact	sky	FTrueSkyPlugin::HasSequenceChanged
 exact	sky	FTrueSkyPlugin::HasValidSequence
 there	sky	FTrueSkyPlugin::RenderFrame
 exact	sky	FTrueSkyPlugin::SetCloudShadowRenderTarget
