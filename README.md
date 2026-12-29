@@ -2,7 +2,7 @@
 
 # OpenARK client: 11845 of 14172 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`65817bb4f`](https://github.com/Noisemaker111/OpenARK/commit/65817bb4f9cfa34e1c55f24069b7968bf6f971bf), 2026-12-29 22:42 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`65817bb4f`](https://github.com/Noisemaker111/OpenARK/commit/65817bb4f9cfa34e1c55f24069b7968bf6f971bf), 2026-12-29 22:59 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`65817bb4f`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -36,3 +35,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 71 more, since #1231
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge nobody can name
 - truth-pack/score.ts: functions.USceneComponent::GetAttachmentRootActor, truth-pack/score.ts: functions.FStreamableManager::Unload, truth-pack/score.ts: functions.FStreamableManager::ResolveRedirects, truth-pack/score.ts: functions.UUserWidget::OnKeyboardFocusReceived, truth-pack/score.ts: functions.APrimalDinoCharacter::UpdateBabyCuddling, truth-pack/score.ts: functions.UHorizontalBoxSlot::SynchronizeProperties, truth-pack/score.ts: functions.SWidget::OnCursorQuery, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
