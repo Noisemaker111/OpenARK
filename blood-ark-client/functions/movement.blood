@@ -2486,6 +2486,398 @@ pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementCom
     (if (this.character_owner == 0u64) { this.character_owner } else { this_character_owner.based_movement_movement_base })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementName
+/// Holds where a `UInterpGroupInst` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn UCharacterMovementComponent.get_movement_name(this: UCharacterMovementComponent, this_character_owner: ACharacter, this_character_owner_controlling_matinee_actors_each_at: Vec<AMatineeActor>, mut heard: Heard) -> FString {
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let way1: u8 = 0
+    let round3: u64 = 0
+    let way2: u8 = 0
+    let way3: u8 = 0
+    let round4: u64 = 0
+    let round5: u64 = 0
+    let way4: u8 = 0
+    let round6: u64 = 0
+    let way5: u8 = 0
+    let way6: u8 = 0
+    let v1 = this.character_owner == 0u64
+    let v2 = 5u32 < this.movement_mode.to_u32()
+    let v3 = this.movement_mode == 0u8
+    let v4 = this.movement_mode == 1u8
+    let v5 = this.movement_mode == 2u8
+    let v6 = this.movement_mode == 3u8
+    let v7 = if v2 { 8u32 } else { (if v3 { 5u32 } else { (if v4 { 8u32 } else { (if v5 { 8u32 } else { (if v6 { 9u32 } else { 7u32 }) }) }) }) }
+    let v8 = this_character_owner.root_component == 0u64
+    let v9 = if v2 { 27u32 } else { (if v3 { 22u32 } else { (if v4 { 27u32 } else { (if v5 { 27u32 } else { (if v6 { 28u32 } else { 25u32 }) }) }) }) }
+    let v10 = this.movement_mode == 4u8
+    let v11 = if v2 { 0u64 } else { (if v3 { 1u64 } else { (if v4 { 2u64 } else { (if v5 { 3u64 } else { (if v6 { 4u64 } else { (if v10 { 5u64 } else { 6u64 }) }) }) }) }) }
+    let v12 = 7u64
+    if v1 {
+        heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
+        if v2 {
+            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+            heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+        } else {
+            if v3 {
+                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${5i32}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${5i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${22i32}"},${"${2u64}"})")
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${44u64}"},${"${0u32}"})")
+            } else {
+                if v4 {
+                    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                } else {
+                    if v5 {
+                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                        heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                    } else {
+                        if v6 {
+                            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${9i32}"})")
+                            heard.call(">DefaultCalculateSlack<int%3e(${"${9i32}"},${"${0i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${28i32}"},${"${2u64}"})")
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${56u64}"},${"${0u32}"})")
+                        } else {
+                            if v10 {
+                                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                            } else {
+                                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if v8 {
+            heard.call(">AActor::IsMatineeControlled(${heard.thing(this.character_owner)})")
+            round1 = 0u64
+            loop {
+                let v13 = round1.to_u32().to_i32() < this_character_owner.controlling_matinee_actors_count
+                let v14 = ((round1 & 0x80000000u64) != 0u64) || !v13
+                let v15 = ark_row_u64(this_character_owner.controlling_matinee_actors, round1.to_u32().to_i32().to_i64().to_u64())
+                let v16 = v15 == 0u64
+                let v17 = ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_count
+                if !((round1 & 0x80000000u64) != 0u64) && v13 {
+                    if !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way2 != 1u8)))))) {
+                        heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v15)},${heard.thing(this.character_owner)})")
+                        if this.character_owner != 0u64 {
+                            if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
+                                if 0i32 < v17 {
+                                    round2 = 0u64
+                                    loop {
+                                        let v18 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2).group_actor
+                                        let v19 = (if (v18 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v18 }) }) == this.character_owner
+                                        let v20 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2)
+                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v20)},${heard.thing(this.character_owner)})")
+                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v20)})")
+                                        way1 = if v19 { 1u8 } else if ((if (v18 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v18 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
+                                        if way1 != 0u8 { break }
+                                        round2 = round2.wrapping_add(1u64)
+                                    }
+                                }
+                            }
+                        }
+                        let v21 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
+                        let v22 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                        let v23 = 0i32 < v22
+                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v21)})")
+                        if v23 {
+                            round3 = 0u64
+                            loop {
+                                let v24 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round3).class
+                                let v25 = v24 == 0u64
+                                let v26 = heard.is_a(v24, "UInterpTrackMove")
+                                way2 = if if v25 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v22) } else { (!v26 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v22)) } { 1u8 } else if (v24 != 0u64) && v26 { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                round3 = round3.wrapping_add(1u64)
+                            }
+                        }
+                    } else {
+                        if v15 != 0u64 {
+                            heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v15)},${heard.thing(this.character_owner)})")
+                            if this.character_owner != 0u64 {
+                                if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
+                                    if 0i32 < v17 {
+                                        round2 = 0u64
+                                        loop {
+                                            let v27 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2).group_actor
+                                            let v28 = (if (v27 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v27 }) }) == this.character_owner
+                                            let v29 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2)
+                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v29)},${heard.thing(this.character_owner)})")
+                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v29)})")
+                                            way1 = if v28 { 1u8 } else if ((if (v27 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v27 }) }) != this.character_owner) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v17) { 2u8 } else { 0u8 }
+                                            if way1 != 0u8 { break }
+                                            round2 = round2.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            }
+                            let v30 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
+                            let v31 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
+                            let v32 = v31 == 0u64
+                            let v33 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                            let v34 = 0i32 < v33
+                            if !v30 {
+                                if v31 != 0u64 {
+                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v31)})")
+                                    if v34 {
+                                        round3 = 0u64
+                                        loop {
+                                            let v35 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round3).class
+                                            let v36 = v35 == 0u64
+                                            let v37 = heard.is_a(v35, "UInterpTrackMove")
+                                            way2 = if if v36 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v33) } else { (!v37 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v33)) } { 1u8 } else if (v35 != 0u64) && v37 { 2u8 } else { 0u8 }
+                                            if way2 != 0u8 { break }
+                                            round3 = round3.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let v38 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v17) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
+                let v39 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
+                let v40 = v39 == 0u64
+                let v41 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                let v42 = 0i32 < v41
+                let v43 = !((round1 & 0x80000000u64) != 0u64) && (v13 && ((v15 != 0u64) && (!v38 && ((v39 != 0u64) && (v42 && (way2 != 1u8))))))
+                way3 = if v14 { 1u8 } else if v43 { 2u8 } else { 0u8 }
+                if way3 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v44 = way3 == 1u8
+            if v44 {
+                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
+                if v2 {
+                    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                } else {
+                    if v3 {
+                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${5i32}"})")
+                        heard.call(">DefaultCalculateSlack<int%3e(${"${5i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${22i32}"},${"${2u64}"})")
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${44u64}"},${"${0u32}"})")
+                    } else {
+                        if v4 {
+                            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                            heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                        } else {
+                            if v5 {
+                                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                                heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                            } else {
+                                if v6 {
+                                    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${9i32}"})")
+                                    heard.call(">DefaultCalculateSlack<int%3e(${"${9i32}"},${"${0i32}"},${"${2u64}"})")
+                                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${28i32}"},${"${2u64}"})")
+                                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${56u64}"},${"${0u32}"})")
+                                } else {
+                                    if v10 {
+                                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                        heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                                    } else {
+                                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                        heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+            }
+        } else {
+            heard.call(">USceneComponent::IsSimulatingPhysics(${heard.thing(this_character_owner.root_component)},${heard.name(0u64)})")
+            heard.call(">AActor::IsMatineeControlled(${heard.thing(this.character_owner)})")
+            round4 = 0u64
+            loop {
+                let v45 = round4.to_u32().to_i32() < this_character_owner.controlling_matinee_actors_count
+                let v46 = ((round4 & 0x80000000u64) != 0u64) || !v45
+                let v47 = ark_row_u64(this_character_owner.controlling_matinee_actors, round4.to_u32().to_i32().to_i64().to_u64())
+                let v48 = v47 == 0u64
+                let v49 = ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_count
+                if !((round4 & 0x80000000u64) != 0u64) && v45 {
+                    if !((round4 & 0x80000000u64) != 0u64) && (v45 && ((v47 != 0u64) && (!(v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way5 != 1u8)))))) {
+                        heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v47)},${heard.thing(this.character_owner)})")
+                        if this.character_owner != 0u64 {
+                            if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
+                                if 0i32 < v49 {
+                                    round5 = 0u64
+                                    loop {
+                                        let v50 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5).group_actor
+                                        let v51 = (if (v50 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v50 }) }) == this.character_owner
+                                        let v52 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_, round5)
+                                        heard.call(">UInterpGroupInst::HasActor(${heard.thing(v52)},${heard.thing(this.character_owner)})")
+                                        heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v52)})")
+                                        way4 = if v51 { 1u8 } else if ((if (v50 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v50 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v49) { 2u8 } else { 0u8 }
+                                        if way4 != 0u8 { break }
+                                        round5 = round5.wrapping_add(1u64)
+                                    }
+                                }
+                            }
+                        }
+                        let v53 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5.to_u32().to_i32().to_i64().to_u64()).group
+                        let v54 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                        let v55 = 0i32 < v54
+                        heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v53)})")
+                        if v55 {
+                            round6 = 0u64
+                            loop {
+                                let v56 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round6).class
+                                let v57 = v56 == 0u64
+                                let v58 = heard.is_a(v56, "UInterpTrackMove")
+                                way5 = if if v57 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v54) } else { (!v58 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v54)) } { 1u8 } else if (v56 != 0u64) && v58 { 2u8 } else { 0u8 }
+                                if way5 != 0u8 { break }
+                                round6 = round6.wrapping_add(1u64)
+                            }
+                        }
+                    } else {
+                        if v47 != 0u64 {
+                            heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v47)},${heard.thing(this.character_owner)})")
+                            if this.character_owner != 0u64 {
+                                if !((this_character_owner.object_flags & 0x4000u32) != 0u32) {
+                                    if 0i32 < v49 {
+                                        round5 = 0u64
+                                        loop {
+                                            let v59 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5).group_actor
+                                            let v60 = (if (v59 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v59 }) }) == this.character_owner
+                                            let v61 = ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_, round5)
+                                            heard.call(">UInterpGroupInst::HasActor(${heard.thing(v61)},${heard.thing(this.character_owner)})")
+                                            heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v61)})")
+                                            way4 = if v60 { 1u8 } else if ((if (v59 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round5).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v59 }) }) != this.character_owner) && !(round5.to_u32().to_i32().wrapping_add(1i32) < v49) { 2u8 } else { 0u8 }
+                                            if way4 != 0u8 { break }
+                                            round5 = round5.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            }
+                            let v62 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
+                            let v63 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5.to_u32().to_i32().to_i64().to_u64()).group
+                            let v64 = v63 == 0u64
+                            let v65 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                            let v66 = 0i32 < v65
+                            if !v62 {
+                                if v63 != 0u64 {
+                                    heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v63)})")
+                                    if v66 {
+                                        round6 = 0u64
+                                        loop {
+                                            let v67 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round6).class
+                                            let v68 = v67 == 0u64
+                                            let v69 = heard.is_a(v67, "UInterpTrackMove")
+                                            way5 = if if v68 { !(round6.to_u32().to_i32().wrapping_add(1i32) < v65) } else { (!v69 && !(round6.to_u32().to_i32().wrapping_add(1i32) < v65)) } { 1u8 } else if (v67 != 0u64) && v69 { 2u8 } else { 0u8 }
+                                            if way5 != 0u8 { break }
+                                            round6 = round6.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let v70 = v1 || (((this_character_owner.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v49) || ((way4 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_, round5.to_u32().to_i32().to_i64().to_u64()) == 0u64))))
+                let v71 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst, round5.to_u32().to_i32().to_i64().to_u64()).group
+                let v72 = v71 == 0u64
+                let v73 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_character_owner_controlling_matinee_actors_each_at, round4.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round5.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                let v74 = 0i32 < v73
+                let v75 = !((round4 & 0x80000000u64) != 0u64) && (v45 && ((v47 != 0u64) && (!v70 && ((v71 != 0u64) && (v74 && (way5 != 1u8))))))
+                way6 = if v46 { 1u8 } else if v75 { 2u8 } else { 0u8 }
+                if way6 != 0u8 { break }
+                round4 = round4.wrapping_add(1u64)
+            }
+            let v76 = way6 == 1u8
+            if v76 {
+                heard.call(">folded%5bTOptional<FShortRect%3e::IsSet/+17%5d(${heard.thing(ark_place(1, 384))})")
+                if v2 {
+                    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                } else {
+                    if v3 {
+                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${5i32}"})")
+                        heard.call(">DefaultCalculateSlack<int%3e(${"${5i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${22i32}"},${"${2u64}"})")
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${44u64}"},${"${0u32}"})")
+                    } else {
+                        if v4 {
+                            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                            heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                        } else {
+                            if v5 {
+                                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                                heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+                            } else {
+                                if v6 {
+                                    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${9i32}"})")
+                                    heard.call(">DefaultCalculateSlack<int%3e(${"${9i32}"},${"${0i32}"},${"${2u64}"})")
+                                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${28i32}"},${"${2u64}"})")
+                                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${56u64}"},${"${0u32}"})")
+                                } else {
+                                    if v10 {
+                                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                        heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                                    } else {
+                                        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+                                        heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+                                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+                                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${8i32}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${8i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${27i32}"},${"${2u64}"})")
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${54u64}"},${"${0u32}"})")
+            }
+        }
+    }
+    let v77 = way3 == 1u8
+    let v78 = way6 == 1u8
+    FString { data: (if v1 { v11 } else { (if v8 { (if v77 { v11 } else { v12 }) } else { (if v78 { v11 } else { v12 }) }) }), count: (if v1 { v7.to_i32() } else { (if v8 { (if v77 { v7.to_i32() } else { 8i32 }) } else { (if v78 { v7.to_i32() } else { 8i32 }) }) }), room: (if v1 { v9.to_i32() } else { (if v8 { (if v77 { v9.to_i32() } else { 27i32 }) } else { (if v78 { v9.to_i32() } else { 27i32 }) }) }) }
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
 pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMovementComponent) -> f32 {
     (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })

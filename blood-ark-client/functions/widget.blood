@@ -709,6 +709,17 @@ pub fn FSlateDrawElement.init(mut this: FSlateDrawElement, arg0: u32, arg1: FPai
     }
 }
 
+/// @derived ShooterGame.exe FSlateElementIndexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FSlateElementIndexBuffer.get_friendly_name(this: FSlateElementIndexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${20i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${20i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${43i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${86u64}"},${"${0u32}"})")
+    FString { count: 20i32, room: 43i32 }
+}
+
 /// @derived ShooterGame.exe FSlateFontAtlasRHI::GetEngineTexture
 pub fn FSlateFontAtlasRHI.get_engine_texture(this: FSlateFontAtlasRHI) -> u64 {
     (if (this.font_texture_ptr == 0u64) { this.font_texture_ptr } else { this.font_texture_ptr.wrapping_add(16u64) })
@@ -736,6 +747,17 @@ pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) 
         heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 120))})")
     }
     0u64
+}
+
+/// @derived ShooterGame.exe FSlateFontTextureRHIResource::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FSlateFontTextureRHIResource.get_friendly_name(this: FSlateFontTextureRHIResource, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${29i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${29i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${55i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${110u64}"},${"${0u32}"})")
+    FString { count: 29i32, room: 55i32 }
 }
 
 /// @derived ShooterGame.exe FSlateHyperlinkRun::GetChildren

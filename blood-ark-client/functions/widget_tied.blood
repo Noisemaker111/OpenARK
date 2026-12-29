@@ -412,6 +412,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ScissorRect.Value.Padding.Pad.7"], "${this.scissor_rect_value_padding_pad_7}")
             f.give("-")
         }
+        "FSlateElementIndexBuffer::GetFriendlyName" => {
+            let this = FSlateElementIndexBuffer {  }
+            let given = FSlateElementIndexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sSlateElementIndices;")
+        }
         "FSlateFontAtlasRHI::GetEngineTexture" => {
             let this = FSlateFontAtlasRHI { font_texture_ptr: f.thing(["this.FontTexture.Ptr"]) }
             let given = FSlateFontAtlasRHI.get_engine_texture(this)
@@ -430,6 +435,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this = FSlateFontInfo { font_object: f.thing(["this.FontObject"]) }
             let given = FSlateFontInfo.get_font_provider(this, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "FSlateFontTextureRHIResource::GetFriendlyName" => {
+            let this = FSlateFontTextureRHIResource {  }
+            let given = FSlateFontTextureRHIResource.get_friendly_name(this, mut f.heard)
+            f.give("sFSlateFontTextureRHIResource;")
         }
         "FSlateHyperlinkRun::GetChildren" => {
             let this = FSlateHyperlinkRun {  }
@@ -557,6 +567,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlateRect::GetTopLeft" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
             let given = FSlateRect.get_top_left(this)
@@ -568,13 +585,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateRect.inset_by(this, arg0)
             f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlateRect::IntersectionWith" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
             let arg0 = FSlateRect { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -1018,6 +1028,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
             f.give("(Margin Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SCustomCanvasWidget::OnDragOver" => {
             let this = SCustomCanvasWidget {  }
             let arg0 = FGeometry {  }
@@ -1032,13 +1049,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomCanvasWidget.on_drop(this, arg0, arg1, mut f.heard)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SCustomCanvasWidget::Tick" => {
             let this = SCustomCanvasWidget { custom_canvas_widget: f.thing(["this.CustomCanvasWidget"]) }
             let arg0 = FGeometry {  }
@@ -1518,6 +1528,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1544,13 +1561,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -2205,6 +2215,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UUserWidget::GetOwningPlayerPawn" => {
             let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let every_a_player_controller: Map<u64, APlayerController> = Map.new()
@@ -2232,13 +2249,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_player_context(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUserWidget::GetRootWidgetComponent" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Components") {

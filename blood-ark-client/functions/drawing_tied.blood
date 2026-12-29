@@ -526,6 +526,11 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDynamicSkelMeshObjectDataGPUSkin.active_vertex_anims_equal(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FFinalSkinVertexBuffer::GetFriendlyName" => {
+            let this = FFinalSkinVertexBuffer {  }
+            let given = FFinalSkinVertexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sCPU skinned mesh vertices;")
+        }
         "FFontParameterValue::GetValue" => {
             let arg0 = FFontParameterValue { font_value: f.thing(["arg0.FontValue"]), font_page: f.number(["arg0.FontPage"]).to_i32() }
             let row1: Vec<u64> = []
@@ -654,6 +659,13 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             if arg7.z.to_bits() != was_14.to_bits() { f.put(["arg7.Z"], f.heard.f32(arg7.z)) }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FIndirectLightingCache::FindPrimitiveAllocation" => {
             let row1: Vec<TSetElement_TPair_FPrimitiveComponentId_FIndirectLightingCacheAllocation> = []
             for i in 0..f.count("this.PrimitiveAllocations.Pairs.Elements.Data") {
@@ -668,13 +680,6 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let given = FIndirectLightingCache.find_primitive_allocation(this, arg0)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FIndirectLightingCache::ReleaseDynamicRHI" => {
             let this = FIndirectLightingCache { texture0_reference: f.thing(["this.Texture0.Reference"]), texture1_reference: f.thing(["this.Texture1.Reference"]), texture2_reference: f.thing(["this.Texture2.Reference"]) }
             let program = ArkProgram {}
@@ -1158,6 +1163,11 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FModelSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
         }
+        "FMorphVertexBuffer::GetFriendlyName" => {
+            let this = FMorphVertexBuffer {  }
+            let given = FMorphVertexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sVertexAnim target mesh vertices;")
+        }
         "FMotionBlurInfo::UpdateMotionBlurInfo" => {
             let this = FMotionBlurInfo { mb_primitive_scene_info: f.thing(["this.MBPrimitiveSceneInfo"]), previous_local_to_world_m_0: f.f32(["this.PreviousLocalToWorld.M.0"]), previous_local_to_world_m_1: f.f32(["this.PreviousLocalToWorld.M.1"]), previous_local_to_world_m_2: f.f32(["this.PreviousLocalToWorld.M.2"]), previous_local_to_world_m_3: f.f32(["this.PreviousLocalToWorld.M.3"]), previous_local_to_world_m_4: f.f32(["this.PreviousLocalToWorld.M.4"]), previous_local_to_world_m_5: f.f32(["this.PreviousLocalToWorld.M.5"]), previous_local_to_world_m_6: f.f32(["this.PreviousLocalToWorld.M.6"]), previous_local_to_world_m_7: f.f32(["this.PreviousLocalToWorld.M.7"]), previous_local_to_world_m_8: f.f32(["this.PreviousLocalToWorld.M.8"]), previous_local_to_world_m_9: f.f32(["this.PreviousLocalToWorld.M.9"]), previous_local_to_world_m_10: f.f32(["this.PreviousLocalToWorld.M.10"]), previous_local_to_world_m_11: f.f32(["this.PreviousLocalToWorld.M.11"]), previous_local_to_world_m_12: f.f32(["this.PreviousLocalToWorld.M.12"]), previous_local_to_world_m_13: f.f32(["this.PreviousLocalToWorld.M.13"]), previous_local_to_world_m_14: f.f32(["this.PreviousLocalToWorld.M.14"]), previous_local_to_world_m_15: f.f32(["this.PreviousLocalToWorld.M.15"]), paused_local_to_world_m_0: f.f32(["this.PausedLocalToWorld.M.0"]), paused_local_to_world_m_1: f.f32(["this.PausedLocalToWorld.M.1"]), paused_local_to_world_m_2: f.f32(["this.PausedLocalToWorld.M.2"]), paused_local_to_world_m_3: f.f32(["this.PausedLocalToWorld.M.3"]), paused_local_to_world_m_4: f.f32(["this.PausedLocalToWorld.M.4"]), paused_local_to_world_m_5: f.f32(["this.PausedLocalToWorld.M.5"]), paused_local_to_world_m_6: f.f32(["this.PausedLocalToWorld.M.6"]), paused_local_to_world_m_7: f.f32(["this.PausedLocalToWorld.M.7"]), paused_local_to_world_m_8: f.f32(["this.PausedLocalToWorld.M.8"]), paused_local_to_world_m_9: f.f32(["this.PausedLocalToWorld.M.9"]), paused_local_to_world_m_10: f.f32(["this.PausedLocalToWorld.M.10"]), paused_local_to_world_m_11: f.f32(["this.PausedLocalToWorld.M.11"]), paused_local_to_world_m_12: f.f32(["this.PausedLocalToWorld.M.12"]), paused_local_to_world_m_13: f.f32(["this.PausedLocalToWorld.M.13"]), paused_local_to_world_m_14: f.f32(["this.PausedLocalToWorld.M.14"]), paused_local_to_world_m_15: f.f32(["this.PausedLocalToWorld.M.15"]), b_keep_and_update_this_frame: f.bool(["this.bKeepAndUpdateThisFrame"]) }
             let this_mb_primitive_scene_info = FPrimitiveSceneInfo { proxy: f.thing(["this.MBPrimitiveSceneInfo.Proxy"]) }
@@ -1364,6 +1374,13 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FPointLightSceneProxyBase.get_sort_priority(this, arg0)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FPointLightSceneProxyBase::GetSourceRadius" => {
             let this = FPointLightSceneProxyBase { source_radius: f.f32(["this.SourceRadius"]) }
             let given = FPointLightSceneProxyBase.get_source_radius(this)
@@ -1374,13 +1391,6 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FPointLightSceneProxyBase.is_inverse_squared(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FPooledRenderTarget::AddRef" => {
             let this = FPooledRenderTarget { num_refs: f.number(["this.NumRefs"]).to_i32() }
             let given = FPooledRenderTarget.add_ref(mut this)
@@ -1878,6 +1888,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FRuntimeMeshSceneProxy.draw_static_elements(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FRuntimeMeshSceneProxy::GetMemoryFootprint" => {
             let this = FRuntimeMeshSceneProxy { owners_room: f.number(["this.Owners#max"]).to_i32() }
             let given = FRuntimeMeshSceneProxy.get_memory_footprint(this, mut f.heard)
@@ -1889,13 +1906,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FScene.add_invisible_light(this, arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FScene::AddLight" => {
             let this = FScene {  }
             let arg0 = f.thing(["arg0"])
@@ -2190,6 +2200,11 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticLightingMesh.get_lighting_guid(this)
             f.give(f.heard.thing(given))
         }
+        "FStaticMeshInstanceBuffer::GetFriendlyName" => {
+            let this = FStaticMeshInstanceBuffer {  }
+            let given = FStaticMeshInstanceBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sStatic-mesh instances;")
+        }
         "FStaticMeshSceneProxy::CanBeOccluded" => {
             let this = FStaticMeshSceneProxy { material_relevance_b_disable_depth_test: f.bool(["this.MaterialRelevance.bDisableDepthTest"]) }
             let given = FStaticMeshSceneProxy.can_be_occluded(this)
@@ -2346,6 +2361,13 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FTexture2DDynamicResource.get_size_x(this, this_owner)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FTexture2DDynamicResource::GetSizeY" => {
             let this = FTexture2DDynamicResource {  }
             let this_owner = UTexture2DDynamic { size_y: f.number(["this.Owner.SizeY"]).to_i32() }
@@ -2367,13 +2389,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FTextureRenderTarget2DResource.get_size_xy(this)
             f.give("(IntPoint X=${given.x},Y=${given.y})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FTranslucentPrimSet::RenderPrimitive" => {
             let this = FTranslucentPrimSet {  }
             let arg0 = FRHICommandList {  }
@@ -3088,6 +3103,13 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_fgpu_skin_cache_cs_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FGPUSkinCacheCS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3127,13 +3149,6 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_hdr_custom_resolve2x_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FHdrCustomResolve4xPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3875,6 +3890,13 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_bloom_setup_small_ps_es2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupSmallVS_ES2>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3914,13 +3936,6 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_bloom_setup_vs_es2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomUpPS_ES2>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4662,6 +4677,13 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_smart_blur_ssao(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSubsurfaceSetupPS<0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4701,13 +4723,6 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_subsurface_setup_ps_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessSunAlphaPS_ES2<0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5449,6 +5464,13 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_es2_17(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<18>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5488,13 +5510,6 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_es2_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<20>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6236,6 +6251,13 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_light_translucent_lighting_inject_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FStencilDecalMaskPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6275,13 +6297,6 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_tiled_deferred_lighting_cs_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FTranslucentObjectShadowingPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7023,6 +7038,13 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_downsample_light_shafts_pixel_shader_0_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7062,13 +7084,6 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_downsample_light_shafts_pixel_shader_2_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDownsampleLightShaftsPixelShader<2,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7810,6 +7825,13 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_23_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<24,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7849,13 +7871,6 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_24_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<25,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8597,6 +8612,13 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_vs_20(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<21>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8636,13 +8658,6 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_vs_23(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<24>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9384,6 +9399,13 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_setup_final_gather_indirect_arguments_cs_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSetupFinalGatherIndirectArgumentsCS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9423,13 +9445,6 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_shadow_projection_from_translucency_ps_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TShadowProjectionFromTranslucencyPS<3>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9924,6 +9939,11 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.get_usage_by_flag(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "UMaterial::GetUsageName" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UMaterial.get_usage_name(arg0, mut f.heard)
+            f.give("${match given.data { 0u64 => "sbUsedWithSkeletalMesh;", 1u64 => "sbUsedWithParticleSprites;", 2u64 => "sbUsedWithBeamTrails;", 3u64 => "sbUsedWithMeshParticles;", 4u64 => "sbUsedWithStaticLighting;", 5u64 => "sbUsedWithMorphTargets;", 6u64 => "sbUsedWithSplineMeshes;", 7u64 => "sbUsedWithLandscape;", 8u64 => "sbUsedWithInstancedStaticMeshes;", 9u64 => "sbUsedWithClothing;", 10u64 => "sbUsedWithUI;", 11u64 => "sbUsedWithGroundClutter;", _ => "s;" }}")
+        }
         "UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal" => {
             let this = UMaterial { b_opt_out_of_material_used_with_flag_optimizations: f.bool(["this.bOptOutOfMaterialUsedWithFlagOptimizations"]) }
             let given = UMaterial.get_used_with_flag_optimizations_opt_out_internal(this)
@@ -9998,6 +10018,13 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpression.compile_preview(this, arg0, arg1, arg2, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialExpressionBreakMaterialAttributes::GetInput" => {
             let this = UMaterialExpressionBreakMaterialAttributes {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -10025,13 +10052,6 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpressionFontSampleParameter.get_parameter_expression_id(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialExpressionLandscapeLayerBlend::GetInput" => {
             let row1: Vec<FLayerBlendInput> = []
             for i in 0..f.count("this.Layers") {
@@ -10519,6 +10539,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             UMeshComponent.set_texture_force_resident_flag(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UPhysicsAsset::FindBodyIndex" => {
             let row1: Vec<TSetElement_TPair_FName_int> = []
             for i in 0..f.count("this.BodySetupIndexMap.Pairs.Elements.Data") {
@@ -10551,13 +10578,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UReflectionCaptureComponent.calc_ambient_shadow_capture_proj_matrix(this, mut f.heard)
             f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UReflectionCaptureComponent::CalcAmbientShadowCaptureResolution" => {
             let this = UReflectionCaptureComponent { ambient_shadow_capture_scale: f.f32(["this.AmbientShadowCaptureScale"]), max_ambient_shadow_capture_size: f.number(["this.MaxAmbientShadowCaptureSize"]).to_i32() }
             let given = UReflectionCaptureComponent.calc_ambient_shadow_capture_resolution(this, mut f.heard)
@@ -11208,6 +11228,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USkinnedMeshComponent.additional_stat_object(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "USkinnedMeshComponent::AnimUpdateRateSetParams" => {
             let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), anim_update_rate_params_update_rate: f.number(["this.AnimUpdateRateParams.UpdateRate"]).to_i32(), anim_update_rate_params_evaluation_rate: f.number(["this.AnimUpdateRateParams.EvaluationRate"]).to_i32(), anim_update_rate_params_b_interpolate_skipped_frames: f.bool(["this.AnimUpdateRateParams.bInterpolateSkippedFrames"]), anim_update_rate_params_b_skip_update: f.bool(["this.AnimUpdateRateParams.bSkipUpdate"]), anim_update_rate_params_b_skip_evaluation: f.bool(["this.AnimUpdateRateParams.bSkipEvaluation"]) }
             let arg0 = f.bool(["arg0"])
@@ -11303,13 +11330,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("${f.heard.name(given)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USkinnedMeshComponent::FindMorphTarget" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let arg0 = f.name(["arg0"])

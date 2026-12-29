@@ -53022,9 +53022,10 @@ pub fn UVictoryCore.component_bounds_encompasses_point(arg0: u64, arg1: FVector,
 }
 
 /// @derived ShooterGame.exe UVictoryCore::ConsumeBonusItemCode
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
 pub fn UVictoryCore.consume_bonus_item_code(mut heard: Heard) -> FString {
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(ark_place(2, 0))})")
-    FString { data: 0u64, count: 0i32, room: 0i32 }
+    FString { count: 0i32, room: 0i32 }
 }
 
 /// @derived ShooterGame.exe UVictoryCore::HasCraftingRequirementsGreaterThanOne

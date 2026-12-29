@@ -76,6 +76,9 @@ pub struct ABiomeZoneVolume {
 /// @derived ShooterGame.pdb ACharacter
 pub struct ACharacter {
     pub object_flags: u32 = 0
+    pub root_component: u64 = 0
+    pub controlling_matinee_actors: Vec<u64> = []
+    pub controlling_matinee_actors_count: i32 = 0
     pub controller: u64 = 0
     pub tether_actor_object_index: i32 = 0
     pub tether_actor_object_serial_number: i32 = 0
@@ -210,7 +213,11 @@ pub struct AMatineeActor {
     pub group_inst_group_actor: Vec<AActor> = []
     pub group_inst_: Vec<u64> = []
     pub group_inst_group: Vec<UInterpGroup> = []
-    pub group_inst__: Vec<u64> = []
+    pub group_inst__: Vec<UInterpGroupInst> = []
+    pub group_inst_group_actor_: Vec<AActor> = []
+    pub group_inst___: Vec<u64> = []
+    pub group_inst_group_: Vec<UInterpGroup> = []
+    pub group_inst____: Vec<u64> = []
     pub group_inst_count: i32 = 0
 }
 
@@ -2889,6 +2896,9 @@ pub struct FBufferReader {
     pub b_free_on_close: bool = false
 }
 
+/// @derived ShooterGame.pdb FBufferReaderWithSHA
+pub struct FBufferReaderWithSHA {}
+
 /// @derived ShooterGame.pdb FBufferVisualizationData
 pub struct FBufferVisualizationData {
     pub material_map_pairs_elements_data: Vec<TSetElement_TPair_FName_FBufferVisualizationData_Record> = []
@@ -3478,6 +3488,9 @@ pub struct FColor {
 pub struct FColorDefinition {
     pub color_name: u64 = 0
 }
+
+/// @derived ShooterGame.pdb FColorVertexBuffer
+pub struct FColorVertexBuffer {}
 
 /// @derived ShooterGame.pdb FCombineConesCS
 pub struct FCombineConesCS {
@@ -4903,6 +4916,9 @@ pub struct FDynamicEmitterReplayDataBase {
     pub particle_indices_data: u64 = 0
 }
 
+/// @derived ShooterGame.pdb FDynamicIndexBuffer
+pub struct FDynamicIndexBuffer {}
+
 /// @derived ShooterGame.pdb FDynamicMeshEmitterData
 pub struct FDynamicMeshEmitterData {}
 
@@ -4942,6 +4958,9 @@ pub struct FDynamicSpriteEmitterDataBase {
     pub material_resource_0: u64 = 0
     pub material_resource_1: u64 = 0
 }
+
+/// @derived ShooterGame.pdb FDynamicVertexBuffer
+pub struct FDynamicVertexBuffer {}
 
 /// @derived ShooterGame.pdb FEditableTextBoxStyle
 pub struct FEditableTextBoxStyle {
@@ -5263,6 +5282,9 @@ pub struct FFinalPostProcessSettings {
 pub struct FFinalPostProcessSettings_FLUTBlenderEntry {
     pub lut_texture: u64 = 0
 }
+
+/// @derived ShooterGame.pdb FFinalSkinVertexBuffer
+pub struct FFinalSkinVertexBuffer {}
 
 /// @derived ShooterGame.pdb FFindFloorResult
 pub struct FFindFloorResult {
@@ -5865,6 +5887,9 @@ pub struct FIndexArrayView {
     pub num_indices: i32 = 0
     pub b32_bit: bool = false
 }
+
+/// @derived ShooterGame.pdb FIndexBuffer
+pub struct FIndexBuffer {}
 
 /// @derived ShooterGame.pdb FIndexedCurve
 pub struct FIndexedCurve {
@@ -7278,6 +7303,9 @@ pub struct FModuleManager_FModuleInfo {
     pub module_shared_reference_count_reference_controller: u64 = 0
 }
 
+/// @derived ShooterGame.pdb FMorphVertexBuffer
+pub struct FMorphVertexBuffer {}
+
 /// @derived ShooterGame.pdb FMotionBlurInfo
 pub struct FMotionBlurInfo {
     pub mb_primitive_scene_info: u64 = 0
@@ -7551,12 +7579,18 @@ pub struct FObjectItem {
     pub fixed_z: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FObjectReader
+pub struct FObjectReader {}
+
 /// @derived ShooterGame.pdb FObjectReplicator
 pub struct FObjectReplicator {
     pub object_ptr_object_index: i32 = 0
     pub object_ptr_object_serial_number: i32 = 0
     pub b_open_ack_called: bool = false
 }
+
+/// @derived ShooterGame.pdb FObjectWriter
+pub struct FObjectWriter {}
 
 /// @derived ShooterGame.pdb FOnlineKeyValuePairs<FName,FOnlineSessionSetting>
 pub struct FOnlineKeyValuePairs_FName_FOnlineSessionSetting {
@@ -8440,6 +8474,9 @@ pub struct FPoseLinkBase {
     pub linked_node: u64 = 0
     pub b_processed: bool = false
 }
+
+/// @derived ShooterGame.pdb FPositionVertexBuffer
+pub struct FPositionVertexBuffer {}
 
 /// @derived ShooterGame.pdb FPostConstructInitializeProperties
 pub struct FPostConstructInitializeProperties {}
@@ -14257,6 +14294,12 @@ pub struct FSkeletalMeshSceneProxy {
     pub lod_sections_room: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FSkeletalMeshVertexAPEXClothBuffer
+pub struct FSkeletalMeshVertexAPEXClothBuffer {}
+
+/// @derived ShooterGame.pdb FSkeletalMeshVertexColorBuffer
+pub struct FSkeletalMeshVertexColorBuffer {}
+
 /// @derived ShooterGame.pdb FSkeletonToMeshLinkup
 pub struct FSkeletonToMeshLinkup {
     pub skeleton_to_mesh_table_data: u64 = 0
@@ -14389,6 +14432,9 @@ pub struct FSlateDrawElement {
     pub scissor_rect_value_padding_pad_7: u8 = 0
 }
 
+/// @derived ShooterGame.pdb FSlateElementIndexBuffer
+pub struct FSlateElementIndexBuffer {}
+
 /// @derived ShooterGame.pdb FSlateElementVS
 pub struct FSlateElementVS {
     pub view_projection_buffer_index: u16 = 0
@@ -14422,6 +14468,9 @@ pub struct FSlateFontInfo {
 
 /// @derived ShooterGame.pdb FSlateFontKey
 pub struct FSlateFontKey {}
+
+/// @derived ShooterGame.pdb FSlateFontTextureRHIResource
+pub struct FSlateFontTextureRHIResource {}
 
 /// @derived ShooterGame.pdb FSlateHyperlinkRun
 pub struct FSlateHyperlinkRun {
@@ -14766,6 +14815,9 @@ pub struct FStaticMeshFullVertex {
     pub tangent_z_vector_w: u8 = 0
 }
 
+/// @derived ShooterGame.pdb FStaticMeshInstanceBuffer
+pub struct FStaticMeshInstanceBuffer {}
+
 /// @derived ShooterGame.pdb FStaticMeshLODResources
 pub struct FStaticMeshLODResources {
     pub vertex_buffer_num_tex_coords: u32 = 0
@@ -14862,6 +14914,9 @@ pub struct FStaticMeshStaticLightingMesh {
     pub local_to_world_inverse_transpose_m_15: f32 = 0.0
     pub local_to_world_determinant: f32 = 0.0
 }
+
+/// @derived ShooterGame.pdb FStaticMeshVertexBuffer
+pub struct FStaticMeshVertexBuffer {}
 
 /// @derived ShooterGame.pdb FStaticParameterSet
 pub struct FStaticParameterSet {}
@@ -15071,6 +15126,9 @@ pub struct FTextStoreACP {
     pub reference_count: u32 = 0
     pub lock_manager_lock_type: u32 = 0
 }
+
+/// @derived ShooterGame.pdb FTexture
+pub struct FTexture {}
 
 /// @derived ShooterGame.pdb FTexture2DDynamicResource
 pub struct FTexture2DDynamicResource {}
@@ -15646,6 +15704,9 @@ pub struct FVectorParameterValue {
     pub parameter_value_b: f32 = 0.0
     pub parameter_value_a: f32 = 0.0
 }
+
+/// @derived ShooterGame.pdb FVertexBuffer
+pub struct FVertexBuffer {}
 
 /// @derived ShooterGame.pdb FViewInfo
 pub struct FViewInfo {
@@ -18426,6 +18487,7 @@ pub struct UInstancedStaticMeshComponent {
 /// @derived ShooterGame.pdb UInterpGroup
 pub struct UInterpGroup {
     pub interp_tracks: Vec<UInterpTrack> = []
+    pub interp_tracks_: Vec<UInterpTrack> = []
     pub interp_tracks_count: i32 = 0
 }
 

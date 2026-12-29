@@ -468,6 +468,11 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             APartyBeaconClient.client_reservation_response_implementation(this, arg0)
             f.give("-")
         }
+        "APartyBeaconClient::GetBeaconType" => {
+            let this = APartyBeaconClient {  }
+            let given = APartyBeaconClient.get_beacon_type(this, mut f.heard)
+            f.give("sPartyBeacon;")
+        }
         "APartyBeaconHost::GetMaxPlayersPerTeam" => {
             let this = APartyBeaconHost { state: f.thing(["this.State"]) }
             let this_state = UPartyBeaconState { num_players_per_team: f.number(["this.State.NumPlayersPerTeam"]).to_i32() }
@@ -676,6 +681,13 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalBotAIController.wants_attack_priority(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalBotCharacter::CanRideDino" => {
             let row1: Vec<TSubclassOf_APrimalDinoCharacter> = []
             for i in 0..f.count("this.RideableDinoClasses") {
@@ -687,13 +699,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalBotCharacter.can_ride_dino(this, arg0, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBotCharacter::CurrentlyRiddenDino" => {
             let this = APrimalBotCharacter { dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32() }
             let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
@@ -1319,6 +1324,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStingerShip.on_ship_notify_damage_handler(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::BPGetAmmoBoxReloadPercent" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1328,13 +1340,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructure.bp_get_ammo_box_reload_percent(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::BPStructurePreGetMultiUseEntries" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -2132,6 +2137,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo_Implementation" => {
             let this = AShooterPlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -2173,13 +2185,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::Get3DValuesAreDirty" => {
             let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
             let given = AShooterPlayerController.get3_d_values_are_dirty(this)
@@ -2810,12 +2815,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = UHUDPingWidget.get_ping_data(this)
             f.give(f.heard.thing(given))
         }
-        "UHUDPingWidget::GetPingWorldLocation" => {
-            let arg0 = FPingData { pinged_location_x: f.f32(["arg0.PingedLocation.X"]), pinged_location_y: f.f32(["arg0.PingedLocation.Y"]), pinged_location_z: f.f32(["arg0.PingedLocation.Z"]), pinged_component: f.thing(["arg0.PingedComponent"]) }
-            let arg0_pinged_component = UPrimitiveComponent { component_to_world_rotation_x: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.Z"]) }
-            let given = UHUDPingWidget.get_ping_world_location(arg0, arg0_pinged_component, mut f.heard)
-            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
-        }
         _ => return false
     }
     true
@@ -2823,6 +2822,12 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "UHUDPingWidget::GetPingWorldLocation" => {
+            let arg0 = FPingData { pinged_location_x: f.f32(["arg0.PingedLocation.X"]), pinged_location_y: f.f32(["arg0.PingedLocation.Y"]), pinged_location_z: f.f32(["arg0.PingedLocation.Z"]), pinged_component: f.thing(["arg0.PingedComponent"]) }
+            let arg0_pinged_component = UPrimitiveComponent { component_to_world_rotation_x: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["arg0.PingedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0.PingedComponent.ComponentToWorld.Translation.Z"]) }
+            let given = UHUDPingWidget.get_ping_world_location(arg0, arg0_pinged_component, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "UHUDPingWidget::HasValidPingData" => {
             let this = UHUDPingWidget { widget_ping_data_ping_id: f.number(["this.WidgetPingData.PingID"]).to_u8(), widget_ping_data_created_by_player_id: f.number(["this.WidgetPingData.CreatedByPlayerID"]).to_u32() }
             let given = UHUDPingWidget.has_valid_ping_data(this, mut f.heard)

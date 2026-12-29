@@ -1262,17 +1262,19 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
         # objects. Each path owns its byte map, including which bytes it wrote.
         self.heap = {}
+        self.freed = frozenset()
 
     def copy(self):
         s = State()
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
         s.heap = {key: data.copy() for key, data in self.heap.items()}
+        s.freed = self.freed
         s.facts = self.facts
         return s
 
@@ -1505,6 +1507,36 @@ class Reader:
                             raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
                 guards[base, leaf] = g
+        if stored:
+            def heap_text(v, n, depth=0):
+                if depth > 24:
+                    return None
+                if is_const(v, 0) and is_const(n, 0):
+                    return node("text", 64, "")
+                if v.op == "ptr" and v.a[0] in s.heap and v.a[1] == 0 and n.op == "const" and 1 <= n.a[0] <= 4096:
+                    block = s.heap[v.a[0]]
+                    if all(i in block and block[i].op == "const" for i in range(2 * n.a[0])):
+                        raw = bytes(block[i].a[0] for i in range(2 * n.a[0]))
+                        if raw[-2:] == b"\0\0":
+                            try:
+                                return node("text", 64, raw[:-2].decode("utf-16-le"))
+                            except UnicodeDecodeError:
+                                return None
+                if v.op == "ite":
+                    c = v.a[0]
+                    n1 = n.a[1] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), c))
+                    n2 = n.a[2] if n.op == "ite" and n.a[0] is c else given_facts(n, add_fact(frozenset(), no(c)))
+                    a = heap_text(v.a[1], n1, depth + 1)
+                    b = heap_text(v.a[2], n2, depth + 1)
+                    if a is not None and b is not None:
+                        return ite(c, a, b)
+                return None
+            by_path = {leaf.paths[0]: (leaf, v) for (base, leaf), v in writes.items() if base == "result"}
+            for path, (leaf, v) in list(by_path.items()):
+                if path.endswith("#data") and leaf.to == "wchar_t":
+                    num_entry = by_path.get(path[:-5] + "#num")
+                    if num_entry and (tv := heap_text(v, num_entry[1])) is not None:
+                        writes["result", leaf] = tv
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
         return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), dict(self.lists), name + (variant and "#" + variant))
@@ -1760,6 +1792,7 @@ class Reader:
             if old.a[1] or old.a[0] not in s.heap:
                 raise NotPlain("invalid temporary allocation base")
             prior = s.heap.pop(old.a[0])
+            s.freed = s.freed | {old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
             if (shrunk := self.shrinking_realloc(old, size)) is not None:
                 s.regs["rax"] = shrunk
@@ -3011,9 +3044,16 @@ class Reader:
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
+        s.freed = a.freed | b.freed
         for key in a.heap.keys() & b.heap.keys():
             left, right = a.heap[key], b.heap[key]
             s.heap[key] = {i: ite(c, left[i], right[i]) for i in left.keys() & right.keys()}
+        for key in a.heap.keys() - b.heap.keys():
+            if key not in b.freed:
+                s.heap[key] = a.heap[key].copy()
+        for key in b.heap.keys() - a.heap.keys():
+            if key not in a.freed:
+                s.heap[key] = b.heap[key].copy()
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts

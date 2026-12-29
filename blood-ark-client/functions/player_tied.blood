@@ -7673,7 +7673,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
         }
         "UVictoryCore::ConsumeBonusItemCode" => {
             let given = UVictoryCore.consume_bonus_item_code(mut f.heard)
-            f.give("${f.empty(given.count, "s;")}")
+            f.give("s;")
         }
         "UVictoryCore::HasCraftingRequirementsGreaterThanOne" => {
             let arg0 = f.thing(["arg0"])

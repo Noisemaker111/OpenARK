@@ -15,6 +15,11 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDynamicBeam2EmitterData.get_source(this)
             f.give(f.heard.thing(given))
         }
+        "FDynamicIndexBuffer::GetFriendlyName" => {
+            let this = FDynamicIndexBuffer {  }
+            let given = FDynamicIndexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sFDynamicIndexBuffer;")
+        }
         "FDynamicMeshEmitterData::GetDynamicVertexStride" => {
             let this = FDynamicMeshEmitterData {  }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -42,6 +47,11 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let given = FDynamicSpriteEmitterDataBase.get_material_render_proxy(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "FDynamicVertexBuffer::GetFriendlyName" => {
+            let this = FDynamicVertexBuffer {  }
+            let given = FDynamicVertexBuffer.get_friendly_name(this, mut f.heard)
+            f.give("sFDynamicVertexBuffer;")
         }
         "FInterpCurve<FTwoVectors>::CalcBounds" => {
             let row1: Vec<FInterpCurvePoint_FTwoVectors> = []
@@ -744,6 +754,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleSystemOcclusionSceneProxy.get_custom_occlusion_bounds(this, mut f.heard)
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds" => {
             let this = FParticleSystemOcclusionSceneProxy { b_has_custom_occlusion_bounds: f.bool(["this.bHasCustomOcclusionBounds"]) }
             let given = FParticleSystemOcclusionSceneProxy.has_custom_occlusion_bounds(this)
@@ -754,13 +771,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleSystemSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FParticleSystemSceneProxy::PreRenderView" => {
             let this = FParticleSystemSceneProxy { dynamic_data: f.thing(["this.DynamicData"]), first_free_mesh_batch: f.number(["this.FirstFreeMeshBatch"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -1278,6 +1288,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.PivotOffset.Y"], f.heard.f32(this.pivot_offset_y))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleModuleRequired::GenerateLODModuleValues" => {
             let this = UParticleModuleRequired { material: f.thing(["this.Material"]), screen_alignment: f.number(["this.ScreenAlignment"]).to_u8() }
             let arg0 = f.thing(["arg0"])
@@ -1296,13 +1313,6 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bUseLegacyEmitterTime"], if this.b_use_legacy_emitter_time { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleModuleSizeScaleBySpeed::CompileModule" => {
             let this = UParticleModuleSizeScaleBySpeed { speed_scale_x: f.f32(["this.SpeedScale.X"]), speed_scale_y: f.f32(["this.SpeedScale.Y"]), max_scale_x: f.f32(["this.MaxScale.X"]), max_scale_y: f.f32(["this.MaxScale.Y"]) }
             let arg0 = FParticleEmitterBuildInfo { size_scale_by_speed_x: f.f32(["arg0.SizeScaleBySpeed.X"]), size_scale_by_speed_y: f.f32(["arg0.SizeScaleBySpeed.Y"]), max_size_scale_by_speed_x: f.f32(["arg0.MaxSizeScaleBySpeed.X"]), max_size_scale_by_speed_y: f.f32(["arg0.MaxSizeScaleBySpeed.Y"]) }

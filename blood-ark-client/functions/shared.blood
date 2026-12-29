@@ -352,31 +352,31 @@ pub fn AActor.is_matinee_controlled(this: AActor, this_controlling_matinee_actor
         let v4 = v3 == 0u64
         let v5 = ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_count
         if !((round1 & 0x80000000u64) != 0u64) && v1 {
-            if !((round1 & 0x80000000u64) != 0u64) && (v1 && ((v3 != 0u64) && (!(((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way2 != 1u8)))))) {
+            if !((round1 & 0x80000000u64) != 0u64) && (v1 && ((v3 != 0u64) && (!(((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))) && ((ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64()).group != 0u64) && ((0i32 < ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count) && (way2 != 1u8)))))) {
                 heard.call(">AMatineeActor::FindGroupInst(${heard.thing(v3)},${heard.thing(ark_place(1, 0))})")
                 if !((this.object_flags & 0x4000u32) != 0u32) {
                     if 0i32 < v5 {
                         round2 = 0u64
                         loop {
-                            let v6 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2).group_actor
-                            let v7 = (if (v6 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) == ark_place(1, 0)
-                            let v8 = ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2)
+                            let v6 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2).group_actor
+                            let v7 = (if (v6 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) == ark_place(1, 0)
+                            let v8 = ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2)
                             heard.call(">UInterpGroupInst::HasActor(${heard.thing(v8)},${heard.thing(ark_place(1, 0))})")
                             heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v8)})")
-                            way1 = if v7 { 1u8 } else if ((if (v6 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) != ark_place(1, 0)) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v5) { 2u8 } else { 0u8 }
+                            way1 = if v7 { 1u8 } else if ((if (v6 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) != ark_place(1, 0)) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v5) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             round2 = round2.wrapping_add(1u64)
                         }
                     }
                 }
-                let v9 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
-                let v10 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                let v9 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64()).group
+                let v10 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
                 let v11 = 0i32 < v10
                 heard.call(">UInterpGroup::HasMoveTrack(${heard.thing(v9)})")
                 if v11 {
                     round3 = 0u64
                     loop {
-                        let v12 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round3).class
+                        let v12 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round3).class
                         let v13 = v12 == 0u64
                         let v14 = heard.is_a(v12, "UInterpTrackMove")
                         way2 = if if v13 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v10) } else { (!v14 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v10)) } { 1u8 } else if (v12 != 0u64) && v14 { 2u8 } else { 0u8 }
@@ -391,21 +391,21 @@ pub fn AActor.is_matinee_controlled(this: AActor, this_controlling_matinee_actor
                         if 0i32 < v5 {
                             round2 = 0u64
                             loop {
-                                let v15 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2).group_actor
-                                let v16 = (if (v15 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v15 }) }) == ark_place(1, 0)
-                                let v17 = ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2)
+                                let v15 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2).group_actor
+                                let v16 = (if (v15 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v15 }) }) == ark_place(1, 0)
+                                let v17 = ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2)
                                 heard.call(">UInterpGroupInst::HasActor(${heard.thing(v17)},${heard.thing(ark_place(1, 0))})")
                                 heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v17)})")
-                                way1 = if v16 { 1u8 } else if ((if (v15 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v15 }) }) != ark_place(1, 0)) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v5) { 2u8 } else { 0u8 }
+                                way1 = if v16 { 1u8 } else if ((if (v15 == 0u64) { 0u64 } else { (if ((ark_row_AActor(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_actor_, round2).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v15 }) }) != ark_place(1, 0)) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v5) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 round2 = round2.wrapping_add(1u64)
                             }
                         }
                     }
-                    let v18 = ((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))
-                    let v19 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
+                    let v18 = ((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))
+                    let v19 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64()).group
                     let v20 = v19 == 0u64
-                    let v21 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+                    let v21 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
                     let v22 = 0i32 < v21
                     if !v18 {
                         if v19 != 0u64 {
@@ -413,7 +413,7 @@ pub fn AActor.is_matinee_controlled(this: AActor, this_controlling_matinee_actor
                             if v22 {
                                 round3 = 0u64
                                 loop {
-                                    let v23 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks, round3).class
+                                    let v23 = ark_row_UInterpTrack(ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_, round3).class
                                     let v24 = v23 == 0u64
                                     let v25 = heard.is_a(v23, "UInterpTrackMove")
                                     way2 = if if v24 { !(round3.to_u32().to_i32().wrapping_add(1i32) < v21) } else { (!v25 && !(round3.to_u32().to_i32().wrapping_add(1i32) < v21)) } { 1u8 } else if (v23 != 0u64) && v25 { 2u8 } else { 0u8 }
@@ -426,10 +426,10 @@ pub fn AActor.is_matinee_controlled(this: AActor, this_controlling_matinee_actor
                 }
             }
         }
-        let v26 = ((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))
-        let v27 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst, round2.to_u32().to_i32().to_i64().to_u64()).group
+        let v26 = ((this.object_flags & 0x4000u32) != 0u32) || (!(0i32 < v5) || ((way1 != 1u8) || (ark_row_u64(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst___, round2.to_u32().to_i32().to_i64().to_u64()) == 0u64)))
+        let v27 = ark_row_UInterpGroupInst(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst__, round2.to_u32().to_i32().to_i64().to_u64()).group
         let v28 = v27 == 0u64
-        let v29 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
+        let v29 = ark_row_UInterpGroup(ark_row_AMatineeActor(this_controlling_matinee_actors_each_at, round1.to_u32().to_i32().to_i64().to_u64()).group_inst_group_, round2.to_u32().to_i32().to_i64().to_u64()).interp_tracks_count
         let v30 = 0i32 < v29
         let v31 = !((round1 & 0x80000000u64) != 0u64) && (v1 && ((v3 != 0u64) && (!v26 && ((v27 != 0u64) && (v30 && (way2 != 1u8))))))
         way3 = if v2 { 1u8 } else if v31 { 2u8 } else { 0u8 }
@@ -793,7 +793,7 @@ pub fn AMatineeActor.find_group_inst(this: AMatineeActor, arg0: u64, arg0_at: AA
                 loop {
                     let v3 = (this_group_inst_each_at.get_cloned(round1) ?? UInterpGroupInst {}).group_actor
                     let v4 = (if (v3 == 0u64) { 0u64 } else { (if (((this_group_inst_each_at_group_actor_at.get_cloned(round1) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v3 }) }) == arg0
-                    let v5 = this.group_inst__.get_cloned(round1) ?? 0u64
+                    let v5 = this.group_inst____.get_cloned(round1) ?? 0u64
                     heard.call(">UInterpGroupInst::HasActor(${heard.thing(v5)},${heard.thing(arg0)})")
                     heard.call(">UInterpGroupInst::GetGroupActor(${heard.thing(v5)})")
                     way1 = if v4 { 1u8 } else if ((if (v3 == 0u64) { 0u64 } else { (if (((this_group_inst_each_at_group_actor_at.get_cloned(round1) ?? AActor {}).object_flags & 0x4000u32) != 0u32) { 0u64 } else { v3 }) }) != arg0) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.group_inst_count) { 2u8 } else { 0u8 }
@@ -803,7 +803,7 @@ pub fn AMatineeActor.find_group_inst(this: AMatineeActor, arg0: u64, arg0_at: AA
             }
         }
     }
-    (if v1 { 0u64 } else { (if ((arg0_at.object_flags & 0x4000u32) != 0u32) { 0u64 } else { (if v2 { (if (way1 == 1u8) { (this.group_inst__.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) } else { 0u64 }) } else { 0u64 }) }) })
+    (if v1 { 0u64 } else { (if ((arg0_at.object_flags & 0x4000u32) != 0u32) { 0u64 } else { (if v2 { (if (way1 == 1u8) { (this.group_inst____.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) } else { 0u64 }) } else { 0u64 }) }) })
 }
 
 /// @derived ShooterGame.exe AMissionDispatcher::BPCanSpawnMission
@@ -19792,6 +19792,17 @@ pub fn FArchive.close(this: FArchive) -> bool {
     !this.ar_is_error
 }
 
+/// @derived ShooterGame.exe FArchive::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FArchive.get_archive_name(this: FArchive, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${9i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${9i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${28i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${56u64}"},${"${0u32}"})")
+    FString { count: 9i32, room: 28i32 }
+}
+
 /// @derived ShooterGame.exe FArchive::GetError
 pub fn FArchive.get_error(this: FArchive) -> bool {
     this.ar_is_error
@@ -20646,6 +20657,17 @@ pub fn FBufferReader.close(mut this: FBufferReader, mut heard: Heard) -> bool {
     !this.ar_is_error
 }
 
+/// @derived ShooterGame.exe FBufferReader::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FBufferReader.get_archive_name(this: FBufferReader, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${14i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${14i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${35i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
+    FString { count: 14i32, room: 35i32 }
+}
+
 /// @derived ShooterGame.exe FBufferReader::Seek
 pub fn FBufferReader.seek(mut this: FBufferReader, arg0: i64) {
     this.reader_pos = arg0
@@ -20659,6 +20681,17 @@ pub fn FBufferReader.tell(this: FBufferReader) -> i64 {
 /// @derived ShooterGame.exe FBufferReader::TotalSize
 pub fn FBufferReader.total_size(this: FBufferReader) -> i64 {
     this.reader_size
+}
+
+/// @derived ShooterGame.exe FBufferReaderWithSHA::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FBufferReaderWithSHA.get_archive_name(this: FBufferReaderWithSHA, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${21i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${21i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${44i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${88u64}"},${"${0u32}"})")
+    FString { count: 21i32, room: 44i32 }
 }
 
 /// @derived ShooterGame.exe FBufferVisualizationData::GetMaterial
@@ -20915,6 +20948,17 @@ pub fn FCollisionShape.make_sphere(arg0: f32) -> FCollisionShape {
 pub fn FCollisionShape.set_sphere(mut this: FCollisionShape, arg0: f32) {
     this.shape_type = 2u32
     this.box_half_extent_x = arg0
+}
+
+/// @derived ShooterGame.exe FColorVertexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FColorVertexBuffer.get_friendly_name(this: FColorVertexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${31i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${31i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${58i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${116u64}"},${"${0u32}"})")
+    FString { count: 31i32, room: 58i32 }
 }
 
 /// @derived ShooterGame.exe FComboBoxStyle::GetTypeName
@@ -21493,6 +21537,17 @@ pub fn FHitResult.get_component(this: FHitResult, every_fu_object_item: Map<u64,
 /// @derived ShooterGame.exe FHyperlinkStyle::GetTypeName
 pub fn FHyperlinkStyle.get_type_name(this: FHyperlinkStyle) -> u64 {
     0x80000213u64
+}
+
+/// @derived ShooterGame.exe FIndexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FIndexBuffer.get_friendly_name(this: FIndexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${13i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${13i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${33i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${66u64}"},${"${0u32}"})")
+    FString { count: 13i32, room: 33i32 }
 }
 
 /// @derived ShooterGame.exe FInlineEditableTextBlockStyle::GetTypeName
@@ -25766,6 +25821,17 @@ pub fn FMemory.quantize_size(arg0: u64, arg1: u32, mut heard: Heard) -> u64 {
     arg0
 }
 
+/// @derived ShooterGame.exe FMemoryArchive::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FMemoryArchive.get_archive_name(this: FMemoryArchive, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${15i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${15i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${36i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${72u64}"},${"${0u32}"})")
+    FString { count: 15i32, room: 36i32 }
+}
+
 /// @derived ShooterGame.exe FMemoryArchive::Seek
 pub fn FMemoryArchive.seek(mut this: FMemoryArchive, arg0: i64) {
     this.offset = arg0
@@ -25930,6 +25996,28 @@ pub fn FNULLSceneInterface.set_fx_system(mut this: FNULLSceneInterface, arg0: u6
 /// @derived ShooterGame.exe FNoopCounter::Add
 pub fn FNoopCounter.add(this: FNoopCounter, arg0: i32) -> i32 {
     0i32
+}
+
+/// @derived ShooterGame.exe FObjectReader::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FObjectReader.get_archive_name(this: FObjectReader, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${14i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${14i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${35i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
+    FString { count: 14i32, room: 35i32 }
+}
+
+/// @derived ShooterGame.exe FObjectWriter::GetArchiveName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FObjectWriter.get_archive_name(this: FObjectWriter, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${14i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${14i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${35i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
+    FString { count: 14i32, room: 35i32 }
 }
 
 /// @derived ShooterGame.exe FOnlineKeyValuePairs<FName,FOnlineSessionSetting>::Find#1
@@ -26256,6 +26344,17 @@ pub fn FPointerEvent.get_screen_space_position(this: FPointerEvent) -> u64 {
     ark_place(1, 32)
 }
 
+/// @derived ShooterGame.exe FPositionVertexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FPositionVertexBuffer.get_friendly_name(this: FPositionVertexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${34i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${34i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${62i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${124u64}"},${"${0u32}"})")
+    FString { count: 34i32, room: 62i32 }
+}
+
 /// @derived ShooterGame.exe FPostConstructInitializeProperties::AssertIfInConstructor
 pub fn FPostConstructInitializeProperties.assert_if_in_constructor(arg0: u64, arg1: u64) {}
 
@@ -26514,6 +26613,17 @@ pub fn FReferenceSkeleton.find_bone_index(this: FReferenceSkeleton, arg0: u64, m
 /// @derived ShooterGame.exe FRenderCommand::GetSubsequentsMode
 pub fn FRenderCommand.get_subsequents_mode() -> u32 {
     1u32
+}
+
+/// @derived ShooterGame.exe FRenderResource::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FRenderResource.get_friendly_name(this: FRenderResource, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${10i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${10i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${29i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${58u64}"},${"${0u32}"})")
+    FString { count: 10i32, room: 29i32 }
 }
 
 /// @derived ShooterGame.exe FRenderResource::UpdateRHI
@@ -26791,6 +26901,28 @@ pub fn FSingleThreadEvent.trigger(mut this: FSingleThreadEvent) {
     this.b_triggered = true
 }
 
+/// @derived ShooterGame.exe FSkeletalMeshVertexAPEXClothBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FSkeletalMeshVertexAPEXClothBuffer.get_friendly_name(this: FSkeletalMeshVertexAPEXClothBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${57i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${57i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${94i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${188u64}"},${"${0u32}"})")
+    FString { count: 57i32, room: 94i32 }
+}
+
+/// @derived ShooterGame.exe FSkeletalMeshVertexColorBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FSkeletalMeshVertexColorBuffer.get_friendly_name(this: FSkeletalMeshVertexColorBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${35i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${35i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${64i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${128u64}"},${"${0u32}"})")
+    FString { count: 35i32, room: 64i32 }
+}
+
 /// @derived ShooterGame.exe FSkyTextureCubeResource::GetSizeX
 pub fn FSkyTextureCubeResource.get_size_x(this: FSkyTextureCubeResource) -> u32 {
     this.size.to_u32()
@@ -26910,6 +27042,17 @@ pub fn FStaticMeshLODResources.get_num_triangles(this: FStaticMeshLODResources) 
     }
     let v3 = x1.wrapping_add((this.sections_.get_cloned(round1) ?? FStaticMeshSection {}).num_triangles)
     (if v1 { v3.to_i32() } else { 0i32 })
+}
+
+/// @derived ShooterGame.exe FStaticMeshVertexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FStaticMeshVertexBuffer.get_friendly_name(this: FStaticMeshVertexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${21i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${21i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${44i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${88u64}"},${"${0u32}"})")
+    FString { count: 21i32, room: 44i32 }
 }
 
 /// @derived ShooterGame.exe FString::EndsWith#2
@@ -27394,6 +27537,17 @@ pub fn FTextHistory_Base.get_source_string(this: FTextHistory_Base, mut this_sou
 /// @derived ShooterGame.exe FTextLocalizationManager::IsEnglish
 pub fn FTextLocalizationManager.is_english(this: FTextLocalizationManager) -> bool {
     this.b_is_english
+}
+
+/// @derived ShooterGame.exe FTexture::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FTexture.get_friendly_name(this: FTexture, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${9i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${9i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${28i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${56u64}"},${"${0u32}"})")
+    FString { count: 9i32, room: 28i32 }
 }
 
 /// @derived ShooterGame.exe FThreadSafeCounter::Decrement
@@ -27904,6 +28058,17 @@ pub fn FVector.vector_plane_project(arg0: FVector, arg1: FVector) -> FVector {
 /// @derived ShooterGame.exe FVectorFieldVisualizationVertexFactory::GetType
 pub fn FVectorFieldVisualizationVertexFactory.get_type(this: FVectorFieldVisualizationVertexFactory) -> u64 {
     ark_place(3, 621)
+}
+
+/// @derived ShooterGame.exe FVertexBuffer::GetFriendlyName
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn FVertexBuffer.get_friendly_name(this: FVertexBuffer, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${14i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${14i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${35i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${70u64}"},${"${0u32}"})")
+    FString { count: 14i32, room: 35i32 }
 }
 
 /// @derived ShooterGame.exe FViewMatrices::GetViewProjMatrix
@@ -28791,6 +28956,18 @@ pub fn UActorComponent.set_tick_group(mut this: UActorComponent, arg0: u32) {
 /// @derived ShooterGame.exe UArrayProperty::AddCppProperty
 pub fn UArrayProperty.add_cpp_property(mut this: UArrayProperty, arg0: u64) {
     this.inner = arg0
+}
+
+/// @derived ShooterGame.exe UArrayProperty::GetCPPType
+/// Holds where a `UProperty` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn UArrayProperty.get_cpp_type(this: UArrayProperty, arg0: u64, arg1: u32, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${7i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${7i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${25i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${50u64}"},${"${0u32}"})")
+    FString { count: 7i32, room: 25i32 }
 }
 
 /// @derived ShooterGame.exe UBTCompositeNode::GetChildIndex
@@ -29856,6 +30033,17 @@ pub fn UObject.can_create_in_current_context(arg0: u64, program: ArkProgram, mut
         }
     }
     true
+}
+
+/// @derived ShooterGame.exe UObject::GetDetailedInfoInternal
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: #data.
+/// Holds where the allocator is initialized.
+pub fn UObject.get_detailed_info_internal(this: UObject, mut heard: Heard) -> FString {
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(2, 0))},${"${27i32}"})")
+    heard.call(">DefaultCalculateSlack<int%3e(${"${27i32}"},${"${0i32}"},${"${2u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(2, 0))},${"${0i32}"},${"${53i32}"},${"${2u64}"})")
+    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${106u64}"},${"${0u32}"})")
+    FString { count: 27i32, room: 53i32 }
 }
 
 /// @derived ShooterGame.exe UObject::GetExporterName

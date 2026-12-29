@@ -98,6 +98,8 @@ class Writer:
             return turned(place, blood_kind(n.a[1]), t)
         if op == "ptr":
             return self.fn.pointer(n)
+        if op == "text":
+            return f"{self.fn.text_id(n.a[0])}u64"
         if op == "named":
             return self.fn.made.own_name(*n.a)
         if op == "class":
@@ -349,7 +351,7 @@ def a_place(n, seen=()):
     if n.op == "var":
         loop = n.a[0]
         return n.w == 64 and all(a_place(x, (*seen, n)) for x in (loop.first.get(n), loop.next.get(n)) if x is not None)
-    return n.op in ("ptr", "class") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
+    return n.op in ("ptr", "class", "text") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
 
 
 def simple(leaf):
@@ -405,6 +407,7 @@ class Function:
         self.old, self.touched, self.embedded = {}, defaultdict(dict), set()
         self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
         self.row_types = {}
+        self.texts = []
         self.text = self.write()
 
     def oversized(self):
@@ -438,6 +441,11 @@ class Function:
         except (KeyError, ValueError):
             raise NotPlain("gives an address without a name") from None
         return f"ark_place(3, {self.made.symbols.setdefault(quoted(name), len(self.made.symbols))})"
+
+    def text_id(self, s):
+        if s not in self.texts:
+            self.texts.append(s)
+        return self.texts.index(s)
 
     def pointer(self, n):
         base, off = n.a
@@ -527,7 +535,10 @@ class Function:
         # What nobody wrote stays as our own result begins, which is nothing: ARK leaves whatever lay there.
         blank = {k for k, v in m.writes.items() if k[0] == "result" and v.op == "unk" and v.a and v.a[0] != "xor"} if m.result else set()
         writes = {k: v for k, v in m.writes.items() if k not in blank}
-        for (base, leaf), v in writes.items():
+        for (base, leaf), v in list(writes.items()):
+            if base == "result" and v.op == "text":
+                del writes[base, leaf]
+                continue
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
             if leaf.kind in ("obj", "data") and not a_place(v):
@@ -1364,6 +1375,14 @@ class Made:
             text = self.put("", leaf, value).split("], ", 1)[1][:-1]
             return text[1:-1] if text.startswith('"') else "${" + text + "}"
         if path + "#num" in leaves:
+            if t == "FString" and path + "#data" in leaves:
+                tv = fn.m.writes.get(("result", leaves[path + "#data"]))
+                if tv is not None and tv.op == "text":
+                    return "s" + quoted(tv.a[0]).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ";"
+                if tv is not None and fn.texts:
+                    data_f = "given." + self.field(fn.m.result, leaves[path + "#data"])
+                    arms = ", ".join(f'{i}u64 => "s' + quoted(s).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + ';"' for i, s in enumerate(fn.texts))
+                    return "${match " + data_f + " { " + arms + ', _ => "s;" }}'
             num = "given." + self.field(fn.m.result, leaves[path + "#num"])
             return "${f.empty(" + num + ', "' + ("s;" if t == "FString" else "[]") + '")}'
         parts = []
