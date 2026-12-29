@@ -149,7 +149,8 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         let class = said.classes.get_view(n.class) ?? continue
         let part = class.values[n.index]
         if part.ty.kind == .Object && part.told && (n.name == "Rider" && s.host.is_a(id, "PrimalDinoCharacter")
-            || n.name == "Instigator" && s.host.is_a(id, "PrimalBuff")) {
+            || n.name == "Instigator" && s.host.is_a(id, "PrimalBuff")
+            || n.name == "CurrentWeapon" && s.host.is_a(id, "ShooterCharacter")) {
             for pending in std.mem.take(mut s.unresolved) {
                 if pending.0 != id || pending.1.name != n.name { s.unresolved.push(pending.clone()) }
             }
@@ -172,8 +173,11 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
             s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
             s.host.set_actor_rotation(id, value.get_struct_field("Rotation").as_rotator())
             let motion = s.host.take_or_init_movement(id)
-            motion.velocity = value.get_struct_field("LinearVelocity").as_vector()
+            let prev_vz = motion.velocity.z
+            let new_vel = value.get_struct_field("LinearVelocity").as_vector()
+            motion.velocity = new_vel
             s.host.movement.insert(id.id, move motion)
+            if new_vel.z - prev_vz > 450.0f32 && s.host.is_a(id, "Character") { s.notify_launched(id, new_vel) }
             moved = true
         }
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
@@ -218,9 +222,9 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
 }
 
 /// @derived ShooterGame.pdb APrimalDinoCharacter::OnRep_Rider, SetRider, ForceClearRider, ClearRider
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnSetMountedDino
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnSetMountedDino APrimalDinoCharacter::BPOnClearMountedDino
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
-/// @runs APrimalStructureItemContainer::OnContainerRenamed
+/// @runs APrimalStructureItemContainer::OnContainerRenamed AShooterWeapon::StartUnequipEvent APrimalCharacter::BPAddedAttachmentsForItem
 fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, field: str, old: Option<blood_ark_bpvm.ObjectId>) {
     let now = s.host.held(who, field).as_object()
     if now == old { return }
@@ -228,8 +232,20 @@ fn ClientScripts.actor_link(mut s: ClientScripts, who: blood_ark_bpvm.ObjectId, 
         if s.host.held(who, "bUsesInstigator").as_bool() { s.host.client_buff_wearer(who, old) }
         return
     }
+    if field == "CurrentWeapon" {
+        if old is .Some(prev_weapon) && s.host.is_valid_object(prev_weapon) && s.host.is_a(prev_weapon, "ShooterWeapon") {
+            let _ = s.host.raise(prev_weapon, "StartUnequipEvent", [])
+        }
+        if now is .Some(weapon) && s.host.is_valid_object(weapon) {
+            if s.host.held(weapon, "AssociatedPrimalItem").as_object() is .Some(item) && s.host.is_valid_object(item) {
+                let _ = s.host.raise(who, "BPAddedAttachmentsForItem", [.Object(.Some(item))])
+            }
+        }
+        return
+    }
     if old is .Some(rider) && s.host.is_valid_object(rider) {
         s.host.creature_ridden(who, rider, false)
+        if s.host.is_valid_object(who) { let _ = s.host.raise(who, "BPOnClearMountedDino", []) }
     }
     s.host.keep(who, "bHasRider", .Bool(now.is_some()))
     if now is .Some(rider) && s.host.is_valid_object(rider) {
@@ -370,6 +386,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
         s.read_animations(files)
     }
     s.frame(dt)
+    s.tick_world_extras(dt)
     if s.live_pawn(sess.controlled_guid()) is .Some(pawn) { s.sync_pawn_frame(pawn) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
     for call in std.mem.take(mut s.host.remote_calls) {

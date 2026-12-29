@@ -15,10 +15,11 @@ fn AttackButton.cancel(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHo
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerController::SetupInputComponent, OnStartFire, OnStopFire, OnStartTargeting, OnStopTargeting
-/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnControllerInitiatedAttack, APrimalCharacter::OnStartFire, OnStopFire, AShooterWeapon::BPWeaponCanFire, BPTryFireWeapon, StartSecondaryActionEvent
 /// @runs AShooterPlayerController::OnStartFire AShooterPlayerController::OnStartTargeting
 /// @runs APrimalDinoCharacter::OnControllerInitiatedAttack APrimalDinoCharacter::bUseBPAdjustAttackIndex
 /// @runs APrimalBuff::bUseBPHandleOnStartFire APrimalBuff::bUseBPHandleOnStopFire
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::StartSecondaryActionEvent
 fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                      primary: bool, previous: u32, current: u32, consumed: u32) {
     let down = (current & b.keys) != 0u32
@@ -28,8 +29,19 @@ fn AttackButton.edge(mut b: AttackButton, mut host: blood_ark_bpvm.ArkNativeHost
     else if b.owner == .Some(who) { b.owner = .None }
     else { return }
     if primary {
+        if down && host.is_a(who, "ShooterCharacter") {
+            if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
+                let can_fire = match host.raise(weapon, "BPWeaponCanFire", []) { .Some(.Bool(v)) => v, _ => true }
+                if can_fire && host.is_valid_object(weapon) { let _ = host.raise(weapon, "BPTryFireWeapon", []) }
+            }
+        }
         let _ = host.try_native(who, if down { "OnStartFire" } else { "OnStopFire" }, [.Bool(false)])
     } else {
+        if down && host.is_a(who, "ShooterCharacter") {
+            if host.held(who, "CurrentWeapon").as_object() is .Some(weapon) && host.is_valid_object(weapon) && host.is_a(weapon, "ShooterWeapon") {
+                let _ = host.raise(weapon, "StartSecondaryActionEvent", [])
+            }
+        }
         host.mount_targeting(who, down)
     }
 }
