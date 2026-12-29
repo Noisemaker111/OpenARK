@@ -366,3 +366,9 @@ Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_properties.py` 
 The table holds 4,343 verified constructor defaults across 247 declaring classes. It keeps the registered type, config file and section with each value. Fixed arrays have one entry per index. The generator translates structs, arrays, text, names and native class references into the class loader's existing format. It rejects a partial constructor or an unsupported member. A nested cooked override replaces only the fields it writes. An empty list or zero written by a child still overrides its parent.
 
 The server imports Game and GameUserSettings scalars including strings, bytes and unsigned integers. It checks integer widths and keeps all 32 bits of unsigned values in the class loader's integer storage. Runtime overrides take priority. Other config categories, per-object sections, compound INI values and options read separately from ServerSettings stay outside this lookup. Individual gameplay functions apply their own limits. A table entry alone earns no proof.
+
+### Inherited constructor overrides
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_overrides.py` to rebuild the inherited settings used by the class loader. The generator runs each available parent and child constructor from the server executable. It compares only members with the same declaring class, type, index and checked layout. It omits unreadable fields and changes already represented in the native table. Floats are compared at the server's single precision.
+
+The loader applies these overrides at each step in the native hierarchy before applying the cooked class chain. A child can clear a flag inside a struct even when its other fields are identical to the parent's. A later child can set the flag again. To check the full set of three-state comparisons, run `bash tools/stock-answers.sh class.`.

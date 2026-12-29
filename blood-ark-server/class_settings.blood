@@ -112,6 +112,13 @@ priv fn ClassSettings.add_native(mut s: ClassSettings, name: str) {
     let cur = name.clone()
     while !cur.is_empty() {
         let .Some((base, text)) = query_class(cur) else { break }
+        // A sparse native row can omit a member the subclass reset to zero.
+        // Apply verified constructor changes before the next subclass or Blueprint.
+        let overrides = native_overrides(cur)
+        if !overrides.is_empty() {
+            text.push("\n")
+            text.push(overrides)
+        }
         line.push((cur, text))
         cur = base
     }
@@ -437,4 +444,27 @@ test "a struct keeps the fields a child class does not write" {
     let .Some(now) = s.value("ItemStatInfos[2]") else { assert false; return }
     assert now.field("InitialValueConstant").as_number() == 40.0f32 && now.field("TheRandomizerPower").as_number() == 0.5f32
     assert s.whole("SlotIndex") == -1i32 && s.is_a("PrimalItem") && !s.is_a("PrimalStructure")
+}
+
+test "native class queries keep an inherited weapon flag cleared by the child constructor" {
+    let base = native_settings("ShooterWeapon")
+    let child = native_settings("ShooterWeapon_Melee")
+    assert base.uses_ammo() == .Some(true)
+    assert child.uses_ammo() == .Some(false)
+    child.write("WeaponConfig", .Row { fields: [("AmmoPerClip", Setting.Whole { v: 7i32 })].to_vec() })
+    assert child.uses_ammo() == .Some(false)
+    child.write("WeaponConfig", .Row { fields: [("bUsesAmmo", Setting.Flag { v: true })].to_vec() })
+    assert child.uses_ammo() == .Some(true)
+    let config = child.property("WeaponConfig") ?? { assert false; return }
+    assert config.field("AmmoPerClip").as_whole() == 7i32
+}
+
+test "native class queries keep changes across multiple native generations" {
+    let saw = native_settings("ShooterWeapon_ChainSaw")
+    assert saw.uses_ammo() == .Some(true)
+    let grapple = native_settings("PrimalBuff_Grappled")
+    let tags = grapple.list("Tags")
+    assert tags.len() == 1u64 && tags[0].as_text() == "Stun"
+    let movement = native_settings("ProjectileMovementComponent")
+    assert movement.vector("Velocity").x == 1.0f32
 }
