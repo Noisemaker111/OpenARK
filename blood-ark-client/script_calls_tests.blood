@@ -251,6 +251,8 @@ test "a cooked class parameter resolves the named export and rejects a different
         let cache = ClientNetGuidCache.new()
         let package = "/Game/PrimalEarth/Structures/Electric/LampPost"
         let .Some(t) = cooked_wire_type(s.host.memory, "ClassProperty", "", 0u64) else { assert false; return }
+        let item = wire_group_type("ItemNetInfo")
+        assert(item.parts[item.at("ItemArchetype")].ty.class_ref)
         let v = wire_object(19u32)
         cache.paths.insert(19u32, "$package.LampPost_C")
         s.resolve_classes(files, cache, t, mut v)

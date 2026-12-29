@@ -102,6 +102,11 @@ fn wire_count(digits: str) -> u32 {
 }
 
 pub fn wire_type(word: str) -> WireType {
+    if word == "c" {
+        let t = wire_plain(.Object)
+        t.class_ref = true
+        return t
+    }
     if word.starts_with("[") {
         let t = wire_plain(.List)
         t.parts.push(WirePart { name: "", ty: wire_type(word[1u64..word.len() - 1u64].clone()), place: 0u32, which: 0u32, told: false })

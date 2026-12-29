@@ -2,7 +2,7 @@
 """Writes `blood-ark-client/wire_tables.blood` and `ark-client-list/wire.tsv`: every call and value of ARK's own classes that crosses the wire, with what it is
 made of, as ARK's own registration code sets them up (`registry.py`). A minute, and no game starts.
 
-    client-answers/wire_tables.py
+    client-answers/wire_tables.py [script types from script-calls --types]
 """
 import re
 import sys
@@ -18,7 +18,7 @@ from registry import Registry  # noqa: E402
 from wire_questions import NATIVE, NOT_SENT, parameters  # noqa: E402
 
 PLAIN = {"BoolProperty": "b", "IntProperty": "i32", "UInt32Property": "u32", "Int8Property": "i8", "Int16Property": "i16", "UInt16Property": "u16", "Int64Property": "i64", "UInt64Property": "u64",
-         "FloatProperty": "f", "DoubleProperty": "d", "StrProperty": "s", "NameProperty": "N", "TextProperty": "t", "ObjectProperty": "o", "ClassProperty": "o", "WeakObjectProperty": "o"}
+         "FloatProperty": "f", "DoubleProperty": "d", "StrProperty": "s", "NameProperty": "N", "TextProperty": "t", "ObjectProperty": "o", "ClassProperty": "c", "WeakObjectProperty": "o"}
 COMPARED = 2  # STRUCT_IdenticalNative
 TOLD, FROM_SERVER = 1 << 32, 0x200000  # CPF_RepNotify, FUNC_NetServer
 
@@ -91,7 +91,7 @@ out = ["""/// Every call and value of ARK's own classes that crosses the wire, a
 ///
 /// A class is its lines: the class above, then `>` a call to the server, `<` a call from it, `=` a value the server keeps in step.
 /// Every word is `name:kind@place`: `b` a bit, `e5` one of a choice of which ARK knows five names (`e0` any byte), `i32` and the
-/// like whole numbers, `f` and `d` fractions, `s` a text, `N` a name, `t` a translated text, `o` an object or a class, `[..]` a
+/// like whole numbers, `f` and `d` fractions, `s` a text, `N` a name, `t` a translated text, `o` an object, `c` a class, `[..]` a
 /// list, `{..}` a struct, `*3` three of them, `!` one whose change is told. `+` before a struct's words: it writes itself; `!` it also compares
 /// itself, and is never the same as nothing.
 namespace blood_ark_client

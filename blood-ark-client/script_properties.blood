@@ -25,11 +25,7 @@ fn cooked_wire_type(memory: blood_ark_bpvm.MemoryHost, kind: str, held: str, dep
             }
             .Some(move t)
         }
-        "ClassProperty" => {
-            let t = wire_plain(.Object)
-            t.class_ref = true
-            .Some(move t)
-        }
+        "ClassProperty" => .Some(wire_type("c"))
         "ObjectProperty" | "WeakObjectProperty" => .Some(wire_plain(.Object))
         "StructProperty" => {
             if !wire_struct_words(held).is_empty() || !script_struct_words(held).is_empty() { return .Some(wire_group_type(held)) }
