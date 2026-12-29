@@ -298,4 +298,20 @@ test "shared client and server VM operations match ARK" {
     let smc_mid = host.call_native(.Some(smc), .None, "CreateDynamicMaterialInstance", mut cdmi_args) catch { _ => .None }
     let .Some(.Object(.Some(smc_mid_id))) = smc_mid else { assert false; return }
     assert host.memory.get_class_name(smc_mid_id) == .Some("MaterialInstanceDynamic")
+    // AllowToggleActivation checks lock and power flags
+    let cont = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    assert (host.call_native(.Some(cont), .None, "AllowToggleActivation", mut empty) catch { _ => .None }) == .Some(.Bool(true))
+    host_set_prop_quiet(mut host, cont, "bIsLocked", .Bool(true))
+    assert (host.call_native(.Some(cont), .None, "AllowToggleActivation", mut empty) catch { _ => .None }) == .Some(.Bool(false))
+    // BPCreateDropItemInventoryEmpty spawns a container bag with lifespan
+    let drop_args: Vec<Value> = [.Float(120.0f32), .Class(.Some("PrimalStructureItemContainer")), .Object(.None), .Object(.Some(cont))]
+    let bag_res = host.call_native(.Some(inv_c), .None, "BPCreateDropItemInventoryEmpty", mut drop_args) catch { _ => .None }
+    let .Some(.Object(.Some(bag_id))) = bag_res else { assert false; return }
+    assert host.held(bag_id, "InitialLifeSpan") == .Float(120.0f32)
+    // SpawnCustomDino spawns a dino at requested location/rotation
+    let setup = Value.Struct { type_name: "DinoSetup", fields: [StructFieldEntry { name: "DinoClass", val: .Class(.Some("PrimalDinoCharacter")) }] }
+    let sp_args: Vec<Value> = [.Object(.None), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), setup, .Object(.None)]
+    let sp_res = host.call_native(.None, .None, "SpawnCustomDino", mut sp_args) catch { _ => .None }
+    let .Some(.Object(.Some(sp_id))) = sp_res else { assert false; return }
+    assert host.is_a(sp_id, "PrimalDinoCharacter") && host.get_actor_location(sp_id).x == 10.0f32
 }
