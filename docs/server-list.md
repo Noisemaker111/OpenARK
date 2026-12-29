@@ -71,6 +71,12 @@ In the offline server environment, run `python stock-answers/saved_replication.p
 
 On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
 
+## Component updates on join
+
+Every creature status component has the same lifetime conditions, including for a mount, a tame or an unconscious creature. A new viewer receives maximum stats, base maximums and imprint quality on the initial update. Current stats can still change on later updates. Level and imprint changes use the existing `NetSyncMaxStatusValues` and `UpdateImprintingQuality` calls.
+
+A foliage actor opens before its component batches are sent. The first batches for both saved and loaded foliage carry the initial flag so the client gets the visibility words. Later changes use the hide and show calls. Run `blood test stock_layouts_tests.blood` in the server package to check first sends, later changes and a second viewer. The replication comparison uses these same layouts.
+
 ## Game settings on join
 
 Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.

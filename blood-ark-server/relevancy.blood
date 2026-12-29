@@ -256,7 +256,7 @@ pub fn ArkServer.dino_status_sub(mut srv: ArkServer, ai: u64, d_guid: NetworkGui
     let name = match srv.dino_rules[slot] { .Some(r) => r.status_component.clone(), .None => "" }
     if name.is_empty() { return .None }
     let guid = srv.guid_cache.get_or_assign_static(d_guid, name, .None)
-    let layout = srv.creature_status_layout(ai)
+    let layout = build_dino_status_component_layout()
     let vals = srv.creature_status_values(ai, layout)
     .Some(SubobjectRepEntry {
         guid,
