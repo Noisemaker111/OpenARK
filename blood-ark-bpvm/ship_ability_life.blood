@@ -1,0 +1,50 @@
+/// Ship / HoverSail ability lifecycle (`UPrimalShipAbility`, `UPrimalShipStunAbility`, `UPrimalShipShieldAbility`)
+/// as ARK's server initializes, activates, ticks, and deactivates mounted ship abilities.
+/// @derived ShooterGameServer.pdb UPrimalShipAbility::InitializeAbility, Activate, Deactivate, BlueprintTick; UPrimalShipStunAbility::RequestSpawnEffects
+namespace blood_ark_bpvm
+
+/// Registers the ship ability native class hierarchy in `MemoryHost`.
+fn MemoryHost.know_ship_ability_classes(mut host: MemoryHost) {
+    host.register_class(ClassDef.new("PrimalShipAbility", .Some("Object")))
+    host.register_class(ClassDef.new("PrimalShipStunAbility", .Some("PrimalShipAbility")))
+    host.register_class(ClassDef.new("PrimalShipShieldAbility", .Some("PrimalShipAbility")))
+}
+
+/// Initializes a ship ability for its owning ship/character.
+/// @derived ShooterGameServer.pdb UPrimalShipAbility::InitializeAbility
+/// @runs UPrimalShipAbility::InitializeAbility
+pub fn ArkNativeHost.init_ship_ability(mut host: ArkNativeHost, ability: ObjectId, owner: ObjectId) {
+    if !host.is_valid_object(ability) || !host.is_a(ability, "PrimalShipAbility") { return }
+    host.keep(ability, "OwningShip", .Object(.Some(owner)))
+    let _ = host.raise(ability, "InitializeAbility", [.Object(.Some(owner))])
+}
+
+/// Activates a ship ability (base, stun, or shield) and requests its spawn effects when applicable.
+/// @derived ShooterGameServer.pdb UPrimalShipAbility::Activate, UPrimalShipStunAbility::Activate, UPrimalShipStunAbility::RequestSpawnEffects, UPrimalShipShieldAbility::Activate
+/// @runs UPrimalShipAbility::Activate UPrimalShipStunAbility::Activate UPrimalShipStunAbility::RequestSpawnEffects UPrimalShipShieldAbility::Activate
+pub fn ArkNativeHost.activate_ship_ability(mut host: ArkNativeHost, ability: ObjectId) {
+    if !host.is_valid_object(ability) || !host.is_a(ability, "PrimalShipAbility") { return }
+    host.keep(ability, "bIsActive", .Bool(true))
+    let _ = host.raise(ability, "Activate", [])
+    if host.is_a(ability, "PrimalShipStunAbility") {
+        let _ = host.raise(ability, "RequestSpawnEffects", [])
+    }
+}
+
+/// Ticks an active ship ability (base, stun, or shield).
+/// @derived ShooterGameServer.pdb UPrimalShipAbility::BlueprintTick, UPrimalShipStunAbility::BlueprintTick, UPrimalShipShieldAbility::BlueprintTick
+/// @runs UPrimalShipAbility::BlueprintTick UPrimalShipStunAbility::BlueprintTick UPrimalShipShieldAbility::BlueprintTick
+pub fn ArkNativeHost.tick_ship_ability(mut host: ArkNativeHost, ability: ObjectId, dt: f32) {
+    if !host.is_valid_object(ability) || !host.is_a(ability, "PrimalShipAbility") { return }
+    if !host.held_flag(ability, "bIsActive") { return }
+    let _ = host.raise(ability, "BlueprintTick", [.Float(dt)])
+}
+
+/// Deactivates a ship ability (base or shield).
+/// @derived ShooterGameServer.pdb UPrimalShipAbility::Deactivate, UPrimalShipShieldAbility::Deactivate
+/// @runs UPrimalShipAbility::Deactivate UPrimalShipShieldAbility::Deactivate
+pub fn ArkNativeHost.deactivate_ship_ability(mut host: ArkNativeHost, ability: ObjectId) {
+    if !host.is_valid_object(ability) || !host.is_a(ability, "PrimalShipAbility") { return }
+    host.keep(ability, "bIsActive", .Bool(false))
+    let _ = host.raise(ability, "Deactivate", [])
+}

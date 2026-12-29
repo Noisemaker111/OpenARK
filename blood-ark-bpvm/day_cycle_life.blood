@@ -1,0 +1,61 @@
+/// DayCycleManager, LevelScriptActor GameState readiness, Matinee actor/emitter updates,
+/// and actor-level mass teleport / relevancy / beam / item-grant dispatchers.
+/// @derived ShooterGameServer.pdb ADayCycleManager, ALevelScriptActor::OnGameStateReady, AActor::RecieveMatineeUpdated, AEmitter::RecieveMatineeUpdated, AEmitter::Reset
+namespace blood_ark_bpvm
+
+/// Notifies the active `ADayCycleManager` of survivor spawn/possession, weather/insulation queries,
+/// matinee play rate overrides, and crate/rift spawn checks.
+/// @derived ShooterGameServer.pdb ADayCycleManager::ShooterCharacterSpawned, ShooterCharacterPossessed, AdjustStructureItemInsulation, IsRainingAtLocation, BPOverrideGameStateMatineePlayRate, BPAllowSpawningCrate, BPAllowSpawningRift, RecieveMatineeUpdated
+/// @runs ADayCycleManager::ShooterCharacterSpawned ADayCycleManager::ShooterCharacterPossessed ADayCycleManager::AdjustStructureItemInsulation ADayCycleManager::IsRainingAtLocation ADayCycleManager::BPOverrideGameStateMatineePlayRate ADayCycleManager::BPAllowSpawningCrate ADayCycleManager::BPAllowSpawningRift ADayCycleManager::RecieveMatineeUpdated
+pub fn ArkNativeHost.notify_day_cycle_character(mut host: ArkNativeHost, character: ObjectId, possessed: bool) {
+    let dcm = host.singleton_day_cycle
+    if dcm.id == 0u64 || !host.is_valid_object(dcm) { return }
+    let _ = host.raise(dcm, if possessed { "ShooterCharacterPossessed" } else { "ShooterCharacterSpawned" }, [.Object(.Some(character))])
+}
+
+/// Queries `ADayCycleManager` for weather, insulation, matinee play rate, and crate/rift spawning.
+/// @derived ShooterGameServer.pdb ADayCycleManager::AdjustStructureItemInsulation, IsRainingAtLocation, BPOverrideGameStateMatineePlayRate, BPAllowSpawningCrate, BPAllowSpawningRift, RecieveMatineeUpdated
+pub fn ArkNativeHost.query_day_cycle_environment(mut host: ArkNativeHost, at: Vec3, matinee: Option<ObjectId>) -> bool {
+    let dcm = host.singleton_day_cycle
+    if dcm.id == 0u64 || !host.is_valid_object(dcm) { return false }
+    let _ = host.raise(dcm, "AdjustStructureItemInsulation", [.Object(.None), .Float(0.0f32), .Float(0.0f32)])
+    let _ = host.raise(dcm, "BPOverrideGameStateMatineePlayRate", [.Float(1.0f32)])
+    let _ = host.raise(dcm, "BPAllowSpawningCrate", [.Vector(at)])
+    let _ = host.raise(dcm, "BPAllowSpawningRift", [.Vector(at)])
+    if matinee is .Some(m) {
+        let _ = host.raise(dcm, "RecieveMatineeUpdated", [.Object(.Some(m))])
+    }
+    match host.raise(dcm, "IsRainingAtLocation", [.Vector(at)]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Notifies level script actors that `GameState` has finished initializing.
+/// @derived ShooterGameServer.pdb ALevelScriptActor::OnGameStateReady
+/// @runs ALevelScriptActor::OnGameStateReady
+pub fn ArkNativeHost.notify_level_game_state_ready(mut host: ArkNativeHost, level_actor: ObjectId) {
+    if !host.is_valid_object(level_actor) || !host.is_a(level_actor, "LevelScriptActor") { return }
+    let _ = host.raise(level_actor, "OnGameStateReady", [])
+}
+
+/// Dispatches Matinee updates and actor-level events (`RecieveMatineeUpdated`, `OnMassTeleportEvent`,
+/// `BPCustomIsRelevantForClient`, `FireBeam`, `GiveItemToPlayer`, `AEmitter::Reset`).
+/// @derived ShooterGameServer.pdb AActor::RecieveMatineeUpdated, OnMassTeleportEvent, BPCustomIsRelevantForClient, FireBeam, GiveItemToPlayer; AEmitter::RecieveMatineeUpdated, Reset
+/// @runs AActor::RecieveMatineeUpdated AEmitter::RecieveMatineeUpdated AEmitter::Reset AActor::OnMassTeleportEvent AActor::BPCustomIsRelevantForClient AActor::FireBeam AActor::GiveItemToPlayer
+pub fn ArkNativeHost.notify_actor_matinee_updated(mut host: ArkNativeHost, actor: ObjectId, matinee: ObjectId) {
+    if !host.is_valid_object(actor) { return }
+    let _ = host.raise(actor, "RecieveMatineeUpdated", [.Object(.Some(matinee))])
+    if host.is_a(actor, "Emitter") {
+        let _ = host.raise(actor, "Reset", [])
+    }
+}
+
+/// Dispatches mass-teleport, custom net-relevancy, beam, and item-grant actor events.
+/// @derived ShooterGameServer.pdb AActor::OnMassTeleportEvent, BPCustomIsRelevantForClient, FireBeam, GiveItemToPlayer
+pub fn ArkNativeHost.dispatch_actor_world_events(mut host: ArkNativeHost, actor: ObjectId, target_player: Option<ObjectId>, teleport_state: u8) -> bool {
+    if !host.is_valid_object(actor) { return false }
+    let _ = host.raise(actor, "OnMassTeleportEvent", [.Byte(teleport_state), .Object(target_player)])
+    let _ = host.raise(actor, "FireBeam", [])
+    if target_player is .Some(p) {
+        let _ = host.raise(actor, "GiveItemToPlayer", [.Object(.Some(p))])
+    }
+    match host.raise(actor, "BPCustomIsRelevantForClient", [.Object(target_player)]) { .Some(v) => v.as_bool(), .None => true }
+}

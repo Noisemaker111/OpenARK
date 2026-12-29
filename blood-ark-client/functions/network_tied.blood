@@ -34,6 +34,93 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Pos"], "${this.pos}")
             f.give("${given}")
         }
+        "FBitWriter::Reset" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitWriter { ar_ue3_ver: f.number(["this.ArUE3Ver"]).to_i32(), ar_net_ver: f.number(["this.ArNetVer"]).to_i32(), ar_ue4_ver: f.number(["this.ArUE4Ver"]).to_i32(), ar_licensee_ue4_ver: f.number(["this.ArLicenseeUE4Ver"]).to_i32(), ar_is_loading: f.bool(["this.ArIsLoading"]), ar_is_saving: f.bool(["this.ArIsSaving"]), ar_is_transacting: f.bool(["this.ArIsTransacting"]), ar_want_binary_property_serialization: f.bool(["this.ArWantBinaryPropertySerialization"]), ar_force_unicode: f.bool(["this.ArForceUnicode"]), ar_is_persistent: f.bool(["this.ArIsPersistent"]), ar_is_error: f.bool(["this.ArIsError"]), ar_is_critical_error: f.bool(["this.ArIsCriticalError"]), ar_contains_code: f.bool(["this.ArContainsCode"]), ar_contains_map: f.bool(["this.ArContainsMap"]), ar_requires_localization_gather: f.bool(["this.ArRequiresLocalizationGather"]), ar_force_byte_swapping: f.bool(["this.ArForceByteSwapping"]), ar_ignore_archetype_ref: f.bool(["this.ArIgnoreArchetypeRef"]), ar_no_delta: f.bool(["this.ArNoDelta"]), ar_ignore_outer_ref: f.bool(["this.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["this.ArIgnoreClassRef"]), ar_allow_lazy_loading: f.bool(["this.ArAllowLazyLoading"]), ar_is_object_reference_collector: f.bool(["this.ArIsObjectReferenceCollector"]), ar_is_modifying_weak_and_strong_references: f.bool(["this.ArIsModifyingWeakAndStrongReferences"]), ar_is_counting_memory: f.bool(["this.ArIsCountingMemory"]), ar_should_skip_bulk_data: f.bool(["this.ArShouldSkipBulkData"]), ar_is_filter_editor_only: f.bool(["this.ArIsFilterEditorOnly"]), ar_is_save_game: f.bool(["this.ArIsSaveGame"]), ar_is_save_data: f.bool(["this.ArIsSaveData"]), ar_serializing_defaults: f.number(["this.ArSerializingDefaults"]).to_i32(), ar_port_flags: f.number(["this.ArPortFlags"]).to_u32(), ar_max_serialize_size: f.number(["this.ArMaxSerializeSize"]).to_i64(), cooking_target_platform: f.thing(["this.CookingTargetPlatform"]), b_custom_versions_are_reset: f.bool(["this.bCustomVersionsAreReset"]), buffer: row1, buffer_data: f.thing(["this.Buffer#data"]), buffer_count: f.number(["this.Buffer#num"]).to_i32(), num: f.number(["this.Num"]).to_i64() }
+            FBitWriter.reset(mut this, mut f.heard)
+            for i in 0..this.buffer.len() {
+                f.put(["this.Buffer.$i"], "${this.buffer[i]}")
+            }
+            f.put(["this.ArUE3Ver"], "${this.ar_ue3_ver}")
+            f.put(["this.ArNetVer"], "${this.ar_net_ver}")
+            f.put(["this.ArUE4Ver"], "${this.ar_ue4_ver}")
+            f.put(["this.ArLicenseeUE4Ver"], "${this.ar_licensee_ue4_ver}")
+            f.put(["this.ArIsLoading"], if this.ar_is_loading { "T" } else { "F" })
+            f.put(["this.ArIsSaving"], if this.ar_is_saving { "T" } else { "F" })
+            f.put(["this.ArIsTransacting"], if this.ar_is_transacting { "T" } else { "F" })
+            f.put(["this.ArWantBinaryPropertySerialization"], if this.ar_want_binary_property_serialization { "T" } else { "F" })
+            f.put(["this.ArForceUnicode"], if this.ar_force_unicode { "T" } else { "F" })
+            f.put(["this.ArIsPersistent"], if this.ar_is_persistent { "T" } else { "F" })
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.ArIsCriticalError"], if this.ar_is_critical_error { "T" } else { "F" })
+            f.put(["this.ArContainsCode"], if this.ar_contains_code { "T" } else { "F" })
+            f.put(["this.ArContainsMap"], if this.ar_contains_map { "T" } else { "F" })
+            f.put(["this.ArRequiresLocalizationGather"], if this.ar_requires_localization_gather { "T" } else { "F" })
+            f.put(["this.ArForceByteSwapping"], if this.ar_force_byte_swapping { "T" } else { "F" })
+            f.put(["this.ArIgnoreArchetypeRef"], if this.ar_ignore_archetype_ref { "T" } else { "F" })
+            f.put(["this.ArNoDelta"], if this.ar_no_delta { "T" } else { "F" })
+            f.put(["this.ArIgnoreOuterRef"], if this.ar_ignore_outer_ref { "T" } else { "F" })
+            f.put(["this.ArIgnoreClassRef"], if this.ar_ignore_class_ref { "T" } else { "F" })
+            f.put(["this.ArAllowLazyLoading"], if this.ar_allow_lazy_loading { "T" } else { "F" })
+            f.put(["this.ArIsObjectReferenceCollector"], if this.ar_is_object_reference_collector { "T" } else { "F" })
+            f.put(["this.ArIsModifyingWeakAndStrongReferences"], if this.ar_is_modifying_weak_and_strong_references { "T" } else { "F" })
+            f.put(["this.ArIsCountingMemory"], if this.ar_is_counting_memory { "T" } else { "F" })
+            f.put(["this.ArShouldSkipBulkData"], if this.ar_should_skip_bulk_data { "T" } else { "F" })
+            f.put(["this.ArIsFilterEditorOnly"], if this.ar_is_filter_editor_only { "T" } else { "F" })
+            f.put(["this.ArIsSaveGame"], if this.ar_is_save_game { "T" } else { "F" })
+            f.put(["this.ArIsSaveData"], if this.ar_is_save_data { "T" } else { "F" })
+            f.put(["this.ArSerializingDefaults"], "${this.ar_serializing_defaults}")
+            f.put(["this.ArPortFlags"], "${this.ar_port_flags}")
+            f.put(["this.ArMaxSerializeSize"], "${this.ar_max_serialize_size}")
+            f.put(["this.CookingTargetPlatform"], f.heard.thing(this.cooking_target_platform))
+            f.put(["this.bCustomVersionsAreReset"], if this.b_custom_versions_are_reset { "T" } else { "F" })
+            f.put(["this.Num"], "${this.num}")
+            f.give("-")
+        }
+        "FBitWriter::WriteBit" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitWriter { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, buffer_data: f.thing(["this.Buffer#data"]), buffer_count: f.number(["this.Buffer#num"]).to_i32(), buffer_room: f.number(["this.Buffer#max"]).to_i32(), num: f.number(["this.Num"]).to_i64(), max: f.number(["this.Max"]).to_i64(), allow_resize: f.bool(["this.AllowResize"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            FBitWriter.write_bit(mut this, arg0, mut f.heard)
+            f.grow_list("this.Buffer", this.buffer.len())
+            for i in 0..this.buffer.len() {
+                f.put(["this.Buffer.$i"], "${this.buffer[i]}")
+            }
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Buffer#data"], f.heard.thing(this.buffer_data))
+            f.put(["this.Buffer#num"], "${this.buffer_count}")
+            f.put(["this.Buffer#max"], "${this.buffer_room}")
+            f.put(["this.Num"], "${this.num}")
+            f.put(["this.Max"], "${this.max}")
+            f.give("-")
+        }
+        "FBitWriter::WriteIntWrapped" => {
+            let row1: Vec<u8> = []
+            for i in 0..f.count("this.Buffer") {
+                row1.push(f.number(["this.Buffer.$i"]).to_u8())
+            }
+            let this = FBitWriter { ar_is_error: f.bool(["this.ArIsError"]), buffer: row1, buffer_data: f.thing(["this.Buffer#data"]), buffer_count: f.number(["this.Buffer#num"]).to_i32(), buffer_room: f.number(["this.Buffer#max"]).to_i32(), num: f.number(["this.Num"]).to_i64(), max: f.number(["this.Max"]).to_i64(), allow_resize: f.bool(["this.AllowResize"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            FBitWriter.write_int_wrapped(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.Buffer", this.buffer.len())
+            for i in 0..this.buffer.len() {
+                f.put(["this.Buffer.$i"], "${this.buffer[i]}")
+            }
+            f.put(["this.ArIsError"], if this.ar_is_error { "T" } else { "F" })
+            f.put(["this.Buffer#data"], f.heard.thing(this.buffer_data))
+            f.put(["this.Buffer#num"], "${this.buffer_count}")
+            f.put(["this.Buffer#max"], "${this.buffer_room}")
+            f.put(["this.Num"], "${this.num}")
+            f.put(["this.Max"], "${this.max}")
+            f.give("-")
+        }
         "FCraftingResourceRequirement::NetSerialize" => {
             let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -106,6 +193,88 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.W"], f.heard.f32(this.w))
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
+        }
+        "FRepLayout::AddParentProperty" => {
+            let row1: Vec<FRepParentCmd> = []
+            for i in 0..f.count("this.Parents") {
+                row1.push(FRepParentCmd { property: f.thing(["this.Parents.$i.Property"]), array_index: f.number(["this.Parents.$i.ArrayIndex"]).to_i32(), cmd_start: f.number(["this.Parents.$i.CmdStart"]).to_u16(), cmd_end: f.number(["this.Parents.$i.CmdEnd"]).to_u16(), role_swap_index: f.number(["this.Parents.$i.RoleSwapIndex"]).to_i32(), condition: f.number(["this.Parents.$i.Condition"]).to_u32(), flags: f.number(["this.Parents.$i.Flags"]).to_u32() })
+            }
+            let this = FRepLayout { parents: row1, parents_data: f.thing(["this.Parents#data"]), parents_count: f.number(["this.Parents#num"]).to_i32(), parents_room: f.number(["this.Parents#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = FRepLayout.add_parent_property(mut this, arg0, arg1, mut f.heard)
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.Property"], f.heard.thing(this.parents[i].property))
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.ArrayIndex"], "${this.parents[i].array_index}")
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.CmdStart"], "${this.parents[i].cmd_start}")
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.CmdEnd"], "${this.parents[i].cmd_end}")
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.RoleSwapIndex"], "${this.parents[i].role_swap_index}")
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.Condition"], "${this.parents[i].condition}")
+            }
+            for i in 0..this.parents.len() {
+                f.put(["this.Parents.$i.Flags"], "${this.parents[i].flags}")
+            }
+            f.put(["this.Parents#data"], f.heard.thing(this.parents_data))
+            f.put(["this.Parents#num"], "${this.parents_count}")
+            f.put(["this.Parents#max"], "${this.parents_room}")
+            f.give("${given}")
+        }
+        "FRepLayout::AddReturnCmd" => {
+            let row1: Vec<FRepLayoutCmd> = []
+            for i in 0..f.count("this.Cmds") {
+                row1.push(FRepLayoutCmd { property: f.thing(["this.Cmds.$i.Property"]), type_: f.number(["this.Cmds.$i.Type"]).to_u8(), end_cmd: f.number(["this.Cmds.$i.EndCmd"]).to_u16(), element_size: f.number(["this.Cmds.$i.ElementSize"]).to_u16(), offset: f.number(["this.Cmds.$i.Offset"]).to_i32(), relative_handle: f.number(["this.Cmds.$i.RelativeHandle"]).to_u16(), parent_index: f.number(["this.Cmds.$i.ParentIndex"]).to_u16() })
+            }
+            let this = FRepLayout { cmds: row1, cmds_data: f.thing(["this.Cmds#data"]), cmds_count: f.number(["this.Cmds#num"]).to_i32(), cmds_room: f.number(["this.Cmds#max"]).to_i32() }
+            FRepLayout.add_return_cmd(mut this, mut f.heard)
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.Property"], f.heard.thing(this.cmds[i].property))
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.EndCmd"], "${this.cmds[i].end_cmd}")
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.ElementSize"], "${this.cmds[i].element_size}")
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.Offset"], "${this.cmds[i].offset}")
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.RelativeHandle"], "${this.cmds[i].relative_handle}")
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.ParentIndex"], "${this.cmds[i].parent_index}")
+            }
+            for i in 0..this.cmds.len() {
+                f.put(["this.Cmds.$i.Type"], "${this.cmds[i].type_}")
+            }
+            f.put(["this.Cmds#data"], f.heard.thing(this.cmds_data))
+            f.put(["this.Cmds#num"], "${this.cmds_count}")
+            f.put(["this.Cmds#max"], "${this.cmds_room}")
+            f.give("-")
+        }
+        "FRepLayout::InitChangedTracker" => {
+            let this = FRepLayout { parents_count: f.number(["this.Parents#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<FRepChangedParent> = []
+            for i in 0..f.count("arg0*.Parents") {
+                row1.push(FRepChangedParent { changed_data: f.thing(["arg0*.Parents.$i.Changed#data"]) })
+            }
+            let arg0_at = FRepChangedPropertyTracker { parents: row1, parents_data: f.thing(["arg0*.Parents#data"]), parents_count: f.number(["arg0*.Parents#num"]).to_i32(), parents_room: f.number(["arg0*.Parents#max"]).to_i32() }
+            FRepLayout.init_changed_tracker(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.Parents#data"], f.heard.thing(arg0_at.parents_data))
+            f.put(["arg0*.Parents#num"], "${arg0_at.parents_count}")
+            f.put(["arg0*.Parents#max"], "${arg0_at.parents_room}")
+            f.give("-")
         }
         "FRepLayout::PostReceivedNak_Range" => {
             let this = FRepLayout {  }

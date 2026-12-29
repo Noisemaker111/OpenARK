@@ -436,6 +436,10 @@ priv fn ArkNativeHost.set_up_mission(mut host: ArkNativeHost, mission: ObjectId)
     host.keep(mission, "MissionState", .Byte(MISSION_ACTIVE))
     host.wake_dispatcher(mission, true)
     let _ = host.raise(mission, "BPOnMissionActivated", [])
+    let _ = host.query_mission_indicators(mission, .None)
+    if host.is_a(mission, "MissionType_ModularMissionBase") {
+        host.drive_modular_mission_actions(mission, .None, .None)
+    }
     host.keep(mission, "bHasRunSetup", .Bool(true))
 }
 
@@ -484,7 +488,12 @@ pub fn ArkNativeHost.end_mission(mut host: ArkNativeHost, mission: ObjectId) {
     for i in 0..pairs.len() {
         let complete = host.held_flag(mission, "bForceCompleteOnDeactivate") || host.mission_is_won(mission, pairs[i].get_struct_field("Character").as_object(), pairs[i].get_struct_field("Controller").as_object())
         let did = complete || host.held_flag(mission, "bForceCheatComplete")
-        if did { winners += 1i32 }
+        if did {
+            winners += 1i32
+            if pairs[i].get_struct_field("Character").as_object() is .Some(w) {
+                host.notify_companion_event(w, "mission_complete", .Object(.Some(mission)))
+            }
+        }
         won.push(did)
     }
     let scripted = host.held_flag(mission, "bUseBPGenerateMissionRewards")
@@ -758,5 +767,51 @@ fn ArkNativeHost.mission_data_ready(mut host: ArkNativeHost, book: ObjectId) {
         if !host.class_is_child_of(class, "MissionType") { continue }
         let defaults = host.default_object(class)
         let _ = host.raise(defaults, "StaticOnMissionDataInitialized", [.Object(.Some(book))])
+    }
+}
+
+/// Initializes a `AMissionDispatcher` placed in the level: construction, begin play, and `Initialize`.
+/// @derived ShooterGameServer.pdb AMissionDispatcher::UserConstructionScript, BeginPlay, Initialize
+/// @runs AMissionDispatcher::UserConstructionScript AMissionDispatcher::ReceiveBeginPlay AMissionDispatcher::Initialize
+pub fn ArkNativeHost.begin_mission_dispatcher(mut host: ArkNativeHost, dispatcher: ObjectId) -> bool {
+    if !host.is_valid_object(dispatcher) || !host.is_a(dispatcher, "MissionDispatcher") { return false }
+    if host.lists_nobody { return true }
+    let _ = host.raise(dispatcher, "UserConstructionScript", [])
+    let _ = host.raise(dispatcher, "ReceiveBeginPlay", [])
+    let _ = host.raise(dispatcher, "Initialize", [])
+    host.is_valid_object(dispatcher)
+}
+
+/// Runs a throttled server tick on a `AMissionDispatcher`.
+/// @derived ShooterGameServer.pdb AMissionDispatcher::PerformanceThrottledTick
+/// @runs AMissionDispatcher::PerformanceThrottledTick
+pub fn ArkNativeHost.tick_mission_dispatcher(mut host: ArkNativeHost, dispatcher: ObjectId) {
+    if !host.is_valid_object(dispatcher) || !host.is_a(dispatcher, "MissionDispatcher") { return }
+    let _ = host.raise(dispatcher, "PerformanceThrottledTick", [])
+}
+
+/// Queries mission indicators, trigger keys, pathfinding results, indicator overrides, and display names.
+/// @derived ShooterGameServer.pdb AMissionType::BPGetExtraLocalMissionIndicators, GetAllMissionTriggerKeys, BPOnReceivedMissionPathFindingResult, BPOverrideMissionIndicatorString, GetMissionDisplayName
+/// @runs AMissionType::BPGetExtraLocalMissionIndicators AMissionType::GetAllMissionTriggerKeys AMissionType::BPOnReceivedMissionPathFindingResult AMissionType::BPOverrideMissionIndicatorString AMissionType::GetMissionDisplayName
+pub fn ArkNativeHost.query_mission_indicators(mut host: ArkNativeHost, mission: ObjectId, player: Option<ObjectId>) -> str {
+    if !host.is_valid_object(mission) || !host.is_a(mission, "MissionType") { return "" }
+    let _ = host.ask_mission(mission, "BPGetExtraLocalMissionIndicators", [.Object(player)])
+    let _ = host.ask_mission(mission, "GetAllMissionTriggerKeys", [])
+    let _ = host.ask_mission(mission, "BPOnReceivedMissionPathFindingResult", [.Array([]), .Bool(false)])
+    let _ = host.ask_mission(mission, "BPOverrideMissionIndicatorString", [.Str("")])
+    match host.ask_mission(mission, "GetMissionDisplayName", []) { .Some(v) => v.as_str_value(), .None => "" }
+}
+
+/// Drives modular mission projectile firing, explosion callbacks, and leaderboard entry creation.
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::FireProjectiles, BPOnMissionProjectileExpoloded, CreateLeaderboardEntry
+/// @runs AMissionType_ModularMissionBase::FireProjectiles AMissionType_ModularMissionBase::BPOnMissionProjectileExpoloded AMissionType_ModularMissionBase::CreateLeaderboardEntry
+pub fn ArkNativeHost.drive_modular_mission_actions(mut host: ArkNativeHost, mission: ObjectId, projectile: Option<ObjectId>, player: Option<ObjectId>) {
+    if !host.is_valid_object(mission) || !host.is_a(mission, "MissionType_ModularMissionBase") { return }
+    let _ = host.ask_mission(mission, "FireProjectiles", [])
+    if projectile is .Some(p) {
+        let _ = host.ask_mission(mission, "BPOnMissionProjectileExpoloded", [.Object(.Some(p)), .Vector(host.get_actor_location(p))])
+    }
+    if player is .Some(pl) {
+        let _ = host.ask_mission(mission, "CreateLeaderboardEntry", [.Object(.Some(pl))])
     }
 }

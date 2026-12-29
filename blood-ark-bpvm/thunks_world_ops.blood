@@ -1038,16 +1038,17 @@ pub fn call_world_ops_thunk(
             arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8(),
         )))
         "playcompanionreactiononsoleplayer" | "playcompanionreactiontoplayers" | "executeconsolecommand" => .None
-        // @derived ShooterGame.pdb APrimalStructureItemContainer::AllowToggleActivation (0x140b5b540)
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x9ab8f0)
         "allowtoggleactivation" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
-            if host.held_flag(id, "bIsLocked") || host.held_flag(id, "bPreventToggleActivation") {
-                return .Some(.Some(.Bool(false)))
-            }
+            if host.lists_nobody && arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bUseBPCanBeActivatedByPlayer") {
                 if host.raise(id, "BPCanBeActivatedByPlayer", [arg_at(args, 0)]) is .Some(.Bool(ok)) {
-                    return .Some(.Some(.Bool(ok)))
+                    if !ok { return .Some(.Some(.Bool(false))) }
                 }
+            }
+            if host.held_flag(id, "bIsLocked") || host.held_flag(id, "bPreventToggleActivation") {
+                return .Some(.Some(.Bool(false)))
             }
             let needs_power = host.held_flag(id, "bRequiresPowerToActivate")
             let powered = host.held_flag(id, "bIsPowered") || host.held_flag(id, "bHasFuel")
@@ -1067,16 +1068,25 @@ pub fn call_world_ops_thunk(
             if lifespan > 0.0f32 { host_set_prop_quiet(mut host, bag, "InitialLifeSpan", .Float(lifespan)) }
             .Some(.Object(.Some(bag)))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0) FDinoSetup::DinoType
+        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0), GetDinoStaticClass (0x12ac9a0)
         "spawncustomdino" => {
             if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let loc = arg_at(args, 1).as_vector()
             let rot = arg_at(args, 2).as_rotator()
             let setup = arg_at(args, 3)
             let owner = arg_at(args, 4).as_object()
-            if setup.get_struct_field("bIsTamed").as_bool() && owner.is_none() { return .Some(.Some(.Object(.None))) }
+            if setup.get_struct_field("bIsTamed").as_bool() {
+                if owner.is_none() || host.lists_nobody { return .Some(.Some(.Object(.None))) }
+            }
             let dt = class_arg_name(setup.get_struct_field("DinoType"))
-            let dino_cls = if !dt.is_empty() { dt } else { class_arg_name(setup.get_struct_field("DinoClass")) }
+            let dc = if !dt.is_empty() { dt } else { class_arg_name(setup.get_struct_field("DinoClass")) }
+            let dino_cls = if !dc.is_empty() {
+                dc
+            } else {
+                let soft = setup.get_struct_field("DinoSoftReference")
+                let s1 = class_arg_name(soft)
+                if !s1.is_empty() { s1 } else { soft.get_struct_field("AssetLongPathname").as_str_value() }
+            }
             if dino_cls.is_empty() { return .Some(.Some(.Object(.None))) }
             let dino = host.spawn_actor_at(dino_cls, loc, owner)
             host.set_actor_rotation(dino, rot)

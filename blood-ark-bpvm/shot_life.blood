@@ -100,9 +100,10 @@ priv fn ArkNativeHost.bounced_itself(mut host: ArkNativeHost, shot: ObjectId, mo
 }
 
 /// Lets the projectile's script do its part as it explodes, before anyone is hurt.
-/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
-/// @runs AShooterProjectile::OnExplode
+/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0), GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim (0x013c7600)
+/// @runs AShooterProjectile::OnExplode AShooterProjectile::GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim
 pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) {
+    let _ = host.raise(shot, "GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim", [])
     if met is .Some(victim) { host.actor_hit(victim, .Some(shot), hit) }
     host.shot_blows_up(shot, hit.location, make_hit_result_value(hit, met))
 }

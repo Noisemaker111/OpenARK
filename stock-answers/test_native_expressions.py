@@ -187,3 +187,58 @@ class Wave6Simplifications(TestCase):
             w1 = nm.ite(pos, nm.const(1, 32), cnt)
             w2 = nm.ite(nm.no(pos), nm.const(2, 32), cnt)
             self.assertTrue(nm.disjoint(nm.write_guard(w1, cnt), nm.write_guard(w2, cnt)))
+
+    def test_heap_copy_and_heap_text(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": None}
+            s = nm.State()
+            s.regs, s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, {}, None, (), frozenset()
+            s.heap["heap0"] = {}
+            src = nm.node("leaf", 64, "arg0", nm.Leaf(0, 64, "data", ("#data",), "wchar_t"))
+            cnt = nm.node("named", 64, "cnt")
+            to = nm.ite(nm.same(cnt, nm.const(0, 64)), nm.const(0, 64), nm.node("ptr", 64, "heap0", 0))
+            self.assertTrue(r.copy_into_heap(s, to, src, cnt))
+            self.assertEqual(s.heap_copy["heap0"], (src, cnt))
+            raw = "Hi\0".encode("utf-16-le")
+            heap = {"heap1": {i: nm.const(b, 8) for i, b in enumerate(raw)}}
+            txt = nm.heap_text(nm.node("ptr", 64, "heap1", 0), nm.const(3, 32), heap)
+            self.assertEqual(txt, nm.node("text", 64, "Hi"))
+
+    def test_wave8_caller_realloc_and_conditional_free(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": 8}
+            r.alloc_sizes = {"heap0": nm.const(8, 64)}
+            r.grown = set()
+            s = nm.State()
+            s.regs = {k: nm.const(0, 64) for k in ("rax", "rcx", "rdx", "r8", "r9", "r10", "r11")}
+            s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
+            s.heap["heap0"] = {0: nm.const(1, 8)}
+            c = nm.node("named", 1, "c")
+            s.regs["rcx"] = nm.ite(c, nm.node("ptr", 64, "heap0", 0), nm.const(0, 64))
+            r.allocator(s, "Free", "FMemory::Free")
+            self.assertNotIn("heap0", s.heap)
+            self.assertIn("heap0", s.freed)
+            # Caller-owned TArray realloc preserves logical identity and records growth.
+            arr = nm.node("leaf", 64, "this", nm.Leaf(0, 64, "data", (".Items#data",), "int"))
+            s.regs["rcx"], s.regs["rdx"], s.regs["r8"] = arr, nm.const(16, 64), nm.const(0, 64)
+            r.allocator(s, "Realloc", "FMemory::Realloc")
+            self.assertIs(s.regs["rax"], arr)
+            self.assertIn("this.Items[]", r.grown)
+            # Pair equality matches component-wise.
+            p1 = nm.node("pair", 64, nm.const(1, 64), nm.const(2, 64))
+            p2 = nm.node("pair", 64, nm.const(1, 64), nm.const(2, 64))
+            p3 = nm.node("pair", 64, nm.const(1, 64), nm.const(3, 64))
+            self.assertIs(nm.same(p1, p2), nm.ONE)
+            self.assertIs(nm.same(p1, p3), nm.ZERO)
+            # unwrap_array_ptr collapses ite(c, empty_heap, caller_array_data) back to caller_array_data.
+            r.allocations["heap1"] = None
+            s.heap["heap1"] = {}
+            merged = nm.ite(c, nm.node("ptr", 64, "heap1", 0), arr)
+            self.assertIs(r.unwrap_array_ptr(merged, s), arr)
+            # sub(0, cat(ite(c, 0, 1), 0)) collapses to ite(not(c), -1, 0) for branchless pointer select.
+            mask = nm.sext(nm.sub(nm.const(0, 32), nm.cat(nm.ite(c, nm.const(0, 8), nm.const(1, 8)), nm.const(0, 24))), 64)
+            stk = nm.node("ptr", 64, "stack", -168)
+            sel = nm.bitwise("or", nm.ite(c, arr, nm.const(0, 64)), nm.bitwise("and", stk, mask))
+            self.assertEqual(sel, nm.ite(c, arr, stk))

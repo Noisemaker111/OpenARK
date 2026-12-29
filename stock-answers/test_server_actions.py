@@ -4,10 +4,18 @@ import tempfile
 import unittest
 
 from ark_image import Layouts
-from server_blood import action_sheet, decode
+from server_blood import action_sheet, decode, write_support
 
 
 class ServerActions(unittest.TestCase):
+    def test_generated_server_frame_keeps_new_live_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_support(Path(directory))
+            frame = (Path(directory) / "frame.blood").read_text()
+            self.assertEqual(frame.count("if f.live && !paths.is_empty()"), 1)
+            self.assertLess(frame.index("if there { return }"), frame.index("if f.live"))
+            self.assertLess(frame.index("if f.live"), frame.index("let was = f.find(paths)"))
+
     def test_enum_lookups_are_independent_of_aggregate_order(self):
         layouts = Layouts()
         for name in ("EName", "EObjectFlags"):

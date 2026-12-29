@@ -3,7 +3,7 @@ namespace blood_ark_bpvm
 
 fn has_mission_answer(lower: str) -> bool {
     match lower {
-        "handlemissionmodulebegin" | "handlemissionmoduleend" | "executenextmissionmodule" | "ispointofinterestvalid" | "bponmissioncomplete" | "bpcustomharvestresource"
+        "handlemissionmodulebegin" | "handlemissionmoduleend" | "executenextmissionmodule" | "ispointofinterestvalid" | "canbeviewed" | "getpointofinterestdata" | "bponmissioncomplete" | "bpcustomharvestresource"
         | "sendnotificationtoallplayers" | "sendmissionalerttoallplayers" | "setnextenvironmentindex" | "getworld" => true
         _ => has_mission_native(lower) || has_modular_part(lower)
     }
@@ -62,6 +62,19 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         // @derived ShooterGameServer.pdb AMissionTrigger::IsPointOfInterestValid_Implementation, APointOfInterestActor::IsPointOfInterestValid_Implementation
         "ispointofinterestvalid" => .Some(.Bool(point_is_valid(if host.is_a(id, "Actor") { host.held(id, "MyPointOfInterestData") } else { first })))
+        // @derived ShooterGameServer.pdb AMissionTrigger::CanBeViewed_Implementation (0x35e150), APointOfInterestActor::CanBeViewed_Implementation (0x3eac70)
+        // @runs AMissionTrigger::CanBeViewed APointOfInterestActor::CanBeViewed
+        "canbeviewed" => {
+            if host.raise(id, "CanBeViewed", [first.clone()]) is .Some(v) { return .Some(.Some(v)) }
+            let ok = first.as_object().is_some() && point_is_valid(host.held(id, "MyPointOfInterestData"))
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AMissionTrigger::GetPointOfInterestData_Implementation (0x35e090)
+        // @runs AMissionTrigger::GetPointOfInterestData APointOfInterestActor::GetPointOfInterestData
+        "getpointofinterestdata" => {
+            if host.raise(id, "GetPointOfInterestData", []) is .Some(v) { return .Some(.Some(v)) }
+            .Some(host.held(id, "MyPointOfInterestData"))
+        }
         // The class's own script does it all.
         // @derived ShooterGameServer.pdb AMissionType::BPOnMissionComplete_Implementation: empty
         "bponmissioncomplete" => .None

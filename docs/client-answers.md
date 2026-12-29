@@ -37,9 +37,11 @@ The command builds the small Blood program in `stock-answers/native-inputs/` on 
 headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader decodes instructions lazily through Capstone's `cs_disasm_iter` into one reused C `_cs_insn` buffer,
 skipping Capstone's per-instruction Python wrapper and detail copies. It binds immutable `bytes` buffers directly via
 `PyBytes_AsString` (falling back to a single per-function copy for other buffer types), skips already-visited block
-destinations before decoding and stops before unpacking fallthrough hits, caches interned `(id, prefix)` mnemonics and
-4-byte prefixes, and unpacks x86-64 operand fields directly from dynamically derived struct offsets without per-instruction
-generator yields in `Reader.ways()`. A branch ends the block before the rest of the function is decoded. A retained
+destinations before decoding and stops before unpacking fallthrough hits, reads the actual mnemonic bytes for every
+instruction and interns by exact string only (never keying by Capstone `id`/`prefix`, which alias distinct mnemonics
+such as `cmpsb`/`cmpleps`/`cmpless`/`cmplesd` and `xacquire`/`xrelease`), caches 4-byte prefix bytes by their exact
+32-bit value, and unpacks x86-64 operand fields directly after validating ctypes ABI field offsets, widths, and
+signedness without per-instruction generator yields in `Reader.ways()`. A branch ends the block before the rest of the function is decoded. A retained
 instruction holds its address, size, mnemonic, prefix and operand fields, including the segment, base, index, scale and
 displacement of a memory operand. Blocks share the register name lookup. They can be revisited without holding Capstone’s
 full instruction and detail buffers.
@@ -48,7 +50,25 @@ from the entry and back from all exits, using one bit per block and count-bucket
 for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arrays directly in a single pass with a
 fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
 data references in native code instead of a Python loop.
-The symbolic evaluation and source generation still run for every selected function.
+The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
+`parallel_meanings()` computes `reader.meaning()` once per pending function across up to 4 forked workers pulling
+16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork and `gc.disable()` inside workers and the
+ordered pass), avoiding both worker tail skew and duplicate translation of newly lifted functions. The parent then
+re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.places.of(owner_kind)` is populated before
+checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
+`symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.
+In symbolic evaluation, `join()` skips `ite()`/`initial()`/`unwritten()` on identical entries without allocating merged
+dicts, `merge()` avoids copying dicts on empty or single-key joins, `const()` and `node()` avoid `STRICT`/generator
+overhead while respecting `Node.made` resets, `Places.parts()` uses precompiled regexes and `max_hi` overlap tracking,
+`pieces()` jumps straight to the first overlapping leaf with `bisect_right`, `latest_put()` indexes instead of slicing
+`told[:i]` and caches `has_put()` checks, `add_fact()`/`given_facts()`/`same_as()` skip extra set allocations on the
+common path, `Reader.step()` avoids lambda allocations on integer/stack/logic instructions, and `Reader.vector()` uses
+precomputed lookup dicts instead of per-instruction regexes. In `native_blood.py`, `Function.write()` walks `todo` with
+`collections.deque` and precomputes `name_some()` candidates once per block, and `register_nodes()` skips primitives.
+In `tools/client-answers.sh`, `CLIENT_ANSWERS_FILES` expands glob patterns (such as `native-*.tsv`) against
+`client-answers/answers/` and hashes `client_inputs()` once before checking the build cache. In
+`stock-answers/native_effects.py`, `answers()` decodes 16-bit words via `array("H")` and `test_native_effects.py`
+encodes each row once across mutations.
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing

@@ -627,6 +627,9 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
     let mem = MemoryHost.new()
     mem.fail_on_assert = false
     mem.know_buff_classes()
+    mem.know_ship_ability_classes()
+    mem.know_player_data_classes()
+    mem.know_extra_world_classes()
     let tfs: Map<u64, Transform> = Map.new()
 
     let w_id = mem.spawn_object("PersistentLevel_World", "World")
@@ -1394,9 +1397,9 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
-    // A body without its own health takes no harm.
-    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent
-    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || host.held(victim, "bCanBeDamaged") is .Bool(false) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
+    // A body without its own health or already dead takes no harm.
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent, bIsDead
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || host.held(victim, "bCanBeDamaged") is .Bool(false) || host.held_flag(victim, "bIsDead") || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
@@ -1427,7 +1430,13 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
         return 0.0f32
     }
     let st = host.take_or_init_status(victim)
-    let cur_hp = if host.lists_nobody {
+    let is_targetable = host.is_a(victim, "PrimalTargetableActor") && !host.is_a(victim, "PrimalCharacter")
+    let cur_hp = if is_targetable {
+        match host_get_prop_opt(host, victim, "Health") {
+            .Some(v) => v.as_f32()
+            .None => st.current_values[STAT_HEALTH]
+        }
+    } else if host.lists_nobody {
         match host.held(victim, "MyCharacterStatusComponent").as_object() {
             .Some(sc) => match host.held(sc, "CurrentStatusValues") {
                 .Array(rows) => if !rows.is_empty() { rows[0].as_f32() } else { st.current_values[STAT_HEALTH] }
@@ -1442,7 +1451,9 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     let clamped_hp = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
     st.current_values[STAT_HEALTH] = clamped_hp
     host.statuses.insert(victim.id, move st)
-    if host.lists_nobody {
+    if is_targetable {
+        host_set_prop_quiet(mut host, victim, "Health", .Float(clamped_hp))
+    } else if host.lists_nobody {
         if host.held(victim, "MyCharacterStatusComponent").as_object() is .Some(sc) {
             if host.held(sc, "CurrentStatusValues") is .Array(rows) {
                 if !rows.is_empty() {
@@ -1456,12 +1467,13 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     host.buffs_feel_blow(victim, dmg, blow)
     if dmg > 0.0f32 && !blow.kind.is_empty() && host.is_a(victim, "PrimalCharacter") {
         let dt_cdo = host.default_object(blow.kind)
-        let buff_cls = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
+        let usual = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
+        let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
         if !buff_cls.is_empty() {
             let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
         }
     }
-    if next_hp <= 0.0f32 && dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && !host.held_flag(victim, "bIsDead") {
+    if next_hp <= 0.0f32 && dmg > 0.0f32 && (host.is_a(victim, "PrimalCharacter") || host.is_a(victim, "PrimalTargetableActor")) && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
         if role == 3i32 {
             let ev = match blow.event {
@@ -1491,7 +1503,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 if prevent { return dmg }
             }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
-            if blow.causer is .Some(killer) && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
+            if blow.causer is .Some(killer) && killer != victim && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
             host.creature_dies(victim)

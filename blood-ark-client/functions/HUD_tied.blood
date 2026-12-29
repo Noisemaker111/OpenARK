@@ -657,6 +657,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
             f.give("-")
         }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayDisplayText" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.DisplayText") {
+                row1.push(f.number(["this.DisplayText.$i"]).to_u16())
+            }
+            let this = FHUDRichTextOverlayData { display_text: row1, display_text_data: f.thing(["this.DisplayText#data"]), display_text_count: f.number(["this.DisplayText#num"]).to_i32(), display_text_room: f.number(["this.DisplayText#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_display_text(mut this, arg0, mut f.heard)
+            f.grow_list("this.DisplayText", this.display_text.len())
+            for i in 0..this.display_text.len() {
+                f.put(["this.DisplayText.$i"], "${this.display_text[i]}")
+            }
+            f.put(["this.DisplayText#data"], f.heard.thing(this.display_text_data))
+            f.put(["this.DisplayText#num"], "${this.display_text_count}")
+            f.put(["this.DisplayText#max"], "${this.display_text_room}")
+            f.give("-")
+        }
         "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
             let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
             let arg0 = f.thing(["arg0"])
@@ -981,6 +1002,63 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             if this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_1 { f.put(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             f.give(if given { "T" } else { "F" })
         }
+        "UHUDActiveMissionWidget::SetMissionUIVisible" => {
+            let this = UHUDActiveMissionWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), alert_entries_count: f.number(["this.AlertEntries#num"]).to_i32(), top_alert_entries_count: f.number(["this.TopAlertEntries#num"]).to_i32(), b_wants_to_be_visible: f.bool(["this.bWantsToBeVisible"]), active_mission: f.thing(["this.ActiveMission"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_ahud: Map<u64, AHUD> = Map.new()
+            for who in f.holders() {
+                every_ahud.insert(f.holder(who), AHUD { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { my_hud: f.thing(["$who.MyHUD"]) })
+            }
+            let every_a_shooter_hud: Map<u64, AShooterHUD> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_hud.insert(f.holder(who), AShooterHUD { b_force_hud_hidden: f.bool(["$who.bForceHUDHidden"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let this_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UHUDActiveMissionWidget.set_mission_ui_visible(mut this, arg0, every_ahud, every_a_player_controller, every_a_shooter_hud, every_fu_object_item, mut every_s_widget, every_u_game_viewport_client, every_u_local_player, program, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.put(["this.bWantsToBeVisible"], if this.b_wants_to_be_visible { "T" } else { "F" })
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
         "UHUDCustomStatusWidget::GetHUDElementRootWidget" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
@@ -1046,6 +1124,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.BackgroundImage"], f.heard.thing(arg0.background_image))
             f.put(["arg0.ProgressBarFillImage"], f.heard.thing(arg0.progress_bar_fill_image))
             f.put(["arg0.Icon"], f.heard.thing(arg0.icon))
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::SetHUDElementLabel" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg0.Label") {
+                row1.push(f.number(["arg0.Label.$i"]).to_u16())
+            }
+            let arg0 = FHUDElement { label: row1, label_data: f.thing(["arg0.Label#data"]), label_count: f.number(["arg0.Label#num"]).to_i32(), label_room: f.number(["arg0.Label#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row2.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            UHUDCustomStatusWidget.set_hud_element_label(mut arg0, arg1, mut f.heard)
+            f.grow_list("arg0.Label", arg0.label.len())
+            for i in 0..arg0.label.len() {
+                f.put(["arg0.Label.$i"], "${arg0.label[i]}")
+            }
+            f.put(["arg0.Label#data"], f.heard.thing(arg0.label_data))
+            f.put(["arg0.Label#num"], "${arg0.label_count}")
+            f.put(["arg0.Label#max"], "${arg0.label_room}")
             f.give("-")
         }
         "UHUDCustomStatusWidget::SetHUDElementLocation" => {
@@ -1134,6 +1233,27 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.TextScale"], f.heard.f32(arg0.text_scale))
             f.give("-")
         }
+        "UHUDCustomStatusWidget::SetHUDElementTitle" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg0.Title") {
+                row1.push(f.number(["arg0.Title.$i"]).to_u16())
+            }
+            let arg0 = FHUDElement { title: row1, title_data: f.thing(["arg0.Title#data"]), title_count: f.number(["arg0.Title#num"]).to_i32(), title_room: f.number(["arg0.Title#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row2.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            UHUDCustomStatusWidget.set_hud_element_title(mut arg0, arg1, mut f.heard)
+            f.grow_list("arg0.Title", arg0.title.len())
+            for i in 0..arg0.title.len() {
+                f.put(["arg0.Title.$i"], "${arg0.title[i]}")
+            }
+            f.put(["arg0.Title#data"], f.heard.thing(arg0.title_data))
+            f.put(["arg0.Title#num"], "${arg0.title_count}")
+            f.put(["arg0.Title#max"], "${arg0.title_room}")
+            f.give("-")
+        }
         "UHUDCustomStatusWidget::SetHUDElementVisibility" => {
             let arg0 = FHUDElement { b_is_visible: f.bool(["arg0.bIsVisible"]) }
             let arg1 = f.bool(["arg1"])
@@ -1204,6 +1324,96 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             UHUDElementBarWidget.update_boost_icon_visibility(this, mut f.heard)
             f.give("-")
         }
+        "UPlayerHUDUI::HideExtraProgressBar" => {
+            let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_extra_progress_bar = UProgressBarWidget { visiblity: f.number(["this.ExtraProgressBar.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ExtraProgressBar.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ExtraProgressBar.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ExtraProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_extra_progress_bar_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ExtraProgressBar.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_extra_progress_bar_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ExtraProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_extra_progress_bar_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ExtraProgressBar.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_extra_progress_bar_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UPlayerHUDUI.hide_extra_progress_bar(this, mut every_s_widget, mut this_extra_progress_bar, this_extra_progress_bar_my_gc_widget_object, this_extra_progress_bar_my_gc_widget_weak_reference_count_reference_controller, this_extra_progress_bar_my_widget_object, mut this_extra_progress_bar_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.ExtraProgressBar.Visiblity"], "${this_extra_progress_bar.visiblity}")
+            f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UPlayerHUDUI::ShowExtraProgressBar" => {
+            let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { visibility_value_value: f.number(["$who.Visibility.Value.Value"]).to_u32(), visibility_getter_delegate_instance: f.thing(["$who.Visibility.Getter.DelegateInstance"]), visibility_b_is_set: f.bool(["$who.Visibility.bIsSet"]) })
+            }
+            let this_extra_progress_bar = UProgressBarWidget { visiblity: f.number(["this.ExtraProgressBar.Visiblity"]).to_u8(), my_widget_object: f.thing(["this.ExtraProgressBar.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.ExtraProgressBar.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.ExtraProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController"]), progress_bar_background: f.thing(["this.ExtraProgressBar.ProgressBarBackground"]), progress_bar_foreground: f.thing(["this.ExtraProgressBar.ProgressBarForeground"]) }
+            let this_extra_progress_bar_my_gc_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ExtraProgressBar.MyGCWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_extra_progress_bar_my_gc_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ExtraProgressBar.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let this_extra_progress_bar_my_widget_object = SWidget { visibility_getter_delegate_instance: f.thing(["this.ExtraProgressBar.MyWidget.Object.Visibility.Getter.DelegateInstance"]) }
+            let this_extra_progress_bar_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            UPlayerHUDUI.show_extra_progress_bar(this, arg0, arg1, mut every_s_widget, mut this_extra_progress_bar, this_extra_progress_bar_my_gc_widget_object, this_extra_progress_bar_my_gc_widget_weak_reference_count_reference_controller, this_extra_progress_bar_my_widget_object, mut this_extra_progress_bar_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Value.Value"], "${left.visibility_value_value}")
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.Getter.DelegateInstance"], f.heard.thing(left.visibility_getter_delegate_instance))
+                }
+            }
+            for who in f.holders() {
+                if every_s_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Visibility.bIsSet"], if left.visibility_b_is_set { "T" } else { "F" })
+                }
+            }
+            f.put(["this.ExtraProgressBar.Visiblity"], "${this_extra_progress_bar.visiblity}")
+            f.put(["this.ExtraProgressBar.ProgressBarBackground"], f.heard.thing(this_extra_progress_bar.progress_bar_background))
+            f.put(["this.ExtraProgressBar.ProgressBarForeground"], f.heard.thing(this_extra_progress_bar.progress_bar_foreground))
+            f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("-")
+        }
+        "UPlayerHUDUI::UpdateExtraProgressBar" => {
+            let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
+            let arg0 = f.f32(["arg0"])
+            let row1: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row1.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = FString { items_: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("this.ExtraProgressBar.DisplayString") {
+                row2.push(f.number(["this.ExtraProgressBar.DisplayString.$i"]).to_u16())
+            }
+            let this_extra_progress_bar = UProgressBarWidget { current_percent: f.f32(["this.ExtraProgressBar.CurrentPercent"]), display_string: row2, display_string_data: f.thing(["this.ExtraProgressBar.DisplayString#data"]), display_string_count: f.number(["this.ExtraProgressBar.DisplayString#num"]).to_i32(), display_string_room: f.number(["this.ExtraProgressBar.DisplayString#max"]).to_i32() }
+            UPlayerHUDUI.update_extra_progress_bar(this, arg0, arg1, mut this_extra_progress_bar, mut f.heard)
+            f.grow_list("this.ExtraProgressBar.DisplayString", this_extra_progress_bar.display_string.len())
+            for i in 0..this_extra_progress_bar.display_string.len() {
+                f.put(["this.ExtraProgressBar.DisplayString.$i"], "${this_extra_progress_bar.display_string[i]}")
+            }
+            f.put(["this.ExtraProgressBar.CurrentPercent"], f.heard.f32(this_extra_progress_bar.current_percent))
+            f.put(["this.ExtraProgressBar.DisplayString#data"], f.heard.thing(this_extra_progress_bar.display_string_data))
+            f.put(["this.ExtraProgressBar.DisplayString#num"], "${this_extra_progress_bar.display_string_count}")
+            f.put(["this.ExtraProgressBar.DisplayString#max"], "${this_extra_progress_bar.display_string_room}")
+            f.give("-")
+        }
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
             let given = URadialSelectorHUD.get_current_selection_index(this)
@@ -1214,6 +1424,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD.get_num_division_scalar(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "URadialSelectorHUD::SetDirection" => {
             let this = URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), selection_time: f.f32(["this.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.LastForceActivatedSelectionTime"]) }
             let arg0 = f.thing(["arg0"])
@@ -1295,13 +1512,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             UScriptStruct_TCppStructOps_FBoneModifierSlider.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FCharacterPreset>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FCharacterPreset {  }
             let arg0 = f.thing(["arg0"])

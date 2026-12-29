@@ -220,6 +220,54 @@ class TestNativeDiagnostics(unittest.TestCase):
         self.assertEqual([i.address for i in stopped], [0x1000])
         self.assertTrue(stream.hit_stop)
 
+    def test_capstone_stream_does_not_alias_shared_ids_across_orders(self):
+        import capstone
+        from types import SimpleNamespace
+        from native_meaning import Reader, _CapstoneStream
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        # Capstone 5.0.7 assigns id=108,pfx=0 to cmpsb, cmpleps, cmplesd, and cmpless,
+        # and id=8,pfx=0xf0000000 to both xacquire and xrelease lock add.
+        samples = [
+            ("cmpsb", bytes.fromhex("a6")),
+            ("cmpleps", bytes.fromhex("0fc284240007000002")),
+            ("cmplesd", bytes.fromhex("f2480fc2c102")),
+            ("cmpless", bytes.fromhex("f30fc2c102")),
+            ("xacquire lock add", bytes.fromhex("f2f00100")),
+            ("xrelease lock add", bytes.fromhex("f3f00100")),
+        ]
+        # Verify alternating orders through both iter_from and actual Reader.ways/scan_ways.
+        for order in (samples, list(reversed(samples)), samples[::2] + samples[1::2], samples[1::2] + samples[::2]):
+            code = b"".join(raw for _, raw in order) + b"\xc3"
+            expected = [i.mnemonic for i in md.disasm(code, 0x3000)]
+            self.assertEqual(expected[:-1], [name for name, _ in order])
+
+            reader = Reader.__new__(Reader)
+            reader.p = SimpleNamespace(md=md)
+            reader.a = SimpleNamespace(read=lambda addr, size, c=code: c, u32=lambda addr: 0)
+            flow = reader.ways(0x3000, len(code))
+            self.assertIsNotNone(reader._cs_stream._layout)
+            ways_mnems = [i.mnemonic for i in flow.blocks[0x3000][0]]
+            self.assertEqual(ways_mnems, expected)
+
+            stream = _CapstoneStream(md, reader.register_name)
+            iter_mnems = [i.mnemonic for i in stream.iter_from(code, 0x3000, 0x3000)]
+            self.assertEqual(iter_mnems, expected)
+
+        # Explicitly verify scan_ways directly (not just fallback) handles aliased pairs back-to-back.
+        for a, b in (("a6", "0fc284240007000002"), ("0fc284240007000002", "a6"),
+                     ("f2f00100", "f3f00100"), ("f3f00100", "f2f00100")):
+            code = bytes.fromhex(a + b + "c3")
+            expected = [i.mnemonic for i in md.disasm(code, 0x4000)]
+            reader = Reader.__new__(Reader)
+            reader.p = SimpleNamespace(md=md)
+            reader.a = SimpleNamespace(read=lambda addr, size, c=code: c, u32=lambda addr: 0)
+            stream = _CapstoneStream(md, reader.register_name)
+            insns, heads, todo, tables, straight = {}, {0x4000}, [0x4000], {}, set()
+            self.assertTrue(stream.scan_ways(reader, code, 0x4000, 0x4000 + len(code),
+                                             insns, heads, todo, tables, straight))
+            self.assertEqual([insns[a_addr].mnemonic for a_addr in sorted(insns)], expected)
+
     def test_native_refs_matches_python_scan(self):
         import ctypes
         from array import array
@@ -276,6 +324,83 @@ class TestNativeDiagnostics(unittest.TestCase):
                 self.assertEqual(nb.emitted_names(), {"A::Sun"})
                 sky.unlink()
                 self.assertEqual(nb.audit_against("HEAD")[1], ["A::Sky"])
+
+    def test_register_nodes_preserves_unpickled_loop_way_identity(self):
+        import pickle
+        import native_meaning as nm
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            loop = nm.Loop(0x1000)
+            way = nm.node("var", 8, loop, "way", 0)
+            loop.vars["way"] = way
+            payload = pickle.dumps((way, loop), protocol=5)
+        way2, loop2 = pickle.loads(payload)
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            nb.register_nodes((way2, loop2))
+            self.assertIs(nm.node("var", 8, loop2, "way", 0), way2)
+
+    def test_add_meaning_rolls_back_all_tables_on_refusal(self):
+        import native_meaning as nm
+        made = object.__new__(nb.Made)
+        made.reader = mock.Mock(assumed=set())
+        made.new_fields = []
+        made.types = {"A": "A"}
+        made.fields = {"A": {}}
+        made.methods = {("A", "m"): "A::m"}
+        made.names = {"ExistingName": 0}
+        made.classes = {"ExistingClass": 0}
+        made.symbols = {"ExistingSym": 0}
+        made.rdata_tables = {"ExistingTbl": 0}
+        made.functions = []
+        made.why = {}
+
+        def fail_fn(_made, _m):
+            _made.names["LeakedName"] = 1
+            _made.classes["LeakedClass"] = 1
+            _made.symbols["LeakedSym"] = 1
+            _made.methods[("A", "leaked")] = "A::leaked"
+            _made.types["LeakedType"] = "LeakedType"
+            _made.rdata_tables["LeakedTbl"] = 1
+            raise nm.NotPlain("gives a place on the stack")
+
+        with mock.patch.object(nb, "Function", side_effect=fail_fn):
+            self.assertIsNone(made.add_meaning("A::Bad", object(), ("assumed",)))
+        self.assertEqual(made.why["A::Bad"], "gives a place on the stack")
+        self.assertEqual(list(made.names), ["ExistingName"])
+        self.assertEqual(list(made.classes), ["ExistingClass"])
+        self.assertEqual(list(made.symbols), ["ExistingSym"])
+        self.assertEqual(list(made.methods), [("A", "m")])
+        self.assertEqual(list(made.types), ["A"])
+        self.assertEqual(list(made.rdata_tables), ["ExistingTbl"])
+
+    def test_bind_populates_union_faces_before_lookup(self):
+        made = object.__new__(nb.Made)
+        made.places = mock.Mock()
+        made.places.faces = {}
+        face = nb.Leaf(0, 32, "u32", (".Packed",), "")
+        written_leaf = nb.Leaf(0, 32, "u32", (".X",), "")
+        made.places.of.side_effect = lambda k: made.places.faces.__setitem__(k, [face])
+        made.under = mock.Mock(return_value=[written_leaf])
+        made.rows = 0
+        made.reader = mock.Mock()
+        made.field = mock.Mock(return_value="x")
+        made.get = mock.Mock(return_value="0u32")
+        made.put = mock.Mock(return_value="")
+        fn = mock.Mock()
+        fn.params = [("this", "this", "FVec", True)]
+        fn.m = mock.Mock()
+        fn.m.writes = {("this", written_leaf): None}
+        fn.m.kinds = {"this": "FVec"}
+        fn.m.gives = None
+        fn.m.result = None
+        fn.gives = None
+        fn.touched = {"this": {}}
+        fn.used_names = []
+        fn.changed = []
+        fn.args = []
+        fn.loop_puts = []
+        made.construct = mock.Mock(return_value="FVec {}")
+        made.bind(fn)
+        made.places.of.assert_called_once_with("FVec")
 
 
 if __name__ == "__main__":

@@ -126,13 +126,15 @@ To update the server questions in a recorder change, append `--action-sheet stoc
 
 With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
 
+The server generates its frame reader from the shared client source. Array changes are applied to an existing frame before the server records newly written fields on live actors. A change to the shared frame must preserve both. Check with `blood test native_functions_tests.blood` in the server package.
+
 The same write runs the server's class registration and name initialization. It groups 792 network functions by their 281 parameter signatures and records the reflected fields of nested structs. The live server uses these declarations to pass decoded arguments to the generated validators and implementations. It preserves numbered names, escaped strings, object identities and array order. A generated validator must return true. An unknown argument shape, a missing field or a wrong type cannot be substituted with zero. Custom movement and unique ID encodings still need adapters. The argument table alone earns no credit.
 
 The shared reader resolves secondary virtual tables by matching a base subobject’s offset with the decorated table symbol for that receiver. A second possible offset or table leaves the address unresolved. The generated function uses the actual adjusted receiver. It can also read and write named global object references and names when the input frame supplies them and their widths and declarations agree with the PDB.
 
 Temporary heap storage is private to a native invocation. Direct `FMemory` and virtual `FMalloc` calls retain their separate arguments in the call trace. Resizing preserves the initialized prefix up to the new extent. A branch join retains only bytes written on both paths. Unproven bounds, resizing a caller’s live storage to a nonzero extent and escaping temporary addresses remain unsupported. A method that reaches a later stop still earns no credit.
 
-For an oversized method the generator first combines identical ordered call sequences behind a single conditional test. It keeps both the order and the number of calls on each path. It does not move list writes or loops. Compare all prior setting effects and native actions after regenerating, including methods that were already translated. A larger count can hide a lost method.
+The reader can combine identical ordered call sequences behind a single conditional test. It tries this when a method is too large. The server also checks smaller class methods because an inherited method can repeat the same trace throughout the hierarchy. It uses the shorter body only when the generated adapter and array types stay identical. It keeps both the order and the number of calls on each path. It does not move list writes or loops. Compare all prior setting effects and native actions after regenerating, including methods that were already translated. A larger count can hide a lost method.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
 
@@ -328,16 +330,18 @@ Rows are ordered by the number of settings with a server reader and no failed co
 
 Use `--queries` on the ranking command for the methods that take only a receiver and return a boolean, integer or float. The reader rejects methods that write, call another function, need extra inputs or depend on an assumption about execution. This scope follows the symbols and the translated body across all owners. It does not depend on previous answers.
 
-### Ranking direct reads before translation
+### Ranking setting reads before translation
 
 For a first pass over all the owning classes and their subclasses, use the same exported inputs. These commands need the private image and symbols.
 
 ```sh
-/var/tmp/stock-answers/venv/bin/python stock-answers/setting_sites.py /var/tmp/setting-inputs.tsv --why /var/tmp/site-stops.tsv > /var/tmp/sites.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_sites.py /var/tmp/setting-inputs.tsv --callers --why /var/tmp/site-stops.tsv > /var/tmp/sites.tsv
 /var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --sites /var/tmp/sites.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
 ```
 
-The first command ranks candidates even when the full translator stops inside them. It follows the receiver through register copies and stack spills, checks loads against the PDB layout, and requires a bit test or mask for packed flags. It counts each setting once per function. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
+The first command ranks candidates even when the full translator stops inside them. It follows the receiver through register copies and stack spills, checks loads against the PDB layout, and requires a bit test or mask for packed flags. With `--callers` it also follows calls and tail jumps that pass the original receiver. The scan resolves primary virtual calls from declared slots in the class’s own table. It follows a shared function address only through the receiver’s class and its primary bases. It counts a setting once per function, including in call cycles. Omit `--callers` to rank just the direct loads.
+
+The production generator uses the caller scan and translates every candidate before binding settings. A call on a different object cannot by itself supply an input on this receiver. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
 
 The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting.
 
@@ -411,7 +415,7 @@ The loader applies these overrides at each step in the native hierarchy before a
 
 ### Settings in methods with calls and writes
 
-Run `/var/tmp/stock-answers/venv/bin/python stock-answers/setting_effect_sheet.py` with the private server executable, symbols and cooked packages. The recorder scans the listed classes and their direct setting loads through the shared reader. It asks the server program at constructor defaults, on the cooked class or component, and after changing one observed member. The same arguments are used for all three executions of a trial. If the original arguments and branch controls do not expose the setting, the recorder tries typed objects from the native questioner and alternative Boolean and registered enum arguments. It tries the branch controls read on those paths as well. When only one path reads an object argument, the recorder supplies its observed fields on all three paths. A method that cannot be prepared is reported by name. A package the program cannot answer has a reason in the sheet. When a reader change omits an entire earlier batch, the recorder reports its name and keeps its original questions outside the fresh trial count.
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/setting_effect_sheet.py` with the private server executable, symbols and cooked packages. The recorder uses the same [receiver and helper scan](#ranking-setting-reads-before-translation) as the server generator. A helper can expose an input only if the translated caller uses its value on the same receiver. It asks the server program at constructor defaults, on the cooked class or component, and after changing one observed member. The same arguments are used for all three executions of a trial. If the original arguments and branch controls do not expose the setting, the recorder tries typed objects from the native questioner and alternative Boolean and registered enum arguments. It tries the branch controls read on those paths as well. When only one path reads an object argument, the recorder supplies its observed fields on all three paths. A method that cannot be prepared is reported by name. A package the program cannot answer has a reason in the sheet. When a reader change omits an entire earlier batch, the recorder reports its name and keeps its original questions outside the fresh trial count.
 
 After a generator change, a separate recorder PR can use `setting_effect_sheet.py --new` to append the method and field pairs absent from the existing sheet. Combine it with `--links` or `--members` for the other two sheets. Selection reads only the old headers. Earlier questions, attributions and required parent files stay in place. A pair with an existing header, even one with only unanswered packages, requires a full refresh to revisit it. If none of the new pairs produces a trial, the command reports the reasons and leaves the sheet alone.
 

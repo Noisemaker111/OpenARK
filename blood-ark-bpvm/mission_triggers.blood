@@ -25,8 +25,10 @@ fn ArkNativeHost.cross_mission_box(mut host: ArkNativeHost, trigger: ObjectId, w
     let actor: Value = .Object(.Some(who))
     if comes {
         let _ = host.raise_if(trigger, "bUseBPOnTriggerBeginOverlap", "BPOnTriggerBeginOverlap", [actor.clone(), component.clone(), .Int(0i32), .Bool(false), empty_hit_result_value()])
+        if host.held_flag(trigger, "bFadeOnOverlap") { host.set_mission_trigger_state(trigger, "", true) }
     } else {
         let _ = host.raise_if(trigger, "bUseBPOnTriggerEndOverlap", "BPOnTriggerEndOverlap", [actor.clone(), component.clone(), .Int(0i32)])
+        if host.held_flag(trigger, "bFadeOnOverlap") { host.set_mission_trigger_state(trigger, "", false) }
     }
     let event = if comes { "OnMissionTriggerBeginOverlap" } else { "OnMissionTriggerEndOverlap" }
     let args: Vec<Value> = [.Object(.Some(trigger)), host.held(trigger, "TriggerKey"), actor, component.clone(), .Int(0i32)]
@@ -48,4 +50,16 @@ fn ArkNativeHost.trigger_overlap(mut host: ArkNativeHost, mission: ObjectId, beg
         let _ = host.ask_mission(mission, event, [arg_at(args, 0), arg_at(args, 2), arg_at(args, 3), arg_at(args, 4)])
         return
     }
+}
+
+/// Updates a `AMissionTrigger`'s key and visual fade state.
+/// @derived ShooterGameServer.pdb AMissionTrigger::FadeIn, FadeOut, SetTriggerKey
+/// @runs AMissionTrigger::FadeIn AMissionTrigger::FadeOut AMissionTrigger::SetTriggerKey
+pub fn ArkNativeHost.set_mission_trigger_state(mut host: ArkNativeHost, trigger: ObjectId, key: str, visible: bool) {
+    if !host.is_valid_object(trigger) || !host.is_a(trigger, "MissionTrigger") { return }
+    if !key.is_empty() {
+        host.keep(trigger, "TriggerKey", .Name(key.clone()))
+        let _ = host.raise(trigger, "SetTriggerKey", [.Name(key.clone())])
+    }
+    let _ = host.raise(trigger, if visible { "FadeIn" } else { "FadeOut" }, [])
 }

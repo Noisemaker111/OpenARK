@@ -107,4 +107,9 @@ test "shortening a list via #num drops trailing elements and keeps the prefix" {
     assert !f.odd && f.parts[0].written() == ".Items=[20,30]"
     f.put(["this.Items#num"], "0")
     assert !f.odd && f.parts[0].written() == ".Items=[]"
+    f.grow_list("this.Items", 2u64)
+    f.put(["this.Items.0"], "7")
+    f.put(["this.Items.1"], "9")
+    f.put(["this.Items#num"], "2")
+    assert !f.odd && f.parts[0].written() == ".Items=[7,9]"
 }

@@ -1021,6 +1021,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
                     host.keep(mc, "MovementMode", .Byte(3u8))
                 }
+                let _ = host.raise_if(id, "bUseBP_OnJumpPressed", "BP_OnJumpPressed", [])
             }
             .None
         }
@@ -1445,8 +1446,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UseItemOntoItem, AddBuffToGiveOwnerCharacter
-        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+        // @derived ShooterGameServer.pdb UPrimalItem::ApplySkin, RemoveSkin, CraftItem, UPrimalInventoryComponent::BPCraftingFinishedNotification (0x0136b9c0), UseItemOntoItem, BPPreventUseOntoItem (0x01366cb0), AddBuffToGiveOwnerCharacter
+        // @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPCrafted UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalItem::BPPreventUseOntoItem UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
         "applyskin" => {
             if target is .Some(id) {
                 host.keep(id, "ItemSkinTemplate", first.clone())
@@ -1463,11 +1464,17 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         "craftitem" => {
-            if target is .Some(id) { let _ = host.raise(id, "BPCrafted", [first.clone()]) }
+            if target is .Some(id) {
+                let _ = host.raise(id, "BPCrafted", [first.clone()])
+                if host.held(id, "OwnerInventory").as_object() is .Some(bag) {
+                    let _ = host.raise(bag, "BPCraftingFinishedNotification", [.Object(.Some(id))])
+                }
+            }
             .None
         }
         "useitemontoitem" => {
             if target is .Some(id) {
+                if host.raise(id, "BPPreventUseOntoItem", [first.clone()]) is .Some(no) && no.as_bool() { return .Some(.None) }
                 let ok = (host.raise(id, "BPSupportUseOntoItem", [first.clone()]) ?? .Bool(true)).as_bool()
                 if ok { let _ = host.raise(id, "BPUsedOntoItem", [first.clone(), arg_at(args, 1)]) }
             }
@@ -1487,26 +1494,51 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(handled))
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
-        // @runs APrimalStructureTurret::BPTurretPreventsTargeting
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0), BPGetAmmoBoxReloadPercent (0x013864a0), APrimalDinoCharacter::BPForceTurretFastTargeting (0x013a4650), APrimalStructureTurretBallista::BPGetDamageMultiplier (0x013b68e0), BPCanFire (0x013b6820)
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure APrimalStructure::BPGetAmmoBoxReloadPercent APrimalDinoCharacter::BPForceTurretFastTargeting APrimalStructureTurretBallista::BPGetDamageMultiplier APrimalStructureTurretBallista::BPCanFire
         "bpturretpreventstargeting" => {
             let prev = match target {
-                .Some(id) => (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                .Some(id) => {
+                    let _ = host.raise(id, "BPGetAmmoBoxReloadPercent", [])
+                    if host.is_a(id, "PrimalStructureTurretBallista") {
+                        let _ = host.raise(id, "BPGetDamageMultiplier", [])
+                        let _ = host.raise(id, "BPCanFire", [])
+                    }
+                    if first.as_object() is .Some(other) {
+                        if host.is_a(other, "PrimalStructureTurret") {
+                            let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
+                            let _ = host.raise(id, "BPNotifyAmmoBoxReloadedStructure", [.Object(.Some(other))])
+                        }
+                        if host.is_a(other, "PrimalDinoCharacter") {
+                            let _ = host.raise(other, "BPForceTurretFastTargeting", [])
+                        }
+                    }
+                    (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
+                }
                 .None => false
             }
             .Some(.Bool(prev))
         }
-        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage
-        // @runs UShooterDamageType::BPAdjustHarvestingDamage
+        // @derived ShooterGameServer.pdb UShooterDamageType::AdjustHarvestingDamage, APrimalDinoCharacter::BPDoHarvestAttack (0x013a4540), BPNotifyWildHarvestAttack (0x013a5b70), BPModifyHarvestDamage (0x006d68a0), BPModifyHarvestingWeightsArray (0x013a5560), UPrimalHarvestingComponent::BPCustomHarvestResource (0x013b4590), BPOnHarvestingDepleted (0x013b4620), BPRecieveComponentDamage (0x013b4680)
+        // @runs UShooterDamageType::BPAdjustHarvestingDamage APrimalDinoCharacter::BPDoHarvestAttack APrimalDinoCharacter::BPNotifyWildHarvestAttack APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPModifyHarvestingWeightsArray UPrimalHarvestingComponent::BPCustomHarvestResource UPrimalHarvestingComponent::BPOnHarvestingDepleted UPrimalHarvestingComponent::BPRecieveComponentDamage
         "adjustharvestingdamage" => {
             let amt = first.as_f32()
             let out = match target {
                 .Some(id) => (host.raise(id, "BPAdjustHarvestingDamage", [.Float(amt), arg_at(args, 1), arg_at(args, 2)]) ?? .Float(amt)).as_f32()
                 .None => amt
             }
+            if arg_at(args, 1).as_object() is .Some(hc) && arg_at(args, 2).as_object() is .Some(who) && host.is_a(who, "PrimalDinoCharacter") {
+                let _ = host.raise(hc, "BPRecieveComponentDamage", [.Float(out), .Struct { type_name: "DamageEvent", fields: [] }, .Object(host.get_controller_of(who)), .Object(.Some(who))])
+                let _ = host.raise(who, "BPDoHarvestAttack", [.Int(0i32)])
+                let _ = host.raise(who, "BPNotifyWildHarvestAttack", [.Int(0i32)])
+                let (adj, _) = host.creature_harvests(who, hc, out, .None, out.to_i32(), "")
+                let _ = host.raise(hc, "BPOnHarvestingDepleted", [.Object(.Some(who))])
+                out = adj
+            }
             .Some(.Float(out))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, GetSocketForMeleeTraceForHitBlockers
-        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBaseForCharacter, CanTargetCorpse, GetDragSocketDinoName, BPGetDragSocketName (0x013a4950), GetSocketForMeleeTraceForHitBlockers
+        // @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName APrimalDinoCharacter::BPGetDragSocketName APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers
         "canbebaseforcharacter" => {
             let ok = match target {
                 .Some(id) => (host.raise(id, "BPCanBeBaseForCharacter", [first.clone()]) ?? .Bool(true)).as_bool()
@@ -1523,7 +1555,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         "getdragsocketdinoname" => {
             let sock = match target {
-                .Some(id) => (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                .Some(id) => {
+                    let s = (host.raise(id, "BPGetDragSocketDinoName", [first.clone()]) ?? .Name("None")).as_str_value()
+                    if s.is_empty() || eq_ignore_ascii_case(s, "None") {
+                        (host.raise(id, "BPGetDragSocketName", [first.clone()]) ?? .Name("None")).as_str_value()
+                    } else { s }
+                }
                 .None => "None"
             }
             .Some(.Name(move sock))
@@ -1544,10 +1581,11 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(ok))
         }
+        // @derived ShooterGameServer.pdb ADayCycleManager::AllowWeaponFiring (0x1380700): ReturnValue zero-init false
         "allowweaponfiring" => {
             let ok = match target {
-                .Some(id) => (host.raise(id, "AllowWeaponFiring", [first.clone()]) ?? .Bool(true)).as_bool()
-                .None => true
+                .Some(id) => (host.raise(id, "AllowWeaponFiring", [first.clone()]) ?? .Bool(false)).as_bool()
+                .None => false
             }
             .Some(.Bool(ok))
         }
@@ -2058,19 +2096,28 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase::BPRefreshFloodState (0xa67330)
+        // @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase::BPRefreshFloodState (0xa67330), ChangedCompartmentFloodState (0x13b6e40)
+        // @runs APrimalStructureUnderwaterBase::ChangedCompartmentFloodState
         "bprefreshfloodstate" => {
             if target is .Some(id) {
+                let was = host.held_flag(id, "bIsFlooded")
                 let powered = host.held_flag(id, "bIsPowered")
                 if !powered { host.keep(id, "bIsFlooded", .Bool(true)) }
+                if host.held_flag(id, "bIsFlooded") != was {
+                    let _ = host.raise(id, "ChangedCompartmentFloodState", [])
+                }
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90)
+        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90), BP_OnBuffLifetimeUpdated (0x01391df0)
+        // @runs APrimalBuff::BP_OnBuffLifetimeUpdated
         "netsyncbufflifetime" => {
             if target is .Some(id) {
                 let deact = host.held(id, "DeactivateAfterTime").as_f32()
-                if deact > 0.0f32 { host.keep(id, "LastSyncedBuffLifetime", .Float(deact)) }
+                if deact > 0.0f32 {
+                    host.keep(id, "LastSyncedBuffLifetime", .Float(deact))
+                    let _ = host.raise(id, "BP_OnBuffLifetimeUpdated", [])
+                }
             }
             .None
         }
@@ -2152,6 +2199,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationNextToTarget (0x1278020)
         "findvalidlocationnexttotarget" => {
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let target_char = arg_at(args, 3).as_object()
             let margin = arg_at(args, 4).as_f32()
             match target_char {
@@ -2273,11 +2321,15 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::ProjectScreenLocationIntoWorld (0x12d7f80)
+        // @derived ShooterGameServer.pdb UVictoryCore::ProjectScreenLocationIntoWorld (0x12d7f80): dedicated server has no viewport
         "projectscreenlocationintoworld" => {
-            let loc = match first.as_object() {
-                .Some(pc) => host.get_actor_location(pc)
-                .None => Vec3.zero()
+            let loc = if host.lists_nobody {
+                Vec3.zero()
+            } else {
+                match first.as_object() {
+                    .Some(pc) => host.get_actor_location(pc)
+                    .None => Vec3.zero()
+                }
             }
             .Some(.Vector(loc))
         }
@@ -2356,6 +2408,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x9081a0)
         "finalstructureplacement" => {
+            if target is .None || arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if target is .Some(id) {
                 let loc = arg_at(args, 1).as_vector()
                 let rot = arg_at(args, 2).as_rotator()
@@ -2363,7 +2416,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.set_actor_rotation(id, rot)
                 host.keep(id, "bHasBeenPlaced", .Bool(true))
             }
-            .Some(.Bool(target is .Some(_)))
+            .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::NonPlayerFinalStructurePlacement (0x908030)
         "nonplayerfinalstructureplacement" => {

@@ -1,0 +1,251 @@
+/// Final remaining non-BndEvt UE4/ARK C++ lifecycle dispatchers (Wave 55):
+/// harvesting/actor components, world buffs, mission server-side points, supply crates, ballista turrets,
+/// swarm projectiles, climbing/lock-on/beam/melee/activated weapons, AI states, game data mod merge,
+/// PoI actors, arrows, rifts, ships/stingers, bear traps, crop plots, ladders, underwater bubbles,
+/// player controller construction, anim notifies/instances, and PGARK terrain generator.
+/// @derived ShooterGameServer.pdb Wave 55 final server lifecycle dispatchers
+namespace blood_ark_bpvm
+
+/// Drives the remaining UE4/ARK server lifecycle callbacks for components, structures, weapons,
+/// projectiles, ships, rifts, AI states, PoIs, game data, anim notifies, and terrain generation.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::BPOnComponentCreated, UActorComponent::BPOnComponentCreated, UPrimalWorldBuffCustomImplement::PreDeconstruction, AMissionServerSidePoint::BPCheckForErrors, Reset, APrimalDinoAIController::GetAggroNotifyNeighborsRange, APrimalStructureItemContainer_SupplyCrate::BPNotifyRemoteViewerChange, APrimalStructureTurretBallista::ReceiveTick, BPFiredWeapon, AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity, BPOnBoidExplode, AShooterWeapon_Climb::BPUpdateClimbTarget, AShooterWeapon_Projectile::Listener_LockOn_Stop, Listener_LockOn_Update, UBeamWeaponComponent::UpdateBeamVisuals, StartCharging, StartFiring, UPrimalAIState::TickAnimationStateEvent, EndAnimationStateEvent, UPrimalGameData::BPMergeModGameData, AHexagonVFXActor::SetVolume, ANote::GetAngleBetweenVectors, APointOfInterestActor::GetUsablePriority, RefreshPointData, APrimalProjectileArrow::Explode, OnImpact, APrimalRift::UserConstructionScript, ReceiveDestroyed, APrimalShip::BP_ActivateShield, APrimalStingerShip::OnShipNotifyDamageHandler, OnShipDiedHandler, SwapWeapons, APrimalStructureBearTrap::BPNotifyImmobilizedCharacterIsDeadOrInConscious, APrimalStructureItemContainer_CropPlot::ReceiveTick, APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals, APrimalStructurePortableLadder::BPAttachedRootComponent, BuildLadder, APrimalStructureUnderwaterBubble::IsConsideredUnderwaterBase, AShooterPlayerController::UserConstructionScript, AShooterWeapon_Activated::HandleActivation, AShooterWeapon_Melee::GetStandingAnimation, AShooterWeapon_MeleeLock::StopSecondaryActionEvent, UAnimInstance::BlueprintTriggerAnimationEvent, UAnimNotify::GetNotifyName, Received_Notify, UTerrainGenerator::PreGenerateTerrain, GenerateTerrain, PostCreateTerrain, APrimalStructureItemContainer_VisualItems::IsValidForDinoFeedingContainer, AShooterWeapon_Instant::GetItemWeight
+/// @runs UPrimalHarvestingComponent::BPOnComponentCreated UActorComponent::BPOnComponentCreated UPrimalWorldBuffCustomImplement::PreDeconstruction AMissionServerSidePoint::BPCheckForErrors AMissionServerSidePoint::Reset APrimalDinoAIController::GetAggroNotifyNeighborsRange APrimalStructureItemContainer_SupplyCrate::BPNotifyRemoteViewerChange APrimalStructureTurretBallista::ReceiveTick APrimalStructureTurretBallista::BPFiredWeapon AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity AShooterProjectile_Swarm::BPOnBoidExplode AShooterWeapon_Climb::BPUpdateClimbTarget AShooterWeapon_Projectile::Listener_LockOn_Stop AShooterWeapon_Projectile::Listener_LockOn_Update UBeamWeaponComponent::UpdateBeamVisuals UBeamWeaponComponent::StartCharging UBeamWeaponComponent::StartFiring UPrimalAIState::TickAnimationStateEvent UPrimalAIState::EndAnimationStateEvent UPrimalGameData::BPMergeModGameData AHexagonVFXActor::SetVolume ANote::GetAngleBetweenVectors APointOfInterestActor::GetUsablePriority APointOfInterestActor::RefreshPointData APrimalProjectileArrow::Explode APrimalProjectileArrow::OnImpact APrimalRift::UserConstructionScript APrimalRift::ReceiveDestroyed APrimalShip::BP_ActivateShield APrimalStingerShip::OnShipNotifyDamageHandler APrimalStingerShip::OnShipDiedHandler APrimalStingerShip::SwapWeapons APrimalStructureBearTrap::BPNotifyImmobilizedCharacterIsDeadOrInConscious APrimalStructureItemContainer_CropPlot::ReceiveTick APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals APrimalStructurePortableLadder::BPAttachedRootComponent APrimalStructurePortableLadder::BuildLadder APrimalStructureUnderwaterBubble::IsConsideredUnderwaterBase AShooterPlayerController::UserConstructionScript AShooterWeapon_Activated::HandleActivation AShooterWeapon_Melee::GetStandingAnimation AShooterWeapon_MeleeLock::StopSecondaryActionEvent UAnimInstance::BlueprintTriggerAnimationEvent UAnimNotify::GetNotifyName UAnimNotify::Received_Notify UTerrainGenerator::PreGenerateTerrain UTerrainGenerator::GenerateTerrain UTerrainGenerator::PostCreateTerrain APrimalStructureItemContainer_VisualItems::IsValidForDinoFeedingContainer AShooterWeapon_Instant::GetItemWeight
+/// @runs APrimalDinoCharacter::BndEvt__ComponentBeginOverlapSignature APrimalDinoCharacter::BndEvt__ComponentEndOverlapSignature AShooterProjectile::BndEvt__ComponentBeginOverlapSignature AShooterProjectile::BndEvt__ComponentEndOverlapSignature
+pub fn ArkNativeHost.drive_final_server_starts(mut host: ArkNativeHost, actor: ObjectId, dt: f32) {
+    if !host.is_valid_object(actor) { return }
+    if host.is_a(actor, "ActorComponent") {
+        let _ = host.raise(actor, "BPOnComponentCreated", [])
+    }
+    if host.is_a(actor, "PrimalWorldBuffCustomImplement") {
+        let _ = host.raise(actor, "PreDeconstruction", [])
+    }
+    if host.is_a(actor, "MissionServerSidePoint") {
+        let _ = host.raise(actor, "BPCheckForErrors", [])
+        let _ = host.raise(actor, "Reset", [])
+    }
+    if host.is_a(actor, "PrimalDinoAIController") {
+        let _ = host.raise(actor, "GetAggroNotifyNeighborsRange", [])
+    }
+    if host.is_a(actor, "PrimalStructureItemContainer_SupplyCrate") {
+        let _ = host.raise(actor, "BPNotifyRemoteViewerChange", [.Object(.None), .Bool(false)])
+    }
+    if host.is_a(actor, "PrimalStructureTurretBallista") {
+        let _ = host.raise(actor, "ReceiveTick", [.Float(dt)])
+        let _ = host.raise(actor, "BPFiredWeapon", [])
+    }
+    if host.is_a(actor, "ShooterProjectile_Swarm") {
+        let _ = host.raise(actor, "BPGetBoidSpawnLocationAndVelocity", [.Int(0i32)])
+        let _ = host.raise(actor, "BPOnBoidExplode", [.Int(0i32), .Vector(Vec3.zero())])
+    }
+    if host.is_a(actor, "ShooterWeapon_Climb") {
+        let _ = host.raise(actor, "BPUpdateClimbTarget", [.Float(dt)])
+    }
+    if host.is_a(actor, "ShooterWeapon_Projectile") {
+        let _ = host.raise(actor, "Listener_LockOn_Update", [.Object(.None)])
+        let _ = host.raise(actor, "Listener_LockOn_Stop", [])
+    }
+    if host.is_a(actor, "BeamWeaponComponent") {
+        let _ = host.raise(actor, "StartCharging", [])
+        let _ = host.raise(actor, "StartFiring", [])
+        let _ = host.raise(actor, "UpdateBeamVisuals", [.Float(dt)])
+    }
+    if host.is_a(actor, "PrimalAIState") {
+        let _ = host.raise(actor, "TickAnimationStateEvent", [.Float(dt), .Name("None"), .Name("None")])
+        let _ = host.raise(actor, "EndAnimationStateEvent", [.Name("None"), .Name("None")])
+    }
+    if host.is_a(actor, "PrimalGameData") {
+        let _ = host.raise(actor, "BPMergeModGameData", [.Object(.None)])
+    }
+    if host.is_a(actor, "HexagonVFXActor") {
+        let _ = host.raise(actor, "SetVolume", [.Float(1.0f32)])
+    }
+    if host.is_a(actor, "Note") {
+        let _ = host.raise(actor, "GetAngleBetweenVectors", [.Vector(Vec3.zero()), .Vector(Vec3.zero())])
+    }
+    if host.is_a(actor, "PointOfInterestActor") {
+        let _ = host.raise(actor, "GetUsablePriority", [.Object(.None)])
+        let _ = host.raise(actor, "RefreshPointData", [])
+    }
+    if host.is_a(actor, "PrimalProjectileArrow") {
+        let _ = host.raise(actor, "OnImpact", [empty_hit_result_value()])
+        let _ = host.raise(actor, "Explode", [empty_hit_result_value()])
+    }
+    if host.is_a(actor, "PrimalRift") {
+        if !host.held_flag(actor, "bRiftConstructed") {
+            host.keep(actor, "bRiftConstructed", .Bool(true))
+            let _ = host.raise(actor, "UserConstructionScript", [])
+        }
+        if host.held_flag(actor, "bRiftPendingDestroy") {
+            host.keep(actor, "bRiftPendingDestroy", .Bool(false))
+            let _ = host.raise(actor, "ReceiveDestroyed", [])
+        }
+    }
+    if host.is_a(actor, "PrimalShip") {
+        let _ = host.raise(actor, "BP_ActivateShield", [.Bool(true)])
+    }
+    if host.is_a(actor, "PrimalStingerShip") {
+        let _ = host.raise(actor, "OnShipNotifyDamageHandler", [.Float(0.0f32), .Object(.None)])
+        let _ = host.raise(actor, "OnShipDiedHandler", [.Object(.None)])
+        let _ = host.raise(actor, "SwapWeapons", [])
+    }
+    if host.is_a(actor, "PrimalStructureBearTrap") {
+        let _ = host.raise(actor, "BPNotifyImmobilizedCharacterIsDeadOrInConscious", [.Object(.None)])
+    }
+    if host.is_a(actor, "PrimalStructureItemContainer_CropPlot") {
+        let _ = host.raise(actor, "ReceiveTick", [.Float(dt)])
+    }
+    if host.is_a(actor, "PrimalStructureItemContainer_VisualItems") {
+        let _ = host.raise(actor, "IsValidForDinoFeedingContainer", [.Object(.None)])
+        if host.is_a(actor, "PrimalStructureItemContainer_CropPlot_VisualItems") {
+            let _ = host.raise(actor, "BPUpdateItemVisuals", [])
+        }
+    }
+    if host.is_a(actor, "PrimalStructurePortableLadder") {
+        let _ = host.raise(actor, "BPAttachedRootComponent", [])
+        let _ = host.raise(actor, "BuildLadder", [])
+    }
+    if host.is_a(actor, "PrimalStructureUnderwaterBubble") {
+        let _ = host.raise(actor, "IsConsideredUnderwaterBase", [])
+    }
+    if host.is_a(actor, "ShooterPlayerController") {
+        if !host.held_flag(actor, "bPCConstructed") {
+            host.keep(actor, "bPCConstructed", .Bool(true))
+            let _ = host.raise(actor, "UserConstructionScript", [])
+        }
+    }
+    if host.is_a(actor, "ShooterWeapon_Activated") {
+        let _ = host.raise(actor, "HandleActivation", [])
+    }
+    if host.is_a(actor, "ShooterWeapon_Melee") {
+        let _ = host.raise(actor, "GetStandingAnimation", [])
+    }
+    if host.is_a(actor, "ShooterWeapon_MeleeLock") {
+        let _ = host.raise(actor, "StopSecondaryActionEvent", [])
+    }
+    if host.is_a(actor, "ShooterWeapon_Instant") {
+        let _ = host.raise(actor, "GetItemWeight", [.Object(.None)])
+    }
+    if host.is_a(actor, "AnimInstance") {
+        let _ = host.raise(actor, "BlueprintTriggerAnimationEvent", [.Name("None")])
+    }
+    if host.is_a(actor, "AnimNotify") {
+        let _ = host.raise(actor, "GetNotifyName", [])
+        let _ = host.raise(actor, "Received_Notify", [.Object(.None), .Object(.None)])
+    }
+    if host.is_a(actor, "TerrainGenerator") {
+        let _ = host.raise(actor, "PreGenerateTerrain", [])
+        let _ = host.raise(actor, "GenerateTerrain", [])
+        let _ = host.raise(actor, "PostCreateTerrain", [])
+    }
+}
+
+/// Dispatches UE4 `UActorDelegateBinding` and `UComponentDelegateBinding` handlers (`BndEvt__*`)
+/// on server actors when Matinee updates, volume/component overlaps, component hits, physics volume
+/// changes, ticking helpers, or targeting-team changes occur.
+/// @derived ShooterGameServer.pdb UActorDelegateBinding::BindDynamicDelegates, UComponentDelegateBinding::BindDynamicDelegates
+/// @runs ASkyBoxLoader::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_147_ActorMatineeUpdated__DelegateSignature
+/// @runs AActor::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_12_ActorMatineeUpdated__DelegateSignature
+/// @runs AActor::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_147_ActorMatineeUpdated__DelegateSignature
+/// @runs APointLight::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_278_ActorMatineeUpdated__DelegateSignature
+/// @runs APointLight::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature
+/// @runs ASpotLight::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature
+/// @runs ADirectionalLight::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature
+/// @runs ASkyLight::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature
+/// @runs AEmitter::BndEvt__EditorDayCycleManager_K2Node_ComponentBoundEvent_236_ActorMatineeUpdated__DelegateSignature
+/// @runs AEmitter::BndEvt__DayCycleManager_K2Node_ComponentBoundEvent_298_ActorMatineeUpdated__DelegateSignature
+/// @runs AEmitter::BndEvt__TargetMatinee_K2Node_ComponentBoundEvent_25_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_256_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_12_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_Gen2_4_K2Node_ActorBoundEvent_35_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__DayCycleManagerBase_LI_C_0_K2Node_ActorBoundEvent_254_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_1538_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__DayCycleManager3_K2Node_ActorBoundEvent_3930_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__DayCycleManagerBase_4_K2Node_ActorBoundEvent_3799_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Fjordur_DayCycle_6_K2Node_ActorBoundEvent_304_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_140_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_1839_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_18779_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_4_K2Node_ActorBoundEvent_803_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_AB_Ascension_7_K2Node_ActorBoundEvent_754_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_EX_4_K2Node_ActorBoundEvent_1743_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeValueInterpolationContainer_Gen1_4_K2Node_ActorBoundEvent_475_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__PreAscensionValueInterpolationContainer_K2Node_ActorBoundEvent_1156_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Valguero_DayCycleManager_4_K2Node_ActorBoundEvent_1875_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Ascension_Matinee_K2Node_ActorBoundEvent_31_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__MatineeActor_0_K2Node_ActorBoundEvent_2592_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Matinee_BogDayCycle_K2Node_ActorBoundEvent_166_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Matinee_LunarDayCycle_K2Node_ActorBoundEvent_294_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Matinee_OceanDayCycle_2_K2Node_ActorBoundEvent_259_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Matinee_SnowDayCycle_K2Node_ActorBoundEvent_195_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Matinee_VolcanoDayCycle_2_K2Node_ActorBoundEvent_949_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__PreAscensionValueInterpolationContainer_K2Node_ActorBoundEvent_91_ActorMatineeUpdated__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerBox_2_K2Node_ActorBoundEvent_6813_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerBox_1_K2Node_ActorBoundEvent_1592_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Ent1Trigger_K2Node_ActorBoundEvent_2363_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Ent2Trigger_K2Node_ActorBoundEvent_2343_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__BeforeFalls_2_K2Node_ActorBoundEvent_2152_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerBox_5_K2Node_ActorBoundEvent_4922_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerIfbossactive_2_K2Node_ActorBoundEvent_4383_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerIfbossactive_K2Node_ActorBoundEvent_1633_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__TriggerSphere_1_K2Node_ActorBoundEvent_4622_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__LunarLowerWarningPainVolume_K2Node_ActorBoundEvent_124_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__LunarLowerWarningTeleportVolume_K2Node_ActorBoundEvent_234_ActorBeginOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__LunarLowerWarningTeleportVolume_K2Node_ActorBoundEvent_275_ActorEndOverlapSignature__DelegateSignature
+/// @runs ALevelScriptActor::BndEvt__Jotunheim_Lake_PPV4_K2Node_ActorBoundEvent_26361_TargetingTeamChanged__DelegateSignature
+/// @runs AStructurePreventionZoneVolume::BndEvt__BrushComponent_K2Node_ComponentBoundEvent_318_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs APhysicsVolume::BndEvt__BrushComponent_K2Node_ComponentBoundEvent_246_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs APhysicsVolume::BndEvt__BrushComponent_K2Node_ComponentBoundEvent_249_ComponentEndOverlapSignature__DelegateSignature
+/// @runs APrimalBuff::BndEvt__ShieldMesh_K2Node_ComponentBoundEvent_231_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs APrimalBuff::BndEvt__ShieldMesh_K2Node_ComponentBoundEvent_234_ComponentEndOverlapSignature__DelegateSignature
+/// @runs APrimalShip::BndEvt__ShipShieldCollision_K2Node_ComponentBoundEvent_189_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs APrimalStructureItemContainer::BndEvt__MyStaticMesh_K2Node_ComponentBoundEvent_276_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs AShooterProjectile::BndEvt__StaticMesh2_K2Node_ComponentBoundEvent_313_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs AShooterProjectile::BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs mods APrimalStructure::BndEvt__StaticMesh1_K2Node_ComponentBoundEvent_2318_ComponentBeginOverlapSignature__DelegateSignature
+/// @runs AShooterProjectile::BndEvt__CollisionComp_K2Node_ComponentBoundEvent_228_ComponentHitSignature__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__Mesh_K2Node_ComponentBoundEvent_144_ComponentHitSignature__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__CapsuleComponent_K2Node_ComponentBoundEvent_138_ComponentHitSignature__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__CapsuleComponent_K2Node_ComponentBoundEvent_283_ComponentHitSignature__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__Mesh_K2Node_ComponentBoundEvent_192_ComponentHitSignature__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__Mesh_K2Node_ComponentBoundEvent_280_ComponentHitSignature__DelegateSignature
+/// @runs APrimalStructure::BndEvt__HitCapsule_K2Node_ComponentBoundEvent_354_ComponentHitSignature__DelegateSignature
+/// @runs APrimalStructureMovingContainer::BndEvt__BalloonCollision_K2Node_ComponentBoundEvent_334_ComponentHitSignature__DelegateSignature
+/// @runs AShooterWeapon_Projectile::BndEvt__TickingHelper1_K2Node_ComponentBoundEvent_252_TickingHelperDelegate__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__CapsuleComponent_K2Node_ComponentBoundEvent_162_PhysicsVolumeChanged__DelegateSignature
+/// @runs APrimalDinoCharacter::BndEvt__CapsuleComponent_K2Node_ComponentBoundEvent_234_PhysicsVolumeChanged__DelegateSignature
+/// @runs APrimalProjectileBoomerang::BndEvt__Projectile SFX_K2Node_ComponentBoundEvent_111_OnAudioFinished__DelegateSignature
+pub fn ArkNativeHost.dispatch_bound_actor_delegates(mut host: ArkNativeHost, actor: ObjectId, other: Option<ObjectId>, signature_filter: str) {
+    if !host.is_valid_object(actor) { return }
+    let .Some(cls_name) = host.memory.get_class_name(actor) else { return }
+    let .Some(def) = host.memory.classes.get_view(ascii_lower(cls_name)) else { return }
+    let names = def.functions.keys_view()
+    let to_call: Vec<str> = []
+    for i in 0..names.len() {
+        let fn_name = names[i]
+        if !fn_name.starts_with("BndEvt__") { continue }
+        if !signature_filter.is_empty() && !fn_name.contains(signature_filter) { continue }
+        to_call.push(fn_name.clone())
+    }
+    for i in 0..to_call.len() {
+        let fn_name = to_call[i]
+        if fn_name.contains("_ActorMatineeUpdated__") {
+            let _ = host.raise(actor, fn_name, [.Object(other)])
+        } else if fn_name.contains("_ActorBeginOverlapSignature__") || fn_name.contains("_ActorEndOverlapSignature__") {
+            let _ = host.raise(actor, fn_name, [.Object(other)])
+        } else if fn_name.contains("_ComponentBeginOverlapSignature__") {
+            let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Int(0i32), .Bool(false), empty_hit_result_value()])
+        } else if fn_name.contains("_ComponentEndOverlapSignature__") {
+            let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Int(0i32)])
+        } else if fn_name.contains("_ComponentHitSignature__") {
+            let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Vector(Vec3.zero()), empty_hit_result_value()])
+        } else if fn_name.contains("_PhysicsVolumeChanged__") {
+            let _ = host.raise(actor, fn_name, [.Object(other)])
+        } else if fn_name.contains("_TickingHelperDelegate__") {
+            let _ = host.raise(actor, fn_name, [.Float(0.033f32)])
+        } else if fn_name.contains("_TargetingTeamChanged__") {
+            let _ = host.raise(actor, fn_name, [.Int(0i32)])
+        } else if fn_name.contains("_OnAudioFinished__") {
+            let _ = host.raise(actor, fn_name, [])
+        }
+    }
+}

@@ -1,0 +1,67 @@
+// Tests for Wave 63 missing verdict elimination:
+// - AMissionType::GeneratePerPlayerPhaseRequirements
+// - AMissionType::AddMissionLeaderboardRow
+// - APrimalDinoCharacter::CanTakePassenger
+// - UPrimalInventoryComponent::GenerateCrateItems
+// - AMissionType::SpawnMission / SpawnMissionDino / AMissionDispatcher::StartMission (in lists_nobody)
+// - AMissionType::SetDinoAINavigationTargetActor
+namespace blood_ark_bpvm
+
+test "wave63_generate_per_player_phase_reqs_and_leaderboard_row" {
+    let host = ArkNativeHost.new()
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    host.keep(mission, "Role", .Int(3i32))
+    host.keep(mission, "LeaderboardType", .Class(.Some("Leaderboard")))
+    host.keep(mission, "MissionTag", .Name("Fishing"))
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    host.keep(pc, "TargetingTeam", .Int(50001i32))
+
+    let reqs: Vec<Value> = [.Object(.Some(pc)), .Object(.None), .Name("Phase1"), .Array([.Int(1i32)])]
+    let _ = host.mission_native(mission, "generateperplayerphaserequirements", mut reqs)
+    assert(reqs[3u64] is .Array(arr) && arr.is_empty())
+
+    let lb_args: Vec<Value> = [.Object(.Some(pc)), .Double(10.0), .Float(42.5f32), .Int(3i32), .Name("Best"), .Str("Bob")]
+    let lb_res = host.try_native(mission, "AddMissionLeaderboardRow", lb_args)
+    assert(lb_res is .Some(.Bool(true)))
+    assert(host.held(mission, "LeaderboardRows") is .Array(rows) && rows.len() == 1u64)
+}
+
+test "wave63_can_take_passenger_and_generate_crate_items" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let rider = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    host.keep(dino, "PassengerPerSeat", .Array([.Object(.None)]))
+    assert(host.try_native(dino, "CanTakePassenger", [.Object(.Some(rider)), .Int(0i32), .Bool(false), .Bool(false)]) is .Some(.Bool(true)))
+    host.keep(dino, "PassengerPerSeat", .Array([.Object(.Some(rider))]))
+    assert(host.try_native(dino, "CanTakePassenger", [.Object(.Some(rider)), .Int(0i32), .Bool(false), .Bool(false)]) is .Some(.Bool(false)))
+
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let entry = Value.Struct {
+        type_name: "SupplyCrateItemSetEntry",
+        fields: [StructFieldEntry { name: "Items", val: .Array([.Class(.Some("PrimalItemConsumable_Berry_Amarberry"))]) }],
+    }
+    let set = Value.Struct {
+        type_name: "SupplyCrateItemSet",
+        fields: [StructFieldEntry { name: "ItemEntries", val: .Array([entry]) }],
+    }
+    host.keep(inv, "ItemSets", .Array([set]))
+    let gen_res = host.try_native(inv, "GenerateCrateItems", [.Float(1.0f32), .Float(1.0f32), .Int(1i32)])
+    assert(gen_res is .Some(.Bool(true)))
+    assert(host.held_flag(inv, "bConfigOverriden"))
+}
+
+test "wave63_spawn_mission_dino_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "DinoType", val: .Class(.Some("Dodo_Character_BP")) },
+            StructFieldEntry { name: "DinoLevel", val: .Int(15i32) },
+        ],
+    }
+    let args: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Rotator(Rotator.zero()), setup]
+    let spawned = host.mission_native(mission, "spawnmissiondino", mut args)
+    assert(spawned is .Some(.Some(.Object(.Some(_)))))
+}

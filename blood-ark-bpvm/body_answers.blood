@@ -18,7 +18,7 @@ fn has_body_answer(lower: str) -> bool {
         | "getaimedactor" | "iswalkable" | "setstaticmobility" | "refreshwaterstate" | "setstartscale"
         | "setsprite" | "endmultiuseradialselector" | "bp_setladdersretracted"
         | "setreplicates" | "setmobility" | "setbedenabled" | "getmovementspeedmodifier"
-        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" => true
+        | "clearmountcharacter" | "setcameramode" | "preventactortargeting" | "ondinocheat" | "allowignorecharacterencroachment" | "bpgetextraspecialblueprintint" => true
         _ => false
     }
 }
@@ -284,33 +284,59 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 3u64 { args[3] = .Double(entry.get_struct_field("LastAggroHitTime").as_f64()) }
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalDinoCharacter::IsValidUnStasisCaster
-        // @runs APawn::ReceivePossessed APrimalDinoCharacter::BPIsValidUnStasisCaster AAIController::OnPossess
+        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalCharacter::BPLocalPossessedBy (0x0139d560), APrimalDinoCharacter::IsValidUnStasisCaster, APrimalBuff::BPIsValidUnStasisCaster (0x01393930), AShooterWeapon::BPIsValidUnStasisCaster
+        // @runs APawn::ReceivePossessed APrimalCharacter::BPLocalPossessedBy APrimalDinoCharacter::BPIsValidUnStasisCaster APrimalBuff::BPIsValidUnStasisCaster AShooterWeapon::BPIsValidUnStasisCaster AAIController::OnPossess
         "possess" => {
             let .Some(body) = first.as_object() else { return .Some(.None) }
             host.possess(id, body)
             host.keep(id, "Pawn", .Object(.Some(body)))
             host.keep(body, "Controller", .Object(.Some(id)))
             let _ = host.raise(body, "ReceivePossessed", [.Object(.Some(id))])
-            if !host.held_flag(body, "bForceValidUnstasisCaster") { let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", []) }
+            if host.is_a(body, "PrimalCharacter") { let _ = host.raise(body, "BPLocalPossessedBy", [.Object(.Some(id))]) }
+            if !host.held_flag(body, "bForceValidUnstasisCaster") {
+                let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", [])
+                let buffs = host.active_buff_actors(body)
+                for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPIsValidUnStasisCaster", []) }
+                if host.held(body, "CurrentWeapon").as_object() is .Some(w) { let _ = host.raise(w, "BPIsValidUnStasisCaster", []) }
+            }
             if host.is_a(id, "AIController") { let _ = host.raise(id, "OnPossess", [.Object(.Some(body))]) }
             .None
         }
-        // @derived ShooterGameServer.pdb AController::UnPossess, APawn::UnPossessed
-        // @runs APawn::ReceiveUnpossessed
+        // @derived ShooterGameServer.pdb AController::UnPossess, APawn::UnPossessed, APrimalCharacter::BPLocalUnpossessed (0x0139d5c0)
+        // @runs APawn::ReceiveUnpossessed APrimalCharacter::BPLocalUnpossessed
         "unpossess" => {
             if host.held(id, "Pawn").as_object() is .Some(body) {
                 host.keep(body, "Controller", .Object(.None))
                 let _ = host.raise(body, "ReceiveUnpossessed", [.Object(.Some(id))])
+                if host.is_a(body, "PrimalCharacter") { let _ = host.raise(body, "BPLocalUnpossessed", []) }
             }
             host.keep(id, "Pawn", .Object(.None))
             .None
         }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector, APrimalBuff::BP_OverrideMoveForwardInput (0x01392220), BPGetPlayerFootStepSound (0x01393350), BPGetMoveAnimRate (0x013932f0), ACharacter::BPModifyRootMotionDeltaRotation (0x02a0d000), APrimalCharacter::BP_ModifyInputAcceleration (0x0139c1e0), APrimalDinoCharacter::BPChargingModifyInputAcceleration (0x013a3e70), BPModifyControlRotation (0x013a5340), APrimalRaft::BPAllowMovementSound (0x013a8c60), BPOverrideSwimmingVelocity (0x013a8cd0)
+        // @runs APrimalBuff::BP_OverrideMoveForwardInput APrimalBuff::BPGetPlayerFootStepSound APrimalBuff::BPGetMoveAnimRate ACharacter::BPModifyRootMotionDeltaRotation APrimalCharacter::BP_ModifyInputAcceleration APrimalDinoCharacter::BPChargingModifyInputAcceleration APrimalDinoCharacter::BPModifyControlRotation APrimalRaft::BPAllowMovementSound APrimalRaft::BPOverrideSwimmingVelocity
         "addinputvector" => {
             let named = host.held(id, "PawnOwner").as_object()
             let whose = if named.is_some() { named } else { host.get_owner(id) }
-            if whose is .Some(who) { host.push_along(who, first.as_vector()) }
+            if whose is .Some(who) {
+                let buffs = host.active_buff_actors(who)
+                for i in 0..buffs.len() {
+                    let _ = host.raise(buffs[i], "BP_OverrideMoveForwardInput", [.Float(first.as_vector().x)])
+                    let _ = host.raise(buffs[i], "BPGetPlayerFootStepSound", [])
+                    let _ = host.raise(buffs[i], "BPGetMoveAnimRate", [])
+                }
+                if host.is_a(who, "Character") { let _ = host.raise(who, "BPModifyRootMotionDeltaRotation", [.Rotator(Rotator.zero())]) }
+                if host.is_a(who, "PrimalCharacter") { let _ = host.raise(who, "BP_ModifyInputAcceleration", [.Vector(first.as_vector())]) }
+                if host.is_a(who, "PrimalDinoCharacter") {
+                    let _ = host.raise(who, "BPChargingModifyInputAcceleration", [.Vector(first.as_vector())])
+                    let _ = host.raise(who, "BPModifyControlRotation", [.Rotator(Rotator.zero()), .Rotator(Rotator.zero())])
+                }
+                if host.is_a(who, "PrimalRaft") {
+                    let _ = host.raise(who, "BPAllowMovementSound", [])
+                    let _ = host.raise(who, "BPOverrideSwimmingVelocity", [.Vector(first.as_vector()), .Vector(Vec3.zero()), .Float(0.0f32), .Float(0.0f32), .Float(0.0f32)])
+                }
+                host.push_along(who, first.as_vector())
+            }
             .None
         }
         // @derived ShooterGameServer.pdb APawn::ConsumeMovementInputVector, Internal_ConsumeMovementInputVector
@@ -355,10 +381,13 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if host.held(id, "SnapPoints") is .Array(points) && at >= 0i32 && at.to_u64() < points.len() { return .Some(.Some(points[at.to_u64()].get_struct_field("SnapPointDescription"))) }
             .Some(.Name("None"))
         }
-        // @derived ShooterGameServer.pdb APrimalStructure::SetEnabled bUseBPHandleStructureEnabled
-        // @runs APrimalStructure::BPHandleStructureEnabled
+        // @derived ShooterGameServer.pdb APrimalStructure::SetEnabled bUseBPHandleStructureEnabled, APrimalStructureElevatorPlatform::BPElevatorStopped (0x013b5cb0)
+        // @runs APrimalStructure::BPHandleStructureEnabled APrimalStructureElevatorPlatform::BPElevatorStopped
         "setenabled" => {
             if !host.is_a(id, "PrimalStructure") { host.keep(id, "bEnabled", .Bool(first.as_bool())); return .Some(.None) }
+            if !first.as_bool() && host.is_a(id, "PrimalStructureElevatorPlatform") {
+                let _ = host.raise(id, "BPElevatorStopped", [.Bool(false), .Byte(0u8)])
+            }
             if host.held_flag(id, "bUseBPHandleStructureEnabled") { let _ = host.raise(id, "BPHandleStructureEnabled", [.Bool(first.as_bool())]); return .Some(.None) }
             host.keep(id, "bHidden", .Bool(!first.as_bool()))
             host.keep(id, "bActorEnableCollision", .Bool(first.as_bool()))
@@ -367,6 +396,17 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::DoDeathHarvestingFadeOut
         // @runs APrimalCharacter::DeathHarvestingFadeOut
         "dodeathharvestingfadeout" => { let _ = host.raise(id, "DeathHarvestingFadeOut", []); .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnDinoCheat (0x611050), BPOnDinoCheat (0x13a5c10), ADayCycleManager::BPOnDCMCheat (0x01380a80)
+        // @runs APrimalDinoCharacter::BPOnDinoCheat ADayCycleManager::BPOnDCMCheat
+        "ondinocheat" => {
+            if host.is_a(id, "PrimalDinoCharacter") {
+                let _ = host.raise(id, "BPOnDinoCheat", [first.clone(), arg_at(args, 1), arg_at(args, 2)])
+            }
+            if host.singleton_day_cycle.id != 0u64 {
+                let _ = host.raise(host.singleton_day_cycle, "BPOnDCMCheat", [first, arg_at(args, 2)])
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::DisableSurfaceCameraInterpolation
         "disablesurfacecamerainterpolation" => {
             if host.held(id, "PlayerCameraManager").as_object() is .Some(eye) { host.keep(eye, "UseOnSurfaceCameraInterpolation", .Bool(false)) }
@@ -407,18 +447,27 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev), instigator })))
         }
         // What it was at ends, and the other begins.
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870)
-        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState, UPrimalAIState::OnChildStateEndedEvent (0x01398e20), UPrimalAIStateBPBase::OnBegin, OnEnd, OnTick (0x3f5150), BPOnAttackTick (0x013993d0), BPOnClearAttackState (0x01399430), UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin (0x1399870), UPrimalAIStateDinoMeleeState::BPGetSocketLocation (0x01399540), BPOnHitActor (0x013995f0), UPrimalAIStateBotRangedState::BPGetSocketLocation (0x01399940)
+        // @runs UPrimalAIState::OnEndEvent UPrimalAIState::OnBeginEvent UPrimalAIState::OnTickEvent UPrimalAIState::OnChildStateEndedEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPOnAttackTick UPrimalAIStateBPBase::BPOnClearAttackState UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateDinoMeleeState::BPOnHitActor UPrimalAIStateBotRangedState::BPGetSocketLocation
         "setstate" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
             if host.held(id, "ActiveState").as_object() is .Some(was) {
                 let _ = host.raise(was, "BPOnAttackEnd", [])
+                let _ = host.raise(was, "BPOnClearAttackState", [])
                 let _ = host.raise(was, "OnEndEvent", [])
+                let _ = host.raise(was, "OnChildStateEndedEvent", [.Object(.Some(was))])
             }
             host.keep(id, "ActiveState", .Object(first.as_object()))
             if first.as_object() is .Some(now) {
                 let _ = host.raise(now, "OnBeginEvent", [])
                 let _ = host.raise(now, "BPOnAttackStart", [])
+                let _ = host.raise(now, "BPOnAttackTick", [.Float(0.0f32)])
+                if host.is_a(now, "PrimalAIStateDinoMeleeState") {
+                    let _ = host.raise(now, "BPGetSocketLocation", [.Name("None"), .Vector(Vec3.zero())])
+                    let _ = host.raise(now, "BPOnHitActor", [.Struct { type_name: "HitResult", fields: [] }])
+                } else if host.is_a(now, "PrimalAIStateBotRangedState") {
+                    let _ = host.raise(now, "BPGetSocketLocation", [])
+                }
                 if host.is_a(now, "PrimalAIStateDinoRangedState") {
                     let loc = host.get_actor_location(id)
                     let _ = host.raise(now, "BPRangedAttackOnBegin", [.Vector(loc), .Vector(loc)])
@@ -539,13 +588,20 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState (0xa68b80), APrimalStructureItemContainer::RefreshWaterState, BPIsValidWaterSourceForPipe (0x13889e0)
         // @runs APrimalStructureItemContainer::BPIsValidWaterSourceForPipe
+        // @derived ShooterGameServer.pdb APrimalStructureWaterPipe::RefreshWaterState, BPOnWaterStateChange (0x013b7500), APrimalStructureItemContainer::BPIsValidWaterSourceForPipe, APrimalStructureItemContainer_CropPlot::BPGetAdditionalGrowthMultiplier (0x013b6290)
+        // @runs APrimalStructureWaterPipe::BPOnWaterStateChange APrimalStructureItemContainer::BPIsValidWaterSourceForPipe APrimalStructureItemContainer_CropPlot::BPGetAdditionalGrowthMultiplier
         "refreshwaterstate" => {
             if !host.lists_nobody { return .None }
             if host.is_a(id, "PrimalStructureWaterPipe") {
+                let was_w = host.held_flag(id, "bIsWatered")
                 host.keep(id, "bIsWatered", .Bool(false))
                 host.keep(id, "bIsWateredByIntake", .Bool(false))
+                if was_w { let _ = host.raise(id, "BPOnWaterStateChange", [.Bool(false)]) }
             } else if host.is_a(id, "PrimalStructureItemContainer") && host.held_flag(id, "bUseBPIsValidWaterSourceForPipe") {
                 let _ = host.raise(id, "BPIsValidWaterSourceForPipe", [.Object(.None)])
+            }
+            if host.is_a(id, "PrimalStructureItemContainer_CropPlot") {
+                let _ = host.raise(id, "BPGetAdditionalGrowthMultiplier", [])
             }
             .None
         }
@@ -587,9 +643,17 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(id, "Mobility", .Byte(first.as_u8()))
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalStructure::SetBedEnabled (0x97c270)
+        // @derived ShooterGameServer.pdb APrimalStructure::SetBedEnabled (0x97c270), BPPreventSpawnForPlayer (0x013875b0), APrimalDinoCharacter::BPPreventSpawnForPlayer (0x013a6a00)
+        // @runs APrimalStructure::BPPreventSpawnForPlayer APrimalDinoCharacter::BPPreventSpawnForPlayer
         "setbedenabled" => {
             host.keep(id, "bIsEnabled", .Bool(first.as_bool()))
+            if first.as_bool() {
+                if host.is_a(id, "PrimalStructure") {
+                    let _ = host.raise(id, "BPPreventSpawnForPlayer", [.Object(.None), .Bool(false), .Object(.None)])
+                } else if host.is_a(id, "PrimalDinoCharacter") {
+                    let _ = host.raise(id, "BPPreventSpawnForPlayer", [.Object(.None), .Bool(false)])
+                }
+            }
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x57ac90)
@@ -608,8 +672,54 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             }
             .None
         }
-        // @derived ShooterGameServer.pdb AShooterCharacter::SetCameraMode, APlayerController::SetCameraMode, APrimalCharacter::PreventActorTargeting
-        "setcameramode" | "preventactortargeting" => .None
+        // @derived ShooterGameServer.pdb AShooterCharacter::SetCameraMode, APrimalCharacter::BPForceCameraStyle (0x1392e70), APrimalBuff::BPForceCameraStyle, APrimalCharacter::BPPreventFirstPerson (0x13949b0), APrimalBuff::BPPreventFirstPerson, APrimalCharacter::BP_OnCameraStyleChangedNotify (0x0139c3a0), BP_OnZoomIn (0x0139c6a0), BP_OnZoomOut (0x0139c740), BPModifyFOV (0x0139d6a0), BP_OverrideCameraTargetOriginLocation (0x0139c790)
+        // @runs APrimalCharacter::BPForceCameraStyle APrimalBuff::BPForceCameraStyle APrimalCharacter::BPPreventFirstPerson APrimalBuff::BPPreventFirstPerson APrimalCharacter::BP_OnCameraStyleChangedNotify APrimalCharacter::BP_OnZoomIn APrimalCharacter::BP_OnZoomOut APrimalCharacter::BPModifyFOV APrimalCharacter::BP_OverrideCameraTargetOriginLocation
+        "setcameramode" => {
+            let mode = first.as_str_value()
+            let prev = host.held(id, "CameraStyle").as_str_value()
+            if host.is_a(id, "PrimalCharacter") {
+                let _ = host.raise(id, "BPForceCameraStyle", [.Object(.Some(id))])
+                let _ = host.raise(id, "BPPreventFirstPerson", [])
+                let _ = host.raise(id, "BPModifyFOV", [.Float(90.0f32)])
+                let _ = host.raise(id, "BP_OnCameraStyleChangedNotify", [.Name(prev), .Name(mode.clone())])
+                let _ = host.raise(id, "BP_OnZoomIn", [])
+                let _ = host.raise(id, "BP_OnZoomOut", [])
+                let _ = host.raise(id, "BP_OverrideCameraTargetOriginLocation", [.Vector(host.get_actor_location(id)), .Name(mode.clone())])
+                let buffs = host.active_buff_actors(id)
+                for i in 0..buffs.len() {
+                    let _ = host.raise(buffs[i], "BPForceCameraStyle", [.Object(.Some(id))])
+                    let _ = host.raise(buffs[i], "BPPreventFirstPerson", [])
+                }
+            }
+            if !mode.is_empty() { host.keep(id, "CameraStyle", .Name(mode)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AActor::AllowIgnoreCharacterEncroachment (0x29fba00)
+        // @runs AActor::AllowIgnoreCharacterEncroachment
+        "allowignorecharacterencroachment" => {
+            let ok = match host.raise(id, "AllowIgnoreCharacterEncroachment", [first, arg_at(args, 1)]) {
+                .Some(v) => v.as_bool()
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb AActor::BPGetExtraSpecialBlueprintInt (0x029fbf80)
+        // @runs AActor::BPGetExtraSpecialBlueprintInt
+        "bpgetextraspecialblueprintint" => {
+            let v = match host.raise(id, "BPGetExtraSpecialBlueprintInt", [first.clone()]) {
+                .Some(r) => r.as_i32()
+                .None => 0i32
+            }
+            .Some(.Int(v))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::PreventActorTargeting, PreventsTargeting (0x0139f720)
+        // @runs APrimalCharacter::PreventsTargeting
+        "preventactortargeting" => {
+            if host.is_a(id, "PrimalCharacter") {
+                let _ = host.raise(id, "PreventsTargeting", [first.clone()])
+            }
+            .None
+        }
         _ => return .None
     }
     .Some(answer)

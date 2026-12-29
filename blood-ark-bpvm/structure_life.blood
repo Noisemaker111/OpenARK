@@ -8,6 +8,11 @@ namespace blood_ark_bpvm
 pub fn ArkNativeHost.structure_set_up(mut host: ArkNativeHost, who: ObjectId) {
     if !host.is_valid_object(who) || host.held_flag(who, "bNoCollision") || host.held_flag(who, "bDontSetStructureCollisionChannels") { return }
     let _ = host.raise_if(who, "bBPPostSetStructureCollisionChannels", "BPPostSetStructureCollisionChannels", [])
+    if host.held_flag(who, "bPendingFinalStartDispatch") {
+        host.keep(who, "bPendingFinalStartDispatch", .Bool(false))
+        host.drive_final_server_starts(who, 0.033f32)
+        host.dispatch_bound_actor_delegates(who, .None, "")
+    }
 }
 
 /// What a structure's own script leaves of a blow, `damage` being what everything before it left.

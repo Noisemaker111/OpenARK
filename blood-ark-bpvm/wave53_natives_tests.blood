@@ -1,0 +1,50 @@
+/// Unit tests for Wave 53 missing native thunks (Inventory, Matinee, Dino/AI/Combat, Vehicle, PGARK).
+namespace blood_ark_bpvm
+
+test "wave53 inventory weapon transfer eject and baby dino thunks" {
+    let host = ArkNativeHost.new()
+    let inv1 = host.memory.spawn_object("Inv1_W53", "PrimalInventoryComponent")
+    let inv2 = host.memory.spawn_object("Inv2_W53", "PrimalInventoryComponent")
+
+    // GivePrimalItemWeapon spawns and attaches item
+    let give_args: Vec<Value> = [.Class(.Some("PrimalItem"))]
+    let given = host.call_native(.Some(inv1), .None, "GivePrimalItemWeapon", mut give_args) catch { _ => .None }
+    let .Some(.Object(.Some(it))) = given else { assert false; return }
+    assert host.held(it, "OwnerInventory") == .Object(.Some(inv1))
+
+    // TransferItemToInventory moves item to inv2
+    let xfer_args: Vec<Value> = [.Object(.Some(it)), .Object(.Some(inv2))]
+    assert (host.call_native(.Some(inv1), .None, "TransferItemToInventory", mut xfer_args) catch { _ => .None }) == .Some(.Bool(true))
+    assert host.held(it, "OwnerInventory") == .Object(.Some(inv2))
+
+    // EjectItem removes item from inv2
+    let ej_args: Vec<Value> = [.Object(.Some(it))]
+    assert (host.call_native(.Some(inv2), .None, "EjectItem", mut ej_args) catch { _ => .None }) == .Some(.Bool(true))
+
+    // IsPrimalCharacterOrStructure & GetGravityZ & UntameDino
+    let dino = host.memory.spawn_object("Dino_W53", "PrimalDinoCharacter")
+    host.keep(dino, "TargetingTeam", .Int(50001i32))
+    let chk_args: Vec<Value> = [.Object(.Some(dino))]
+    assert (host.call_native(.None, .None, "IsPrimalCharacterOrStructure", mut chk_args) catch { _ => .None }) == .Some(.Bool(true))
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .None, "GetGravityZ", mut empty) catch { _ => .None }) == .Some(.Float(-980.0f32))
+    let empty2: Vec<Value> = []
+    let _ = host.call_native(.Some(dino), .None, "UntameDino", mut empty2) catch { _ => .None }
+    assert host.held(dino, "TargetingTeam").as_i32() == 0i32
+
+    // AddActorLocalOffset updates actor location
+    let off_args: Vec<Value> = [.Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32))]
+    let _ = host.call_native(.Some(dino), .None, "AddActorLocalOffset", mut off_args) catch { _ => .None }
+    assert host.get_actor_location(dino) == Vec3.new(10.0f32, 20.0f32, 30.0f32)
+
+    // Wave 54: IsPointInBox, SetBaseLevel, BPRename, GetCurrentDinoName
+    let box_in: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Vector(Vec3.zero()), .Vector(Vec3.new(5.0f32, 5.0f32, 5.0f32))]
+    assert (host.call_native(.None, .None, "IsPointInBox", mut box_in) catch { _ => .None }) == .Some(.Bool(true))
+    let lvl_args: Vec<Value> = [.Int(150i32)]
+    let _ = host.call_native(.Some(dino), .None, "SetBaseLevel", mut lvl_args) catch { _ => .None }
+    assert host.held(dino, "BaseCharacterLevel").as_i32() == 150i32
+    let ren_args: Vec<Value> = [.Str("Rexy")]
+    let _ = host.call_native(.Some(dino), .None, "BPRename", mut ren_args) catch { _ => .None }
+    let empty3: Vec<Value> = []
+    assert (host.call_native(.Some(dino), .None, "GetCurrentDinoName", mut empty3) catch { _ => .None }) == .Some(.Str("Rexy"))
+}

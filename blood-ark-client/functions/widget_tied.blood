@@ -43,6 +43,69 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_package_map, this_player_package_map_outer, this_player_package_map_outer_world_list_array_each_at, this_player_package_map_outer_world_list_array_each_at_owning_game_instance_at, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_local_player_viewport_client, this_player_u_local_player_viewport_client_outer, this_player_u_local_player_viewport_client_outer_world_list_array_each_at, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
             f.give("${given}")
         }
+        "FArrangedChildren::Append" => {
+            let row1: Vec<FArrangedWidget> = []
+            for i in 0..f.count("this.Array") {
+                row1.push(FArrangedWidget { geometry_size_x: f.f32(["this.Array.$i.Geometry.Size.X"]), geometry_size_y: f.f32(["this.Array.$i.Geometry.Size.Y"]), geometry_scale: f.f32(["this.Array.$i.Geometry.Scale"]), geometry_absolute_position_x: f.f32(["this.Array.$i.Geometry.AbsolutePosition.X"]), geometry_absolute_position_y: f.f32(["this.Array.$i.Geometry.AbsolutePosition.Y"]), geometry_position_x: f.f32(["this.Array.$i.Geometry.Position.X"]), geometry_position_y: f.f32(["this.Array.$i.Geometry.Position.Y"]), geometry_accumulated_render_transform_m_m_0: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.0"]), geometry_accumulated_render_transform_m_m_1: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.1"]), geometry_accumulated_render_transform_m_m_2: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.2"]), geometry_accumulated_render_transform_m_m_3: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.3"]), geometry_accumulated_render_transform_trans_x: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.Trans.X"]), geometry_accumulated_render_transform_trans_y: f.f32(["this.Array.$i.Geometry.AccumulatedRenderTransform.Trans.Y"]), widget_shared_reference_count_reference_controller: f.thing(["this.Array.$i.Widget.SharedReferenceCount.ReferenceController"]) })
+            }
+            let this = FArrangedChildren { array: row1, array_data: f.thing(["this.Array#data"]), array_count: f.number(["this.Array#num"]).to_i32(), array_room: f.number(["this.Array#max"]).to_i32() }
+            let row2: Vec<FArrangedWidget> = []
+            for i in 0..f.count("arg0.Array") {
+                row2.push(FArrangedWidget { geometry_size_x: f.f32(["arg0.Array.$i.Geometry.Size.X"]), geometry_size_y: f.f32(["arg0.Array.$i.Geometry.Size.Y"]), geometry_scale: f.f32(["arg0.Array.$i.Geometry.Scale"]), geometry_absolute_position_x: f.f32(["arg0.Array.$i.Geometry.AbsolutePosition.X"]), geometry_absolute_position_y: f.f32(["arg0.Array.$i.Geometry.AbsolutePosition.Y"]), geometry_position_x: f.f32(["arg0.Array.$i.Geometry.Position.X"]), geometry_position_y: f.f32(["arg0.Array.$i.Geometry.Position.Y"]), geometry_accumulated_render_transform_m_m_0: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.M.M.0"]), geometry_accumulated_render_transform_m_m_1: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.M.M.1"]), geometry_accumulated_render_transform_m_m_2: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.M.M.2"]), geometry_accumulated_render_transform_m_m_3: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.M.M.3"]), geometry_accumulated_render_transform_trans_x: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.Trans.X"]), geometry_accumulated_render_transform_trans_y: f.f32(["arg0.Array.$i.Geometry.AccumulatedRenderTransform.Trans.Y"]) })
+            }
+            let arg0 = FArrangedChildren { array_: row2, array_data: f.thing(["arg0.Array#data"]), array_count: f.number(["arg0.Array#num"]).to_i32() }
+            let this_array_each_widget_shared_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.Array") {
+                this_array_each_widget_shared_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Array.$i.Widget.SharedReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
+            }
+            FArrangedChildren.append(mut this, arg0, mut this_array_each_widget_shared_reference_count_reference_controller_at, mut f.heard)
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.Size.X"], f.heard.f32(this.array[i].geometry_size_x))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.Size.Y"], f.heard.f32(this.array[i].geometry_size_y))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.Scale"], f.heard.f32(this.array[i].geometry_scale))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AbsolutePosition.X"], f.heard.f32(this.array[i].geometry_absolute_position_x))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AbsolutePosition.Y"], f.heard.f32(this.array[i].geometry_absolute_position_y))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.Position.X"], f.heard.f32(this.array[i].geometry_position_x))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.Position.Y"], f.heard.f32(this.array[i].geometry_position_y))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.0"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_m_m_0))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.1"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_m_m_1))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.2"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_m_m_2))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.M.M.3"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_m_m_3))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.Trans.X"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_trans_x))
+            }
+            for i in 0..this.array.len() {
+                f.put(["this.Array.$i.Geometry.AccumulatedRenderTransform.Trans.Y"], f.heard.f32(this.array[i].geometry_accumulated_render_transform_trans_y))
+            }
+            f.put(["this.Array#data"], f.heard.thing(this.array_data))
+            f.put(["this.Array#num"], "${this.array_count}")
+            f.put(["this.Array#max"], "${this.array_room}")
+            for i in 0..this_array_each_widget_shared_reference_count_reference_controller_at.len() {
+                f.put(["this.Array.$i.Widget.SharedReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_array_each_widget_shared_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
+            f.give("-")
+        }
         "FButtonStyle::SetNormalPadding" => {
             let this = FButtonStyle { normal_padding_left: f.f32(["this.NormalPadding.Left"]), normal_padding_top: f.f32(["this.NormalPadding.Top"]), normal_padding_right: f.f32(["this.NormalPadding.Right"]), normal_padding_bottom: f.f32(["this.NormalPadding.Bottom"]) }
             let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -334,6 +397,133 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.VirtualDesktopRect.Bottom"], f.heard.f32(this.virtual_desktop_rect_bottom))
             f.give("-")
         }
+        "FSlateApplication::ReleaseJoystickCapture" => {
+            let row1: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.0.Widgets") {
+                row1.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.0.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row2: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.1.Widgets") {
+                row2.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.1.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row3: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.2.Widgets") {
+                row3.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.2.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row4: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.3.Widgets") {
+                row4.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.3.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row5: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.4.Widgets") {
+                row5.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.4.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row6: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.5.Widgets") {
+                row6.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.5.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row7: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.6.Widgets") {
+                row7.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.6.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let row8: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.7.Widgets") {
+                row8.push(TWeakPtr_SWidget_0 { weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.7.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this = FSlateApplication { joystick_captor_weak_paths_0_widgets: row1, joystick_captor_weak_paths_0_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.0.Widgets#data"]), joystick_captor_weak_paths_0_widgets_count: f.number(["this.JoystickCaptorWeakPaths.0.Widgets#num"]).to_i32(), joystick_captor_weak_paths_0_widgets_room: f.number(["this.JoystickCaptorWeakPaths.0.Widgets#max"]).to_i32(), joystick_captor_weak_paths_0_window_object: f.thing(["this.JoystickCaptorWeakPaths.0.Window.Object"]), joystick_captor_weak_paths_0_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.0.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_1_widgets: row2, joystick_captor_weak_paths_1_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.1.Widgets#data"]), joystick_captor_weak_paths_1_widgets_count: f.number(["this.JoystickCaptorWeakPaths.1.Widgets#num"]).to_i32(), joystick_captor_weak_paths_1_widgets_room: f.number(["this.JoystickCaptorWeakPaths.1.Widgets#max"]).to_i32(), joystick_captor_weak_paths_1_window_object: f.thing(["this.JoystickCaptorWeakPaths.1.Window.Object"]), joystick_captor_weak_paths_1_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.1.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_2_widgets: row3, joystick_captor_weak_paths_2_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.2.Widgets#data"]), joystick_captor_weak_paths_2_widgets_count: f.number(["this.JoystickCaptorWeakPaths.2.Widgets#num"]).to_i32(), joystick_captor_weak_paths_2_widgets_room: f.number(["this.JoystickCaptorWeakPaths.2.Widgets#max"]).to_i32(), joystick_captor_weak_paths_2_window_object: f.thing(["this.JoystickCaptorWeakPaths.2.Window.Object"]), joystick_captor_weak_paths_2_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.2.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_3_widgets: row4, joystick_captor_weak_paths_3_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.3.Widgets#data"]), joystick_captor_weak_paths_3_widgets_count: f.number(["this.JoystickCaptorWeakPaths.3.Widgets#num"]).to_i32(), joystick_captor_weak_paths_3_widgets_room: f.number(["this.JoystickCaptorWeakPaths.3.Widgets#max"]).to_i32(), joystick_captor_weak_paths_3_window_object: f.thing(["this.JoystickCaptorWeakPaths.3.Window.Object"]), joystick_captor_weak_paths_3_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.3.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_4_widgets: row5, joystick_captor_weak_paths_4_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.4.Widgets#data"]), joystick_captor_weak_paths_4_widgets_count: f.number(["this.JoystickCaptorWeakPaths.4.Widgets#num"]).to_i32(), joystick_captor_weak_paths_4_widgets_room: f.number(["this.JoystickCaptorWeakPaths.4.Widgets#max"]).to_i32(), joystick_captor_weak_paths_4_window_object: f.thing(["this.JoystickCaptorWeakPaths.4.Window.Object"]), joystick_captor_weak_paths_4_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.4.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_5_widgets: row6, joystick_captor_weak_paths_5_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.5.Widgets#data"]), joystick_captor_weak_paths_5_widgets_count: f.number(["this.JoystickCaptorWeakPaths.5.Widgets#num"]).to_i32(), joystick_captor_weak_paths_5_widgets_room: f.number(["this.JoystickCaptorWeakPaths.5.Widgets#max"]).to_i32(), joystick_captor_weak_paths_5_window_object: f.thing(["this.JoystickCaptorWeakPaths.5.Window.Object"]), joystick_captor_weak_paths_5_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.5.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_6_widgets: row7, joystick_captor_weak_paths_6_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.6.Widgets#data"]), joystick_captor_weak_paths_6_widgets_count: f.number(["this.JoystickCaptorWeakPaths.6.Widgets#num"]).to_i32(), joystick_captor_weak_paths_6_widgets_room: f.number(["this.JoystickCaptorWeakPaths.6.Widgets#max"]).to_i32(), joystick_captor_weak_paths_6_window_object: f.thing(["this.JoystickCaptorWeakPaths.6.Window.Object"]), joystick_captor_weak_paths_6_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.6.Window.WeakReferenceCount.ReferenceController"]), joystick_captor_weak_paths_7_widgets: row8, joystick_captor_weak_paths_7_widgets_data: f.thing(["this.JoystickCaptorWeakPaths.7.Widgets#data"]), joystick_captor_weak_paths_7_widgets_count: f.number(["this.JoystickCaptorWeakPaths.7.Widgets#num"]).to_i32(), joystick_captor_weak_paths_7_widgets_room: f.number(["this.JoystickCaptorWeakPaths.7.Widgets#max"]).to_i32(), joystick_captor_weak_paths_7_window_object: f.thing(["this.JoystickCaptorWeakPaths.7.Window.Object"]), joystick_captor_weak_paths_7_window_weak_reference_count_reference_controller: f.thing(["this.JoystickCaptorWeakPaths.7.Window.WeakReferenceCount.ReferenceController"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let every_shared_pointer_internals_f_reference_controller_state: Map<u64, SharedPointerInternals_FReferenceControllerState> = Map.new()
+            for who in f.holders() {
+                every_shared_pointer_internals_f_reference_controller_state.insert(f.holder(who), SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["$who.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_0_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.0.Widgets") {
+                this_joystick_captor_weak_paths_0_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.0.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_0_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.0.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_1_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.1.Widgets") {
+                this_joystick_captor_weak_paths_1_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.1.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_1_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.1.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_2_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.2.Widgets") {
+                this_joystick_captor_weak_paths_2_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.2.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_2_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.2.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_3_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.3.Widgets") {
+                this_joystick_captor_weak_paths_3_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.3.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_3_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.3.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_4_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.4.Widgets") {
+                this_joystick_captor_weak_paths_4_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.4.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_4_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.4.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_5_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.5.Widgets") {
+                this_joystick_captor_weak_paths_5_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.5.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_5_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.5.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_6_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.6.Widgets") {
+                this_joystick_captor_weak_paths_6_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.6.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_6_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.6.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            let this_joystick_captor_weak_paths_7_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.JoystickCaptorWeakPaths.7.Widgets") {
+                this_joystick_captor_weak_paths_7_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.7.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let this_joystick_captor_weak_paths_7_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { weak_reference_count: f.number(["this.JoystickCaptorWeakPaths.7.Window.WeakReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32() }
+            FSlateApplication.release_joystick_capture(mut this, arg0, mut every_shared_pointer_internals_f_reference_controller_state, this_joystick_captor_weak_paths_0_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_0_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_1_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_1_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_2_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_2_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_3_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_3_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_4_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_4_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_5_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_5_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_6_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_6_window_weak_reference_count_reference_controller, this_joystick_captor_weak_paths_7_widgets_each_weak_reference_count_reference_controller_at, this_joystick_captor_weak_paths_7_window_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.JoystickCaptorWeakPaths.0.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_0_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.0.Widgets#num"], "${this.joystick_captor_weak_paths_0_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.0.Widgets#max"], "${this.joystick_captor_weak_paths_0_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.0.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_0_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.0.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_0_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.1.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_1_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.1.Widgets#num"], "${this.joystick_captor_weak_paths_1_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.1.Widgets#max"], "${this.joystick_captor_weak_paths_1_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.1.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_1_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.1.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_1_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.2.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_2_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.2.Widgets#num"], "${this.joystick_captor_weak_paths_2_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.2.Widgets#max"], "${this.joystick_captor_weak_paths_2_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.2.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_2_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.2.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_2_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.3.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_3_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.3.Widgets#num"], "${this.joystick_captor_weak_paths_3_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.3.Widgets#max"], "${this.joystick_captor_weak_paths_3_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.3.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_3_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.3.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_3_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.4.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_4_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.4.Widgets#num"], "${this.joystick_captor_weak_paths_4_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.4.Widgets#max"], "${this.joystick_captor_weak_paths_4_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.4.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_4_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.4.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_4_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.5.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_5_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.5.Widgets#num"], "${this.joystick_captor_weak_paths_5_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.5.Widgets#max"], "${this.joystick_captor_weak_paths_5_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.5.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_5_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.5.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_5_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.6.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_6_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.6.Widgets#num"], "${this.joystick_captor_weak_paths_6_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.6.Widgets#max"], "${this.joystick_captor_weak_paths_6_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.6.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_6_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.6.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_6_window_weak_reference_count_reference_controller))
+            f.put(["this.JoystickCaptorWeakPaths.7.Widgets#data"], f.heard.thing(this.joystick_captor_weak_paths_7_widgets_data))
+            f.put(["this.JoystickCaptorWeakPaths.7.Widgets#num"], "${this.joystick_captor_weak_paths_7_widgets_count}")
+            f.put(["this.JoystickCaptorWeakPaths.7.Widgets#max"], "${this.joystick_captor_weak_paths_7_widgets_room}")
+            f.put(["this.JoystickCaptorWeakPaths.7.Window.Object"], f.heard.thing(this.joystick_captor_weak_paths_7_window_object))
+            f.put(["this.JoystickCaptorWeakPaths.7.Window.WeakReferenceCount.ReferenceController"], f.heard.thing(this.joystick_captor_weak_paths_7_window_weak_reference_count_reference_controller))
+            for who in f.holders() {
+                if every_shared_pointer_internals_f_reference_controller_state.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.WeakReferenceCount"], "${left.weak_reference_count}")
+                }
+            }
+            f.give("-")
+        }
         "FSlateApplication::SetForcedVirtualizedShowKeyboard" => {
             let this = FSlateApplication { b_allow_forced_virtualized_show_keyboard: f.bool(["this.bAllowForcedVirtualizedShowKeyboard"]) }
             let arg0 = f.bool(["arg0"])
@@ -374,6 +564,39 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this_linked_specified_color_object = FLinearColor { r: f.f32(["this.LinkedSpecifiedColor.Object.R"]), g: f.f32(["this.LinkedSpecifiedColor.Object.G"]), b: f.f32(["this.LinkedSpecifiedColor.Object.B"]), a: f.f32(["this.LinkedSpecifiedColor.Object.A"]) }
             let given = FSlateColor.get_specified_color(this, this_linked_specified_color_object)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FSlateDataPayload::SetLinesPayloadProperties" => {
+            let row1: Vec<FVector2D> = []
+            for i in 0..f.count("this.Points") {
+                row1.push(FVector2D { x: f.f32(["this.Points.$i.X"]), y: f.f32(["this.Points.$i.Y"]) })
+            }
+            let this = FSlateDataPayload { tint_r: f.f32(["this.Tint.R"]), tint_g: f.f32(["this.Tint.G"]), tint_b: f.f32(["this.Tint.B"]), tint_a: f.f32(["this.Tint.A"]), thickness: f.f32(["this.Thickness"]), points: row1, points_data: f.thing(["this.Points#data"]), points_count: f.number(["this.Points#num"]).to_i32(), points_room: f.number(["this.Points#max"]).to_i32(), segment_join_type: f.number(["this.SegmentJoinType"]).to_u32(), b_antialias: f.bool(["this.bAntialias"]) }
+            let row2: Vec<FVector2D> = []
+            for i in 0..f.count("arg0") {
+                row2.push(FVector2D { x: f.f32(["arg0.$i.X"]), y: f.f32(["arg0.$i.Y"]) })
+            }
+            let arg0 = TArray_FVector2D_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.number(["arg3"]).to_u32()
+            FSlateDataPayload.set_lines_payload_properties(mut this, arg0, arg1, arg2, arg3, mut f.heard)
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.X"], f.heard.f32(this.points[i].x))
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Y"], f.heard.f32(this.points[i].y))
+            }
+            f.put(["this.Tint.R"], f.heard.f32(this.tint_r))
+            f.put(["this.Tint.G"], f.heard.f32(this.tint_g))
+            f.put(["this.Tint.B"], f.heard.f32(this.tint_b))
+            f.put(["this.Tint.A"], f.heard.f32(this.tint_a))
+            f.put(["this.Thickness"], f.heard.f32(this.thickness))
+            f.put(["this.Points#data"], f.heard.thing(this.points_data))
+            f.put(["this.Points#num"], "${this.points_count}")
+            f.put(["this.Points#max"], "${this.points_room}")
+            f.put(["this.SegmentJoinType"], "${this.segment_join_type}")
+            f.put(["this.bAntialias"], if this.b_antialias { "T" } else { "F" })
+            f.give("-")
         }
         "FSlateDrawElement::Init" => {
             let this = FSlateDrawElement { render_transform_m_m_0: f.f32(["this.RenderTransform.M.M.0"]), render_transform_m_m_1: f.f32(["this.RenderTransform.M.M.1"]), render_transform_m_m_2: f.f32(["this.RenderTransform.M.M.2"]), render_transform_m_m_3: f.f32(["this.RenderTransform.M.M.3"]), render_transform_trans_x: f.f32(["this.RenderTransform.Trans.X"]), render_transform_trans_y: f.f32(["this.RenderTransform.Trans.Y"]), clipping_rect_left: f.f32(["this.ClippingRect.Left"]), clipping_rect_top: f.f32(["this.ClippingRect.Top"]), clipping_rect_right: f.f32(["this.ClippingRect.Right"]), clipping_rect_bottom: f.f32(["this.ClippingRect.Bottom"]), position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]), local_size_x: f.f32(["this.LocalSize.X"]), local_size_y: f.f32(["this.LocalSize.Y"]), scale: f.f32(["this.Scale"]), layer_: f.number(["this.Layer"]).to_u32(), draw_effects: f.number(["this.DrawEffects"]).to_u32(), b_disable_internal_clipping: f.bool(["this.bDisableInternalClipping"]), scissor_rect_b_is_set: f.bool(["this.ScissorRect.bIsSet"]), scissor_rect_value_padding_pad_0: f.number(["this.ScissorRect.Value.Padding.Pad.0"]).to_u8(), scissor_rect_value_padding_pad_1: f.number(["this.ScissorRect.Value.Padding.Pad.1"]).to_u8(), scissor_rect_value_padding_pad_2: f.number(["this.ScissorRect.Value.Padding.Pad.2"]).to_u8(), scissor_rect_value_padding_pad_3: f.number(["this.ScissorRect.Value.Padding.Pad.3"]).to_u8(), scissor_rect_value_padding_pad_4: f.number(["this.ScissorRect.Value.Padding.Pad.4"]).to_u8(), scissor_rect_value_padding_pad_5: f.number(["this.ScissorRect.Value.Padding.Pad.5"]).to_u8(), scissor_rect_value_padding_pad_6: f.number(["this.ScissorRect.Value.Padding.Pad.6"]).to_u8(), scissor_rect_value_padding_pad_7: f.number(["this.ScissorRect.Value.Padding.Pad.7"]).to_u8() }
@@ -534,6 +757,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             if f.values.contains("this.global.GSlateShaderColorVisionDeficiencyType") { f.put(["this.global.GSlateShaderColorVisionDeficiencyType"], "${program.g_slate_shader_color_vision_deficiency_type}") }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlateRHIRenderingPolicy::BeginDrawingWindows" => {
             let this = FSlateRHIRenderingPolicy { vertex_buffers_0_buffer_usage_size: f.number(["this.VertexBuffers.0.BufferUsageSize"]).to_u32(), vertex_buffers_1_buffer_usage_size: f.number(["this.VertexBuffers.1.BufferUsageSize"]).to_u32(), index_buffers_0_buffer_usage_size: f.number(["this.IndexBuffers.0.BufferUsageSize"]).to_u32(), index_buffers_1_buffer_usage_size: f.number(["this.IndexBuffers.1.BufferUsageSize"]).to_u32(), current_buffer_index: f.number(["this.CurrentBufferIndex"]).to_u8() }
             FSlateRHIRenderingPolicy.begin_drawing_windows(mut this)
@@ -567,13 +797,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlateRect::GetTopLeft" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
             let given = FSlateRect.get_top_left(this)
@@ -654,6 +877,24 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.TextPadding.Top"], f.heard.f32(this.text_padding_top))
             f.put(["this.TextPadding.Right"], f.heard.f32(this.text_padding_right))
             f.put(["this.TextPadding.Bottom"], f.heard.f32(this.text_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FString::Append" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this") {
+                row1.push(f.number(["this.$i"]).to_u16())
+            }
+            let this = FString { items__: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = FString.append(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this", this.items__.len())
+            for i in 0..this.items__.len() {
+                f.put(["this.$i"], "${this.items__[i]}")
+            }
+            f.put(["this#data"], f.heard.thing(this.data))
+            f.put(["this#num"], "${this.count}")
+            f.put(["this#max"], "${this.room}")
             f.give(f.heard.thing(given))
         }
         "FTSFActivationProxy::AddRef" => {
@@ -750,6 +991,12 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             }
             let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at)
             f.give("${given}")
+        }
+        "FTextLayout::GetWordAt" => {
+            let this = FTextLayout {  }
+            let arg0 = FTextLocation {  }
+            let given = FTextLayout.get_word_at(this, arg0)
+            f.give("(TextSelection LocationA=(TextLocation LineIndex=${given.location_a_line_index},Offset=${given.location_a_offset}),LocationB=(TextLocation LineIndex=${given.location_b_line_index},Offset=${given.location_b_offset}))")
         }
         "FTextLayout::GetWrappingDrawWidth" => {
             let this = FTextLayout { scale: f.f32(["this.Scale"]), wrapping_width: f.f32(["this.WrappingWidth"]), margin_left: f.f32(["this.Margin.Left"]), margin_right: f.f32(["this.Margin.Right"]) }
@@ -1000,6 +1247,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SColorBlock.on_mouse_button_down(this, arg0, arg1)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SColorSpectrum::OnMouseButtonDoubleClick" => {
             let this = SColorSpectrum {  }
             let arg0 = FGeometry {  }
@@ -1028,13 +1282,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
             f.give("(Margin Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SCustomCanvasWidget::OnDragOver" => {
             let this = SCustomCanvasWidget {  }
             let arg0 = FGeometry {  }
@@ -1088,6 +1335,42 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..arg0.items__.len() {
                 f.put(["arg0.$i"], f.heard.f32(arg0.items__[i]))
             }
+            f.give("-")
+        }
+        "SGridPanel::SetColumnFill" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("this.ColFillCoefficients") {
+                row1.push(f.f32(["this.ColFillCoefficients.$i"]))
+            }
+            let this = SGridPanel { col_fill_coefficients: row1, col_fill_coefficients_data: f.thing(["this.ColFillCoefficients#data"]), col_fill_coefficients_count: f.number(["this.ColFillCoefficients#num"]).to_i32(), col_fill_coefficients_room: f.number(["this.ColFillCoefficients#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            SGridPanel.set_column_fill(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.ColFillCoefficients", this.col_fill_coefficients.len())
+            for i in 0..this.col_fill_coefficients.len() {
+                f.put(["this.ColFillCoefficients.$i"], f.heard.f32(this.col_fill_coefficients[i]))
+            }
+            f.put(["this.ColFillCoefficients#data"], f.heard.thing(this.col_fill_coefficients_data))
+            f.put(["this.ColFillCoefficients#num"], "${this.col_fill_coefficients_count}")
+            f.put(["this.ColFillCoefficients#max"], "${this.col_fill_coefficients_room}")
+            f.give("-")
+        }
+        "SGridPanel::SetRowFill" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("this.RowFillCoefficients") {
+                row1.push(f.f32(["this.RowFillCoefficients.$i"]))
+            }
+            let this = SGridPanel { row_fill_coefficients: row1, row_fill_coefficients_data: f.thing(["this.RowFillCoefficients#data"]), row_fill_coefficients_count: f.number(["this.RowFillCoefficients#num"]).to_i32(), row_fill_coefficients_room: f.number(["this.RowFillCoefficients#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            SGridPanel.set_row_fill(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.RowFillCoefficients", this.row_fill_coefficients.len())
+            for i in 0..this.row_fill_coefficients.len() {
+                f.put(["this.RowFillCoefficients.$i"], f.heard.f32(this.row_fill_coefficients[i]))
+            }
+            f.put(["this.RowFillCoefficients#data"], f.heard.thing(this.row_fill_coefficients_data))
+            f.put(["this.RowFillCoefficients#num"], "${this.row_fill_coefficients_count}")
+            f.put(["this.RowFillCoefficients#max"], "${this.row_fill_coefficients_room}")
             f.give("-")
         }
         "SImage::ComputeDesiredSize" => {
@@ -1254,6 +1537,51 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SScissorRectBox.compute_desired_size(this, this_child_slot_widget_object)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SScrollBox::SetOrientation" => {
+            let this = SScrollBox {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            SScrollBox.set_orientation(this, arg0)
+            f.give("-")
+        }
+        "SScrollBox::SetWidgetOffsets" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.WidgetOffsets") {
+                row1.push(f.number(["this.WidgetOffsets.$i"]).to_i32())
+            }
+            let this = SScrollBox { scroll_panel_object: f.thing(["this.ScrollPanel.Object"]), widget_offsets: row1, widget_offsets_data: f.thing(["this.WidgetOffsets#data"]), widget_offsets_count: f.number(["this.WidgetOffsets#num"]).to_i32(), widget_offsets_room: f.number(["this.WidgetOffsets#max"]).to_i32() }
+            let row2: Vec<i32> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_i32())
+            }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let row3: Vec<i32> = []
+            for i in 0..f.count("this.ScrollPanel.Object.WidgetOffsets") {
+                row3.push(f.number(["this.ScrollPanel.Object.WidgetOffsets.$i"]).to_i32())
+            }
+            let this_scroll_panel_object = SScrollPanel { widget_offsets: row3, widget_offsets_data: f.thing(["this.ScrollPanel.Object.WidgetOffsets#data"]), widget_offsets_count: f.number(["this.ScrollPanel.Object.WidgetOffsets#num"]).to_i32(), widget_offsets_room: f.number(["this.ScrollPanel.Object.WidgetOffsets#max"]).to_i32() }
+            let was_0 = this.widget_offsets_data
+            let was_1 = this.widget_offsets_count
+            let was_2 = this.widget_offsets_room
+            let was_3 = this_scroll_panel_object.widget_offsets_data
+            let was_4 = this_scroll_panel_object.widget_offsets_count
+            let was_5 = this_scroll_panel_object.widget_offsets_room
+            SScrollBox.set_widget_offsets(mut this, arg0, mut this_scroll_panel_object, mut f.heard)
+            f.grow_list("this.WidgetOffsets", this.widget_offsets.len())
+            for i in 0..this.widget_offsets.len() {
+                f.put(["this.WidgetOffsets.$i"], "${this.widget_offsets[i]}")
+            }
+            if this.widget_offsets_data != was_0 { f.put(["this.WidgetOffsets#data"], f.heard.thing(this.widget_offsets_data)) }
+            if this.widget_offsets_count != was_1 { f.put(["this.WidgetOffsets#num"], "${this.widget_offsets_count}") }
+            if this.widget_offsets_room != was_2 { f.put(["this.WidgetOffsets#max"], "${this.widget_offsets_room}") }
+            f.grow_list("this.ScrollPanel.Object.WidgetOffsets", this_scroll_panel_object.widget_offsets.len())
+            for i in 0..this_scroll_panel_object.widget_offsets.len() {
+                f.put(["this.ScrollPanel.Object.WidgetOffsets.$i"], "${this_scroll_panel_object.widget_offsets[i]}")
+            }
+            if this_scroll_panel_object.widget_offsets_data != was_3 { f.put(["this.ScrollPanel.Object.WidgetOffsets#data"], f.heard.thing(this_scroll_panel_object.widget_offsets_data)) }
+            if this_scroll_panel_object.widget_offsets_count != was_4 { f.put(["this.ScrollPanel.Object.WidgetOffsets#num"], "${this_scroll_panel_object.widget_offsets_count}") }
+            if this_scroll_panel_object.widget_offsets_room != was_5 { f.put(["this.ScrollPanel.Object.WidgetOffsets#max"], "${this_scroll_panel_object.widget_offsets_room}") }
+            f.give("-")
+        }
         "SScrollPanel::CalculateWrappingAlignment" => {
             let this = SScrollPanel { orientation: f.number(["this.Orientation"]).to_u32(), num_widgets_before_wrapping: f.number(["this.NumWidgetsBeforeWrapping"]).to_i32(), widget_size_x: f.f32(["this.WidgetSize.X"]), widget_size_y: f.f32(["this.WidgetSize.Y"]), widget_padding_x: f.f32(["this.WidgetPadding.X"]), widget_padding_y: f.f32(["this.WidgetPadding.Y"]), widget_vertical_alignment: f.number(["this.WidgetVerticalAlignment"]).to_u32(), widget_horizontal_alignment: f.number(["this.WidgetHorizontalAlignment"]).to_u32(), use_widget_padding_as_margin: f.bool(["this.UseWidgetPaddingAsMargin"]), widget_margin_left: f.f32(["this.WidgetMargin.Left"]), widget_margin_top: f.f32(["this.WidgetMargin.Top"]), widget_margin_right: f.f32(["this.WidgetMargin.Right"]), widget_margin_bottom: f.f32(["this.WidgetMargin.Bottom"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -1411,6 +1739,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1528,13 +1863,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1787,7 +2115,7 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Options.$i.Object*") {
                     row2.push(f.number(["this.Options.$i.Object*.$i2"]).to_u16())
                 }
-                this_options_each_object_at.push(FString { items__: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
+                this_options_each_object_at.push(FString { items___: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
             }
             let given = UComboBoxString.find_option_index(this, arg0, this_options_each_object_at, mut f.heard)
             f.give("${given}")
@@ -1887,6 +2215,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             UMenuAnchor.set_ignore_clicks_outside(mut this, arg0, mut this_my_menu_anchor_object)
             if this.ignore_clicks_outside != was_0 { f.put(["this.IgnoreClicksOutside"], if this.ignore_clicks_outside { "T" } else { "F" }) }
             if this_my_menu_anchor_object.ignore_clicks_outside != was_1 { f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" }) }
+            f.give("-")
+        }
+        "UMovieSceneBindings::SetRootMovieScene" => {
+            let this = UMovieSceneBindings { root_movie_scene: f.thing(["this.RootMovieScene"]) }
+            let arg0 = f.thing(["arg0"])
+            UMovieSceneBindings.set_root_movie_scene(mut this, arg0, mut f.heard)
+            f.put(["this.RootMovieScene"], f.heard.thing(this.root_movie_scene))
             f.give("-")
         }
         "UObjectBaseUtility::IsA<UMaterialInterface>" => {
@@ -2111,6 +2446,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinSliderValue.bIsSet"], if this_my_spin_box_object.min_slider_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USpinBox::SetMinValue" => {
             let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), min_value: f.f32(["this.MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -2215,13 +2557,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UUserWidget::GetOwningPlayerPawn" => {
             let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let every_a_player_controller: Map<u64, APlayerController> = Map.new()
@@ -2288,6 +2623,23 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let this_full_screen_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.FullScreenWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = UUserWidget.is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
             f.give(if given { "T" } else { "F" })
+        }
+        "UUserWidget::OnAnimationFinishedPlaying" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StoppedSequencePlayers") {
+                row1.push(f.thing(["this.StoppedSequencePlayers.$i"]))
+            }
+            let this = UUserWidget { stopped_sequence_players: row1, stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), stopped_sequence_players_count: f.number(["this.StoppedSequencePlayers#num"]).to_i32(), stopped_sequence_players_room: f.number(["this.StoppedSequencePlayers#max"]).to_i32() }
+            let arg0 = UUMGSequencePlayer {  }
+            UUserWidget.on_animation_finished_playing(mut this, arg0, mut f.heard)
+            f.grow_list("this.StoppedSequencePlayers", this.stopped_sequence_players.len())
+            for i in 0..this.stopped_sequence_players.len() {
+                f.put(["this.StoppedSequencePlayers.$i"], f.heard.thing(this.stopped_sequence_players[i]))
+            }
+            f.put(["this.StoppedSequencePlayers#data"], f.heard.thing(this.stopped_sequence_players_data))
+            f.put(["this.StoppedSequencePlayers#num"], "${this.stopped_sequence_players_count}")
+            f.put(["this.StoppedSequencePlayers#max"], "${this.stopped_sequence_players_room}")
+            f.give("-")
         }
         "UUserWidget::PostInitProperties" => {
             let this = UUserWidget { components_data: f.thing(["this.Components#data"]), components_count: f.number(["this.Components#num"]).to_i32(), components_room: f.number(["this.Components#max"]).to_i32() }
@@ -2385,6 +2737,12 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let this_my_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = UWidget.is_hovered(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::Modify" => {
+            let this = UWidget { slot: f.thing(["this.Slot"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UWidget.modify(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UWidget::SetIsDesignTime" => {

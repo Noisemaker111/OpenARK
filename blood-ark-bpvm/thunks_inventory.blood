@@ -247,17 +247,27 @@ pub fn call_inventory_thunk(
             .Some(.Array(move out))
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610): duplicates item via GetItemNetInfo into a new UPrimalItem and runs BPInitFromItemNetInfo
-        // @runs UPrimalItem::BPInitFromItemNetInfo
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610), AddItem, BPPreventEquipItemType (0x0136c2c0), BPNotifyInventoryItemChange (0x01388a60)
+        // @runs UPrimalItem::BPInitFromItemNetInfo UPrimalInventoryComponent::BPPreventEquipItemType APrimalCharacter::BPNotifyInventoryItemChange APrimalStructureItemContainer::BPNotifyInventoryItemChange
         "additemobjectex" => {
             let item_obj = arg_at(args, 0).as_object()
             let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
             let .Some(obj_id) = item_obj else { return .Some(.Some(.Object(.None))) }
+            let b_equip = arg_at(args, 1).as_bool()
+            if b_equip {
+                let raw_eq = host.memory.resolve_choice(host.held(obj_id, "MyEquipmentType"))
+                let eq_type = match raw_eq { .None => 10u8, v => v.as_u8() }
+                if host.raise(inv_id, "BPPreventEquipItemType", [.Byte(eq_type)]) is .Some(no) && no.as_bool() {
+                    b_equip = false
+                }
+            }
             let item_cls = match host.memory.get_class_name(obj_id) {
                 .Some(c) => c
                 .None => "PrimalItem"
             }
             let new_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
             host.set_owner(new_obj, inv_id)
+            host.keep(new_obj, "OwnerInventory", .Object(.Some(inv_id)))
             if host.lookup_item(obj_id) is .Some(existing) {
                 let cls = existing.class_name.clone()
                 let inv = host.take_or_init_inventory(inv_id)
@@ -270,6 +280,20 @@ pub fn call_inventory_thunk(
                 }
             }
             let _ = host.raise(new_obj, "BPInitFromItemNetInfo", [])
+            if b_equip {
+                if host.raise(inv_id, "BPPreventEquipItem", [.Object(.Some(new_obj))]) is .Some(no) && no.as_bool() {
+                    b_equip = false
+                }
+            }
+            if b_equip {
+                host.keep(new_obj, "bEquippedItem", .Bool(true))
+                let eq_arr: Vec<Value> = match host.held(inv_id, "EquippedItems") { .Array(l) => l.clone(), _ => [] }
+                eq_arr.push(.Object(.Some(new_obj)))
+                host.keep(inv_id, "EquippedItems", .Array(move eq_arr))
+            }
+            if host.get_owner(inv_id) is .Some(owner) {
+                let _ = host.raise(owner, "BPNotifyInventoryItemChange", [.Bool(true), .Object(.Some(new_obj)), .Bool(b_equip)])
+            }
             .Some(.Object(.Some(new_obj)))
         }
         "bpdropinventorydeposit" | "inventoryrefresh" => .None
@@ -747,7 +771,12 @@ pub fn call_inventory_thunk(
                 match target {
                     .Some(id) => match host.lookup_item(id) {
                         .Some(it) => it.stat_modifier(stat_u8.to_u64())
-                        .None => 0.0f32
+                        .None => {
+                            let idx = stat_u8.to_u64()
+                            if host.held(id, "ItemStatInfos") is .Array(infos) && idx < infos.len() {
+                                infos[idx].get_struct_field("InitialValueConstant").as_f32()
+                            } else { 0.0f32 }
+                        }
                     }
                     .None => 0.0f32
                 }

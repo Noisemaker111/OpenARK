@@ -435,6 +435,16 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTrueSkyPlugin.get_asset_index(this, arg0, program, mut f.heard)
             f.give("${given}")
         }
+        "FTrueSkyPlugin::HasSequenceChanged" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.sequenceInUses") {
+                row1.push(f.thing(["this.sequenceInUses.$i"]))
+            }
+            let this = FTrueSkyPlugin { sequence_in_uses: row1, sequence_in_uses_count: f.number(["this.sequenceInUses#num"]).to_i32() }
+            let program = ArkProgram {}
+            let given = FTrueSkyPlugin.has_sequence_changed(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FTrueSkyPlugin::HasValidSequence" => {
             let this = FTrueSkyPlugin {  }
             let program = ArkProgram {}
@@ -528,6 +538,30 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let this = USkyLightComponent {  }
             let given = USkyLightComponent.get_component_instance_data_type(this)
             f.give("${f.heard.name(given)}")
+        }
+        "USkyLightComponent::PostInitProperties" => {
+            let this = USkyLightComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_capture_dirty: f.bool(["this.bCaptureDirty"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let program = ArkProgram {}
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.CachedOwner.OwnedComponents") {
+                row1.push(f.thing(["this.CachedOwner.OwnedComponents.$i"]))
+            }
+            let this_cached_owner = AActor { owned_components__: row1, owned_components_data: f.thing(["this.CachedOwner.OwnedComponents#data"]), owned_components_count: f.number(["this.CachedOwner.OwnedComponents#num"]).to_i32(), owned_components_room: f.number(["this.CachedOwner.OwnedComponents#max"]).to_i32() }
+            USkyLightComponent.post_init_properties(mut this, every_u_object, mut program, mut this_cached_owner, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.bCaptureDirty"], if this.b_capture_dirty { "T" } else { "F" })
+            f.grow_list("this.CachedOwner.OwnedComponents", this_cached_owner.owned_components__.len())
+            for i in 0..this_cached_owner.owned_components__.len() {
+                f.put(["this.CachedOwner.OwnedComponents.$i"], f.heard.thing(this_cached_owner.owned_components__[i]))
+            }
+            f.put(["this.CachedOwner.OwnedComponents#data"], f.heard.thing(this_cached_owner.owned_components_data))
+            f.put(["this.CachedOwner.OwnedComponents#num"], "${this_cached_owner.owned_components_count}")
+            f.put(["this.CachedOwner.OwnedComponents#max"], "${this_cached_owner.owned_components_room}")
+            f.give("-")
         }
         "UTextureRenderTarget::GetRenderTargetResource" => {
             let this = UTextureRenderTarget { resource: f.thing(["this.Resource"]) }
