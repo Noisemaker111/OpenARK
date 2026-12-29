@@ -220,9 +220,10 @@ fn BtRun.allows<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node
         return result != n.inverse
     }
     if d == .Cooldown {
+        // @node BTDecorator_Cooldown UBTDecorator_Cooldown::CalculateRawConditionValue
         // @derived ShooterGameServer.pdb UBTDecorator_Cooldown::CalculateRawConditionValue (0x02273740)
         let last = run.ended.lookup(node) ?? return true
-        return run.clock - last >= run.seconds(tree, mut host, node)
+        return bt_cooldown_ready(run.clock.to_f64(), last.to_f64(), run.seconds(tree, mut host, node))
     }
     if d == .Decorator { return host.condition(tree, node) != tree.nodes[node].inverse }
     true
@@ -474,10 +475,11 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
             entered.entered = true
             for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
                 let d = tree.nodes[step.composite].children[step.child].decorators[k]
+                // @node BTDecorator_Loop UBTDecorator_Loop::OnNodeActivation
                 // @derived ShooterGameServer.pdb UBTDecorator_Loop::OnNodeActivation (0x02275260)
                 if tree.nodes[d].kind == .Loop && !step.again {
                     let times = tree.nodes[d].value.to_i64().to_u32()
-                    entered.loops = if times == 0u32 { std.u32.MAX } else { times - 1u32 }
+                    entered.loops = if bt_loop_has_more(times.to_i32(), times == 0u32) && times == 0u32 { std.u32.MAX } else if times > 0u32 { times - 1u32 } else { 0u32 }
                 }
                 if tree.nodes[d].kind == .Decorator { host.tell(tree, d, .Begins) }
                 if tree.nodes[d].kind == .TimeLimit {
@@ -489,9 +491,11 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
         }
         if tree.nodes[child].unsupported { run.blocked = .Some(child); return }
         if tree.composite(child) {
-            if tree.nodes[child].kind == .Subtree && !bt_can_push_subtree(tree.nodes[step.composite].kind, step.child) {
-                run.finish(tree, mut host, BT_FAILED)
-                continue
+            if tree.nodes[child].kind == .Subtree {
+                if bt_task_run_behavior_valid(!tree.nodes[child].children.is_empty()) != BT_RUNNING || !bt_can_push_subtree(tree.nodes[step.composite].kind, step.child) {
+                    run.finish(tree, mut host, BT_FAILED)
+                    continue
+                }
             }
             run.enter_composite(tree, mut host, child)
             continue
