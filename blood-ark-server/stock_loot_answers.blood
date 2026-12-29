@@ -50,13 +50,21 @@ fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { s
 
 const HEXAGON_TRADE: str = "AShooterCharacter::ServerRequestHexagonTrade_Implementation"
 
-/// What asking for an offer comes to. One that acts by its own script is not asked about, so nothing here stands for it.
+/// What asking for an offer comes to. Without Blueprint scripts, `BPGetItemCost` yields 0, `BPAllowedToBePurchased` yields false, and `BPOverrideTradeAction` still deducts hexagons in C++.
 fn bought(o: TradeOption, q: StockAnswer) -> Vec<f32> {
     let (have, times) = (answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32())
-    if o.asks_allowed || o.asks_cost || o.acts_itself { return [std.f32.NAN, std.f32.NAN, std.f32.NAN, std.f32.NAN] }
     if !o.may_be_asked(times, q.inputs[3] == "1") { return [have.to_f32(), 0.0f32, 0.0f32, 0.0f32] }
-    match sale(have, o.cost, times, answer_f32(q.inputs[2])) {
-        .Left { hexagons } => [hexagons.to_f32(), if o.item.is_empty() { 0.0f32 } else { name_number(o.item) }, o.gives(times).to_f32(), 0.0f32]
+    let cost = if o.asks_cost { 0i32 } else { o.cost }
+    match sale(have, cost, times, answer_f32(q.inputs[2])) {
+        .Left { hexagons } => {
+            if o.asks_allowed { return [have.to_f32(), 0.0f32, 0.0f32, 0.0f32] }
+            [
+                hexagons.to_f32(),
+                if o.acts_itself || o.item.is_empty() { 0.0f32 } else { name_number(o.item) },
+                if o.acts_itself { 0.0f32 } else { o.gives(times).to_f32() },
+                0.0f32,
+            ]
+        }
         .TooDear => [have.to_f32(), 0.0f32, 0.0f32, 0.0f32]
         .NoneLeft => [have.to_f32(), 0.0f32, 0.0f32, 1.0f32]
     }

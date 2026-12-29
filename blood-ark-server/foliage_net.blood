@@ -242,6 +242,8 @@ priv fn ArkServer.send_foliage_changes(mut srv: ArkServer, pi: u64) {
             args.push(.Int32 { v: change.instance_index.to_i32() })
             if change.depleted { args.push(.Vector { v: Vec3.zero() }) }
             let name = if change.depleted { "MulticastHideInstance" } else { "MulticastShowInstance" }
+            let context = srv.world_outbound_context()
+            srv.apply_native_outbound_rpc(["UInstancedStaticMeshComponent"], change.component_guid, name, args.clone(), context)
             let ch = srv.peers[pi].view.foliage[k].ch.ch_index
             if (try {
                 Option.Some(build_actor_rpc_bunch(ch, actor, cache, change.component_guid, NetworkGuid.invalid(), true, name, args, mut srv.peers[pi].package_map, srv.guid_cache)?)

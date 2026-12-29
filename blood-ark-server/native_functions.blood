@@ -388,6 +388,32 @@ pub fn ArkServer.schedule_netgun_dissolve(mut srv: ArkServer, projectile_guid: N
     srv.schedule_native_timer(projectile_guid, "APrimalProjectileNetGun::StartDissolveFX", delay_secs)
 }
 
+/// Minimal world and role context for outbound native RPCs on actors without a dedicated peer channel layout.
+/// @derived ShooterGameServer.pdb AActor::ProcessEvent, AActor::GetFunctionCallspace
+fn ArkServer.world_outbound_context(srv: ArkServer) -> str {
+    let count = srv.actors.len() + srv.structures.structures.len() + srv.structures.death_bags.len() + srv.structures.ground.len()
+    "|.Role=3|.Outer.OwningWorld=@world;|.Outer.OwningWorld.PersistentLevel=@level;|.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num=$count|.Outer.OwningWorld.bActorsInitialized=${if count > 0u64 { "T" } else { "F" }}|.Outer.OwningWorld.TimeSeconds=${frame_f64(srv.world_time_secs())}"
+}
+
+/// Dispatches an outbound native RPC on a world actor (egg, hazard, mission, ship, beacon, or buff).
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent, UNetDriver::InternalProcessRemoteFunction
+pub fn ArkServer.send_actor_outbound_rpc(
+    mut srv: ArkServer,
+    classes: Vec<str>,
+    actor_guid: NetworkGuid,
+    func_name: str,
+    args: Vec<RepPropValue>,
+) {
+    let context = srv.world_outbound_context()
+    srv.apply_native_outbound_rpc(classes, actor_guid, func_name, args, context)
+}
+
+/// Schedules a world-buff custom implementation tick callback.
+/// @derived ShooterGameServer.pdb UPrimalWorldBuffCustomImplement::Tick
+pub fn ArkServer.schedule_world_buff_tick(mut srv: ArkServer, buff_guid: NetworkGuid, delay_secs: f64) {
+    srv.schedule_native_timer(buff_guid, "UPrimalWorldBuffCustomImplement::Tick", delay_secs)
+}
+
 /// Whether `function` belongs to an actor/component class whose runtime path on
 /// `ArkServer` actually invokes `blood_ark_server_functions`.
 /// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedRPC, FTimerManager::Tick
@@ -395,28 +421,45 @@ pub fn is_server_wired_native(function: str) -> bool {
     let prefixes = [
         "AActor::",
         "ABasePlayerController::",
+        "ADroppedItemEgg::",
+        "AHazardTrigger::",
+        "AMissionDispatcher::",
         "AMissionType::",
+        "AMissionType_ModularMissionBase::",
+        "APartyBeaconClient::",
         "APlayerController::",
         "APrimalBuff::",
         "APrimalBuff_Companion::",
+        "APrimalBuff_MissionData::",
         "APrimalCharacter::",
         "APrimalDinoCharacter::",
         "APrimalProjectileNetGun::",
+        "APrimalShip::",
         "APrimalStructure::",
         "APrimalStructureElevatorTrack::",
         "APrimalStructureExplosive::",
+        "APrimalStructureItemContainer::",
         "APrimalStructureTurret::",
+        "APrimalStructureUnderwaterBase::",
         "APrimalWeaponGPS::",
         "AShooterCharacter::",
         "AShooterPlayerController::",
         "AShooterPlayerState::",
         "AShooterWeapon::",
+        "AShooterWeapon_Activated::",
         "AShooterWeapon_Climb::",
+        "AShooterWeapon_FlameThrower::",
+        "AShooterWeapon_Instant::",
         "AShooterWeapon_InstantCharging::",
         "AShooterWeapon_Placer::",
         "AShooterWeapon_PlacerTransGPS::",
+        "AShooterWeapon_Projectile::",
         "UCharacterMovementComponent::",
+        "UCheatManager::",
+        "UInstancedStaticMeshComponent::",
         "UPrimalInventoryComponent::",
+        "UPrimalWorldBuffCustomImplement::",
+        "UWheeledVehicleMovementComponent::",
     ]
     for i in 0..prefixes.len() {
         if function.starts_with(prefixes[i]) { return true }

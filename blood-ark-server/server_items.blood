@@ -452,7 +452,16 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
     let weap_guid = srv.peers[pi].weapon_guid
     if !weap_guid.is_valid() { return false }
     let context = srv.outbound_context(srv.layout_weapon, srv.peers[pi].weapon_channel, srv.peers[pi], false)
-    srv.apply_native_outbound_rpc(["AShooterWeapon_PlacerTransGPS", "AShooterWeapon_Placer", "AShooterWeapon", "AActor"], weap_guid, func_name, args.clone(), context)
+    srv.apply_native_outbound_rpc([
+        "AShooterWeapon_Activated",
+        "AShooterWeapon_FlameThrower",
+        "AShooterWeapon_Instant",
+        "AShooterWeapon_PlacerTransGPS",
+        "AShooterWeapon_Placer",
+        "AShooterWeapon_Projectile",
+        "AShooterWeapon",
+        "AActor",
+    ], weap_guid, func_name, args.clone(), context)
     let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             weap_ch,

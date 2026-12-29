@@ -1,5 +1,54 @@
 namespace blood_ark_server
 
+/// Answers `UPrimalItem::InitNewItem` and `UPrimalItem::calcResourceQuantityRequired` for any cooked item class,
+/// falling back to `AskedContent.book` when the item is not in the static catalog `kinds`.
+fn AskedContent.answer_cooked_item(mut c: AskedContent, function: str, q: StockAnswer, kinds: Map<str, u16>) -> Option<Vec<f32>> needs { std.sys.Fs } {
+    if function != "UPrimalItem::InitNewItem" && function != "UPrimalItem::calcResourceQuantityRequired" { return .None }
+    let n = Vec.new<f32>()
+    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
+    let seed = answer_int(q.inputs[0])
+    if kinds.lookup(q.subject) is .Some(kind) {
+        if item_like_ark(function, q, kind, kinds, seed, n) is .Some(x) { return .Some(x) }
+    }
+    if function == "UPrimalItem::calcResourceQuantityRequired" {
+        let scale = if kinds.lookup(q.subject) is .Some(kind) {
+            cooked_craft_scale(kind)
+        } else if c.available() {
+            c.book.classes[c.book.find(c.roots, q.subject)].number("ResourceRequirementRatingScale")
+        } else {
+            n[4]
+        }
+        let roll = ItemRoll.none()
+        roll.quality = n[2].to_u32().to_u8()
+        roll.rating = n[3]
+        let asked = CookedIngredient.of(ITEM_NONE, n[1].to_u32())
+        asked.per_rating = n[5]
+        asked.rating_power = n[6]
+        let cost = raised_cost_with_scale([asked].to_vec(), scale, roll)
+        return .Some([cost[0].1.to_f32()])
+    }
+    if !c.available() { return .None }
+    let class = c.book.classes[c.book.find(c.roots, q.subject)]
+    let rules = [
+        stat_rule_of(class, 0u8), stat_rule_of(class, 1u8), stat_rule_of(class, 2u8), stat_rule_of(class, 3u8),
+        stat_rule_of(class, 4u8), stat_rule_of(class, 5u8), stat_rule_of(class, 6u8), stat_rule_of(class, 7u8),
+    ]
+    let rolled = dice_of(seed, 8u64)
+    let dice: [f32; 8] = [0.0f32; 8]
+    let next = 0u64
+    for stat in 0u64..8u64 {
+        if !rules[stat].used { continue }
+        dice[stat] = rolled[next].to_f32() / 32767.0f32
+        next += 1u64
+    }
+    let roll = item_from_dice_rules(rules, n[1], n[2], dice)
+    let dur = if wears_out(class) { whole_durability(class, rules[ITEM_STAT_DURABILITY.to_u64()].modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()])) } else { 0.0f32 }
+    let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, dur]
+    for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
+    for stat in 0u64..8u64 { out.push(rules[stat].modifier(roll.stats[stat])) }
+    .Some(out)
+}
+
 fn answer_items(function: str, q: StockAnswer, n: Vec<f32>, seed: i64, kinds: Map<str, u16>) -> Option<Vec<f32>> {
     if function.starts_with("UPrimalItem::") {
         // An item we do not have has no numbers.

@@ -27,7 +27,7 @@ priv fn item_made_answer(function: str, q: StockAnswer, c: ClassSettings, recipe
     if function == "UPrimalItem::FinishRepairing" {
         let left = answer_f32(q.inputs[1])
         let full = whole_durability(c, stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16))
-        let kept = if c.on("bUseBPGetItemDurabilityPercentage") { left } else { durability_kept(stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16) * left, full) }
+        let kept = if c.on("bUseBPGetItemDurabilityPercentage") { left } else { durability_percentage(stat_rule_of(c, ITEM_STAT_DURABILITY).modifier(0u16) * left, full) }
         let cost = item_repair_cost(recipe, roll, c.number("RepairResourceRequirementMultiplier"), kept)
         return [craft_worth(c, true, roll.quality, 1.0f32 - kept), text_number(cost_text(cost))]
     }

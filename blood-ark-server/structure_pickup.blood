@@ -211,6 +211,16 @@ fn ArkServer.tell_piece_news(mut srv: ArkServer, pi: u64) {
 /// @derived ShooterGameServer.pdb UIpNetDriver::ProcessRemoteFunction (0x02432970) DormantActors, PlayerController
 fn ArkServer.send_piece_rpc(mut srv: ArkServer, pi: u64, k: u64, calls: ClassNetCache, name: str, args: Vec<RepPropValue>) {
     let guid = srv.peers[pi].structure_guids[k]
+    let context = srv.world_outbound_context()
+    srv.apply_native_outbound_rpc([
+        "APrimalStructureItemContainer",
+        "APrimalStructureUnderwaterBase",
+        "APrimalStructureTurret",
+        "APrimalStructureElevatorTrack",
+        "APrimalStructureExplosive",
+        "APrimalStructure",
+        "AActor",
+    ], guid, name, args.clone(), context)
     let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
         if srv.peers[pi].view.structure_sleep.asleep[k] {
             .Some(build_carried_rpc_bunch(srv.peers[pi].pc_channel.ch_index, guid, calls, name, args, mut srv.peers[pi].package_map, srv.guid_cache)?)

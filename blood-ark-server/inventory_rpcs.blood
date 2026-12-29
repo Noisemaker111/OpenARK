@@ -8,6 +8,10 @@ pub const DROP_ALL_COOLDOWN_SECS: f64 = 0.5
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170) wrong-code lockout
 pub const PIN_RETRY_SECS: f64 = 20.0
 
+/// What share of its durability a thing has left, as `UPrimalItem::GetDurabilityPercentage` computes it (including `0/0` -> `NaN`).
+/// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x00801750)
+fn durability_percentage(durability: f32, full: f32) -> f32 { durability / full }
+
 /// The share of its durability a thing has left.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x00801750)
 fn durability_kept(durability: f32, full: f32) -> f32 { if full > 0.0f32 { std.f32.min(1.0f32, durability / full) } else { 0.0f32 } }
@@ -19,7 +23,9 @@ pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, k
     let out = Vec.new<(CookedIngredient, u32)>()
     let whole = recipe.mending(roll)
     for i in 0..whole.len() {
-        let up = std.f32.ceil(whole[i].1.to_f32() * multiplier * (1.0f32 - kept)).to_u32()
+        let raw = whole[i].1.to_f32() * multiplier * (1.0f32 - kept)
+        // UE4 FMath::CeilToInt(NaN) computes -(_mm_cvtss_si32(NaN) >> 1) == 0x40000000.
+        let up = if std.f32.is_nan(raw) { 0x4000_0000u32 } else { std.f32.ceil(raw).to_u32() }
         if up > 0u32 { out.push((whole[i].0.clone(), up)) }
     }
     out
