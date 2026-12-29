@@ -905,7 +905,7 @@ pub fn call_math_ext_thunk(
         "getfloatvalue" => {
             let time = arg_at(args, 0).as_f32()
             let val = match target {
-                .Some(id) => host.eval_float_curve(id, time) ?? 0.0f32
+                .Some(id) => host.eval_float_curve(id, time) ?? eval_rich_curve(host.held(id, "FloatCurve"), time, 0.0f32)
                 .None => 0.0f32
             }
             .Some(.Float(val))
@@ -915,7 +915,11 @@ pub fn call_math_ext_thunk(
             let val = match target {
                 .Some(id) => match host.eval_float_curve(id, time) {
                     .Some(f) => Vec3.new(f, f, f)
-                    .None => Vec3.zero()
+                    .None => Vec3.new(
+                        eval_rich_curve(curve_channel(host, id, 0u64), time, 0.0f32),
+                        eval_rich_curve(curve_channel(host, id, 1u64), time, 0.0f32),
+                        eval_rich_curve(curve_channel(host, id, 2u64), time, 0.0f32),
+                    )
                 }
                 .None => Vec3.zero()
             }
@@ -1019,4 +1023,57 @@ pub fn call_math_ext_thunk(
         _ => return .None
     }
     .Some(move v)
+}
+
+/// Evaluates one UE 4.5 `FRichCurve` struct at `in_time`, matching `FRichCurve::Eval` to the last bit.
+/// @derived ShooterGameServer.pdb FRichCurve::Eval (0x24f5740)
+pub fn eval_rich_curve(curve: Value, in_time: f32, default_val: f32) -> f32 {
+    let .Array(keys) = curve.get_struct_field("Keys") else { return default_val }
+    let n = keys.len()
+    if n == 0u64 { return default_val }
+    if n < 2u64 || in_time <= keys[0u64].get_struct_field("Time").as_f32() {
+        return keys[0u64].get_struct_field("Value").as_f32()
+    }
+    let last = n - 1u64
+    if keys[last].get_struct_field("Time").as_f32() <= in_time {
+        return keys[last].get_struct_field("Value").as_f32()
+    }
+    let i = 1u64
+    while i < n && keys[i].get_struct_field("Time").as_f32() <= in_time {
+        i += 1u64
+    }
+    if i >= n { return keys[last].get_struct_field("Value").as_f32() }
+    let k0 = keys[i - 1u64]
+    let k1 = keys[i]
+    let t0 = k0.get_struct_field("Time").as_f32()
+    let t1 = k1.get_struct_field("Time").as_f32()
+    let diff = t1 - t0
+    let p0 = k0.get_struct_field("Value").as_f32()
+    let interp = k0.get_struct_field("InterpMode").as_u8()
+    if diff > 0.0f32 && interp != 1u8 {
+        let p3 = k1.get_struct_field("Value").as_f32()
+        let alpha = (in_time - t0) / diff
+        if interp == 0u8 {
+            return (p3 - p0) * alpha + p0
+        }
+        let leave = k0.get_struct_field("LeaveTangent").as_f32()
+        let arrive = k1.get_struct_field("ArriveTangent").as_f32()
+        let p1 = diff * leave * 0.33333334f32 + p0
+        let p2 = p3 - diff * arrive * 0.33333334f32
+        let a = (p1 - p0) * alpha + p0
+        let b = (p2 - p1) * alpha + p1
+        let c = (p3 - p2) * alpha + p2
+        let ab = (b - a) * alpha + a
+        let bc = (c - b) * alpha + b
+        return (bc - ab) * alpha + ab
+    }
+    p0
+}
+
+/// One `FRichCurve` channel of a `UCurveVector` (0..2) or `UCurveLinearColor` (0..3).
+pub fn curve_channel(host: ArkNativeHost, id: ObjectId, idx: u64) -> Value {
+    match host.held(id, "FloatCurves") {
+        .Array(rows) => if idx < rows.len() { rows[idx].clone() } else { .None }
+        other => if idx == 0u64 { other } else { .None }
+    }
 }

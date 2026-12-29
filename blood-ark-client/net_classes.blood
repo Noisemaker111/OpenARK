@@ -135,6 +135,6 @@ fn ClientNetGuidCache.finish_update(mut c: ClientNetGuidCache, at: u64, guid: u3
     match event {
         .Opened(a, _) => if a.guid == guid { c.script_events[at] = .Opened(a.clone(), news.clone()) }
         .Changed(id, _) => if id == guid { c.script_events[at] = .Changed(id, news.clone()) }
-        .Closed(_) => {}
+        .Closed(_) | .Call(_, _, _) => {}
     }
 }

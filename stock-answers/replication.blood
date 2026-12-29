@@ -145,7 +145,9 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
         let owner = lines[first].split("\t")[0].clone()
         let end = first + 1u64
         while end < lines.len() && lines[end].starts_with("$owner\t") { end += 1u64 }
-        if layout_for(owner) is .Some(l) {
+        let creature = owner.starts_with("/Game/")
+        if layout_for(if creature { "APrimalDinoCharacter" } else { owner.clone() }) is .Some(l) {
+            let omitted: Option<Vec<u64>> = if creature { blood_ark_server.stock_creature_omissions(owner, l) } else { .Some(Vec.new<u64>()) }
             let matched = Vec.new<Update>()
             let next = 0u64
             let last = ""
@@ -161,7 +163,11 @@ fn compare_replication() -> u8 needs { std.sys.Host } {
                 let reason = "no field or unsupported type"
                 if update(l, c, mask) is .Some(row) {
                     let handle = l.properties[row.index].handle
-                    if "$handle" != c[5] {
+                    if omitted is .None {
+                        reason = "missing cooked class"
+                    } else if omitted is .Some(gone) && gone.contains(row.index) {
+                        reason = "class suppressed an active property"
+                    } else if "$handle" != c[5] {
                         reason = "handle $handle, ARK ${c[5]}"
                     } else {
                         reason = check_updates(l, [row.clone()])

@@ -20,7 +20,8 @@ import ark_image as image
 import engine_calls
 import native_codeview
 from ark_image import BASE, Unanswered
-from native_program import arguments, clean, demangle, signature
+from native_calls import Calls
+from native_program import Signature, arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
 from native_registry import registrations
 from script_questions import quoted
@@ -1159,13 +1160,20 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if image.TRAPS <= to < image.TRAPS + image.TRAPS_SIZE:
+            trap_idx = (to - image.TRAPS) // 16
+            if trap_idx < len(self.a.traps) and self.a.traps[trap_idx].endswith("!_purecall"):
+                return None
         rva = to - BASE
         if (outside := self.outside(to)) in self.OUTSIDE:
             return self.OUTSIDE[outside](self, s, outside)
         if rva not in self.p.names:
-            raise NotPlain("calls " + self.a.name_of(to))
+            target = self.a.name_of(to)
+            if target == "_purecall" or target.endswith("!_purecall"):
+                return None
+            raise NotPlain("calls " + target)
         name = self.p.names[rva][0]
-        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal"):
+        if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "_purecall"):
             return None
         if name == "__security_check_cookie":
             s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
@@ -1197,17 +1205,8 @@ class Reader:
         except NotPlain:
             # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
             ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
-            low = self.reg(s, "ecx")
-            if ops == [("mov", "rax, rcx"), ("ret", "")]:
-                s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
-            elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
-                s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
-            elif len(ops) == 2 and ops[1] == ("ret", "") and re.fullmatch(r"mov (al|ax|eax|rax), (0x)?[0-9a-f]+", " ".join(ops[0])):
-                # It reads nothing it was handed, so it goes by the name of the whole group.
-                s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
-            else:
-                # No answer of ARK's ever comes this way: the asker has no name for it either.
-                s.calls += ((">one of several functions with the same code()", ()),)
+            group = self.folded_slots(rva, ops, s)
+            s.calls += (group or (">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
@@ -1298,8 +1297,55 @@ class Reader:
         s.regs["xmm0"] = cat(v, node("unk", 128 - w))
         return s
 
-    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths), "KERNEL32!GetCurrentThreadId": thread, **{f"MSVCR120!{n}": f for n, f in dict(
-        memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number).items()}}
+    def counter(self, s, name):
+        """`QueryPerformanceCounter`: writes the offline clock sample and returns 1."""
+        to = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("void *", to),)),)
+        self.assumed.add("the clock reads the offline sample")
+        sample = const(int.from_bytes(engine_calls.COUNTER_SAMPLE, "little"), 64)
+        self.store(s, *self.deeper(*self.reach(to, s), 8), sample)
+        self.forget(s)
+        s.regs["rax"] = const(1, 64)
+        return s
+
+    def lock(self, s, name):
+        """Critical section enter, try-enter and leave on the single game thread."""
+        at = self.reg(s, "rcx")
+        s.calls += ((">" + quoted(name), (("void *", at),)),)
+        self.forget(s)
+        if name.endswith("TryEnterCriticalSection"):
+            s.regs["rax"] = const(1, 64)
+        return s
+
+    def wchar_rule(self, s, name):
+        """C-locale wide character helpers (`towupper`, `towlower`, `iswspace`)."""
+        c = ext(self.reg(s, "rcx"), 0, 16)
+        s.calls += ((">" + quoted(name), (("wchar_t", c),)),)
+        op = name.split("!")[1]
+        if op == "towupper":
+            lo, hi = const(97, 16), const(122, 16)
+            v = ite(both(no(less("ult", c, lo)), no(less("ult", hi, c))), sub(c, const(32, 16)), c)
+        elif op == "towlower":
+            lo, hi = const(65, 16), const(90, 16)
+            v = ite(both(no(less("ult", c, lo)), no(less("ult", hi, c))), add(c, const(32, 16)), c)
+        else:
+            yes = ZERO
+            for code in (32, 9, 10, 11, 12, 13):
+                yes = either(yes, same(c, const(code, 16)))
+            v = zext(yes, 32)
+        self.forget(s)
+        s.regs["rax"] = zext(v, 64)
+        return s
+
+    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
+               "KERNEL32!GetCurrentThreadId": thread,
+               "KERNEL32!QueryPerformanceCounter": counter,
+               "KERNEL32!EnterCriticalSection": lock,
+               "KERNEL32!TryEnterCriticalSection": lock,
+               "KERNEL32!LeaveCriticalSection": lock,
+               **{f"MSVCR120!{n}": f for n, f in dict(
+                   memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number,
+                   towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
     def find_event(self, rva, s, last):
         """The engine looks for a script's function by name: in the class's own map, then in those above it."""
@@ -1334,7 +1380,7 @@ class Reader:
                 s.calls = say(f"folded-low32(n{key};)")
                 s.calls = say(f"{self.INLINE}(@map {of}+56;)")
         if found:
-            s.calls = say(f"{self.GET}(@map {found[0]};,{found[1]})")
+            s.calls = say(f"{self.debug_get}(@map {found[0]};,{found[1]})")
         self.forget(s)
         s.regs["rax"] = node("function", 64, *found) if found else const(0, 64)
         return s
@@ -1345,7 +1391,11 @@ class Reader:
 
     FIND = quoted("TSet<TPair<FName,UFunction *>,TDefaultMapKeyFuncs<FName,UFunction *,0>,FDefaultSetAllocator>::FindId")
     INLINE = quoted("TSizedInlineAllocator<1,32,TSizedDefaultAllocator<32> >::ForElementType<FSetElementId>::GetInlineElements")
-    GET = quoted("folded[TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet/+62]")
+
+    @cached_property
+    def debug_get(self):
+        rva = self.a.by_name["TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet"][0][0]
+        return quoted(self.p.folded_name(rva))
 
     def run_event(self, s):
         """A script's function is run, or would be: no script stands behind it here, so nothing is what it does and gives."""
@@ -1558,6 +1608,64 @@ class Reader:
 
     AT_HAND = ("UWorld", "ULevel", "AShooterGameState", "APrimalWorldSettings", "UShooterGameInstance", "AShooterGameMode", "UShooterEngine",
                "UShooterGameUserSettings", "UShooterGameViewportClient")
+
+    @cached_property
+    def call_slots(self):
+        return Calls(self.p, SimpleNamespace(storage=self.stored))
+
+    def unused_slot(self, rva, slot):
+        """Prove the incoming register dead on every branch, before any read or external transfer."""
+        if rva not in self.bodies:
+            self.bodies[rva] = self.control(rva, self.sizes[rva])
+        fn = self.bodies[rva]
+        if isinstance(fn, str):
+            return False
+        todo, visited = [BASE + rva], set()
+        while todo:
+            at = todo.pop()
+            if at in visited:
+                continue
+            visited.add(at)
+            block, after = fn.blocks[at]
+            if not block:
+                return False
+            size = block[-1].address + block[-1].size - at
+            use = self.call_slots.use(at, size, slot)
+            if use == "later" and after:
+                todo.extend(after)
+            elif use != "dead":
+                return False
+        return True
+
+    def folded_slots(self, rva, ops, s):
+        """An alias group can agree on the storage it takes even when its C++ declarations disagree."""
+        if rva not in self.p.folded:
+            return None
+        label = ">" + quoted(self.p.folded_name(rva))
+        if ops and ops[-1] in (("ret", ""), ("ret", "0")):
+            if len(ops) == 1 or len(ops) == 2 and (ops[0] == ("xor", "eax, eax") or
+                    re.fullmatch(r"mov (al|ax|eax|rax), -?(0x)?[0-9a-f]+", " ".join(ops[0]))):
+                return label, ()
+            if len(ops) == 2 and ops[0] == ("mov", "rax, rcx"):
+                return ">folded-pointer", (("void *", self.reg(s, "rcx")),)
+            if len(ops) == 2 and ops[0] == ("mov", "eax, ecx"):
+                low = self.reg(s, "ecx")
+                if low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
+                    return ">folded-low32", (("FName", low.a[0]),)
+            if len(ops) == 2 and ops[0] in (("mov", "rax, rdx"), ("mov", "eax, edx")):
+                wide = ops[0][1] == "rax, rdx"
+                value = self.reg(s, "rdx" if wide else "edx")
+                return label, (("void *", node("unseen", 64)), ("void *" if wide else "unsigned int", value))
+        try:
+            bounds = self.call_slots.pointer_slots(rva)
+        except NotPlain:
+            return None
+        if bounds:
+            common, possible = bounds
+            if all(self.unused_slot(rva, i) for i in range(common, possible)):
+                args = self.handed(Signature(False, "void", ("void *",) * common), s)
+                return label, args + (("void *", node("unseen", 64)),) * (possible - common)
+        return None
 
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
@@ -2707,6 +2815,31 @@ class Reader:
             s.flags = ("sum", v, None)
             self.put(ops[1], insn, s, a)
             return self.put(ops[0], insn, s, v)
+        if name in ("rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq"):
+            cnt = self.reg(s, "rcx")
+            if cnt.op == "const" and cnt.a[0] <= 2048:
+                n = cnt.a[0]
+                unit = {"b": 1, "d": 4, "q": 8}[name[-1]]
+                total = n * unit
+                rdi = self.reg(s, "rdi")
+                if "movs" in name:
+                    rsi = self.reg(s, "rsi")
+                    off = 0
+                    while off < total:
+                        step = 8 if total - off >= 8 else (4 if total - off >= 4 else (2 if total - off >= 2 else 1))
+                        v = self.fetch(add(rsi, const(off, 64)), step, s)
+                        dst = add(rdi, const(off, 64))
+                        self.store(s, *self.deeper(*self.reach(dst, s), step), v)
+                        off += step
+                    self.set_reg(s, "rsi", add(rsi, const(total, 64)))
+                else:
+                    val = self.reg(s, {1: "al", 4: "eax", 8: "rax"}[unit])
+                    for i in range(n):
+                        dst = add(rdi, const(i * unit, 64))
+                        self.store(s, *self.deeper(*self.reach(dst, s), unit), val)
+                self.set_reg(s, "rdi", add(rdi, const(total, 64)))
+                self.set_reg(s, "rcx", const(0, 64))
+                return
         if name.startswith(("rep", "lock")) or insn.prefix[0] in (0xF0, 0xF2, 0xF3) and name.startswith(("movsb", "movsd ", "movsq", "stos", "cmps", "scas")):
             raise NotPlain("repeats " + name)
         get = lambda i, w=None: self.value(ops[i], insn, s, w)
