@@ -2369,6 +2369,11 @@ class Reader:
             if hasattr(self, "grown"):
                 self.grown.add(at)
             return ite(same(count, const(0, 64)), const(0, 64), live)
+        if live.op == "elem" and live.a[-1].kind == "data" and live.a[1].op != "pair" and (live.a[0][0] == "*" or live.a[0].count("[]") == 1):
+            at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
+            if hasattr(self, "grown"):
+                self.grown.add(at)
+            return ite(same(count, const(0, 64)), const(0, 64), live)
         return None
 
     def allocator(self, s, op, label, member=False):
@@ -2520,9 +2525,45 @@ class Reader:
         s.heap_copy[live_to.a[0]] = (resolved, count)
         return True
 
+    def unwrap_array_ptr(self, v, s=None, depth=0):
+        """Collapse `ite(c, heapN/0, caller_array_data)` back to `caller_array_data` when `heapN` is empty."""
+        if depth > 6:
+            return v
+        if v.op == "ite":
+            a = self.unwrap_array_ptr(v.a[1], s, depth + 1)
+            b = self.unwrap_array_ptr(v.a[2], s, depth + 1)
+            if a is b:
+                return a
+            def is_empty_alloc_or_null(n):
+                if is_const(n, 0):
+                    return True
+                if n.op == "ptr" and n.a[0] in self.allocations and not n.a[1]:
+                    return s is None or (not s.heap.get(n.a[0]) and n.a[0] not in s.heap_copy)
+                return False
+            if a.op == "leaf" and a.a[-1].kind == "data" and is_empty_alloc_or_null(b):
+                if hasattr(self, "grown"):
+                    self.grown.add(a.a[0] + a.a[-1].paths[0].replace("#data", "[]"))
+                return a
+            if b.op == "leaf" and b.a[-1].kind == "data" and is_empty_alloc_or_null(a):
+                if hasattr(self, "grown"):
+                    self.grown.add(b.a[0] + b.a[-1].paths[0].replace("#data", "[]"))
+                return b
+        return v
+
     def array_op_index(self, ptr, byte_cnt, s):
         """Decode `(holder, at, elem_type, size, idx, elem_cnt)` for a symbolic-length `TArray` slice, or `None`."""
+        ptr = self.unwrap_array_ptr(self.solid(ptr)[0], s)
+        if ptr.op == "add":
+            a0 = self.unwrap_array_ptr(self.solid(ptr.a[0])[0], s)
+            a1 = self.unwrap_array_ptr(self.solid(ptr.a[1])[0], s)
+            ptr = add(a0, a1)
         terms, off = linear(ptr)
+        # Unwrap `ite(..., 0/heapN, leaf)` terms produced by `caller_realloc` / `Realloc(0, ...)`.
+        unwrapped = {}
+        for x, k in terms.items():
+            lx = self.unwrap_array_ptr(self.solid(x)[0], s)
+            unwrapped[lx] = unwrapped.get(lx, 0) + k
+        terms = {x: k for x, k in unwrapped.items() if k}
         holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
         if len(holders) != 1:
             return None
@@ -2554,6 +2595,9 @@ class Reader:
         dst = self.array_op_index(to, byte_cnt, s)
         if dst is None:
             return None
+        live_wh, _ = self.solid(what)
+        if live_wh.op == "ptr" and live_wh.a[0] in s.heap_copy and not s.heap.get(live_wh.a[0]):
+            what = add(s.heap_copy[live_wh.a[0]][0], const(live_wh.a[1], 64))
         src = self.array_op_index(what, byte_cnt, s)
         if src is None:
             return None
@@ -3196,8 +3240,15 @@ class Reader:
             for path, (i, leaf, v) in by_path.items():
                 if path.endswith("#data") and leaf.to == "wchar_t":
                     num_entry = by_path.get(path[:-5] + "#num")
-                    if num_entry and (tv := heap_text(v, num_entry[2], s.heap)) is not None:
-                        held[i] = tv
+                    if num_entry:
+                        if (tv := heap_text(v, num_entry[2], s.heap)) is not None:
+                            held[i] = tv
+                        else:
+                            lv, _ = self.solid(v)
+                            if lv.op == "ptr" and lv.a[0] in s.heap_copy:
+                                src_p = s.heap_copy[lv.a[0]][0]
+                                if src_p.op == "const" and BASE <= src_p.a[0] < image.TRAPS:
+                                    held[i] = node("text", 64, self.a.wide(src_p.a[0]))
             given = node("block", 64, kind, given.a[1], *held)
         elif kind:
             raise NotPlain("hands an event what lies elsewhere")
@@ -4488,10 +4539,17 @@ class Reader:
         """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
         of a list."""
         p, held = self.solid(p)
+        p = self.unwrap_array_ptr(p, s)
         if p.op == "add" and p.a[1].op == "const" and p.a[0].op == "ite":
             inner, held = self.solid(p.a[0])
-            p = add(inner, p.a[1])
+            p = add(self.unwrap_array_ptr(inner, s), p.a[1])
         some, off = linear(p)
+        if any(x.op == "ite" for x in some):
+            unwrapped = {}
+            for x, k in some.items():
+                lx = self.unwrap_array_ptr(x, s)
+                unwrapped[lx] = unwrapped.get(lx, 0) + k
+            some = {x: k for x, k in unwrapped.items() if k}
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):

@@ -977,6 +977,27 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.MeshRotationOffset"], "${this.mesh_rotation_offset}")
             f.give("${given}")
         }
+        "FParticleMeshEmitterInstance::SetMeshMaterials" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.CurrentMaterials") {
+                row1.push(f.thing(["this.CurrentMaterials.$i"]))
+            }
+            let this = FParticleMeshEmitterInstance { current_materials: row1, current_materials_data: f.thing(["this.CurrentMaterials#data"]), current_materials_count: f.number(["this.CurrentMaterials#num"]).to_i32(), current_materials_room: f.number(["this.CurrentMaterials#max"]).to_i32() }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_UMaterialInterface_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            FParticleMeshEmitterInstance.set_mesh_materials(mut this, arg0, mut f.heard)
+            f.grow_list("this.CurrentMaterials", this.current_materials.len())
+            for i in 0..this.current_materials.len() {
+                f.put(["this.CurrentMaterials.$i"], f.heard.thing(this.current_materials[i]))
+            }
+            f.put(["this.CurrentMaterials#data"], f.heard.thing(this.current_materials_data))
+            f.put(["this.CurrentMaterials#num"], "${this.current_materials_count}")
+            f.put(["this.CurrentMaterials#max"], "${this.current_materials_room}")
+            f.give("-")
+        }
         "FParticleMeshEmitterInstance::UpdateDynamicData" => {
             let this = FParticleMeshEmitterInstance {  }
             let arg0 = f.thing(["arg0"])
@@ -1484,12 +1505,6 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLight_Seeded.required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
-        "UParticleModuleLocationBoneSocket::RequiredBytesPerInstance" => {
-            let this = UParticleModuleLocationBoneSocket { source_locations_count: f.number(["this.SourceLocations#num"]).to_i32() }
-            let arg0 = f.thing(["arg0"])
-            let given = UParticleModuleLocationBoneSocket.required_bytes_per_instance(this, arg0)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -1497,6 +1512,12 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "UParticleModuleLocationBoneSocket::RequiredBytesPerInstance" => {
+            let this = UParticleModuleLocationBoneSocket { source_locations_count: f.number(["this.SourceLocations#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let given = UParticleModuleLocationBoneSocket.required_bytes_per_instance(this, arg0)
+            f.give("${given}")
+        }
         "UParticleModuleLocationPrimitiveBase::DetermineUnitDirection" => {
             let this = UParticleModuleLocationPrimitiveBase { positive_x: f.bool(["this.Positive_X"]), positive_y: f.bool(["this.Positive_Y"]), positive_z: f.bool(["this.Positive_Z"]), negative_x: f.bool(["this.Negative_X"]), negative_y: f.bool(["this.Negative_Y"]), negative_z: f.bool(["this.Negative_Z"]) }
             let arg0 = f.thing(["arg0"])

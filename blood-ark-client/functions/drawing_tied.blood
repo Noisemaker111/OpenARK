@@ -1302,7 +1302,7 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg2*") {
                 row2.push(f.name(["arg2*.$i"]))
             }
-            let arg2_at = TArray_FName_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg2*#num"]).to_i32() }
+            let arg2_at = TArray_FName_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg2*#num"]).to_i32() }
             let given = FMatineeUtils.property_matches_class_requirements(arg0, arg1, arg2, every_u_class, arg0_at, arg0_at_struct, arg1_at, arg2_at)
             f.give(if given { "T" } else { "F" })
         }
@@ -10483,7 +10483,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10496,9 +10496,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionFontSampleParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10547,7 +10547,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10560,9 +10560,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionLandscapeLayerSample.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10590,7 +10590,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10603,9 +10603,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionLandscapeLayerSwitch.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10638,7 +10638,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10651,9 +10651,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionLandscapeLayerWeight.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10681,7 +10681,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10695,9 +10695,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionLandscapeVisibilityMask.get_all_parameter_names(this, mut arg0, mut arg1, program, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10731,7 +10731,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10744,9 +10744,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -10787,7 +10787,7 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row1.push(f.name(["arg0.$i"]))
             }
-            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
             let row2: Vec<FGuid> = []
             for i in 0..f.count("arg1") {
                 row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
@@ -10800,9 +10800,9 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let was_4 = arg1.count
             let was_5 = arg1.room
             UMaterialExpressionTextureSampleParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
-            f.grow_list("arg0", arg0.items_.len())
-            for i in 0..arg0.items_.len() {
-                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            f.grow_list("arg0", arg0.items.len())
+            for i in 0..arg0.items.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items[i]))
             }
             if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
             if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
@@ -11878,6 +11878,62 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "USkeletalMeshComponent::SetupBetweenAnimationBlueprintBlending" => {
+            let row1: Vec<FTransform> = []
+            for i in 0..f.count("this.LocalAtoms") {
+                row1.push(FTransform { rotation_x: f.f32(["this.LocalAtoms.$i.Rotation.X"]), rotation_y: f.f32(["this.LocalAtoms.$i.Rotation.Y"]), rotation_z: f.f32(["this.LocalAtoms.$i.Rotation.Z"]), rotation_w: f.f32(["this.LocalAtoms.$i.Rotation.W"]), translation_x: f.f32(["this.LocalAtoms.$i.Translation.X"]), translation_y: f.f32(["this.LocalAtoms.$i.Translation.Y"]), translation_z: f.f32(["this.LocalAtoms.$i.Translation.Z"]), translation_w: f.f32(["this.LocalAtoms.$i.Translation.W"]), scale3_d_x: f.f32(["this.LocalAtoms.$i.Scale3D.X"]), scale3_d_y: f.f32(["this.LocalAtoms.$i.Scale3D.Y"]), scale3_d_z: f.f32(["this.LocalAtoms.$i.Scale3D.Z"]), scale3_d_w: f.f32(["this.LocalAtoms.$i.Scale3D.W"]) })
+            }
+            let row2: Vec<FTransform> = []
+            for i in 0..f.count("this.ForcedBlueprintBlendCachedBones") {
+                row2.push(FTransform { rotation_x: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.X"]), rotation_y: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.Y"]), rotation_z: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.Z"]), rotation_w: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.W"]), translation_x: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Translation.X"]), translation_y: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Translation.Y"]), translation_z: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Translation.Z"]), translation_w: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Translation.W"]), scale3_d_x: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.X"]), scale3_d_y: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.Y"]), scale3_d_z: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.Z"]), scale3_d_w: f.f32(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.W"]) })
+            }
+            let this = USkeletalMeshComponent { world: f.thing(["this.World"]), local_atoms: row1, local_atoms_count: f.number(["this.LocalAtoms#num"]).to_i32(), forced_blueprint_blend_current_weight: f.f32(["this.ForcedBlueprintBlendCurrentWeight"]), forced_blueprint_blend_cached_bones: row2, forced_blueprint_blend_cached_bones_data: f.thing(["this.ForcedBlueprintBlendCachedBones#data"]), forced_blueprint_blend_cached_bones_count: f.number(["this.ForcedBlueprintBlendCachedBones#num"]).to_i32(), forced_blueprint_blend_cached_bones_room: f.number(["this.ForcedBlueprintBlendCachedBones#max"]).to_i32() }
+            let program = ArkProgram {}
+            let this_world = UWorld { net_driver: f.thing(["this.World.NetDriver"]) }
+            let this_world_net_driver = UNetDriver { server_connection: f.thing(["this.World.NetDriver.ServerConnection"]) }
+            USkeletalMeshComponent.setup_between_animation_blueprint_blending(mut this, program, this_world, this_world_net_driver, mut f.heard)
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.X"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].rotation_x))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.Y"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].rotation_y))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.Z"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].rotation_z))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Rotation.W"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].rotation_w))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Translation.X"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].translation_x))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Translation.Y"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].translation_y))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Translation.Z"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].translation_z))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Translation.W"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].translation_w))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.X"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].scale3_d_x))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.Y"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].scale3_d_y))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.Z"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].scale3_d_z))
+            }
+            for i in 0..this.forced_blueprint_blend_cached_bones.len() {
+                f.put(["this.ForcedBlueprintBlendCachedBones.$i.Scale3D.W"], f.heard.f32(this.forced_blueprint_blend_cached_bones[i].scale3_d_w))
+            }
+            f.put(["this.ForcedBlueprintBlendCurrentWeight"], f.heard.f32(this.forced_blueprint_blend_current_weight))
+            f.put(["this.ForcedBlueprintBlendCachedBones#data"], f.heard.thing(this.forced_blueprint_blend_cached_bones_data))
+            f.put(["this.ForcedBlueprintBlendCachedBones#num"], "${this.forced_blueprint_blend_cached_bones_count}")
+            f.put(["this.ForcedBlueprintBlendCachedBones#max"], "${this.forced_blueprint_blend_cached_bones_room}")
+            f.give("-")
+        }
         "USkeletalMeshComponent::ShouldBlendPhysicsBones" => {
             let this = USkeletalMeshComponent { bodies_count: f.number(["this.Bodies#num"]).to_i32() }
             let this_bodies_each_at: Vec<FBodyInstance> = []
@@ -12677,12 +12733,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.does_socket_exist(this, arg0, this_static_mesh, this_static_mesh_sockets_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "UStaticMeshComponent::GetBodySetup" => {
-            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
-            let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }
-            let given = UStaticMeshComponent.get_body_setup(this, this_static_mesh)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -12690,6 +12740,12 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
     match function {
+        "UStaticMeshComponent::GetBodySetup" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }
+            let given = UStaticMeshComponent.get_body_setup(this, this_static_mesh)
+            f.give(f.heard.thing(given))
+        }
         "UStaticMeshComponent::GetComponentInstanceDataType" => {
             let this = UStaticMeshComponent {  }
             let given = UStaticMeshComponent.get_component_instance_data_type(this)

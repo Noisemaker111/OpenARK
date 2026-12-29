@@ -190,6 +190,60 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "FAnimNode_TransitionPoseEvaluator::Evaluate" => {
+            let row1: Vec<FTransform> = []
+            for i in 0..f.count("this.CachedPose.Bones") {
+                row1.push(FTransform { rotation_x: f.f32(["this.CachedPose.Bones.$i.Rotation.X"]), rotation_y: f.f32(["this.CachedPose.Bones.$i.Rotation.Y"]), rotation_z: f.f32(["this.CachedPose.Bones.$i.Rotation.Z"]), rotation_w: f.f32(["this.CachedPose.Bones.$i.Rotation.W"]), translation_x: f.f32(["this.CachedPose.Bones.$i.Translation.X"]), translation_y: f.f32(["this.CachedPose.Bones.$i.Translation.Y"]), translation_z: f.f32(["this.CachedPose.Bones.$i.Translation.Z"]), translation_w: f.f32(["this.CachedPose.Bones.$i.Translation.W"]), scale3_d_x: f.f32(["this.CachedPose.Bones.$i.Scale3D.X"]), scale3_d_y: f.f32(["this.CachedPose.Bones.$i.Scale3D.Y"]), scale3_d_z: f.f32(["this.CachedPose.Bones.$i.Scale3D.Z"]), scale3_d_w: f.f32(["this.CachedPose.Bones.$i.Scale3D.W"]) })
+            }
+            let this = FAnimNode_TransitionPoseEvaluator { evaluator_mode: f.number(["this.EvaluatorMode"]).to_u8(), cached_pose_bones: row1, cached_pose_bones_count: f.number(["this.CachedPose.Bones#num"]).to_i32(), cache_frames_remaining: f.number(["this.CacheFramesRemaining"]).to_i32() }
+            let row2: Vec<FTransform> = []
+            for i in 0..f.count("arg0.Pose.Bones") {
+                row2.push(FTransform { rotation_x: f.f32(["arg0.Pose.Bones.$i.Rotation.X"]), rotation_y: f.f32(["arg0.Pose.Bones.$i.Rotation.Y"]), rotation_z: f.f32(["arg0.Pose.Bones.$i.Rotation.Z"]), rotation_w: f.f32(["arg0.Pose.Bones.$i.Rotation.W"]), translation_x: f.f32(["arg0.Pose.Bones.$i.Translation.X"]), translation_y: f.f32(["arg0.Pose.Bones.$i.Translation.Y"]), translation_z: f.f32(["arg0.Pose.Bones.$i.Translation.Z"]), translation_w: f.f32(["arg0.Pose.Bones.$i.Translation.W"]), scale3_d_x: f.f32(["arg0.Pose.Bones.$i.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Pose.Bones.$i.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Pose.Bones.$i.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Pose.Bones.$i.Scale3D.W"]) })
+            }
+            let arg0 = FPoseContext { pose_bones: row2, pose_bones_data: f.thing(["arg0.Pose.Bones#data"]), pose_bones_count: f.number(["arg0.Pose.Bones#num"]).to_i32(), pose_bones_room: f.number(["arg0.Pose.Bones#max"]).to_i32() }
+            FAnimNode_TransitionPoseEvaluator.evaluate(mut this, mut arg0, mut f.heard)
+            f.put(["this.CacheFramesRemaining"], "${this.cache_frames_remaining}")
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Rotation.X"], f.heard.f32(arg0.pose_bones[i].rotation_x))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Rotation.Y"], f.heard.f32(arg0.pose_bones[i].rotation_y))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Rotation.Z"], f.heard.f32(arg0.pose_bones[i].rotation_z))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Rotation.W"], f.heard.f32(arg0.pose_bones[i].rotation_w))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Translation.X"], f.heard.f32(arg0.pose_bones[i].translation_x))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Translation.Y"], f.heard.f32(arg0.pose_bones[i].translation_y))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Translation.Z"], f.heard.f32(arg0.pose_bones[i].translation_z))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Translation.W"], f.heard.f32(arg0.pose_bones[i].translation_w))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Scale3D.X"], f.heard.f32(arg0.pose_bones[i].scale3_d_x))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Scale3D.Y"], f.heard.f32(arg0.pose_bones[i].scale3_d_y))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Scale3D.Z"], f.heard.f32(arg0.pose_bones[i].scale3_d_z))
+            }
+            for i in 0..arg0.pose_bones.len() {
+                f.put(["arg0.Pose.Bones.$i.Scale3D.W"], f.heard.f32(arg0.pose_bones[i].scale3_d_w))
+            }
+            f.put(["arg0.Pose.Bones#data"], f.heard.thing(arg0.pose_bones_data))
+            f.put(["arg0.Pose.Bones#num"], "${arg0.pose_bones_count}")
+            f.put(["arg0.Pose.Bones#max"], "${arg0.pose_bones_room}")
+            f.give("-")
+        }
         "FAnimNode_TransitionPoseEvaluator::Initialize" => {
             let this = FAnimNode_TransitionPoseEvaluator { evaluator_mode: f.number(["this.EvaluatorMode"]).to_u8(), frames_to_cache_pose: f.number(["this.FramesToCachePose"]).to_i32(), cache_frames_remaining: f.number(["this.CacheFramesRemaining"]).to_i32() }
             let arg0 = FAnimationInitializeContext {  }
@@ -803,6 +857,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState.notify_tick(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UAnimNotifyState_Trail::NotifyEnd" => {
             let this = UAnimNotifyState_Trail {  }
             let arg0 = f.thing(["arg0"])
@@ -823,13 +884,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState_Trail.notify_end(this, arg0, arg1, arg0_at, arg0_at_attach_children_each_at, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UAnimNotifyState_Trail::NotifyTick" => {
             let this = UAnimNotifyState_Trail { width_scale_curve: f.name(["this.WidthScaleCurve"]) }
             let arg0 = f.thing(["arg0"])
