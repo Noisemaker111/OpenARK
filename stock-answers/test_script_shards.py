@@ -17,7 +17,7 @@ class ScriptShards(unittest.TestCase):
         listed = q.scripts_by_class()
         part = next(k[0] for k in listed if sum(k[0] in p for p, _ in listed) == 1)
         expected = [(key, scripts) for key, scripts in listed.items() if part in key[0]]
-        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ONLY_SCRIPTS=""), patch.object(q, "Asker") as asker:
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ONLY_SCRIPTS="", STOCK_ANSWERS_CACHE=d), patch.object(q, "Asker") as asker:
             for share in range(4):
                 path = Path(d) / f"{share}.gz"
                 with patch.object(sys, "argv", ["script_questions", "ask", str(share), "4", part, str(path)]):
@@ -30,6 +30,121 @@ class ScriptShards(unittest.TestCase):
             with patch.object(sys, "argv", ["script_questions", "prime"]):
                 q.main()
             self.assertEqual(asker.call_count, 2)
+
+
+class StockCacheTests(unittest.TestCase):
+    def _make_fake_asker(self, calls, payload):
+        class FakeAsker:
+            def __init__(self, out):
+                calls.append("init")
+                self.out = out
+                self._client_only = set()
+
+            def ask_class(self, package, native, scripts):
+                calls.append(("ask", package, native, tuple(scripts) if scripts is not None else None))
+                self.out.write(payload(package, native, scripts))
+
+        return FakeAsker
+
+    def test_cache_hit_byte_identical_and_invalidation(self):
+        pkg = "/Game/Test/BP_Cached"
+        native = "AActor"
+        scripts = ["ReceiveBeginPlay"]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            asset = root / "BP_Cached.uasset"
+            asset.write_bytes(b"asset-v1")
+            exe = root / "ShooterGameServer.exe"
+            exe.write_bytes(b"exe-v1")
+            cache_root = root / "cache"
+            out1 = root / "run1.gz"
+            out2 = root / "run2.gz"
+            out3 = root / "run3.gz"
+            out4 = root / "run4.gz"
+            out5 = root / "run5.gz"
+            calls = []
+            gen = [0]
+
+            def payload(package, nat, sc):
+                gen[0] += 1
+                return f"package\t{package}\t{nat}\t{package}\nscript\t{sc[0]}\ngen\t{gen[0]}\n"
+
+            env = {
+                "ONLY_SCRIPTS": "",
+                "STOCK_ANSWERS_CACHE": str(cache_root),
+                "ARK_DIR": str(root),
+                "STOCK_ANSWERS_REFRESH": "",
+            }
+            fake_cls = self._make_fake_asker(calls, payload)
+            with (
+                patch.dict(os.environ, env),
+                patch.object(q, "script_inventory", return_value=({(pkg, native): scripts}, set())),
+                patch.object(q, "package_file", return_value=asset),
+                patch.object(q, "_ark_program_path", return_value=exe),
+                patch.object(q, "Asker", fake_cls),
+            ):
+                # 1. Cold run: populates cache
+                with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out1)]):
+                    q.main()
+                self.assertEqual(calls, ["init", ("ask", pkg, native, ("ReceiveBeginPlay",))])
+                bytes1 = gzip.open(out1, "rb").read()
+                self.assertIn(b"gen\t1\n", bytes1)
+
+                # 2. Warm run: cache hit, Asker is never instantiated, byte-identical output
+                calls.clear()
+                with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out2)]):
+                    q.main()
+                self.assertEqual(calls, [])
+                bytes2 = gzip.open(out2, "rb").read()
+                self.assertEqual(bytes2, bytes1)
+
+                # 3. Target .uasset change: automatic invalidation
+                asset.write_bytes(b"asset-v2-changed")
+                calls.clear()
+                with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out3)]):
+                    q.main()
+                self.assertEqual(calls, ["init", ("ask", pkg, native, ("ReceiveBeginPlay",))])
+                bytes3 = gzip.open(out3, "rb").read()
+                self.assertIn(b"gen\t2\n", bytes3)
+
+                # 4. ShooterGameServer.exe change: automatic invalidation
+                exe.write_bytes(b"exe-v2-changed")
+                calls.clear()
+                with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out4)]):
+                    q.main()
+                self.assertEqual(calls, ["init", ("ask", pkg, native, ("ReceiveBeginPlay",))])
+                bytes4 = gzip.open(out4, "rb").read()
+                self.assertIn(b"gen\t3\n", bytes4)
+
+                # 5. STOCK_ANSWERS_REFRESH=1: forces re-emulation and updates cache
+                calls.clear()
+                with patch.dict(os.environ, {**env, "STOCK_ANSWERS_REFRESH": "1"}):
+                    with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out5)]):
+                        q.main()
+                self.assertEqual(calls, ["init", ("ask", pkg, native, ("ReceiveBeginPlay",))])
+                bytes5 = gzip.open(out5, "rb").read()
+                self.assertIn(b"gen\t4\n", bytes5)
+
+                # Next normal run reuses the refreshed cache entry (gen 4)
+                calls.clear()
+                out6 = root / "run6.gz"
+                with patch.object(sys, "argv", ["script_questions", "ask", "0", "1", "BP_Cached", str(out6)]):
+                    q.main()
+                self.assertEqual(calls, [])
+                self.assertEqual(gzip.open(out6, "rb").read(), bytes5)
+
+    def test_source_digest_invalidation(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)
+            for name in q._STOCK_CACHE_SOURCES:
+                (src / name).write_text(f"# {name}\n", encoding="utf-8")
+            d1 = q._stock_code_digest(src)
+            (src / "script_questions.py").write_text("# changed\n", encoding="utf-8")
+            d2 = q._stock_code_digest(src)
+            self.assertNotEqual(d1, d2)
+            k1 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d1, target_path=src / "missing.uasset", program_path=src / "missing.exe")
+            k2 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d2, target_path=src / "missing.uasset", program_path=src / "missing.exe")
+            self.assertNotEqual(k1, k2)
 
 
 class ReaderBatch(unittest.TestCase):

@@ -7,6 +7,8 @@ numbers it names. Inputs are kept when they reach a statement no earlier ones di
 order, what each left in the variable it sets, the arguments of each call, and what comes back.
 """
 import gzip
+import hashlib
+import io
 import os
 import re
 import struct
@@ -18,7 +20,7 @@ from unicorn import UcError
 
 import script_code as S
 import text_library
-from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
+from ark_image import BASE, HEAP, HEAP_SIZE, PROGRAM, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, Package, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
@@ -1386,6 +1388,96 @@ def missing(classes):
     return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks) + ([] if text_library.here() else [text_library.FILES])
 
 
+STOCK_CACHE_VERSION = "v1"
+_STOCK_CACHE_SOURCES = (
+    "script_questions.py",
+    "ark_image.py",
+    "blueprints.py",
+    "script_code.py",
+    "cooked.py",
+    "engine_calls.py",
+    "world.py",
+)
+
+
+def stock_cache_dir():
+    return Path(os.environ.get("STOCK_ANSWERS_CACHE", "/var/tmp/stock-answers")) / "script-stock-cache"
+
+
+def _refresh_stock():
+    return os.environ.get("STOCK_ANSWERS_REFRESH", "").strip().lower() in ("1", "true", "yes")
+
+
+def _ark_program_path():
+    if ark_dir := os.environ.get("ARK_DIR"):
+        return Path(ark_dir) / "ShooterGame/Binaries/Win64/ShooterGameServer.exe"
+    return PROGRAM
+
+
+def _file_stat_identity(path):
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return f"{path}|missing"
+    return f"{path}|{st.st_size}|{st.st_mtime_ns}"
+
+
+def _stock_code_digest(here=None):
+    base = Path(here) if here is not None else Path(__file__).parent
+    h = hashlib.sha256()
+    for name in _STOCK_CACHE_SOURCES:
+        h.update(name.encode("utf-8"))
+        h.update(b"\0")
+        p = base / name
+        try:
+            h.update(p.read_bytes())
+        except OSError:
+            h.update(b"<missing>")
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def stock_cache_key(package, native, scripts, client_only=(), code_digest=None, target_path=None, program_path=None):
+    h = hashlib.sha256()
+    h.update(STOCK_CACHE_VERSION.encode("utf-8"))
+    h.update(b"\0")
+    h.update((code_digest if code_digest is not None else _stock_code_digest()).encode("utf-8"))
+    h.update(b"\0")
+    h.update(_file_stat_identity(target_path if target_path is not None else package_file(package)).encode("utf-8"))
+    h.update(b"\0")
+    h.update(_file_stat_identity(program_path if program_path is not None else _ark_program_path()).encode("utf-8"))
+    h.update(b"\0")
+    h.update(f"{package}\0{native}\0".encode("utf-8"))
+    if scripts is None:
+        h.update(b"<moving>\0")
+    else:
+        for s in scripts:
+            h.update(s.encode("utf-8"))
+            h.update(b"\x1f")
+        h.update(b"\0")
+        for s in scripts:
+            if (package, s) in client_only:
+                h.update(s.encode("utf-8"))
+                h.update(b"\x1f")
+        h.update(b"\0")
+    h.update(os.environ.get("PLAIN", "").encode("utf-8"))
+    return h.hexdigest()
+
+
+def _read_stock_cache(cache_file):
+    try:
+        return cache_file.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _write_stock_cache(cache_file, text):
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache_file.with_name(f"{cache_file.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, cache_file)
+
+
 def main():
     """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
     if sys.argv[1] == "prime":
@@ -1406,15 +1498,34 @@ def main():
         return
     out = Path(sys.argv[5])
     half = out.with_suffix(".part")
+    refresh = _refresh_stock()
+    cache_dir = stock_cache_dir()
+    code_digest = _stock_code_digest() if classes else ""
+    program_path = _ark_program_path() if classes else None
     with gzip.open(half, "wt", 5) as f:
         # Each shard still emits a valid stream. Only the pre-warm and shards with
-        # work need a world, its executable, layouts and cooked game data.
-        asker = Asker(f) if classes else None
-        if asker is not None:
-            asker._client_only = client_only
+        # uncached work need a world, its executable, layouts and cooked game data.
+        asker = None
         for (package, native), scripts in classes:
+            key = stock_cache_key(package, native, scripts, client_only, code_digest=code_digest, program_path=program_path)
+            entry = cache_dir / key[:2] / f"{key}.txt"
+            cached = None if refresh else _read_stock_cache(entry)
+            if cached is not None:
+                f.write(cached)
+                continue
+            if asker is None:
+                asker = Asker(f)
+                asker._client_only = client_only
+            buf = io.StringIO()
+            asker.out = buf
             began = time.monotonic()
-            asker.ask_class(package, native, scripts)
+            try:
+                asker.ask_class(package, native, scripts)
+            finally:
+                asker.out = f
+            text = buf.getvalue()
+            f.write(text)
+            _write_stock_cache(entry, text)
             if (took := time.monotonic() - began) > 30:
                 print(f"{took:.0f} s: {package}", file=sys.stderr, flush=True)
     half.replace(out)
