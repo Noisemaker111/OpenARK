@@ -359,5 +359,8 @@ fn native_own(mut shaders: AskedShaders, function: str, n: [f32]) -> Option<Vec<
     if clouds_native_answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     if client_rpc_native_answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     if blood_ark_functions.answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer(function) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer2(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    if client_core_native_answer3(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
     blood_ark_bpvm.native_answer(function, n)
 }
