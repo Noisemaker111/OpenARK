@@ -80,6 +80,10 @@ class Writer:
 
     def _u(self, n):
         w, t = wide(n.w), f"u{wide(n.w)}"
+        if (n, "s") in self.named and n.w == w:
+            return f"{self.named[n, 's']}.to_{t}()"
+        if (n, "f") in self.named and n.w in (32, 64):
+            return f"std.f{n.w}.to_bits({self.named[n, 'f']})"
         op = n.op
         if n.w == 1:
             return f"(if {self.b(n)} {{ 1{t} }} else {{ 0{t} }})"
@@ -156,6 +160,8 @@ class Writer:
     def _s(self, n):
         w = wide(n.w)
         t, op = f"i{w}", n.op
+        if (n, "u") in self.named and n.w == w:
+            return f"{self.named[n, 'u']}.to_{t}()"
         if op == "const":
             v = n.a[0] - (1 << n.w) if n.a[0] >> (n.w - 1) else n.a[0]
             return f"({v}{t})" if v < 0 else f"{v}{t}"
@@ -192,6 +198,8 @@ class Writer:
 
     def _f(self, n):
         t, op = f"f{n.w}", n.op
+        if (n, "u") in self.named and n.w in (32, 64):
+            return f"std.{t}.from_bits({self.named[n, 'u']})"
         if op == "const":
             v = struct.unpack("<f" if n.w == 32 else "<d", n.a[0].to_bytes(n.w // 8, "little"))[0]
             if v != v or v in (float("inf"), float("-inf")) or n.a[0] == 1 << (n.w - 1) or 0 < abs(v) < 1e-30 or abs(v) > 1e15:
@@ -482,6 +490,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 5 and c[0] == "put":
+                    yield c[2]
+                    yield c[4]
 
         def loops(told):
             for c in told:
@@ -493,7 +504,20 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+
+        def puts(told):
+            for c in told:
+                if len(c) == 5 and c[0] == "put":
+                    yield c[1], c[3]
+                elif len(c) == 3:
+                    yield from puts(c[1])
+                    yield from puts(c[2])
+                elif len(c) == 1:
+                    yield from puts(c[0].calls)
+
+        def has_heard(told):
+            return any(len(c) == 2 or len(c) == 3 and (has_heard(c[1]) or has_heard(c[2])) or len(c) == 1 and has_heard(c[0].calls) for c in told)
         todo = finals + list(roots(m.calls))
 
         def wake(loop):
@@ -547,8 +571,8 @@ class Function:
                 deep[n] = 1
 
         def view(n):
-            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
-                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") else "u"
+            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "elem" and n.a[2].kind in ("f32", "f64") or n.op == "ite" and self.is_float(n, set()) else \
+                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") or n.op == "elem" and n.a[2].kind in SIGNED else "u"
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
@@ -566,11 +590,12 @@ class Function:
         def block(told, ends, known):
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
+            put_bases = {b for b, _ in puts(told)}
 
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -595,6 +620,13 @@ class Function:
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif len(c) == 5 and c[0] == "put":
+                    _, base, idx, leaf, val = c
+                    if val.op == "unk" or leaf.kind == "clash":
+                        raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
+                    if leaf.kind in ("obj", "data") and not a_place(val):
+                        raise NotPlain("makes a place out of numbers")
+                    out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -642,11 +674,13 @@ class Function:
                 lines[-1] = f"let given = {lines[-1]}"
                 put_back.append("given")
             lines += put_back
+        self.loop_puts = list(dict.fromkeys(puts(m.calls)))
         params = []
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others)
+            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
+                or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -664,7 +698,7 @@ class Function:
                 kind = f"Vec<{self.struct_of(base)}>"
             params.append(f"{'mut ' if changed else ''}{name}: {kind}")
             self.params.append((base, name, kind, changed))
-        self.calls = bool(m.calls) or any("heard." in x for x in lines)
+        self.calls = has_heard(m.calls) or any("heard." in x for x in lines)
         if self.calls:
             params.append("mut heard: Heard")
         body = "\n".join("    " + x for x in lines)
@@ -951,6 +985,8 @@ class Made:
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
                 raise NotPlain("replaces too many fields at once to be written as one function")
+            if fn.text.count("if ") > 700:
+                raise NotPlain("too many branches to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
             self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding,
@@ -1044,7 +1080,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
-        for (b, leaf) in dict.fromkeys((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)):
+        for (b, leaf) in dict.fromkeys([(k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)] + fn.loop_puts):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",

@@ -18,7 +18,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 87))},${heard.name(0x800001edu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 89))},${heard.name(0x800001fcu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -169,7 +169,7 @@ pub fn FMath.fixed_turn(arg0: f32, arg1: f32, arg2: f32, mut heard: Heard) -> f3
 }
 
 /// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
-pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>, mut heard: Heard) -> i32 {
+pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -185,8 +185,8 @@ pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetwo
             if v1 {
                 round1 = 0u64
                 loop {
-                    let v5 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp)
-                    let v6 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp))
+                    let v5 = (this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp
+                    let v6 = (arg0 == v5) || (v4 || std.f32.is_nan(v5))
                     way1 = if v6 { 1u8 } else if !v6 && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     round1 = round1.wrapping_add(1u64)
@@ -197,8 +197,8 @@ pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetwo
                 if v1 {
                     round2 = 0u64
                     loop {
-                        let v7 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp)
-                        let v8 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp))
+                        let v7 = (this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp
+                        let v8 = (arg0 == v7) || (v4 || std.f32.is_nan(v7))
                         way2 = if v8 { 1u8 } else if !v8 && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         round2 = round2.wrapping_add(1u64)
@@ -209,8 +209,8 @@ pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetwo
                     if v1 {
                         round3 = 0u64
                         loop {
-                            let v9 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp)
-                            let v10 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp))
+                            let v9 = (this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp
+                            let v10 = (arg0 == v9) || (v4 || std.f32.is_nan(v9))
                             way3 = if v10 { 1u8 } else if !v10 && !(round3.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
                             round3 = round3.wrapping_add(1u64)
@@ -1078,7 +1078,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 87))},${heard.name(0x800001eeu64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 89))},${heard.name(0x800001fdu64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

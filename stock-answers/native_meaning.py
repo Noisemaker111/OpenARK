@@ -150,6 +150,10 @@ def joined(parts):
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == q.op == "sext" and last.a[0] is q.a[0] and last.a[0].w == 1:
+                out[-1] = sext(q.a[0], last.w + q.w)
+            elif last is not None and q.op == "sext" and q.a[0] is ext(last, last.w - 1, 1):
+                out[-1] = sext(last, last.w + q.w)
             elif last is not None and last.op == "ext" and last.a[0].op == "named" and last.a[1] == 0 and last.w == 32 and q.op == "const" and q.w == 32:
                 out[-1] = node("named", 64, last.a[0].a[0], q.a[0])
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
@@ -800,6 +804,19 @@ class Ways:
                 seen[t] = 1
                 stack.append((t, iter(sorted(after[t]))))
         self.loops = {h: (body, frozenset(t for b in body for t in after[b] if t not in body)) for h, body in self.loops.items()}
+
+
+def has_put(told, base, idx, leaf):
+    """Whether any loop-body list write in `told` may write `(base, idx, leaf)`."""
+    for c in told:
+        if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
+            if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
+                return True
+        if len(c) == 3 and (has_put(c[1], base, idx, leaf) or has_put(c[2], base, idx, leaf)):
+            return True
+        if len(c) == 1 and has_put(c[0].calls, base, idx, leaf):
+            return True
+    return False
 
 
 def both_calls(c, a, b):
@@ -2556,6 +2573,8 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
+                if has_put(s.calls, base, index, leaf):
+                    raise NotPlain("writes into a list")
                 self.unwritten(s, whole, leaf)
                 self.reads[base, leaf] = True
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
@@ -2602,8 +2621,25 @@ class Reader:
 
     def store(self, s, base, off, v):
         n = v.w // 8
-        if isinstance(base, tuple) and (self.looping or base[1].op == "pair" or not (base[0][0] == "*" or base[0] in self.lists and base[0].count("[]") == 1)):
-            raise NotPlain("writes into a list")
+        if isinstance(base, tuple):
+            if base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1):
+                raise NotPlain("writes into a list")
+            if self.looping:
+                start = 8 * off
+                for leaf, lo, hi in self.pieces(base[0], off, n):
+                    piece = ext(v, lo - start, hi - lo)
+                    if leaf is None:
+                        if piece.op == "unk":
+                            continue
+                        if (lo, hi) == (0, 64) and piece.op == "const" and self.a.name_of(piece.a[0]).endswith("::`vftable'") \
+                                and any("~" in self.p.names[r][0] or "deleting destructor" in self.p.names[r][0] for r in self.inside):
+                            continue
+                        raise NotPlain(f"writes {self.kinds[base[0]]}+{lo // 8:#x}, which no field names")
+                    was = s.mem.get((base, leaf)) or self.initial(base, leaf)
+                    full = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
+                        if hi - lo < leaf.width else piece
+                    s.calls += (("put", base[0], base[1], leaf, full),)
+                return
         if base == "stack":
             self.widths[off] = max(n, self.widths.get(off, 0)) if self.widths.get(off, 0) <= 8 else n
             for i in range(n):

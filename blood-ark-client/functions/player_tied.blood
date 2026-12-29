@@ -267,7 +267,7 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalCharacter { default_no_item_texture_param_overrides: row1, default_no_item_texture_param_overrides_count: f.number(["this.DefaultNoItemTextureParamOverrides#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.thing(["arg1"])
-            let given = APrimalCharacter.get_override_default_character_param_texture(this, arg0, arg1, mut f.heard)
+            let given = APrimalCharacter.get_override_default_character_param_texture(this, arg0, arg1)
             f.give(f.heard.thing(given))
         }
         "APrimalCharacter::GetOverrideSocket" => {
@@ -1033,7 +1033,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             }
             let this = AShooterCharacter { override_anim_blueprints: row1, override_anim_blueprints_count: f.number(["this.OverrideAnimBlueprints#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = AShooterCharacter.get_overriden_anim_blueprint(this, arg0, mut f.heard)
+            let given = AShooterCharacter.get_overriden_anim_blueprint(this, arg0)
             f.give(f.heard.thing(given))
         }
         "AShooterCharacter::GetWeaponAttachPoint" => {
@@ -1138,6 +1138,47 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
             AShooterPlayerController.client_notify_torpidity_increase(this, program, mut this_my_hud, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_player, mut f.heard)
             f.put(["this.MyHUD.LastTorpidityIncreaseTime"], f.heard.f64(this_my_hud.last_torpidity_increase_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStopLocalSound" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_audio_component: Map<u64, UAudioComponent> = Map.new()
+            for who in f.holders() {
+                every_u_audio_component.insert(f.holder(who), UAudioComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = UEngine { audio_device: f.thing(["program.GEngine.AudioDevice"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("program.GEngine.AudioDevice.ActiveSounds") {
+                row1.push(f.thing(["program.GEngine.AudioDevice.ActiveSounds.$i"]))
+            }
+            let program_g_engine_audio_device = FAudioDevice { active_sounds: row1, active_sounds_count: f.number(["program.GEngine.AudioDevice.ActiveSounds#num"]).to_i32() }
+            let program_g_engine_audio_device_active_sounds_each_at: Vec<FActiveSound> = []
+            for i in 0..f.count("program.GEngine.AudioDevice.ActiveSounds") {
+                program_g_engine_audio_device_active_sounds_each_at.push(FActiveSound { audio_component_object_index: f.number(["program.GEngine.AudioDevice.ActiveSounds.$i*.AudioComponent.ObjectIndex"]).to_i32(), audio_component_object_serial_number: f.number(["program.GEngine.AudioDevice.ActiveSounds.$i*.AudioComponent.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                row2.push(f.thing(["this.Pawn.OwnedComponents.$i"]))
+            }
+            let this_pawn = APawn { owned_components: row2, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let this_pawn_owned_components_each_at: Vec<UAudioComponent> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                this_pawn_owned_components_each_at.push(UAudioComponent { class: f.thing(["this.Pawn.OwnedComponents.$i*.Class"]), b_is_active: f.bool(["this.Pawn.OwnedComponents.$i*.bIsActive"]), sound: f.thing(["this.Pawn.OwnedComponents.$i*.Sound"]) })
+            }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_stop_local_sound(this, arg0, every_fu_object_item, every_u_audio_component, program, program_g_engine, program_g_engine_audio_device, program_g_engine_audio_device_active_sounds_each_at, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_pawn, this_pawn_owned_components_each_at, this_player, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ForceCraftPressed" => {
@@ -1314,6 +1355,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.PlayerState.MyPlayerData.MyData.MyPersistentCharacterStats.CurrentlySelectedDinoOrderGroup"], "${this_player_state_my_player_data.my_data_my_persistent_character_stats_currently_selected_dino_order_group}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::OnSelectOrderGroup<3>" => {
             let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]), force_draw_current_groups_until_time: f.f64(["this.ForceDrawCurrentGroupsUntilTime"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -1335,13 +1383,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.PlayerState.MyPlayerData.MyData.MyPersistentCharacterStats.CurrentlySelectedDinoOrderGroup"], "${this_player_state_my_player_data.my_data_my_persistent_character_stats_currently_selected_dino_order_group}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::OnSelectOrderGroup<4>" => {
             let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]), force_draw_current_groups_until_time: f.f64(["this.ForceDrawCurrentGroupsUntilTime"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -2002,6 +2043,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.bp_try_fire_weapon(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::BPWeaponCanFire" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -2011,13 +2059,6 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.bp_weapon_can_fire(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::BPWeaponZoom" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.bool(["arg0"])
@@ -2585,6 +2626,13 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Activated.handle_activation(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Activated::ShouldDealDamage" => {
             let this = AShooterWeapon_Activated { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]), b_damage_pawns: f.bool(["this.bDamagePawns"]) }
             let arg0 = f.thing(["arg0"])
@@ -2597,13 +2645,6 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Activated.should_deal_damage(this, arg0, arg0_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_Activated::StopSecondaryAction" => {
             let this = AShooterWeapon_Activated { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -3248,9 +3289,16 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
                 row1.push(FPrimalCharacterStatusValueModifier { b_make_untameable: f.bool(["this.StatusValueModifiers.$i.bMakeUntameable"]) })
             }
             let this = UPrimalCharacterStatusComponent { status_value_modifiers: row1, status_value_modifiers_count: f.number(["this.StatusValueModifiers#num"]).to_i32() }
-            let given = UPrimalCharacterStatusComponent.allow_taming(this, mut f.heard)
+            let given = UPrimalCharacterStatusComponent.allow_taming(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalCharacterStatusComponent::BPAdjustStatusValueModification" => {
             let this = UPrimalCharacterStatusComponent {  }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -3260,13 +3308,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalCharacterStatusComponent.bp_adjust_status_value_modification(this, arg0, arg1, arg2, arg3, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue" => {
             let this = UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]) }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -3420,6 +3461,12 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
         "UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum" => {
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UPrimalCharacterStatusComponent.convert_int_to_character_status_enum(arg0)
+            f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::GetBaseLevelFromLevelUpPoints" => {
+            let this = UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            let given = UPrimalCharacterStatusComponent.get_base_level_from_level_up_points(this, arg0)
             f.give("${given}")
         }
         "UPrimalCharacterStatusComponent::GetCharacterLevel" => {
@@ -3581,7 +3628,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             }
             let this = UPrimalCharacterStatusComponent { status_value_modifiers: row1, status_value_modifiers_count: f.number(["this.StatusValueModifiers#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = UPrimalCharacterStatusComponent.get_total_status_modifier_description_index(this, arg0, mut f.heard)
+            let given = UPrimalCharacterStatusComponent.get_total_status_modifier_description_index(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::RescaleAllStats" => {
@@ -3791,7 +3838,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.number(["arg1"]).to_i32()
             let program = ArkProgram {}
@@ -3942,6 +3989,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::CanGrindItems" => {
             let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let arg0 = f.thing(["arg0"])
@@ -3964,13 +4018,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.can_inventory_item(this, arg0, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::CanInventoryItems" => {
             let this = UPrimalInventoryComponent { b_can_inventory_items: f.bool(["this.bCanInventoryItems"]) }
             let given = UPrimalInventoryComponent.can_inventory_items(this)
@@ -3999,7 +4046,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.number(["arg1"]).to_u32()
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4077,7 +4124,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.bool(["arg1"])
             let arg2 = f.bool(["arg2"])
@@ -4402,7 +4449,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -4424,7 +4471,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -4496,7 +4543,7 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let row2: Vec<FCraftingResourceRequirement> = []
             for i in 0..f.count("arg0") {
                 row2.push(FCraftingResourceRequirement { base_resource_requirement: f.f32(["arg0.$i.BaseResourceRequirement"]), resource_item_type_class: f.thing(["arg0.$i.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["arg0.$i.bCraftingRequireExactResourceType"]) })
@@ -4678,12 +4725,127 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.override_use_item(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalInventoryComponent::OwnerDied" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.InventoryItems") {
+                row1.push(f.thing(["this.InventoryItems.$i"]))
+            }
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let this_inventory_items_each_at: Vec<UPrimalItem> = []
+            for i in 0..f.count("this.InventoryItems") {
+                this_inventory_items_each_at.push(UPrimalItem { b_force_allow_removal_when_dead: f.bool(["this.InventoryItems.$i*.bForceAllowRemovalWhenDead"]), b_tek_item: f.bool(["this.InventoryItems.$i*.bTekItem"]), b_allow_use_in_inventory: f.bool(["this.InventoryItems.$i*.bAllowUseInInventory"]), b_allow_remote_use_in_inventory: f.bool(["this.InventoryItems.$i*.bAllowRemoteUseInInventory"]), b_use_blueprint_equipped_notifications: f.bool(["this.InventoryItems.$i*.bUseBlueprintEquippedNotifications"]), b_use_in_water_restore_durability: f.bool(["this.InventoryItems.$i*.bUseInWaterRestoreDurability"]), b_use_in_air_restore_durability: f.bool(["this.InventoryItems.$i*.bUseInAirRestoreDurability"]), b_valid_crafting_resource: f.bool(["this.InventoryItems.$i*.bValidCraftingResource"]), b_use_bp_setup_hud_icon_material: f.bool(["this.InventoryItems.$i*.bUseBPSetupHUDIconMaterial"]), b_equip_requires_dlc_scorched_earth: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_ScorchedEarth"]), b_equip_requires_dlc_aberration: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_Aberration"]), b_equip_requires_dlc_extinction: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_Extinction"]), b_equip_requires_dlc_genesis: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_Genesis"]), b_equip_requires_dlc_aquatica: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_Aquatica"]), b_equip_requires_dlc_luminati_suns: f.bool(["this.InventoryItems.$i*.bEquipRequiresDLC_LuminatiSuns"]), b_durability_requirement_ignored_in_water: f.bool(["this.InventoryItems.$i*.bDurabilityRequirementIgnoredInWater"]), b_durability_requirement_ignored_in_air: f.bool(["this.InventoryItems.$i*.bDurabilityRequirementIgnoredInAir"]), b_allow_repair: f.bool(["this.InventoryItems.$i*.bAllowRepair"]), b_custom_broken_icon: f.bool(["this.InventoryItems.$i*.bCustomBrokenIcon"]), b_allow_removal_from_inventory: f.bool(["this.InventoryItems.$i*.bAllowRemovalFromInventory"]), b_from_steam_inventory: f.bool(["this.InventoryItems.$i*.bFromSteamInventory"]), b_is_from_all_clusters_inventory: f.bool(["this.InventoryItems.$i*.bIsFromAllClustersInventory"]), b_consume_item_on_use: f.bool(["this.InventoryItems.$i*.bConsumeItemOnUse"]), b_use_bp_on_item_consumed: f.bool(["this.InventoryItems.$i*.bUseBPOnItemConsumed"]), b_confirm_before_using: f.bool(["this.InventoryItems.$i*.bConfirmBeforeUsing"]), b_only_can_use_in_water: f.bool(["this.InventoryItems.$i*.bOnlyCanUseInWater"]), b_can_use_swimming: f.bool(["this.InventoryItems.$i*.bCanUseSwimming"]), b_is_description_only_item: f.bool(["this.InventoryItems.$i*.bIsDescriptionOnlyItem"]), b_restore_durability_when_colorized: f.bool(["this.InventoryItems.$i*.bRestoreDurabilityWhenColorized"]), b_append_primary_color_to_name: f.bool(["this.InventoryItems.$i*.bAppendPrimaryColorToName"]), b_use_scale_stat_effectiveness_by_durability: f.bool(["this.InventoryItems.$i*.bUseScaleStatEffectivenessByDurability"]), b_uses_creation_time: f.bool(["this.InventoryItems.$i*.bUsesCreationTime"]), b_allow_use_while_riding: f.bool(["this.InventoryItems.$i*.bAllowUseWhileRiding"]) })
+            }
+            UPrimalInventoryComponent.owner_died(mut this, every_u_object, this_cached_owner, mut this_inventory_items_each_at, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bTekItem"], if this_inventory_items_each_at[i].b_tek_item { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAllowUseInInventory"], if this_inventory_items_each_at[i].b_allow_use_in_inventory { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAllowRemoteUseInInventory"], if this_inventory_items_each_at[i].b_allow_remote_use_in_inventory { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseBlueprintEquippedNotifications"], if this_inventory_items_each_at[i].b_use_blueprint_equipped_notifications { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseInWaterRestoreDurability"], if this_inventory_items_each_at[i].b_use_in_water_restore_durability { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseInAirRestoreDurability"], if this_inventory_items_each_at[i].b_use_in_air_restore_durability { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bValidCraftingResource"], if this_inventory_items_each_at[i].b_valid_crafting_resource { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseBPSetupHUDIconMaterial"], if this_inventory_items_each_at[i].b_use_bp_setup_hud_icon_material { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_ScorchedEarth"], if this_inventory_items_each_at[i].b_equip_requires_dlc_scorched_earth { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_Aberration"], if this_inventory_items_each_at[i].b_equip_requires_dlc_aberration { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_Extinction"], if this_inventory_items_each_at[i].b_equip_requires_dlc_extinction { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_Genesis"], if this_inventory_items_each_at[i].b_equip_requires_dlc_genesis { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_Aquatica"], if this_inventory_items_each_at[i].b_equip_requires_dlc_aquatica { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bEquipRequiresDLC_LuminatiSuns"], if this_inventory_items_each_at[i].b_equip_requires_dlc_luminati_suns { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bDurabilityRequirementIgnoredInWater"], if this_inventory_items_each_at[i].b_durability_requirement_ignored_in_water { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bDurabilityRequirementIgnoredInAir"], if this_inventory_items_each_at[i].b_durability_requirement_ignored_in_air { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAllowRepair"], if this_inventory_items_each_at[i].b_allow_repair { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bCustomBrokenIcon"], if this_inventory_items_each_at[i].b_custom_broken_icon { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAllowRemovalFromInventory"], if this_inventory_items_each_at[i].b_allow_removal_from_inventory { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bFromSteamInventory"], if this_inventory_items_each_at[i].b_from_steam_inventory { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bIsFromAllClustersInventory"], if this_inventory_items_each_at[i].b_is_from_all_clusters_inventory { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bConsumeItemOnUse"], if this_inventory_items_each_at[i].b_consume_item_on_use { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseBPOnItemConsumed"], if this_inventory_items_each_at[i].b_use_bp_on_item_consumed { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bConfirmBeforeUsing"], if this_inventory_items_each_at[i].b_confirm_before_using { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bOnlyCanUseInWater"], if this_inventory_items_each_at[i].b_only_can_use_in_water { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bCanUseSwimming"], if this_inventory_items_each_at[i].b_can_use_swimming { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bIsDescriptionOnlyItem"], if this_inventory_items_each_at[i].b_is_description_only_item { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bRestoreDurabilityWhenColorized"], if this_inventory_items_each_at[i].b_restore_durability_when_colorized { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAppendPrimaryColorToName"], if this_inventory_items_each_at[i].b_append_primary_color_to_name { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUseScaleStatEffectivenessByDurability"], if this_inventory_items_each_at[i].b_use_scale_stat_effectiveness_by_durability { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bUsesCreationTime"], if this_inventory_items_each_at[i].b_uses_creation_time { "T" } else { "F" })
+            }
+            for i in 0..this_inventory_items_each_at.len() {
+                f.put(["this.InventoryItems.$i*.bAllowUseWhileRiding"], if this_inventory_items_each_at[i].b_allow_use_while_riding { "T" } else { "F" })
+            }
+            f.give("-")
+        }
         "UPrimalInventoryComponent::ServerSelectedCustomItemAction" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items__: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items___: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.name(["arg1"])
             let arg2 = f.thing(["arg2"])
@@ -4876,6 +5038,13 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             UPrimalItem.anim_notify_custom_state_begin(this, arg0, arg1, arg2, arg3, arg4, arg4_at, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::AnimNotifyCustomState_End" => {
             let this = UPrimalItem { b_use_blueprint_anim_notifications: f.bool(["this.bUseBlueprintAnimNotifications"]) }
             let arg0 = f.name(["arg0"])
@@ -4899,13 +5068,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             UPrimalItem.applying_skin_onto_item(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPAddedAttachments" => {
             let this = UPrimalItem {  }
             UPrimalItem.bp_added_attachments(this, mut f.heard)
@@ -5417,6 +5579,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::CanRepairInInventory" => {
             let row1: Vec<TSubclassOf_UPrimalInventoryComponent> = []
             for i in 0..f.count("this.CraftingRequiresInventoryComponent") {
@@ -5470,13 +5639,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.can_use_with_item_destination(this, arg0, every_fu_object_item, every_u_primal_inventory_component, arg0_at, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::ClampStats" => {
             let this = UPrimalItem { b_use_item_stats: f.bool(["this.bUseItemStats"]), item_rating: f.f32(["this.ItemRating"]), item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_values_3: f.number(["this.ItemStatValues.3"]).to_u16(), item_stat_values_4: f.number(["this.ItemStatValues.4"]).to_u16(), item_stat_values_5: f.number(["this.ItemStatValues.5"]).to_u16(), item_stat_values_6: f.number(["this.ItemStatValues.6"]).to_u16(), item_stat_values_7: f.number(["this.ItemStatValues.7"]).to_u16(), item_stat_clamps_multiplier: f.f32(["this.ItemStatClampsMultiplier"]) }
             let arg0 = f.thing(["arg0"])
@@ -5934,7 +6096,7 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             }
             let this = UPrimalItem { custom_item_datas: row1, custom_item_datas_count: f.number(["this.CustomItemDatas#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = UPrimalItem.has_custom_item_data(this, arg0, mut f.heard)
+            let given = UPrimalItem.has_custom_item_data(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::IsBroken" => {
@@ -5995,7 +6157,7 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { b_use_item_colors: f.bool(["this.bUseItemColors"]), b_allow_custom_colors: f.bool(["this.bAllowCustomColors"]), item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), my_item_skin: f.thing(["this.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]), b_force_allow_skin_colorization: f.bool(["this.bForceAllowSkinColorization"]) }
             let this_my_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyItemSkin.bUseItemColors"]) }
             let this_my_map_override_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyMapOverrideItemSkin.bUseItemColors"]) }
-            let given = UPrimalItem.is_dyed(this, this_my_item_skin, this_my_map_override_item_skin, mut f.heard)
+            let given = UPrimalItem.is_dyed(this, this_my_item_skin, this_my_map_override_item_skin)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::IsReadyToUpload" => {
@@ -6276,6 +6438,13 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"], f.heard.thing(arg0_at.linked_specified_color_shared_reference_count_reference_controller))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FTickPrerequisite>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FTickPrerequisite {  }
             let arg0 = f.thing(["arg0"])
@@ -6304,13 +6473,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             let given = UVictoryCore.bpf_lerp_fast(arg0, arg1, arg2)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "UVictoryCore::ClampRotAxis" => {
             let arg0 = f.f32(["arg0"])
             let arg1 = f.f32(["arg1"])
@@ -6337,7 +6499,7 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
                 row1.push(FCraftingResourceRequirement { base_resource_requirement: f.f32(["arg0*.BaseCraftingResourceRequirements.$i.BaseResourceRequirement"]) })
             }
             let arg0_at = UPrimalItem { base_crafting_resource_requirements: row1, base_crafting_resource_requirements_count: f.number(["arg0*.BaseCraftingResourceRequirements#num"]).to_i32() }
-            let given = UVictoryCore.has_crafting_requirements_greater_than_one(arg0, arg0_at, mut f.heard)
+            let given = UVictoryCore.has_crafting_requirements_greater_than_one(arg0, arg0_at)
             f.give(if given { "T" } else { "F" })
         }
         _ => return false
