@@ -44,7 +44,7 @@ priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: 
         let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: srv.survivor_name(q) })
         let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: srv.tribes.tribe_id_for_player(srv.player_id(q)) ?? 0i32 })
     }
-    let _ = srv.layout_ps.set_by_name(mut vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[q].handshake.steam_id}") })
+    let _ = srv.layout_ps.set_by_handle(mut vals, HANDLE_PS_UNIQUE_ID, .UniqueNetId { v: .Some("${srv.peers[q].handshake.steam_id}") })
     let _ = srv.layout_ps.set_by_name(mut vals, "bIsSpectator", .Bool { v: srv.peers[q].view.watching.marked })
     let ch = ActorChannel.new(srv.take_channel(pi), srv.peers[q].ps_guid, srv.layout_ps)
     let spawn = ActorSpawnHeader.dynamic(srv.peers[q].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })

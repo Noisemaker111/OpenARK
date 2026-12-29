@@ -17,7 +17,7 @@ pub fn ACharacter.on_walking_off_ledge(this: ACharacter, program: ArkProgram, th
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000024eu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000024fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nOnWalkingOffLedge;)")
     heard.call(">folded-low32(nOnWalkingOffLedge;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -76,7 +76,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x8000024fu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000250u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -693,9 +693,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                     if !v28 {
                         heard.call(">APawn::GetTetheredVelocity(${heard.thing(this.character_owner)},${"@stack65720;"},${"@stack65704;"},${heard.f32(arg0)})")
                         if v32 {
-                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                             heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                             if this_character_owner_character_movement_object.character_owner != 0u64 {
                                 if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -709,9 +709,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                         heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                         if !v28 {
-                                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                             heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                             if this_character_owner_character_movement_object.character_owner != 0u64 {
                                                 if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -726,9 +726,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                 heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                 if !v28 {
-                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                     heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                     if this_character_owner_character_movement_object.character_owner != 0u64 {
                                         if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -739,9 +739,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                             }
                         } else {
                             if v88 {
-                                heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                 heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                 if this_character_owner_character_movement_object.character_owner != 0u64 {
                                     if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -755,9 +755,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                             heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                             if !v28 {
-                                                heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                                heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                                heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                                heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                                 heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                                 if this_character_owner_character_movement_object.character_owner != 0u64 {
                                                     if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -772,9 +772,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                     heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                     if !v28 {
-                                        heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                        heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                        heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                        heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                         heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                         if this_character_owner_character_movement_object.character_owner != 0u64 {
                                             if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -785,9 +785,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                 }
                             } else {
                                 if v89 {
-                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                     heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                     if this_character_owner_character_movement_object.character_owner != 0u64 {
                                         if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -801,9 +801,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                                 heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                                 heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                                 if !v28 {
-                                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                                    heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                                    heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                                     heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                                     if this_character_owner_character_movement_object.character_owner != 0u64 {
                                                         if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -818,9 +818,9 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                         heard.call(">APawn::IsMovementTethered(${heard.thing(this.character_owner)})")
                                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                                         if !v28 {
-                                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v183)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                            heard.call(">folded%5bACharacter::GetMovementComponent/+2%5d(${heard.thing(this.character_owner)})")
+                                            heard.call(">ACharacter::GetMovementComponent(${heard.thing(this.character_owner)})")
                                             heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(this_character_owner.character_movement_object)})")
                                             if this_character_owner_character_movement_object.character_owner != 0u64 {
                                                 if this_character_owner_character_movement_object.updated_component != 0u64 {
@@ -836,7 +836,7 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                     if this.b_requested_move_use_acceleration {
                         if !v22 {
                             if this.b_acceleration_follows_rotation {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65704;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65704;"})")
                                 if v103 {
                                     if v1 {
                                         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
@@ -909,11 +909,11 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                             } else {
                                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                             }
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             if v166 {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             } else {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             }
                                         } else {
                                             if v1 {
@@ -921,11 +921,11 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                             } else {
                                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                             }
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             if v166 {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             } else {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             }
                                         }
                                     } else {
@@ -934,12 +934,12 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                         } else {
                                             heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                         }
-                                        heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                        heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
                                         if v171 {
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                         } else {
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
                                         }
                                     }
                                 }
@@ -982,11 +982,11 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                                 } else {
                                                     heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                                 }
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 if v166 {
-                                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 } else {
-                                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 }
                                             } else {
                                                 if v1 {
@@ -994,11 +994,11 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                                 } else {
                                                     heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                                 }
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 if v166 {
-                                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 } else {
-                                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                                 }
                                             }
                                         } else {
@@ -1007,12 +1007,12 @@ pub fn UCharacterMovementComponent.apply_requested_move(mut this: UCharacterMove
                                             } else {
                                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                             }
-                                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
                                             if v171 {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65852;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65852;"})")
                                             } else {
-                                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65864;"})")
+                                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65864;"})")
                                             }
                                         }
                                     }
@@ -2291,11 +2291,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                             } else {
                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                             }
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             if v40 {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             } else {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             }
                         } else {
                             if v1 {
@@ -2303,11 +2303,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                             } else {
                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                             }
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             if v40 {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             } else {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             }
                         }
                     } else {
@@ -2316,12 +2316,12 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                         } else {
                             heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                         }
-                        heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                        heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
                         if v45 {
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                         } else {
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
                         }
                     }
                 }
@@ -2364,11 +2364,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                                 } else {
                                     heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                 }
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 if v40 {
-                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 } else {
-                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 }
                             } else {
                                 if v1 {
@@ -2376,11 +2376,11 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                                 } else {
                                     heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                                 }
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 if v40 {
-                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 } else {
-                                    heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                    heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                                 }
                             }
                         } else {
@@ -2389,12 +2389,12 @@ pub fn UCharacterMovementComponent.constrain_input_acceleration(this: UCharacter
                             } else {
                                 heard.call(">ACharacter::ForceAllowBackwardsMovement(${heard.thing(this.character_owner)})")
                             }
-                            heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                            heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
                             if v45 {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65612;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65612;"})")
                             } else {
-                                heard.call(">folded%5bULightComponent::GetDirection/USceneComponent::GetForwardVector%5d(${heard.thing(this.updated_component)},${"@stack65624;"})")
+                                heard.call(">USceneComponent::GetForwardVector(${heard.thing(this.updated_component)},${"@stack65624;"})")
                             }
                         }
                     }
@@ -3147,7 +3147,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000250u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 5))},${heard.name(0x80000251u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

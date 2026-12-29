@@ -261,3 +261,15 @@ fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunch, ex
     }
     ok
 }
+
+/// Populates replicated values for projectile impact/color, active mission list, and terrain component state.
+/// @derived ShooterGameServer.pdb AShooterProjectile::GetLifetimeReplicatedProps, APrimalBuff_MissionData::GetLifetimeReplicatedProps, UTerrainComponent::GetLifetimeReplicatedProps
+pub fn build_extra_actor_rep_values(layout: RepLayout, impacted: bool, color_rgba: Vec3, hit_loc: Vec3) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bHasImpacted", .Bool { v: impacted })
+    let _ = layout.set_by_name(mut vals, "CustomColor", .Vector { v: color_rgba })
+    let _ = layout.set_by_name(mut vals, "ReplicatedHitInfo", .Vector { v: hit_loc })
+    let _ = layout.set_by_name(mut vals, "CurrentMissions", .Array { items: Vec.new<RepPropValue>() })
+    let _ = layout.set_by_name(mut vals, "ReplicatedTerrainInfo", .Array { items: Vec.new<RepPropValue>() })
+    vals
+}

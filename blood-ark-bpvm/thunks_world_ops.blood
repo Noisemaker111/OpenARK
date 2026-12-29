@@ -1093,8 +1093,10 @@ pub fn call_world_ops_thunk(
             if args.len() > 10u64 && arg_at(args, 10).as_object() is .Some(mis) {
                 host_set_prop_quiet(mut host, dino, "OwnerMission", .Object(.Some(mis)))
             }
-            // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino -> TamedProcessOrder -> BPPreventOrderAllowed
-            let _ = host.raise(dino, "BPPreventOrderAllowed", [.Object(.Some(dino)), .Byte(setup.get_struct_field("DinoState").as_u8()), .Object(.None)])
+            // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino -> TamedProcessOrder -> BP_OnTamedOrderReceived, BPPreventOrderAllowed
+            let ord = setup.get_struct_field("DinoState").as_u8()
+            let _ = host.raise_if(dino, "bUseBP_OnTamedOrderReceived", "BP_OnTamedOrderReceived", [.Object(.None), .Byte(ord), .Bool(true), .Object(.None), .Bool(false)])
+            let _ = host.raise(dino, "BPPreventOrderAllowed", [.Object(.Some(dino)), .Byte(ord), .Object(.None)])
             .Some(.Object(.Some(dino)))
         }
         // @derived ShooterGame.pdb UPrimitiveComponent::UpdateStencilValuesWithStenilDepth

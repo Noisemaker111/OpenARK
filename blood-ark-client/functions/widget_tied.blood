@@ -1342,6 +1342,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SCustomCanvasWidget.on_drop(this, arg0, arg1, mut f.heard)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
+        "SCustomCanvasWidget::OnMouseWheel" => {
+            let this = SCustomCanvasWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SCustomCanvasWidget.on_mouse_wheel(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SCustomCanvasWidget::Tick" => {
             let this = SCustomCanvasWidget { custom_canvas_widget: f.thing(["this.CustomCanvasWidget"]) }
             let arg0 = FGeometry {  }
@@ -1522,6 +1529,22 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             SObjectWidget.on_drag_leave(this, arg0, mut f.heard)
             f.give("-")
         }
+        "SObjectWidget::OnKeyChar" => {
+            let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = FCharacterEvent { modifier_keys_b_is_left_shift_down: f.bool(["arg1.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["arg1.ModifierKeys.bIsRightShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg1.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg1.ModifierKeys.bIsRightControlDown"]), modifier_keys_b_is_left_alt_down: f.bool(["arg1.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg1.ModifierKeys.bIsRightAltDown"]), modifier_keys_b_is_left_command_down: f.bool(["arg1.ModifierKeys.bIsLeftCommandDown"]), modifier_keys_b_is_right_command_down: f.bool(["arg1.ModifierKeys.bIsRightCommandDown"]), modifier_keys_b_are_caps_locked: f.bool(["arg1.ModifierKeys.bAreCapsLocked"]), b_is_repeat: f.bool(["arg1.bIsRepeat"]), event_path: f.thing(["arg1.EventPath"]), character: f.number(["arg1.Character"]).to_u16() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_user_widget: Map<u64, UUserWidget> = Map.new()
+            for who in f.holders() {
+                every_u_user_widget.insert(f.holder(who), UUserWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_design_time: f.bool(["$who.bDesignTime"]) })
+            }
+            let program = ArkProgram {}
+            let given = SObjectWidget.on_key_char(this, arg0, arg1, every_fu_object_item, every_u_user_widget, program, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SObjectWidget::OnKeyboardFocusLost" => {
             let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
             let arg0 = FKeyboardFocusEvent { cause: f.number(["arg0.Cause"]).to_u32(), flags: f.number(["arg0.Flags"]).to_u8() }
@@ -1536,6 +1559,38 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             SObjectWidget.on_keyboard_focus_lost(this, arg0, every_fu_object_item, every_u_user_widget, program, mut f.heard)
             f.give("-")
+        }
+        "SObjectWidget::OnKeyboardFocusReceived" => {
+            let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = FKeyboardFocusEvent { cause: f.number(["arg1.Cause"]).to_u32(), flags: f.number(["arg1.Flags"]).to_u8() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_user_widget: Map<u64, UUserWidget> = Map.new()
+            for who in f.holders() {
+                every_u_user_widget.insert(f.holder(who), UUserWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_design_time: f.bool(["$who.bDesignTime"]) })
+            }
+            let program = ArkProgram {}
+            let given = SObjectWidget.on_keyboard_focus_received(this, arg0, arg1, every_fu_object_item, every_u_user_widget, program, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SObjectWidget::OnMotionDetected" => {
+            let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = FMotionEvent { modifier_keys_b_is_left_shift_down: f.bool(["arg1.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["arg1.ModifierKeys.bIsRightShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg1.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg1.ModifierKeys.bIsRightControlDown"]), modifier_keys_b_is_left_alt_down: f.bool(["arg1.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg1.ModifierKeys.bIsRightAltDown"]), modifier_keys_b_is_left_command_down: f.bool(["arg1.ModifierKeys.bIsLeftCommandDown"]), modifier_keys_b_is_right_command_down: f.bool(["arg1.ModifierKeys.bIsRightCommandDown"]), modifier_keys_b_are_caps_locked: f.bool(["arg1.ModifierKeys.bAreCapsLocked"]), b_is_repeat: f.bool(["arg1.bIsRepeat"]), event_path: f.thing(["arg1.EventPath"]), user_index: f.number(["arg1.UserIndex"]).to_u32(), tilt_x: f.f32(["arg1.Tilt.X"]), tilt_y: f.f32(["arg1.Tilt.Y"]), tilt_z: f.f32(["arg1.Tilt.Z"]), rotation_rate_x: f.f32(["arg1.RotationRate.X"]), rotation_rate_y: f.f32(["arg1.RotationRate.Y"]), rotation_rate_z: f.f32(["arg1.RotationRate.Z"]), gravity_x: f.f32(["arg1.Gravity.X"]), gravity_y: f.f32(["arg1.Gravity.Y"]), gravity_z: f.f32(["arg1.Gravity.Z"]), acceleration_x: f.f32(["arg1.Acceleration.X"]), acceleration_y: f.f32(["arg1.Acceleration.Y"]), acceleration_z: f.f32(["arg1.Acceleration.Z"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_user_widget: Map<u64, UUserWidget> = Map.new()
+            for who in f.holders() {
+                every_u_user_widget.insert(f.holder(who), UUserWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_design_time: f.bool(["$who.bDesignTime"]) })
+            }
+            let program = ArkProgram {}
+            let given = SObjectWidget.on_motion_detected(this, arg0, arg1, every_fu_object_item, every_u_user_widget, program, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SObjectWidget::SupportsKeyboardFocus" => {
             let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
@@ -1728,6 +1783,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SThemeColorBlocksBar.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "SViewport::ComputeDesiredSize" => {
             let this = SViewport { viewport_size_value_x: f.f32(["this.ViewportSize.Value.X"]), viewport_size_value_y: f.f32(["this.ViewportSize.Value.Y"]) }
             let given = SViewport.compute_desired_size(this, mut f.heard)
@@ -1764,13 +1826,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "SWidget::ShouldBeEnabled" => {
             let this = SWidget { enabled_state_value: f.bool(["this.EnabledState.Value"]) }
             let arg0 = f.bool(["arg0"])
@@ -2177,7 +2232,7 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Options.$i.Object*") {
                     row2.push(f.number(["this.Options.$i.Object*.$i2"]).to_u16())
                 }
-                this_options_each_object_at.push(FString { items_____: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
+                this_options_each_object_at.push(FString { items__________: row2, count: f.number(["this.Options.$i.Object*#num"]).to_i32() })
             }
             let given = UComboBoxString.find_option_index(this, arg0, this_options_each_object_at, mut f.heard)
             f.give("${given}")
@@ -2397,6 +2452,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"], if this_my_size_box_object.max_desired_width_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USizeBox::SetMinDesiredHeight" => {
             let this = USizeBox { b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), min_desired_height: f.f32(["this.MinDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -2446,13 +2508,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MaxValue.bIsSet"], if this_my_spin_box_object.max_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USpinBox::ClearMinValue" => {
             let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
@@ -2702,6 +2757,20 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.StoppedSequencePlayers#num"], "${this.stopped_sequence_players_count}")
             f.put(["this.StoppedSequencePlayers#max"], "${this.stopped_sequence_players_room}")
             f.give("-")
+        }
+        "UUserWidget::OnKeyboardFocusReceived" => {
+            let this = UUserWidget { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = FKeyboardFocusEvent { cause: f.number(["arg1.Cause"]).to_u32(), flags: f.number(["arg1.Flags"]).to_u8() }
+            let given = UUserWidget.on_keyboard_focus_received(this, arg0, arg1, mut f.heard)
+            f.give("(EventReply NativeReply=(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.native_reply_requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.native_reply_requested_mouse_pos_value_padding_pad_0},${given.native_reply_requested_mouse_pos_value_padding_pad_1},${given.native_reply_requested_mouse_pos_value_padding_pad_2},${given.native_reply_requested_mouse_pos_value_padding_pad_3},${given.native_reply_requested_mouse_pos_value_padding_pad_4},${given.native_reply_requested_mouse_pos_value_padding_pad_5},${given.native_reply_requested_mouse_pos_value_padding_pad_6},${given.native_reply_requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.native_reply_event_handler_object)},MouseCaptor=${f.heard.thing(given.native_reply_mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.native_reply_joystick_captor_object)},FocusRecipient=${f.heard.thing(given.native_reply_focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.native_reply_mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.native_reply_detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.native_reply_detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.native_reply_detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.native_reply_drag_drop_content_object)},FocusChangeReason=${given.native_reply_focus_change_reason},bIsHandled=${if given.native_reply_b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.native_reply_b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.native_reply_b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.native_reply_b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.native_reply_b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.native_reply_b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.native_reply_b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.native_reply_b_end_drag_drop { "T" } else { "F" }}))")
+        }
+        "UUserWidget::OnKeyboardFocusReceived_Implementation" => {
+            let this = UUserWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FKeyboardFocusEvent {  }
+            let given = UUserWidget.on_keyboard_focus_received_implementation(this, arg0, arg1, mut f.heard)
+            f.give("(EventReply NativeReply=(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.native_reply_requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.native_reply_requested_mouse_pos_value_padding_pad_0},${given.native_reply_requested_mouse_pos_value_padding_pad_1},${given.native_reply_requested_mouse_pos_value_padding_pad_2},${given.native_reply_requested_mouse_pos_value_padding_pad_3},${given.native_reply_requested_mouse_pos_value_padding_pad_4},${given.native_reply_requested_mouse_pos_value_padding_pad_5},${given.native_reply_requested_mouse_pos_value_padding_pad_6},${given.native_reply_requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.native_reply_event_handler_object)},MouseCaptor=${f.heard.thing(given.native_reply_mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.native_reply_joystick_captor_object)},FocusRecipient=${f.heard.thing(given.native_reply_focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.native_reply_mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.native_reply_detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.native_reply_detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.native_reply_detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.native_reply_drag_drop_content_object)},FocusChangeReason=${given.native_reply_focus_change_reason},bIsHandled=${if given.native_reply_b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.native_reply_b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.native_reply_b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.native_reply_b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.native_reply_b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.native_reply_b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.native_reply_b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.native_reply_b_end_drag_drop { "T" } else { "F" }}))")
         }
         "UUserWidget::PostInitProperties" => {
             let this = UUserWidget { components_data: f.thing(["this.Components#data"]), components_count: f.number(["this.Components#num"]).to_i32(), components_room: f.number(["this.Components#max"]).to_i32() }
@@ -3005,6 +3074,14 @@ priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let given = UWidget.use_custom_tool_tip(this, arg0)
             f.give(if given { "T" } else { "F" })
+        }
+        "UWidgetBlueprintLibrary::Handled" => {
+            let given = UWidgetBlueprintLibrary.handled(mut f.heard)
+            f.give("(EventReply NativeReply=(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.native_reply_requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.native_reply_requested_mouse_pos_value_padding_pad_0},${given.native_reply_requested_mouse_pos_value_padding_pad_1},${given.native_reply_requested_mouse_pos_value_padding_pad_2},${given.native_reply_requested_mouse_pos_value_padding_pad_3},${given.native_reply_requested_mouse_pos_value_padding_pad_4},${given.native_reply_requested_mouse_pos_value_padding_pad_5},${given.native_reply_requested_mouse_pos_value_padding_pad_6},${given.native_reply_requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.native_reply_event_handler_object)},MouseCaptor=${f.heard.thing(given.native_reply_mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.native_reply_joystick_captor_object)},FocusRecipient=${f.heard.thing(given.native_reply_focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.native_reply_mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.native_reply_detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.native_reply_detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.native_reply_detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.native_reply_drag_drop_content_object)},FocusChangeReason=${given.native_reply_focus_change_reason},bIsHandled=${if given.native_reply_b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.native_reply_b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.native_reply_b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.native_reply_b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.native_reply_b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.native_reply_b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.native_reply_b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.native_reply_b_end_drag_drop { "T" } else { "F" }}))")
+        }
+        "UWidgetBlueprintLibrary::Unhandled" => {
+            let given = UWidgetBlueprintLibrary.unhandled(mut f.heard)
+            f.give("(EventReply NativeReply=(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.native_reply_requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.native_reply_requested_mouse_pos_value_padding_pad_0},${given.native_reply_requested_mouse_pos_value_padding_pad_1},${given.native_reply_requested_mouse_pos_value_padding_pad_2},${given.native_reply_requested_mouse_pos_value_padding_pad_3},${given.native_reply_requested_mouse_pos_value_padding_pad_4},${given.native_reply_requested_mouse_pos_value_padding_pad_5},${given.native_reply_requested_mouse_pos_value_padding_pad_6},${given.native_reply_requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.native_reply_event_handler_object)},MouseCaptor=${f.heard.thing(given.native_reply_mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.native_reply_joystick_captor_object)},FocusRecipient=${f.heard.thing(given.native_reply_focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.native_reply_mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.native_reply_detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.native_reply_detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.native_reply_detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.native_reply_drag_drop_content_object)},FocusChangeReason=${given.native_reply_focus_change_reason},bIsHandled=${if given.native_reply_b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.native_reply_b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.native_reply_b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.native_reply_b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.native_reply_b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.native_reply_b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.native_reply_b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.native_reply_b_end_drag_drop { "T" } else { "F" }}))")
         }
         "UWidgetSwitcher::GetSlotClass" => {
             let this = UWidgetSwitcher {  }

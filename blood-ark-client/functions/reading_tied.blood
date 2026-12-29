@@ -9927,15 +9927,6 @@ priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
             let given = UFont.get_kerning(this, arg0, arg1, arg2)
             f.give("${given}")
         }
-        "UFont::GetMaxCharHeight" => {
-            let row1: Vec<i32> = []
-            for i in 0..f.count("this.MaxCharHeight") {
-                row1.push(f.number(["this.MaxCharHeight.$i"]).to_i32())
-            }
-            let this = UFont { max_char_height: row1, max_char_height_count: f.number(["this.MaxCharHeight#num"]).to_i32() }
-            let given = UFont.get_max_char_height(this)
-            f.give(f.heard.f32(given))
-        }
         "UFont::GetStringHeightAndWidth" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -10050,13 +10041,6 @@ priv fn reading_tied_6(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "ULinkerLoad::IsTimeLimitExceeded" => {
             let this = ULinkerLoad { b_time_limit_exceeded: f.bool(["this.bTimeLimitExceeded"]), b_use_time_limit: f.bool(["this.bUseTimeLimit"]), is_time_limit_exceeded_call_count: f.number(["this.IsTimeLimitExceededCallCount"]).to_i32(), time_limit: f.f32(["this.TimeLimit"]), tick_start_time: f.f64(["this.TickStartTime"]) }
             let arg0 = f.thing(["arg0"])
@@ -10066,6 +10050,13 @@ priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.bTimeLimitExceeded"], if this.b_time_limit_exceeded { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_object: Map<u64, UObject> = Map.new()

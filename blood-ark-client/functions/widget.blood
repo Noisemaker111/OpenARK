@@ -40,7 +40,7 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                 heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                 if this.player != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 128))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 131))})")
                 }
                 if !v2 {
                     heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
@@ -364,7 +364,7 @@ pub fn FPrimalImageDecorator.supports(this: FPrimalImageDecorator, arg0: FTextRu
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000263u64
+    0x80000264u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -1140,7 +1140,7 @@ pub fn FSlateFontCache.release_resources(this: FSlateFontCache, mut heard: Heard
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FSlateFontInfo.get_font_provider(this: FSlateFontInfo, mut heard: Heard) -> u64 {
     if this.font_object != 0u64 {
-        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 129))})")
+        heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(ark_place(5, 132))})")
     }
     0u64
 }
@@ -2281,6 +2281,18 @@ pub fn SCustomCanvasWidget.on_drop(this: SCustomCanvasWidget, arg0: FGeometry, a
     FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
 }
 
+/// @derived ShooterGame.exe SCustomCanvasWidget::OnMouseWheel
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SCustomCanvasWidget.on_mouse_wheel(this: SCustomCanvasWidget, arg0: FGeometry, arg1: FPointerEvent, mut heard: Heard) -> FReply {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(ark_place(1, 1048))})")
+    heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack65720;"})")
+    heard.call(">FReply::~FReply(${"@stack65720;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SCustomCanvasWidget::Tick
 /// Holds where a `UCustomCanvasWidget` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SCustomCanvasWidget.tick(this: SCustomCanvasWidget, arg0: FGeometry, arg1: f64, arg2: f32, mut heard: Heard) {
@@ -2605,6 +2617,87 @@ pub fn SObjectWidget.on_drag_leave(this: SObjectWidget, arg0: FDragDropEvent, mu
     }
 }
 
+/// @derived ShooterGame.exe SObjectWidget::OnKeyChar
+/// Holds where a `UUserWidget` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SObjectWidget.on_key_char(this: SObjectWidget, arg0: FGeometry, arg1: FCharacterEvent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_user_widget: Map<u64, UUserWidget>, program: ArkProgram, mut heard: Heard) -> FReply {
+    let v1 = this.widget_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.widget_object_object_index.to_u32().wrapping_add((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.widget_object_object_serial_number == 0i32) || ((this.widget_object_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.widget_object_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_user_widget.lookup(v7) ?? UUserWidget {}).object_flags
+    let v10 = if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !(v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">UUserWidget::OnKeyChar(${heard.thing(v10)},${"@stack65768;"},${"@stack65832;"},${"@stack65880;"})")
+            heard.call(">FEventReply::FEventReply(${"@stack66152;"},${(if false { "T" } else { "F" })})")
+            heard.call(">FReply::FReply(${"@stack66152;"},${"@stack66648;"})")
+            heard.call(">FReply::~FReply(${"@stack66648;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FInputEvent::operator%3d(${"@stack66192;"},${"@stack65880;"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000265u64)},${"~"})")
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66280;,nOnKeyChar;)")
+            heard.call(">folded-low32(nOnKeyChar;)")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
+            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UUserWidget;,29)")
+            heard.call(">UObject::ProcessEvent(${heard.thing(v10)},${"@function UUserWidget::OnKeyChar;"},${"@stack66248;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InCharacterEvent=(CharacterEvent ModifierKeys=(ModifierKeysState bIsLeftShiftDown=${if arg1.modifier_keys_b_is_left_shift_down { "T" } else { "F" }},bIsRightShiftDown=${if arg1.modifier_keys_b_is_right_shift_down { "T" } else { "F" }},bIsLeftControlDown=${if arg1.modifier_keys_b_is_left_control_down { "T" } else { "F" }},bIsRightControlDown=${if arg1.modifier_keys_b_is_right_control_down { "T" } else { "F" }},bIsLeftAltDown=${if arg1.modifier_keys_b_is_left_alt_down { "T" } else { "F" }},bIsRightAltDown=${if arg1.modifier_keys_b_is_right_alt_down { "T" } else { "F" }},bIsLeftCommandDown=${if arg1.modifier_keys_b_is_left_command_down { "T" } else { "F" }},bIsRightCommandDown=${if arg1.modifier_keys_b_is_right_command_down { "T" } else { "F" }},bAreCapsLocked=${if arg1.modifier_keys_b_are_caps_locked { "T" } else { "F" }}),bIsRepeat=${if arg1.b_is_repeat { "T" } else { "F" }},EventPath=${heard.thing(arg1.event_path)},Character=${arg1.character})}"})")
+            if !((v9 & 0x4000u32) != 0u32) {
+                heard.call(">UObject::GetFunctionCallspace(${heard.thing(v10)},${"@function UUserWidget::OnKeyChar;"},${"@stack66248;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InCharacterEvent=(CharacterEvent ModifierKeys=(ModifierKeysState bIsLeftShiftDown=${if arg1.modifier_keys_b_is_left_shift_down { "T" } else { "F" }},bIsRightShiftDown=${if arg1.modifier_keys_b_is_right_shift_down { "T" } else { "F" }},bIsLeftControlDown=${if arg1.modifier_keys_b_is_left_control_down { "T" } else { "F" }},bIsRightControlDown=${if arg1.modifier_keys_b_is_right_control_down { "T" } else { "F" }},bIsLeftAltDown=${if arg1.modifier_keys_b_is_left_alt_down { "T" } else { "F" }},bIsRightAltDown=${if arg1.modifier_keys_b_is_right_alt_down { "T" } else { "F" }},bIsLeftCommandDown=${if arg1.modifier_keys_b_is_left_command_down { "T" } else { "F" }},bIsRightCommandDown=${if arg1.modifier_keys_b_is_right_command_down { "T" } else { "F" }},bAreCapsLocked=${if arg1.modifier_keys_b_are_caps_locked { "T" } else { "F" }}),bIsRepeat=${if arg1.b_is_repeat { "T" } else { "F" }},EventPath=${heard.thing(arg1.event_path)},Character=${arg1.character})}"},${heard.thing(0u64)})")
+                heard.call(">__chkstk(272)")
+                heard.call(">FFrame::FFrame(${"@stack66520;"},${heard.thing(v10)},${"@function UUserWidget::OnKeyChar;"},${"@stack66816;"},${heard.thing(0u64)},${"@property UUserWidget::OnKeyChar.MyGeometry;"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack66424;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack66424;)")
+                heard.call(">MSVCR120%21memcpy(@stack66816;,@stack66248;,256)")
+                heard.call(">MSVCR120%21memset(@stack66560;,0,0)")
+                heard.call(">UFunction::Invoke(${"@function UUserWidget::OnKeyChar;"},${heard.thing(v10)},${"@stack66520;"},${"@stack66152;"})")
+                heard.call(">UUserWidget::execOnKeyChar(${heard.thing(v10)},${"@stack66520;"},${"@stack66152;"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66520;,@stack67256;,@property UUserWidget::OnKeyChar.MyGeometry;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyChar.MyGeometry;"},${"@stack67256;"},${"@stack66816;"})")
+                heard.call(">MSVCR120%21memcpy(${"@stack67256;"},${"@stack66816;"},${"${52u64}"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66520;,@stack67400;,@property UUserWidget::OnKeyChar.InCharacterEvent;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyChar.InCharacterEvent;"},${"@stack67400;"},${"@stack66760;"})")
+                heard.call(">UStructProperty::CopyValuesInternal(${"@property UUserWidget::OnKeyChar.InCharacterEvent;"},${"@stack67400;"},${"@stack66760;"},${"${1i32}"})")
+                heard.call(">UScriptStruct::CopyScriptStruct(${"@struct CharacterEvent;"},${"@stack67400;"},${"@stack66760;"},${"${1i32}"})")
+                heard.call(">Align<int%3e(${"${40i32}"},${"${8i32}"})")
+                heard.call(">UScriptStruct::TCppStructOps<FCharacterEvent%3e::Copy(${"@struct operations CharacterEvent;"},${"@stack67400;"},${"@stack66760;"},${"${1i32}"})")
+                heard.call(">FInputEvent::operator%3d(${"@stack67400;"},${"@stack66760;"})")
+                heard.call(">UUserWidget::OnKeyChar_Implementation(${heard.thing(v10)},${"@stack67192;"},${"@stack67320;"},${"@stack67360;"})")
+                heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack67192;"})")
+                heard.call(">FEventReply::FEventReply(${"@stack67192;"},${(if false { "T" } else { "F" })})")
+                heard.call(">FReply::FReply(${"@stack67192;"},${"@stack68072;"})")
+                heard.call(">FReply::~FReply(${"@stack68072;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack67192;"},${"@stack67688;"})")
+                heard.call(">FKey::operator%3d(${"@stack67080;"},${"@stack67576;"})")
+                heard.call(">FReply::~FReply(${"@stack67688;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack66152;"},${"@stack67192;"})")
+                heard.call(">FKey::operator%3d(${"@stack66040;"},${"@stack67080;"})")
+                heard.call(">FReply::~FReply(${"@stack67192;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FFrame::~FFrame(@stack66520;)")
+                heard.call(">KERNEL32%21GetCurrentThreadId()")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack66424;)")
+            }
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${"@stack65768;"},${"@stack66152;"})")
+            heard.call(">FReply::~FReply(${"@stack66152;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack65768;"})")
+            heard.call(">FReply::~FReply(${"@stack65768;"})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SObjectWidget::OnKeyboardFocusLost
 /// Holds where a `UUserWidget` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboardFocusEvent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_user_widget: Map<u64, UUserWidget>, program: ArkProgram, mut heard: Heard) {
@@ -2624,7 +2717,7 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
         if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 130))},${heard.name(0x80000264u64)},${"${0u32}"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000266u64)},${"${0u32}"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65592;,nOnKeyboardFocusLost;)")
             heard.call(">folded-low32(nOnKeyboardFocusLost;)")
             heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
@@ -2658,6 +2751,166 @@ pub fn SObjectWidget.on_keyboard_focus_lost(this: SObjectWidget, arg0: FKeyboard
             heard.call(">__security_check_cookie(@symbol __security_cookie;)")
         }
     }
+}
+
+/// @derived ShooterGame.exe SObjectWidget::OnKeyboardFocusReceived
+/// Holds where a `UUserWidget` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SObjectWidget.on_keyboard_focus_received(this: SObjectWidget, arg0: FGeometry, arg1: FKeyboardFocusEvent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_user_widget: Map<u64, UUserWidget>, program: ArkProgram, mut heard: Heard) -> FReply {
+    let v1 = this.widget_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.widget_object_object_index.to_u32().wrapping_add((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.widget_object_object_serial_number == 0i32) || ((this.widget_object_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.widget_object_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_user_widget.lookup(v7) ?? UUserWidget {}).object_flags
+    let v10 = if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !(v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">UUserWidget::OnKeyboardFocusReceived(${heard.thing(v10)},${"@stack65784;"},${"@stack65848;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+            heard.call(">FEventReply::FEventReply(${"@stack66120;"},${(if false { "T" } else { "F" })})")
+            heard.call(">FReply::FReply(${"@stack66120;"},${"@stack66584;"})")
+            heard.call(">FReply::~FReply(${"@stack66584;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000267u64)},${"~"})")
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66216;,nOnKeyboardFocusReceived;)")
+            heard.call(">folded-low32(nOnKeyboardFocusReceived;)")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
+            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UUserWidget;,30)")
+            heard.call(">UObject::ProcessEvent(${heard.thing(v10)},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack66184;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InKeyboardFocusEvent=(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})}"})")
+            if !((v9 & 0x4000u32) != 0u32) {
+                heard.call(">UObject::GetFunctionCallspace(${heard.thing(v10)},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack66184;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InKeyboardFocusEvent=(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})}"},${heard.thing(0u64)})")
+                heard.call(">__chkstk(240)")
+                heard.call(">FFrame::FFrame(${"@stack66456;"},${heard.thing(v10)},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack66720;"},${heard.thing(0u64)},${"@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack66360;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack66360;)")
+                heard.call(">MSVCR120%21memcpy(@stack66720;,@stack66184;,224)")
+                heard.call(">MSVCR120%21memset(@stack66496;,0,0)")
+                heard.call(">UFunction::Invoke(${"@function UUserWidget::OnKeyboardFocusReceived;"},${heard.thing(v10)},${"@stack66456;"},${"@stack66120;"})")
+                heard.call(">UUserWidget::execOnKeyboardFocusReceived(${heard.thing(v10)},${"@stack66456;"},${"@stack66120;"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66456;,@stack67144;,@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;"},${"@stack67144;"},${"@stack66720;"})")
+                heard.call(">MSVCR120%21memcpy(${"@stack67144;"},${"@stack66720;"},${"${52u64}"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66456;,@stack67224;,@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"})")
+                heard.call(">UStructProperty::CopyValuesInternal(${"@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"},${"${1i32}"})")
+                heard.call(">UScriptStruct::CopyScriptStruct(${"@struct KeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"},${"${1i32}"})")
+                heard.call(">Align<int%3e(${"${8i32}"},${"${4i32}"})")
+                heard.call(">folded%5bUScriptStruct::TCppStructOps<FDateTime%3e::Copy/+19%5d(${"@struct operations KeyboardFocusEvent;"},${"@stack67224;"},${"@stack66668;"},${"${1i32}"})")
+                heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(v10)},${"@stack67080;"},${"@stack67208;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+                heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack67080;"})")
+                heard.call(">FEventReply::FEventReply(${"@stack67080;"},${(if false { "T" } else { "F" })})")
+                heard.call(">FReply::FReply(${"@stack67080;"},${"@stack67880;"})")
+                heard.call(">FReply::~FReply(${"@stack67880;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack67080;"},${"@stack67496;"})")
+                heard.call(">FKey::operator%3d(${"@stack66968;"},${"@stack67384;"})")
+                heard.call(">FReply::~FReply(${"@stack67496;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack66120;"},${"@stack67080;"})")
+                heard.call(">FKey::operator%3d(${"@stack66008;"},${"@stack66968;"})")
+                heard.call(">FReply::~FReply(${"@stack67080;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FFrame::~FFrame(@stack66456;)")
+                heard.call(">KERNEL32%21GetCurrentThreadId()")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack66360;)")
+            }
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${"@stack65784;"},${"@stack66120;"})")
+            heard.call(">FReply::~FReply(${"@stack66120;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack65784;"})")
+            heard.call(">FReply::~FReply(${"@stack65784;"})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe SObjectWidget::OnMotionDetected
+/// Holds where a `UUserWidget` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SObjectWidget.on_motion_detected(this: SObjectWidget, arg0: FGeometry, arg1: FMotionEvent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_user_widget: Map<u64, UUserWidget>, program: ArkProgram, mut heard: Heard) -> FReply {
+    let v1 = this.widget_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.widget_object_object_index.to_u32().wrapping_add((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.widget_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.widget_object_object_serial_number == 0i32) || ((this.widget_object_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.widget_object_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_user_widget.lookup(v7) ?? UUserWidget {}).object_flags
+    let v10 = if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }) }) } else { 0u64 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !(v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !(every_u_user_widget.lookup(v7) ?? UUserWidget {}).b_design_time {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 672))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">UUserWidget::OnMotionDetected(${heard.thing(v10)},${"@stack65768;"},${"@stack65832;"},${"@stack65920;"})")
+            heard.call(">FEventReply::FEventReply(${"@stack66200;"},${(if false { "T" } else { "F" })})")
+            heard.call(">FReply::FReply(${"@stack66200;"},${"@stack66744;"})")
+            heard.call(">FReply::~FReply(${"@stack66744;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FInputEvent::operator%3d(${"@stack66288;"},${"@stack65920;"})")
+            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000268u64)},${"~"})")
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack66376;,nOnMotionDetected;)")
+            heard.call(">folded-low32(nOnMotionDetected;)")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
+            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UUserWidget;,26)")
+            heard.call(">UObject::ProcessEvent(${heard.thing(v10)},${"@function UUserWidget::OnMotionDetected;"},${"@stack66344;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InMotionEvent=(MotionEvent ModifierKeys=(ModifierKeysState bIsLeftShiftDown=${if arg1.modifier_keys_b_is_left_shift_down { "T" } else { "F" }},bIsRightShiftDown=${if arg1.modifier_keys_b_is_right_shift_down { "T" } else { "F" }},bIsLeftControlDown=${if arg1.modifier_keys_b_is_left_control_down { "T" } else { "F" }},bIsRightControlDown=${if arg1.modifier_keys_b_is_right_control_down { "T" } else { "F" }},bIsLeftAltDown=${if arg1.modifier_keys_b_is_left_alt_down { "T" } else { "F" }},bIsRightAltDown=${if arg1.modifier_keys_b_is_right_alt_down { "T" } else { "F" }},bIsLeftCommandDown=${if arg1.modifier_keys_b_is_left_command_down { "T" } else { "F" }},bIsRightCommandDown=${if arg1.modifier_keys_b_is_right_command_down { "T" } else { "F" }},bAreCapsLocked=${if arg1.modifier_keys_b_are_caps_locked { "T" } else { "F" }}),bIsRepeat=${if arg1.b_is_repeat { "T" } else { "F" }},EventPath=${heard.thing(arg1.event_path)},UserIndex=${arg1.user_index},Tilt=(Vector X=${heard.f32(arg1.tilt_x)},Y=${heard.f32(arg1.tilt_y)},Z=${heard.f32(arg1.tilt_z)}),RotationRate=(Vector X=${heard.f32(arg1.rotation_rate_x)},Y=${heard.f32(arg1.rotation_rate_y)},Z=${heard.f32(arg1.rotation_rate_z)}),Gravity=(Vector X=${heard.f32(arg1.gravity_x)},Y=${heard.f32(arg1.gravity_y)},Z=${heard.f32(arg1.gravity_z)}),Acceleration=(Vector X=${heard.f32(arg1.acceleration_x)},Y=${heard.f32(arg1.acceleration_y)},Z=${heard.f32(arg1.acceleration_z)}))}"})")
+            if !((v9 & 0x4000u32) != 0u32) {
+                heard.call(">UObject::GetFunctionCallspace(${heard.thing(v10)},${"@function UUserWidget::OnMotionDetected;"},${"@stack66344;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InMotionEvent=(MotionEvent ModifierKeys=(ModifierKeysState bIsLeftShiftDown=${if arg1.modifier_keys_b_is_left_shift_down { "T" } else { "F" }},bIsRightShiftDown=${if arg1.modifier_keys_b_is_right_shift_down { "T" } else { "F" }},bIsLeftControlDown=${if arg1.modifier_keys_b_is_left_control_down { "T" } else { "F" }},bIsRightControlDown=${if arg1.modifier_keys_b_is_right_control_down { "T" } else { "F" }},bIsLeftAltDown=${if arg1.modifier_keys_b_is_left_alt_down { "T" } else { "F" }},bIsRightAltDown=${if arg1.modifier_keys_b_is_right_alt_down { "T" } else { "F" }},bIsLeftCommandDown=${if arg1.modifier_keys_b_is_left_command_down { "T" } else { "F" }},bIsRightCommandDown=${if arg1.modifier_keys_b_is_right_command_down { "T" } else { "F" }},bAreCapsLocked=${if arg1.modifier_keys_b_are_caps_locked { "T" } else { "F" }}),bIsRepeat=${if arg1.b_is_repeat { "T" } else { "F" }},EventPath=${heard.thing(arg1.event_path)},UserIndex=${arg1.user_index},Tilt=(Vector X=${heard.f32(arg1.tilt_x)},Y=${heard.f32(arg1.tilt_y)},Z=${heard.f32(arg1.tilt_z)}),RotationRate=(Vector X=${heard.f32(arg1.rotation_rate_x)},Y=${heard.f32(arg1.rotation_rate_y)},Z=${heard.f32(arg1.rotation_rate_z)}),Gravity=(Vector X=${heard.f32(arg1.gravity_x)},Y=${heard.f32(arg1.gravity_y)},Z=${heard.f32(arg1.gravity_z)}),Acceleration=(Vector X=${heard.f32(arg1.acceleration_x)},Y=${heard.f32(arg1.acceleration_y)},Z=${heard.f32(arg1.acceleration_z)}))}"},${heard.thing(0u64)})")
+                heard.call(">__chkstk(320)")
+                heard.call(">FFrame::FFrame(${"@stack66616;"},${heard.thing(v10)},${"@function UUserWidget::OnMotionDetected;"},${"@stack66960;"},${heard.thing(0u64)},${"@property UUserWidget::OnMotionDetected.MyGeometry;"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack66520;)")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack66520;)")
+                heard.call(">MSVCR120%21memcpy(@stack66960;,@stack66344;,304)")
+                heard.call(">MSVCR120%21memset(@stack66656;,0,0)")
+                heard.call(">UFunction::Invoke(${"@function UUserWidget::OnMotionDetected;"},${heard.thing(v10)},${"@stack66616;"},${"@stack66200;"})")
+                heard.call(">UUserWidget::execOnMotionDetected(${heard.thing(v10)},${"@stack66616;"},${"@stack66200;"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66616;,@stack67400;,@property UUserWidget::OnMotionDetected.MyGeometry;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnMotionDetected.MyGeometry;"},${"@stack67400;"},${"@stack66960;"})")
+                heard.call(">MSVCR120%21memcpy(${"@stack67400;"},${"@stack66960;"},${"${52u64}"})")
+                heard.call(">FFrame::StepExplicitProperty(@stack66616;,@stack67656;,@property UUserWidget::OnMotionDetected.InMotionEvent;)")
+                heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnMotionDetected.InMotionEvent;"},${"@stack67656;"},${"@stack66904;"})")
+                heard.call(">UStructProperty::CopyValuesInternal(${"@property UUserWidget::OnMotionDetected.InMotionEvent;"},${"@stack67656;"},${"@stack66904;"},${"${1i32}"})")
+                heard.call(">UScriptStruct::CopyScriptStruct(${"@struct MotionEvent;"},${"@stack67656;"},${"@stack66904;"},${"${1i32}"})")
+                heard.call(">Align<int%3e(${"${88i32}"},${"${8i32}"})")
+                heard.call(">UScriptStruct::TCppStructOps<FMotionEvent%3e::Copy(${"@struct operations MotionEvent;"},${"@stack67656;"},${"@stack66904;"},${"${1i32}"})")
+                heard.call(">FInputEvent::operator%3d(${"@stack67656;"},${"@stack66904;"})")
+                heard.call(">UUserWidget::OnMotionDetected_Implementation(${heard.thing(v10)},${"@stack67336;"},${"@stack67464;"},${"@stack67552;"})")
+                heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack67336;"})")
+                heard.call(">FEventReply::FEventReply(${"@stack67336;"},${(if false { "T" } else { "F" })})")
+                heard.call(">FReply::FReply(${"@stack67336;"},${"@stack68312;"})")
+                heard.call(">FReply::~FReply(${"@stack68312;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack67336;"},${"@stack67928;"})")
+                heard.call(">FKey::operator%3d(${"@stack67224;"},${"@stack67816;"})")
+                heard.call(">FReply::~FReply(${"@stack67928;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FReply::operator%3d(${"@stack66200;"},${"@stack67336;"})")
+                heard.call(">FKey::operator%3d(${"@stack66088;"},${"@stack67224;"})")
+                heard.call(">FReply::~FReply(${"@stack67336;"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                heard.call(">FFrame::~FFrame(@stack66616;)")
+                heard.call(">KERNEL32%21GetCurrentThreadId()")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack66520;)")
+            }
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${"@stack65768;"},${"@stack66200;"})")
+            heard.call(">FReply::~FReply(${"@stack66200;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack65768;"})")
+            heard.call(">FReply::~FReply(${"@stack65768;"})")
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
 }
 
 /// @derived ShooterGame.exe SObjectWidget::SupportsKeyboardFocus
@@ -4079,7 +4332,7 @@ pub fn UCanvasPanelSlot.synchronize_properties(this: UCanvasPanelSlot, this_pare
         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this.parent)})")
         if this.parent != 0u64 {
             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 117))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.parent)},${heard.thing(ark_place(5, 120))})")
         }
         if v3 {
             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v5)},${"@stack65560;"})")
@@ -4184,7 +4437,7 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
             let v2 = ark_row_FString(this_options_each_object_at, round1).count.to_u32() == 0u32
             round2 = 0u64
             loop {
-                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
+                let v3 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__________, round2)
                 let v4 = if v2 { 0u16 } else { v3 }
                 let v5 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
                 let v6 = (if (!(v4 < 65u16) && !(90u16 < v4)) { v4.wrapping_add(32u16) } else { v4 }) == (if (!(v5 < 65u16) && !(90u16 < v5)) { v5.wrapping_add(32u16) } else { v5 })
@@ -4216,7 +4469,7 @@ pub fn UComboBoxString.find_option_index(this: UComboBoxString, arg0: FString, t
                 round2 = round2.wrapping_add(1u64)
             }
             let v11 = way1 == 1u8
-            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items_____, round2)
+            let v12 = ark_row_u16(ark_row_FString(this_options_each_object_at, round1).items__________, round2)
             let v13 = if v2 { 0u16 } else { v12 }
             let v14 = if (arg0.count == 0i32) { 0u16 } else { ark_row_u16(arg0.items__, round2) }
             let v15 = (if (!(v13 < 65u16) && !(90u16 < v13)) { v13.wrapping_add(32u16) } else { v13 }) == (if (!(v14 < 65u16) && !(90u16 < v14)) { v14.wrapping_add(32u16) } else { v14 })
@@ -4346,7 +4599,7 @@ pub fn UMovieSceneBindings.set_root_movie_scene(mut this: UMovieSceneBindings, a
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 131))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 134))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
 
@@ -5422,6 +5675,80 @@ pub fn UUserWidget.on_animation_finished_playing(mut this: UUserWidget, arg0: UU
     }
     while this.stopped_sequence_players.len() <= which1 && which1 < 65536u64 { this.stopped_sequence_players.push(0u64) }
     if which1 < this.stopped_sequence_players.len() { this.stopped_sequence_players[which1] = left1 }
+}
+
+/// @derived ShooterGame.exe UUserWidget::OnKeyboardFocusReceived
+/// Holds where a `UUserWidget` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: NativeReply.RequestedMousePos.Value.Padding.Pad.0, NativeReply.RequestedMousePos.Value.Padding.Pad.1, NativeReply.RequestedMousePos.Value.Padding.Pad.2, NativeReply.RequestedMousePos.Value.Padding.Pad.3, NativeReply.RequestedMousePos.Value.Padding.Pad.4, NativeReply.RequestedMousePos.Value.Padding.Pad.5, NativeReply.RequestedMousePos.Value.Padding.Pad.6, NativeReply.RequestedMousePos.Value.Padding.Pad.7.
+pub fn UUserWidget.on_keyboard_focus_received(this: UUserWidget, arg0: FGeometry, arg1: FKeyboardFocusEvent, mut heard: Heard) -> FEventReply {
+    heard.call(">FEventReply::FEventReply(${"@stack65752;"},${(if false { "T" } else { "F" })})")
+    heard.call(">FReply::FReply(${"@stack65752;"},${"@stack66216;"})")
+    heard.call(">FReply::~FReply(${"@stack66216;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 133))},${heard.name(0x80000267u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUserWidget;,@stack65848;,nOnKeyboardFocusReceived;)")
+    heard.call(">folded-low32(nOnKeyboardFocusReceived;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUserWidget+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map UUserWidget;,30)")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack65816;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InKeyboardFocusEvent=(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})}"})")
+    if !((this.object_flags & 0x4000u32) != 0u32) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack65816;{MyGeometry=(Geometry Size=(Vector2D X=${heard.f32(arg0.size_x)},Y=${heard.f32(arg0.size_y)}),Scale=${heard.f32(arg0.scale)},AbsolutePosition=(Vector2D X=${heard.f32(arg0.absolute_position_x)},Y=${heard.f32(arg0.absolute_position_y)}),Position=(Vector2D X=${heard.f32(arg0.position_x)},Y=${heard.f32(arg0.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${heard.f32(arg0.accumulated_render_transform_m_m_0)},${heard.f32(arg0.accumulated_render_transform_m_m_1)},${heard.f32(arg0.accumulated_render_transform_m_m_2)},${heard.f32(arg0.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${heard.f32(arg0.accumulated_render_transform_trans_x)},Y=${heard.f32(arg0.accumulated_render_transform_trans_y)}))),InKeyboardFocusEvent=(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})}"},${heard.thing(0u64)})")
+        heard.call(">__chkstk(240)")
+        heard.call(">FFrame::FFrame(${"@stack66088;"},${heard.thing(ark_place(1, 0))},${"@function UUserWidget::OnKeyboardFocusReceived;"},${"@stack66352;"},${heard.thing(0u64)},${"@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65992;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65992;)")
+        heard.call(">MSVCR120%21memcpy(@stack66352;,@stack65816;,224)")
+        heard.call(">MSVCR120%21memset(@stack66128;,0,0)")
+        heard.call(">UFunction::Invoke(${"@function UUserWidget::OnKeyboardFocusReceived;"},${heard.thing(ark_place(1, 0))},${"@stack66088;"},${"@stack65752;"})")
+        heard.call(">UUserWidget::execOnKeyboardFocusReceived(${heard.thing(ark_place(1, 0))},${"@stack66088;"},${"@stack65752;"})")
+        heard.call(">FFrame::StepExplicitProperty(@stack66088;,@stack66776;,@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyboardFocusReceived.MyGeometry;"},${"@stack66776;"},${"@stack66352;"})")
+        heard.call(">MSVCR120%21memcpy(${"@stack66776;"},${"@stack66352;"},${"${52u64}"})")
+        heard.call(">FFrame::StepExplicitProperty(@stack66088;,@stack66856;,@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"})")
+        heard.call(">UStructProperty::CopyValuesInternal(${"@property UUserWidget::OnKeyboardFocusReceived.InKeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"},${"${1i32}"})")
+        heard.call(">UScriptStruct::CopyScriptStruct(${"@struct KeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"},${"${1i32}"})")
+        heard.call(">Align<int%3e(${"${8i32}"},${"${4i32}"})")
+        heard.call(">folded%5bUScriptStruct::TCppStructOps<FDateTime%3e::Copy/+19%5d(${"@struct operations KeyboardFocusEvent;"},${"@stack66856;"},${"@stack66300;"},${"${1i32}"})")
+        heard.call(">UUserWidget::OnKeyboardFocusReceived_Implementation(${heard.thing(ark_place(1, 0))},${"@stack66712;"},${"@stack66840;"},${"(KeyboardFocusEvent Cause=${arg1.cause},Flags=${arg1.flags})"})")
+        heard.call(">UWidgetBlueprintLibrary::Unhandled(${"@stack66712;"})")
+        heard.call(">FEventReply::FEventReply(${"@stack66712;"},${(if false { "T" } else { "F" })})")
+        heard.call(">FReply::FReply(${"@stack66712;"},${"@stack67512;"})")
+        heard.call(">FReply::~FReply(${"@stack67512;"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FReply::operator%3d(${"@stack66712;"},${"@stack67128;"})")
+        heard.call(">FKey::operator%3d(${"@stack66600;"},${"@stack67016;"})")
+        heard.call(">FReply::~FReply(${"@stack67128;"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FReply::operator%3d(${"@stack65752;"},${"@stack66712;"})")
+        heard.call(">FKey::operator%3d(${"@stack65640;"},${"@stack66600;"})")
+        heard.call(">FReply::~FReply(${"@stack66712;"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack66088;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65992;)")
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack65752;"})")
+    heard.call(">FReply::~FReply(${"@stack65752;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FEventReply { native_reply_requested_mouse_pos_b_is_set: false, native_reply_event_handler_object: 0u64, native_reply_event_handler_shared_reference_count_reference_controller: 0u64, native_reply_mouse_captor_object: 0u64, native_reply_mouse_captor_shared_reference_count_reference_controller: 0u64, native_reply_joystick_captor_object: 0u64, native_reply_joystick_captor_shared_reference_count_reference_controller: 0u64, native_reply_focus_recipient_object: 0u64, native_reply_focus_recipient_shared_reference_count_reference_controller: 0u64, native_reply_mouse_lock_widget_object: 0u64, native_reply_mouse_lock_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_widget_object: 0u64, native_reply_detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_mouse_button_key_name: 0u64, native_reply_detect_drag_for_mouse_button_key_details_object: 0u64, native_reply_detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, native_reply_drag_drop_content_object: 0u64, native_reply_drag_drop_content_shared_reference_count_reference_controller: 0u64, native_reply_focus_change_reason: 2u32, native_reply_b_is_handled: false, native_reply_b_release_mouse_capture: false, native_reply_b_release_joystick_capture: false, native_reply_b_all_joysticks: false, native_reply_b_should_release_mouse_lock: false, native_reply_b_use_high_precision_mouse: false, native_reply_b_prevent_throttling: false, native_reply_b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe UUserWidget::OnKeyboardFocusReceived_Implementation
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: NativeReply.RequestedMousePos.Value.Padding.Pad.0, NativeReply.RequestedMousePos.Value.Padding.Pad.1, NativeReply.RequestedMousePos.Value.Padding.Pad.2, NativeReply.RequestedMousePos.Value.Padding.Pad.3, NativeReply.RequestedMousePos.Value.Padding.Pad.4, NativeReply.RequestedMousePos.Value.Padding.Pad.5, NativeReply.RequestedMousePos.Value.Padding.Pad.6, NativeReply.RequestedMousePos.Value.Padding.Pad.7.
+pub fn UUserWidget.on_keyboard_focus_received_implementation(this: UUserWidget, arg0: FGeometry, arg1: FKeyboardFocusEvent, mut heard: Heard) -> FEventReply {
+    heard.call(">UWidgetBlueprintLibrary::Unhandled(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FEventReply::FEventReply(${heard.thing(ark_place(2, 0))},${(if false { "T" } else { "F" })})")
+    heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack66152;"})")
+    heard.call(">FReply::~FReply(${"@stack66152;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FReply::operator%3d(${heard.thing(ark_place(2, 0))},${"@stack65768;"})")
+    heard.call(">FKey::operator%3d(${heard.thing(ark_place(2, 112))},${"@stack65656;"})")
+    heard.call(">FReply::~FReply(${"@stack65768;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FEventReply { native_reply_requested_mouse_pos_b_is_set: false, native_reply_event_handler_object: 0u64, native_reply_event_handler_shared_reference_count_reference_controller: 0u64, native_reply_mouse_captor_object: 0u64, native_reply_mouse_captor_shared_reference_count_reference_controller: 0u64, native_reply_joystick_captor_object: 0u64, native_reply_joystick_captor_shared_reference_count_reference_controller: 0u64, native_reply_focus_recipient_object: 0u64, native_reply_focus_recipient_shared_reference_count_reference_controller: 0u64, native_reply_mouse_lock_widget_object: 0u64, native_reply_mouse_lock_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_widget_object: 0u64, native_reply_detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_mouse_button_key_name: 0u64, native_reply_detect_drag_for_mouse_button_key_details_object: 0u64, native_reply_detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, native_reply_drag_drop_content_object: 0u64, native_reply_drag_drop_content_shared_reference_count_reference_controller: 0u64, native_reply_focus_change_reason: 2u32, native_reply_b_is_handled: false, native_reply_b_release_mouse_capture: false, native_reply_b_release_joystick_capture: false, native_reply_b_all_joysticks: false, native_reply_b_should_release_mouse_lock: false, native_reply_b_use_high_precision_mouse: false, native_reply_b_prevent_throttling: false, native_reply_b_end_drag_drop: false }
 }
 
 /// @derived ShooterGame.exe UUserWidget::PostInitProperties
@@ -6652,9 +6979,37 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
     this.b_use_custom_tooltip
 }
 
+/// @derived ShooterGame.exe UWidgetBlueprintLibrary::Handled
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: NativeReply.RequestedMousePos.Value.Padding.Pad.0, NativeReply.RequestedMousePos.Value.Padding.Pad.1, NativeReply.RequestedMousePos.Value.Padding.Pad.2, NativeReply.RequestedMousePos.Value.Padding.Pad.3, NativeReply.RequestedMousePos.Value.Padding.Pad.4, NativeReply.RequestedMousePos.Value.Padding.Pad.5, NativeReply.RequestedMousePos.Value.Padding.Pad.6, NativeReply.RequestedMousePos.Value.Padding.Pad.7.
+pub fn UWidgetBlueprintLibrary.handled(mut heard: Heard) -> FEventReply {
+    heard.call(">FEventReply::FEventReply(${heard.thing(ark_place(2, 0))},${(if false { "T" } else { "F" })})")
+    heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack66104;"})")
+    heard.call(">FReply::~FReply(${"@stack66104;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FReply::operator%3d(${heard.thing(ark_place(2, 0))},${"@stack65720;"})")
+    heard.call(">FKey::operator%3d(${heard.thing(ark_place(2, 112))},${"@stack65608;"})")
+    heard.call(">FReply::~FReply(${"@stack65720;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FEventReply { native_reply_requested_mouse_pos_b_is_set: false, native_reply_event_handler_object: 0u64, native_reply_event_handler_shared_reference_count_reference_controller: 0u64, native_reply_mouse_captor_object: 0u64, native_reply_mouse_captor_shared_reference_count_reference_controller: 0u64, native_reply_joystick_captor_object: 0u64, native_reply_joystick_captor_shared_reference_count_reference_controller: 0u64, native_reply_focus_recipient_object: 0u64, native_reply_focus_recipient_shared_reference_count_reference_controller: 0u64, native_reply_mouse_lock_widget_object: 0u64, native_reply_mouse_lock_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_widget_object: 0u64, native_reply_detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_mouse_button_key_name: 0u64, native_reply_detect_drag_for_mouse_button_key_details_object: 0u64, native_reply_detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, native_reply_drag_drop_content_object: 0u64, native_reply_drag_drop_content_shared_reference_count_reference_controller: 0u64, native_reply_focus_change_reason: 2u32, native_reply_b_is_handled: true, native_reply_b_release_mouse_capture: false, native_reply_b_release_joystick_capture: false, native_reply_b_all_joysticks: false, native_reply_b_should_release_mouse_lock: false, native_reply_b_use_high_precision_mouse: false, native_reply_b_prevent_throttling: false, native_reply_b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe UWidgetBlueprintLibrary::Unhandled
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: NativeReply.RequestedMousePos.Value.Padding.Pad.0, NativeReply.RequestedMousePos.Value.Padding.Pad.1, NativeReply.RequestedMousePos.Value.Padding.Pad.2, NativeReply.RequestedMousePos.Value.Padding.Pad.3, NativeReply.RequestedMousePos.Value.Padding.Pad.4, NativeReply.RequestedMousePos.Value.Padding.Pad.5, NativeReply.RequestedMousePos.Value.Padding.Pad.6, NativeReply.RequestedMousePos.Value.Padding.Pad.7.
+pub fn UWidgetBlueprintLibrary.unhandled(mut heard: Heard) -> FEventReply {
+    heard.call(">FEventReply::FEventReply(${heard.thing(ark_place(2, 0))},${(if false { "T" } else { "F" })})")
+    heard.call(">FReply::FReply(${heard.thing(ark_place(2, 0))},${"@stack66104;"})")
+    heard.call(">FReply::~FReply(${"@stack66104;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FReply::operator%3d(${heard.thing(ark_place(2, 0))},${"@stack65720;"})")
+    heard.call(">FKey::operator%3d(${heard.thing(ark_place(2, 112))},${"@stack65608;"})")
+    heard.call(">FReply::~FReply(${"@stack65720;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FEventReply { native_reply_requested_mouse_pos_b_is_set: false, native_reply_event_handler_object: 0u64, native_reply_event_handler_shared_reference_count_reference_controller: 0u64, native_reply_mouse_captor_object: 0u64, native_reply_mouse_captor_shared_reference_count_reference_controller: 0u64, native_reply_joystick_captor_object: 0u64, native_reply_joystick_captor_shared_reference_count_reference_controller: 0u64, native_reply_focus_recipient_object: 0u64, native_reply_focus_recipient_shared_reference_count_reference_controller: 0u64, native_reply_mouse_lock_widget_object: 0u64, native_reply_mouse_lock_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_widget_object: 0u64, native_reply_detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, native_reply_detect_drag_for_mouse_button_key_name: 0u64, native_reply_detect_drag_for_mouse_button_key_details_object: 0u64, native_reply_detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, native_reply_drag_drop_content_object: 0u64, native_reply_drag_drop_content_shared_reference_count_reference_controller: 0u64, native_reply_focus_change_reason: 2u32, native_reply_b_is_handled: false, native_reply_b_release_mouse_capture: false, native_reply_b_release_joystick_capture: false, native_reply_b_all_joysticks: false, native_reply_b_should_release_mouse_lock: false, native_reply_b_use_high_precision_mouse: false, native_reply_b_prevent_throttling: false, native_reply_b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 132)
+    ark_place(5, 135)
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::SetActiveWidget

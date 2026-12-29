@@ -204,25 +204,27 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                         raise image.Unanswered(f"unverified constructor component {kind}.{name}")
                 except (TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
-        if identity:
-            # The caller sees an asset's package and export, never an emulator
-            # address. An indirect read of its contents still needs its own data.
-            from script_questions import quoted
-            for (field, index), prop in props.items():
-                if index or field not in inputs:
+        # The caller sees an asset's package and export, never an emulator
+        # address. An indirect read of its contents still needs its own data.
+        from script_questions import quoted
+        for (field, index), prop in props.items():
+            if index or field not in inputs:
+                continue
+            value = prop["value"]
+            refs = [(ask.obj, kind, field, value)]
+            if isinstance(value, dict):
+                at, _, _, _, decl = a.layouts.field(kind, field)
+                base = decl.split()[0]
+                refs = [(ask.obj + at, base, child, ref) for child, ref in value.items()
+                        if a.layouts.known(base) and child in a.layouts.of(base)[1]]
+            for position, owner, name, ref in refs:
+                if not isinstance(ref, str) or not cooked.class_package(ref):
                     continue
-                value = prop["value"]
-                refs = [(ask.obj, kind, field, value)]
-                if isinstance(value, dict) and identity == "asset":
-                    at, _, _, _, decl = a.layouts.field(kind, field)
-                    base = decl.split()[0]
-                    refs = [(ask.obj + at, base, child, ref) for child, ref in value.items()
-                            if a.layouts.known(base) and child in a.layouts.of(base)[1]]
-                for position, owner, name, ref in refs:
-                    if not isinstance(ref, str) or not cooked.class_package(ref):
-                        continue
-                    if (addr := a.assets.get(ref)) and a.get(position, owner, name) == addr:
-                        ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
+                if (addr := a.assets.get(ref)) and a.get(position, owner, name) == addr:
+                    ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
+        for ref, addr in a.assets.items():
+            if addr not in ask.roots and isinstance(ref, str) and cooked.class_package(ref):
+                ask.roots[addr] = "asset " + quoted(ref.split("'")[1])
         for field, v in state:
             member = "." + field
             if member in paths or not any(base == "this" and member in leaf.paths for base, leaf in fn.m.reads):

@@ -5,14 +5,12 @@
 % AShooterCharacter::AdjustDamage	23	127
 % APrimalTargetableActor::AdjustDamage	133	237
 ! /Game/Genesis2/CoreBlueprints/DamageTypes/DmgType_RockwellNode_EnergyAOE_Boss	access of 0x818 by APrimalCharacter::GetHealthPercentage+0x5d
-! /Game/Genesis2/Weapons/TekBow/DmgType_ExplosiveArrow_NoStructures	read of 0x20384c58, which nothing filled, by UVictoryCore::IsChildOfClasses+0x85
-! /Game/Genesis2/Weapons/TekBow/DmgType_FlameThrower_NoStructures	read of 0x20384c58, which nothing filled, by UVictoryCore::IsChildOfClasses+0x85
-! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze.ClassDefaultObject, which nothing filled, by UClass::GetDefaultObject+0x6
+! /Game/Genesis2/Weapons/TekBow/DmgType_ExplosiveArrow_NoStructures	read of 0x20376ca8, which nothing filled, by UVictoryCore::IsChildOfClasses+0x85
+! /Game/Genesis2/Weapons/TekBow/DmgType_FlameThrower_NoStructures	read of 0x20376ca8, which nothing filled, by UVictoryCore::IsChildOfClasses+0x85
 ! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Carcha	access of 0xccccd3f800030 by UStruct::IsChildOf+0xa
-! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Carcha_Tailswipe	read of 0x20384c58, which nothing filled, by UObjectProperty::GetObjectPropertyValue
-! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_IceSpear	read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze.ClassDefaultObject, which nothing filled, by UClass::GetDefaultObject+0x6
-! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	read of class /Game/Extinction/CoreBlueprints/Buffs/Buff_Frozen_IceKaiju.ClassDefaultObject, which nothing filled, by UClass::GetDefaultObject+0x6
-! /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DmgType_Projectile_RhynioResin	read of 0x20384c58, which nothing filled, by std::_String_iterator<std::_String_val<std::_Simple_types<char> > >::operator*+0xe
+! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Carcha_Tailswipe	read of 0x20376ca8, which nothing filled, by UObjectProperty::GetObjectPropertyValue
+! /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_IceSpear	read of 0x20376e20, which nothing filled, by APrimalBuff::AddBuff+0x9c1
+! /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DmgType_Projectile_RhynioResin	read of 0x20376ca8, which nothing filled, by std::_String_iterator<std::_String_val<std::_Simple_types<char> > >::operator*+0xe
 APrimalDinoCharacter::AdjustDamage	/Game/Aberration/CoreBlueprints/DamageTypes/DmgType_ApplyBiolumDebuff	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/Aberration/CoreBlueprints/DamageTypes/DmgType_ApplyBiolumDebuff	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 1 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/Aberration/CoreBlueprints/DamageTypes/DmgType_ApplyBiolumDebuff	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
@@ -2666,6 +2664,27 @@ AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/Dmg
 APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Explosion_TekProjectile_SpaceDolphin	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42440000
 APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Explosion_TekProjectile_SpaceDolphin	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 1 0 3f800000 49742400 1 bf800000 bf800000 bf800000 bf800000	42440000
 & APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Explosion_TekProjectile_SpaceDolphin	TargetClassDamageScalers bUseBPAdjustDamage
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 1 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 40200000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 40200000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 3e800000 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 1 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 3f800000 3e800000 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 0 3f800000 49742400 1 bf800000 bf800000 bf800000 bf800000	00000000
+& APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	TargetClassDamageScalers bIsTurretDamage bUseBPAdjustDamage
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 1 1 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 0 0 3f800000 3e800000 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	42c80000
+& AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	TargetClassDamageScalers bUseBPAdjustDamage
+APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	00000000
+APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	00000000
+& APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_FreezeAOE	TargetClassDamageScalers bUseBPAdjustDamage
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_GiantRockFire	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_GiantRockFire	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 1 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_GiantRockFire	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
@@ -4283,6 +4302,27 @@ AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/Dmg
 APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_IceBreath	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
 APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_IceBreath	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 1 0 3f800000 49742400 1 bf800000 bf800000 bf800000 bf800000	00000000
 & APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_IceBreath	TargetClassDamageScalers bUseBPAdjustDamage
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 1 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 40200000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 40200000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 3e800000 0 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	42c80000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 1 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 0 0 3f800000 3e800000 0 bf800000 bf800000 bf800000 bf800000	00000000
+APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Genesis2/Dinos/Canoe/Canoe_BP 1 0 3f800000 49742400 1 bf800000 bf800000 bf800000 bf800000	00000000
+& APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	TargetClassDamageScalers bIsTurretDamage bUseBPAdjustDamage
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 1 1 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 0 0 3f800000 3e800000 0 42c80000 42c80000 bf800000 bf800000	42c80000
+AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	42c80000
+& AShooterCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	TargetClassDamageScalers bUseBPAdjustDamage
+APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 0 0 3f800000 49742400 0 42c80000 42c80000 bf800000 bf800000	00000000
+APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	/Game/Abyss/CoreBlueprints/Items/Structures/Pearl/BP_LargeWall_Pearl 1 0 3f800000 49742400 1 42c80000 42c80000 bf800000 bf800000	00000000
+& APrimalTargetableActor::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_SuperCooledLiquidBomb	TargetClassDamageScalers bUseBPAdjustDamage
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_Web	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 0 0 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_Web	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 1 3f800000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000
 APrimalDinoCharacter::AdjustDamage	/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile_Web	/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP 1 0 40200000 49742400 0 bf800000 bf800000 bf800000 bf800000	42c80000

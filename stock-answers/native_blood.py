@@ -781,7 +781,8 @@ class Function:
                         name_some(told[k + 1:])
                 elif len(c) == 4 and c[0] == "zero":
                     _, base, dst, count = c
-                    out += self.zero_in(base, bare(w.u(dst)), bare(w.u(count)))
+                    d_arg = (bare(w.u(dst.a[0])), bare(w.u(dst.a[1]))) if dst.op == "pair" else bare(w.u(dst))
+                    out += self.zero_in(base, d_arg, bare(w.u(count)))
                 elif len(c) == 5 and c[0] == "put":
                     _, base, idx, leaf, val = c
                     if val.op == "unk" or leaf.kind == "clash":
@@ -792,10 +793,14 @@ class Function:
                     out += self.put_into(base, leaf, which, bare(w.as_kind(val, leaf)))
                 elif len(c) == 5 and c[0] == "move":
                     _, base, dst, src, count = c
-                    out += self.move_in(base, bare(w.u(dst)), bare(w.u(src)), bare(w.u(count)))
+                    d_arg = (bare(w.u(dst.a[0])), bare(w.u(dst.a[1]))) if dst.op == "pair" else bare(w.u(dst))
+                    s_arg = (bare(w.u(src.a[0])), bare(w.u(src.a[1]))) if src.op == "pair" else bare(w.u(src))
+                    out += self.move_in(base, d_arg, s_arg, bare(w.u(count)))
                 elif len(c) == 6 and c[0] == "copy":
                     _, dst_base, dst, src_base, src, count = c
-                    out += self.copy_in(dst_base, bare(w.u(dst)), src_base, bare(w.u(src)), bare(w.u(count)))
+                    d_arg = (bare(w.u(dst.a[0])), bare(w.u(dst.a[1]))) if dst.op == "pair" else bare(w.u(dst))
+                    s_arg = (bare(w.u(src.a[0])), bare(w.u(src.a[1]))) if src.op == "pair" else bare(w.u(src))
+                    out += self.copy_in(dst_base, d_arg, src_base, s_arg, bare(w.u(count)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -974,10 +979,23 @@ class Function:
         out.append(f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}")
         return out
 
-    def list_expr(self, base):
+    def list_expr(self, base, outer_idx=None):
         leaves = self.made.places.of(self.m.kinds[base])
         for leaf in leaves:
             self.touched[base][leaf] = True
+        if outer_idx is not None:
+            holder, held = self.m.lists[base]
+            row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
+            self.touched[holder][row] = True
+            inner_field = self.made.field(self.m.kinds[holder], row)
+            if holder in self.m.lists and self.m.lists[holder][0] in self.m.kinds:
+                top, top_held = self.m.lists[holder]
+                top_row = Leaf(top_held.at, 0, f"Vec<{self.struct_of(holder)}>", (top_held.paths[0].replace("#data", "") + "[]",), holder)
+                self.touched[top][top_row] = True
+                outer = f"{self.base_name(top)}.{self.made.field(self.m.kinds[top], top_row)}"
+            else:
+                outer = self.base_name(holder)
+            return f"{outer}[{outer_idx}].{inner_field}", leaves, f"{outer_idx} < {outer}.len()"
         if base in self.m.lists and self.m.lists[base][0] in self.m.kinds:
             holder, held = self.m.lists[base]
             row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
@@ -985,17 +1003,23 @@ class Function:
             where = f"{self.base_name(holder)}.{self.made.field(self.m.kinds[holder], row)}"
         else:
             where = self.base_name(base)
-        return where, leaves
+        return where, leaves, None
 
     def zero_in(self, base, dst, count):
         """Zeroes `count` elements in a list starting at `dst` (`TArray::AddZeroed`/`SetNumZeroed`)."""
-        where, _ = self.list_expr(base)
-        kind = self.struct_of(base)
-        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         self.moved = getattr(self, "moved", 0) + 1
         n = self.moved
+        pre = []
+        if isinstance(dst, tuple):
+            pre.append(f"let mm_out_{n} = {dst[0]}")
+            where, _, guard = self.list_expr(base, f"mm_out_{n}")
+            dst = dst[1]
+        else:
+            where, _, guard = self.list_expr(base)
+        kind = self.struct_of(base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         grow = [f"    while {where}.len() <= mm_dst_{n} + mm_i_{n} {{ {where}.push({none}) }}"] if base in self.m.grown else []
-        return [
+        body = [
             f"let mm_dst_{n} = {dst}",
             f"let mm_n_{n} = {count}",
             f"let mm_i_{n} = 0u64",
@@ -1005,18 +1029,36 @@ class Function:
             f"    mm_i_{n} += 1u64",
             "}",
         ]
+        if guard:
+            return [*pre, f"if {guard} {{", *("    " + x for x in body), "}"]
+        return body
 
     def copy_in(self, dst_base, dst, src_base, src, count):
         """Copies `count` elements from `src_base[src..]` into `dst_base[dst..]`."""
-        dst_where, leaves = self.list_expr(dst_base)
-        src_where, _ = self.list_expr(src_base)
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        pre, guards = [], []
+        if isinstance(dst, tuple):
+            pre.append(f"let mm_dout_{n} = {dst[0]}")
+            dst_where, leaves, dg = self.list_expr(dst_base, f"mm_dout_{n}")
+            if dg:
+                guards.append(dg)
+            dst = dst[1]
+        else:
+            dst_where, leaves, _ = self.list_expr(dst_base)
+        if isinstance(src, tuple):
+            pre.append(f"let mm_sout_{n} = {src[0]}")
+            src_where, _, sg = self.list_expr(src_base, f"mm_sout_{n}")
+            if sg:
+                guards.append(sg)
+            src = src[1]
+        else:
+            src_where, _, _ = self.list_expr(src_base)
         kind = self.struct_of(dst_base)
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
-        self.moved = getattr(self, "moved", 0) + 1
-        n = self.moved
         grow = [f"    while {dst_where}.len() <= mm_dst_{n} + mm_i_{n} {{ {dst_where}.push({none}) }}"] if dst_base in self.m.grown else []
-        return [
+        body = [
             f"let mm_dst_{n} = {dst}",
             f"let mm_src_{n} = {src}",
             f"let mm_n_{n} = {count}",
@@ -1027,14 +1069,24 @@ class Function:
             f"    mm_i_{n} += 1u64",
             "}",
         ]
+        if guards:
+            return [*pre, f"if {' && '.join(guards)} {{", *("    " + x for x in body), "}"]
+        return body
 
     def move_in(self, base, dst, src, count):
         """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
-        where, leaves = self.list_expr(base)
         self.moved = getattr(self, "moved", 0) + 1
         n = self.moved
+        pre = []
+        if isinstance(dst, tuple):
+            pre.append(f"let mm_out_{n} = {dst[0]}")
+            where, leaves, guard = self.list_expr(base, f"mm_out_{n}")
+            dst = dst[1]
+            src = src[1] if isinstance(src, tuple) else src
+        else:
+            where, leaves, guard = self.list_expr(base)
         copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
-        return [
+        body = [
             f"let mm_dst_{n} = {dst}",
             f"let mm_src_{n} = {src}",
             f"let mm_n_{n} = {count}",
@@ -1054,6 +1106,9 @@ class Function:
             "    }",
             "}",
         ]
+        if guard:
+            return [*pre, f"if {guard} {{", *("    " + x for x in body), "}"]
+        return body
 
     def effects(self, w, writes):
         """The writes, those under one condition together."""
@@ -1281,6 +1336,8 @@ class Function:
                 raise NotPlain("hands on a small struct")
             fields = []
             for name, (_, _, _, _, decl) in self.made.places.layouts.of(kind)[1].items():
+                if name == "AlignmentDummy":
+                    continue
                 of = decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip()
                 fields.append(name + "=" + spell(of, f"{path}.{name}"))
             return "(" + kind.removeprefix("F") + " " + ",".join(fields) + ")"
@@ -1510,6 +1567,18 @@ class Made:
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
                           "        " + self.put("$who", leaf, value("left")), "    }", "}"]
+            elif b in m.lists and m.lists[b][0] == base and "[]" in base:
+                inner_held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
+                inner_f = self.field(m.kinds[base], inner_held)
+                outer_path = base[:base.rindex("[]")] + ".$i" + base[base.rindex("[]") + 2:]
+                inner_path = outer_path + m.lists[b][1].paths[0].replace("#data", "") + ".$j"
+                lines += [
+                    f"for i in 0..{name}.len() {{",
+                    f"    for j in 0..{name}[i].{inner_f}.len() {{",
+                    "        " + self.put(inner_path, leaf, value(f"{name}[i].{inner_f}[j]")),
+                    "    }",
+                    "}",
+                ]
             elif b in m.lists and m.lists[b][0] == base and base in m.kinds or b == base:
                 holder = base if b != base else base[:base.rindex("[]")]
                 row = name
@@ -2062,6 +2131,7 @@ def parallel_meanings(made, names, unread, with_state=False):
                                         tuple(reader.assumed),
                                         tuple(getattr(reader, "virtual_args", ())),
                                         bool(getattr(reader, "receiver_dependent", False)),
+                                        dict(getattr(reader, "name_statics", {})),
                                     )
                                 else:
                                     payload = (m, tuple(reader.assumed))

@@ -1,0 +1,1468 @@
+/// Pure-Blood TrueSky / Simul extended clouds & sky native runtime (`native-atmosphere-extended.tsv`).
+/// Covers property descriptors, getters, setters, clamped/scaled setters, pointer bindings,
+/// callback setters, and cloud/sky state helpers for `SimulClouds_MD.dll` and `SimulSky_MD.dll`.
+/// @derived client-answers/answers/native-atmosphere-extended.tsv, SimulClouds_MD.dll, SimulSky_MD.dll
+namespace blood_ark_client
+
+const TS_EXT_CONSTS: [(str, str); 142] = [
+    ("Base2DCloudRenderer::CreateNoiseTexture", "-"),
+    ("Base2DCloudRenderer::EnsureCorrectIlluminationTextureSizes", "-"),
+    ("Base2DCloudRenderer::EnsureIlluminationTexturesAreUpToDate", "-"),
+    ("Base2DCloudRenderer::RenderAuxiliaryTextures", "-"),
+    ("BaseAtmosphericsRenderer::GetScatteringVolume", "(simul::sky::ScatteringVolume lightspaceVolumeTexture=@;,screenspaceVolumeTexture=@;,worldToVolumeMatrix=(mat4 m=[f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000],_11=f00000000,_12=f00000000,_13=f00000000,_14=f00000000,_21=f00000000,_22=f00000000,_23=f00000000,_24=f00000000,_31=f00000000,_32=f00000000,_33=f00000000,_34=f00000000,_41=f00000000,_42=f00000000,_43=f00000000,_44=f00000000,_m00=f00000000,_m01=f00000000,_m02=f00000000,_m03=f00000000,_m10=f00000000,_m11=f00000000,_m12=f00000000,_m13=f00000000,_m20=f00000000,_m21=f00000000,_m22=f00000000,_m23=f00000000,_m30=f00000000,_m31=f00000000,_m32=f00000000,_m33=f00000000,M=[f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000,f00000000]))"),
+    ("BaseAtmosphericsRenderer::InitializePropertiesDefinition", "-"),
+    ("BaseAtmosphericsRenderer::RecompileShaders", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseAtmosphericsRenderer::SetAtmosphericsConstants", "-"),
+    ("BaseAtmosphericsRenderer::SetSkyInterface", "-"),
+    ("BaseCloudRenderer::CreateNoiseTexture", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseCloudRenderer::EnsureCorrectIlluminationTextureSizes", "-"),
+    ("BaseCloudRenderer::EnsureIlluminationTexturesAreUpToDate", "-"),
+    ("BaseCloudRenderer::GetBaseGpuCloudGenerator", "@;"),
+    ("BaseCloudRenderer::GetCloudKeyframer", "@object1;"),
+    ("BaseCloudRenderer::GetOvercastCallback", "@object1;"),
+    ("BaseCloudRenderer::GetRandomTexture3D", "@;"),
+    ("BaseCloudRenderer::GetSunOcclusion", "f00000000"),
+    ("BaseCloudRenderer::InitializePropertiesDefinition", "-|>simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<530%3e(@this;)|>simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<523%3e(@this;)|>simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<516%3e(@this;)|>simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<509%3e(@this;)|>simul::clouds::BaseCloudRenderer::Templ_AccumulateSetInitialDefinition<502%3e(@this;)"),
+    ("BaseCloudRenderer::Render", "F|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseCloudRenderer::SetAtmosphereDensityInterface", "-"),
+    ("BaseCloudRenderer::SetSkyInterface", "-"),
+    ("BaseKeyframer::CalcChecksum", "0|>simul::sky::BaseKeyframer::GetGlobalChecksum(@this;)|>simul::sky::BaseKeyframe::GetPropertiesChecksum(@arg0;)"),
+    ("BaseKeyframer::DeleteKeyframe", "-"),
+    ("BaseKeyframer::DeleteKeyframeByUniqueId", "F"),
+    ("BaseKeyframer::GetFloat", "f00000000"),
+    ("BaseKeyframer::GetGlobalChecksum", "0"),
+    ("BaseKeyframer::GetKeyframe", "@;"),
+    ("BaseKeyframer::GetKeyframeAtTime", "-1"),
+    ("BaseKeyframer::GetKeyframeByUniqueId", "@;"),
+    ("BaseKeyframer::GetKeyframeTime", "f00000000"),
+    ("BaseKeyframer::GetKeyframes", "@this+48;"),
+    ("BaseKeyframer::GetNumKeyframes", "0"),
+    ("BaseKeyframer::GetNumSubdivisions", "8"),
+    ("BaseKeyframer::GetRecalculationMode", "0"),
+    ("BaseKeyframer::GetSelectedKeyframes", "@this+88;"),
+    ("BaseKeyframer::GetSubdivisionMethod", "0"),
+    ("BaseKeyframer::HasFloat", "F"),
+    ("BaseKeyframer::InitializePropertiesDefinition", "-"),
+    ("BaseKeyframer::KeyframesChanged", "-"),
+    ("BaseKeyframer::RecalculationModeChanged", "-"),
+    ("BaseKeyframer::ResetChecksums", "-"),
+    ("BaseKeyframer::SetFloat", "-"),
+    ("BaseKeyframer::SubdivisionMethodChanged", "-"),
+    ("BaseKeyframer::Update", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseLightningRenderer::InitializePropertiesState", "-|>simul::clouds::BaseLightningRenderer::Templ_AccumulateSetInitialState<478%3e(@this;)"),
+    ("BaseLightningRenderer::RecompileShaders", "-"),
+    ("BaseLightningRenderer::StreamInAutoPropertiesState", "-|>simul::clouds::BaseLightningRenderer::Templ_AccumulateStreamInState<482%3e(@this;,@arg0;)"),
+    ("BasePrecipitationRenderer::MakeMesh", "-"),
+    ("BasePrecipitationRenderer::PreRenderUpdate", "-"),
+    ("BasePrecipitationRenderer::RecompileShaders", "-"),
+    ("BasePrecipitationRenderer::Render", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BasePrecipitationRenderer::RestoreDeviceObjects", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BasePrecipitationRenderer::SetBaseSkyInterface", "-"),
+    ("BasePrecipitationRenderer::TextureRepeatChanged", "-"),
+    ("BaseSkyRenderer::CycleTexturesForward", "-|.fade_texture_iterator=[(simul::sky::seq_texture_iterator texture_index=0,texel_index=0,checksum=0),(simul::sky::seq_texture_iterator texture_index=1,texel_index=0,checksum=0),(simul::sky::seq_texture_iterator texture_index=2,texel_index=0,checksum=0)]"),
+    ("BaseSkyRenderer::FillFadeTextureBlocks", "-"),
+    ("BaseSkyRenderer::GetBaseGpuSkyGenerator", "@;"),
+    ("BaseSkyRenderer::GetBaseSkyInterface", "@object1+200;"),
+    ("BaseSkyRenderer::GetIlluminationTexture", "@;"),
+    ("BaseSkyRenderer::GetLightTableTexture", "@;"),
+    ("BaseSkyRenderer::GetSkyKeyframer", "@object1;"),
+    ("BaseSkyRenderer::InitializePropertiesDefinition", "-"),
+    ("BaseSkyRenderer::RecompileShaders", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseSkyRenderer::Render2DFades", "F|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseSkyRenderer::RenderBackgroundCubemap", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseSkyRenderer::RenderFades", "F"),
+    ("BaseSkyRenderer::SaveTextures", "-"),
+    ("BaseWeatherRenderer::ConnectInterfaces", "-"),
+    ("BaseWeatherRenderer::CreatePrecipitationRenderer", "@;"),
+    ("BaseWeatherRenderer::GetBase2DCloudRenderer", "@;"),
+    ("BaseWeatherRenderer::GetBaseAtmosphericsRenderer", "@;"),
+    ("BaseWeatherRenderer::GetBaseCloudRenderer", "@;"),
+    ("BaseWeatherRenderer::GetBasePrecipitationRenderer", "@;"),
+    ("BaseWeatherRenderer::GetBaseSkyRenderer", "@;"),
+    ("BaseWeatherRenderer::GetCloudKeyframer", "@;"),
+    ("BaseWeatherRenderer::GetEnvironment", "@;"),
+    ("BaseWeatherRenderer::GetSkyKeyframer", "@;"),
+    ("BaseWeatherRenderer::RecompileShaders", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("BaseWeatherRenderer::ReloadTextures", "-"),
+    ("BaseWeatherRenderer::RenderCelestialBackground", "-"),
+    ("BaseWeatherRenderer::RenderLightning", "-"),
+    ("BaseWeatherRenderer::SetCubemapTexture", "-"),
+    ("BaseWeatherRenderer::UpdateSkyAndCloudHookup", "-"),
+    ("BaseWeatherRenderer::UseSimulationTimeChanged", "-"),
+    ("CellularCloudNode::StateStreamIn", "@arg0;"),
+    ("Cloud2DGeometryHelper::GetQuadStrips", "@this+112;"),
+    ("Cloud2DGeometryHelper::GetVertices", "@this+88;"),
+    ("CloudGeometryHelper::GenerateSphereVertices", "-|>std::vector<vec3%2cstd::allocator<vec3%3e %3e::resize(@arg0;,0)|>std::vector<vec3%2cstd::allocator<vec3%3e %3e::size(@arg0;)|>std::vector<vec3%2cstd::allocator<vec3%3e %3e::size(@arg0;)|>std::vector<unsigned int%2cstd::allocator<unsigned int%3e %3e::resize(@arg1;,0)|>std::vector<unsigned int%2cstd::allocator<unsigned int%3e %3e::size(@arg1;)|>std::vector<unsigned int%2cstd::allocator<unsigned int%3e %3e::size(@arg1;)|>asin(fffc00000)|>MSVCR120%21asinf(fffc00000)|>cos(fffc00000)|>MSVCR120%21cosf(fffc00000)"),
+    ("CloudGeometryHelper::GetSlices", "@this+456;"),
+    ("CloudGeometryHelper::MakeLayerGeometry", "(simul::clouds::SliceInstance vertices=(std::vector<simul::clouds::Vertex,std::allocator<simul::clouds::Vertex> > _Myfirst=@;,_Mylast=@;,_Myend=@;),quadStrips=(std::vector<simul::clouds::QuadStrip,std::allocator<simul::clouds::QuadStrip> > _Myfirst=@;,_Mylast=@;,_Myend=@;),quad_strip_indices=(std::vector<int,std::allocator<int> > _Myfirst=@;,_Mylast=@;,_Myend=@;))|>simul::clouds::SliceInstance::SliceInstance(@stack65688;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e(@stack65688;)|>std::allocator<simul::clouds::Vertex%3e::allocator<simul::clouds::Vertex%3e(@stack65976;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e %3e(@stack65688;,@stack65976;)|>std::_Vector_val<std::_Simple_types<simul::clouds::Vertex%3e %3e::_Vector_val<std::_Simple_types<simul::clouds::Vertex%3e %3e(@stack65688;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e(@stack65664;)|>std::allocator<simul::clouds::QuadStrip%3e::allocator<simul::clouds::QuadStrip%3e(@stack65976;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e %3e(@stack65664;,@stack65976;)|>std::_Vector_val<std::_Simple_types<simul::clouds::QuadStrip%3e %3e::_Vector_val<std::_Simple_types<simul::clouds::QuadStrip%3e %3e(@stack65664;)|>std::vector<int%2cstd::allocator<int%3e %3e::vector<int%2cstd::allocator<int%3e %3e(@stack65640;)|>std::allocator<int%3e::allocator<int%3e(@stack65976;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<int%2cstd::allocator<int%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<int%2cstd::allocator<int%3e %3e %3e(@stack65640;,@stack65976;)|>std::_Vector_val<std::_Simple_types<int%3e %3e::_Vector_val<std::_Simple_types<int%3e %3e(@stack65640;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::resize(@stack65688;,0)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::size(@stack65688;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::size(@stack65688;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::resize(@stack65664;,0)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::size(@stack65664;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::size(@stack65664;)|>std::vector<int%2cstd::allocator<int%3e %3e::resize(@stack65640;,0)|>std::vector<int%2cstd::allocator<int%3e %3e::size(@stack65640;)|>std::vector<int%2cstd::allocator<int%3e %3e::size(@stack65640;)|>simul::clouds::SliceInstance::SliceInstance(@result;,@stack65688;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e(@result;,@stack65688;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e %3e::_Getal(@stack65688;,@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::Vertex%3e %3e::_Wrap_alloc<std::allocator<simul::clouds::Vertex%3e %3e(@stack66008;)|>std::allocator<simul::clouds::Vertex%3e::allocator<simul::clouds::Vertex%3e(@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::Vertex%3e %3e::select_on_container_copy_construction(@stack66008;,@stack66007;)|>std::allocator_traits<std::allocator<simul::clouds::Vertex%3e %3e::select_on_container_copy_construction(@stack66072;)|>std::allocator<simul::clouds::Vertex%3e::select_on_container_copy_construction(@stack66008;,@stack66072;)|>std::allocator<simul::clouds::Vertex%3e::allocator<simul::clouds::Vertex%3e(@stack66072;,@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::Vertex%3e %3e::_Wrap_alloc<std::allocator<simul::clouds::Vertex%3e %3e(@stack66007;,@stack66072;)|>std::allocator<simul::clouds::Vertex%3e::allocator<simul::clouds::Vertex%3e(@stack66007;,@stack66072;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e %3e(@result;,@stack66007;)|>std::_Vector_val<std::_Simple_types<simul::clouds::Vertex%3e %3e::_Vector_val<std::_Simple_types<simul::clouds::Vertex%3e %3e(@result;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::size(@stack65688;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::_Buy(@result;,0)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e(@result+24;,@stack65664;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e %3e::_Getal(@stack65664;,@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::QuadStrip%3e %3e::_Wrap_alloc<std::allocator<simul::clouds::QuadStrip%3e %3e(@stack66008;)|>std::allocator<simul::clouds::QuadStrip%3e::allocator<simul::clouds::QuadStrip%3e(@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::QuadStrip%3e %3e::select_on_container_copy_construction(@stack66008;,@stack66007;)|>std::allocator_traits<std::allocator<simul::clouds::QuadStrip%3e %3e::select_on_container_copy_construction(@stack66072;)|>std::allocator<simul::clouds::QuadStrip%3e::select_on_container_copy_construction(@stack66008;,@stack66072;)|>std::allocator<simul::clouds::QuadStrip%3e::allocator<simul::clouds::QuadStrip%3e(@stack66072;,@stack66008;)|>std::_Wrap_alloc<std::allocator<simul::clouds::QuadStrip%3e %3e::_Wrap_alloc<std::allocator<simul::clouds::QuadStrip%3e %3e(@stack66007;,@stack66072;)|>std::allocator<simul::clouds::QuadStrip%3e::allocator<simul::clouds::QuadStrip%3e(@stack66007;,@stack66072;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e %3e(@result+24;,@stack66007;)|>std::_Vector_val<std::_Simple_types<simul::clouds::QuadStrip%3e %3e::_Vector_val<std::_Simple_types<simul::clouds::QuadStrip%3e %3e(@result+24;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::size(@stack65664;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::_Buy(@result+24;,0)|>std::vector<int%2cstd::allocator<int%3e %3e::vector<int%2cstd::allocator<int%3e %3e(@result+48;,@stack65640;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<int%2cstd::allocator<int%3e %3e %3e::_Getal(@stack65640;,@stack66008;)|>std::_Wrap_alloc<std::allocator<int%3e %3e::_Wrap_alloc<std::allocator<int%3e %3e(@stack66008;)|>std::allocator<int%3e::allocator<int%3e(@stack66008;)|>std::_Wrap_alloc<std::allocator<int%3e %3e::select_on_container_copy_construction(@stack66008;,@stack66007;)|>std::allocator_traits<std::allocator<int%3e %3e::select_on_container_copy_construction(@stack66072;)|>std::allocator<int%3e::select_on_container_copy_construction(@stack66008;,@stack66072;)|>std::allocator<int%3e::allocator<int%3e(@stack66072;,@stack66008;)|>std::_Wrap_alloc<std::allocator<int%3e %3e::_Wrap_alloc<std::allocator<int%3e %3e(@stack66007;,@stack66072;)|>std::allocator<int%3e::allocator<int%3e(@stack66007;,@stack66072;)|>std::_Vector_alloc<0%2cstd::_Vec_base_types<int%2cstd::allocator<int%3e %3e %3e::_Vector_alloc<0%2cstd::_Vec_base_types<int%2cstd::allocator<int%3e %3e %3e(@result+48;,@stack66007;)|>std::_Vector_val<std::_Simple_types<int%3e %3e::_Vector_val<std::_Simple_types<int%3e %3e(@result+48;)|>std::vector<int%2cstd::allocator<int%3e %3e::size(@stack65640;)|>std::vector<int%2cstd::allocator<int%3e %3e::_Buy(@result+48;,0)|>simul::clouds::SliceInstance::~SliceInstance(@stack65688;)|>std::vector<int%2cstd::allocator<int%3e %3e::~vector<int%2cstd::allocator<int%3e %3e(@stack65640;)|>std::vector<int%2cstd::allocator<int%3e %3e::_Tidy(@stack65640;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::~vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e(@stack65664;)|>std::vector<simul::clouds::QuadStrip%2cstd::allocator<simul::clouds::QuadStrip%3e %3e::_Tidy(@stack65664;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::~vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e(@stack65688;)|>std::vector<simul::clouds::Vertex%2cstd::allocator<simul::clouds::Vertex%3e %3e::_Tidy(@stack65688;)"),
+    ("CloudKeyframer::ApplyCloudKeyframe", "-|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("CloudKeyframer::FillIlluminationTexture", "-"),
+    ("CloudKeyframer::FindProgressCallback", "@;"),
+    ("CloudKeyframer::GetCloudGridInterface", "@this+328;"),
+    ("CloudKeyframer::GetCloudInterface", "@this+320;"),
+    ("CloudKeyframer::GetCloudProperties", "@this+312;"),
+    ("CloudKeyframer::GetInterpolatedKeyframe", "@this+664;"),
+    ("CloudKeyframer::GetNumKeyframes", "0|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)"),
+    ("CloudKeyframer::GetStorm", "@;|>std::vector<simul::clouds::CloudKeyframer::Storm * __ptr64%2cstd::allocator<simul::clouds::CloudKeyframer::Storm * __ptr64%3e %3e::size(@this+264;)"),
+    ("CloudKeyframer::IsKeyframeInUse", "T|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)"),
+    ("CloudKeyframer::PrecalculatedGammaChanged", "-"),
+    ("CloudKeyframer::SetLightDirForKeyframe", "-"),
+    ("CloudKeyframer::SetLoopWind", "-"),
+    ("CloudKeyframer::SetSkyInterface", "-"),
+    ("CloudKeyframer::SetWindHeadingDegrees", "-"),
+    ("CloudKeyframer::SetWindSpeed", "-"),
+    ("CloudKeyframer::UpdateLightning", "-"),
+    ("FastCloudNode::StateStreamIn", "@arg0;"),
+    ("FastCloudNode::StreamIn", "@arg0;"),
+    ("SkyKeyframer::GetAmbientLight", "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)|>__security_check_cookie(@symbol __security_cookie;)"),
+    ("SkyKeyframer::GetAtmosphereDensityInterface", "@;"),
+    ("SkyKeyframer::GetBackgroundTexture", "@this+1360;"),
+    ("SkyKeyframer::GetColourWavelengthsNm", "(simul::sky::float4 x=f441d8000,y=f44070000,z=f43e10000,w=f00000000)"),
+    ("SkyKeyframer::GetCurrentOvercastState", "@this+3224;"),
+    ("SkyKeyframer::GetDaytime", "f3f000000"),
+    ("SkyKeyframer::GetDirectionToMoon", "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)|>simul::sky::length(@stack65568;)|>MSVCR120%21sqrtf(f00000000)"),
+    ("SkyKeyframer::GetDirectionToSun", "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)|>simul::sky::length(@stack65568;)|>MSVCR120%21sqrtf(f00000000)"),
+    ("SkyKeyframer::GetInterpolatedKeyframe", "@this+1576;"),
+    ("SkyKeyframer::GetKeyframeHorizonColour", "(simul::sky::float4 x=f3f800000,y=f3f800000,z=f3f800000,w=f3f800000)"),
+    ("SkyKeyframer::GetKeyframeSunlightColour", "(simul::sky::float4 x=f3f800000,y=f3f800000,z=f3f800000,w=f3f800000)"),
+    ("SkyKeyframer::GetKeyframeZenithColour", "(simul::sky::float4 x=f3f800000,y=f3f800000,z=f3f800000,w=f3f800000)"),
+    ("SkyKeyframer::GetLightingState", "@this+3192;"),
+    ("SkyKeyframer::GetMieEccentricity", "f3f51eb85"),
+    ("SkyKeyframer::GetMieRayleighRatio", "(simul::sky::float4 x=f3f253946,y=f3eb25e07,z=f3e2c0950,w=fffc00000)|>simul::sky::operator/(@result;,@this+1608;,@this+1440;)"),
+    ("SkyKeyframer::GetMoonTexture", "@this+1328;"),
+    ("SkyKeyframer::GetNumDistances", "0"),
+    ("SkyKeyframer::GetNumElevations", "0"),
+    ("SkyKeyframer::GetOvercastCallback", "@;"),
+    ("SkyKeyframer::GetRayleigh", "@this+1440;"),
+    ("SkyKeyframer::GetSiderealSkyInterface", "@this+3352;"),
+    ("SkyKeyframer::GetSkyInterface", "@object1;"),
+    ("SkyKeyframer::GetStarlight", "@this+1392;"),
+    ("SkyKeyframer::GetSunTexture", "@this+1296;"),
+    ("SkyKeyframer::GetTime", "f3f000000"),
+    ("SkyKeyframer::SetEarthTest", "-"),
+    ("SkyKeyframer::SetOvercastCallback", "-"),
+    ("SkyKeyframer::SetSkyInterface", "-|.atmosphericScatteringInterface=@;"),
+    ("SkyKeyframer::SetUrsaMajor", "-"),
+    ("Stars::GetConstellations", "@this+64;"),
+    ("Stars::Load", "-"),
+    ("Stars::Save", "-"),
+    ("Texture3D4::Zero", "-"),
+]
+
+const TS_EXT_GETTERS: [(str, str); 93] = [
+    ("BaseAtmosphericsRenderer::GetInfraRed", ".InfraRed"),
+    ("BaseAtmosphericsRenderer::GetShowGodrays", ".ShowGodrays"),
+    ("BaseCloudRenderer::GetInfraRed", ".InfraRed"),
+    ("BaseCloudRenderer::GetRaytrace", ".Raytrace"),
+    ("BaseCloudRenderer::GetShouldRenderCloudShadowTexture", ".ShouldRenderCloudShadowTexture"),
+    ("BaseCloudRenderer::GetUseSimulationTime", ".UseSimulationTime"),
+    ("BaseKeyframer::GetCurrentSubdivision", ".current_subdivision"),
+    ("BaseKeyframer::GetDayLoop", ".DayLoop"),
+    ("BaseKeyframer::GetLoopRange", ".LoopRange"),
+    ("BaseKeyframer::GetLoopStart", ".LoopStart"),
+    ("BaseKeyframer::GetSubdivisionRealTimeInterval", ".SubdivisionRealTimeInterval"),
+    ("BaseKeyframer::GetSubdivisionTimeInterval", ".SubdivisionTimeInterval"),
+    ("BaseKeyframer::GetTextureCycle", ".texture_cycle"),
+    ("BasePrecipitationRenderer::GetAspect", ".Aspect"),
+    ("BasePrecipitationRenderer::GetFallSpeed", ".FallSpeed"),
+    ("BasePrecipitationRenderer::GetIntensity", ".Intensity"),
+    ("BasePrecipitationRenderer::GetPhase", ".Phase"),
+    ("BasePrecipitationRenderer::GetRainTextureRepeat", ".RainTextureRepeat"),
+    ("BasePrecipitationRenderer::GetRainToSnow", ".RainToSnow"),
+    ("BasePrecipitationRenderer::GetRainWindEffect", ".RainWindEffect"),
+    ("BasePrecipitationRenderer::GetReverseDepth", ".ReverseDepth"),
+    ("BasePrecipitationRenderer::GetUseSimulationTime", ".UseSimulationTime"),
+    ("BasePrecipitationRenderer::GetWaver", ".Waver"),
+    ("BaseSkyRenderer::GetInfraRed", ".InfraRed"),
+    ("BaseSkyRenderer::GetSunOcclusion", ".sun_occlusion"),
+    ("BaseSkyRenderer::IsMoonEnabled", ".moon_enabled"),
+    ("BaseWeatherRenderer::GetCelestialDisplay", ".CelestialDisplay"),
+    ("BaseWeatherRenderer::GetDownscale", ".Downscale"),
+    ("BaseWeatherRenderer::GetFogAmbientBrightness", ".FogAmbientBrightness"),
+    ("BaseWeatherRenderer::GetFogLightBrightness", ".FogLightBrightness"),
+    ("BaseWeatherRenderer::GetInfraRed", ".InfraRed"),
+    ("BaseWeatherRenderer::GetMaxSimpleCloudShadowing", ".MaxSimpleCloudShadowing"),
+    ("BaseWeatherRenderer::GetMaxSimpleCloudShadowingDistance", ".MaxSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::GetMinSimpleCloudShadowing", ".MinSimpleCloudShadowing"),
+    ("BaseWeatherRenderer::GetMinSimpleCloudShadowingDistance", ".MinSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::GetShow2DCloudTextures", ".Show2DCloudTextures"),
+    ("BaseWeatherRenderer::GetShowAtmospherics", ".ShowAtmospherics"),
+    ("BaseWeatherRenderer::GetShowCloudCrossSections", ".ShowCloudCrossSections"),
+    ("BaseWeatherRenderer::GetShowCompositing", ".ShowCompositing"),
+    ("BaseWeatherRenderer::GetShowFades", ".ShowFades"),
+    ("BaseWeatherRenderer::GetShowPlanets", ".ShowPlanets"),
+    ("BaseWeatherRenderer::GetShowQueries", ".ShowQueries"),
+    ("BaseWeatherRenderer::GetShowRain", ".ShowRain"),
+    ("BaseWeatherRenderer::GetShowRainTextures", ".ShowRainTextures"),
+    ("BaseWeatherRenderer::GetShowSky", ".ShowSky"),
+    ("BaseWeatherRenderer::GetSimpleCloudShadowSharpness", ".SimpleCloudShadowSharpness"),
+    ("BaseWeatherRenderer::GetUseSimulationTime", ".UseSimulationTime"),
+    ("CloudGeometryHelper::GetDetailFadeStrength", ".DetailFadeStrength"),
+    ("CloudGeometryHelper::GetDetailPersistence", ".DetailPersistence"),
+    ("CloudGeometryHelper::GetDetailScaleWithAltitude", ".DetailScaleWithAltitude"),
+    ("CloudGeometryHelper::GetMaxCloudDistance", ".max_cloud_distance"),
+    ("CloudGeometryHelper::GetMaxLayers", ".MaxLayers"),
+    ("CloudGeometryHelper::GetNoiseRotation", ".noise_rotation"),
+    ("CloudGeometryHelper::GetOffset", ".realtimeForwardOffset"),
+    ("CloudGeometryHelper::GetOverridePositionDirection", ".OverridePositionDirection"),
+    ("CloudKeyframer::GetCloudShadowRange", ".CloudShadowRange"),
+    ("CloudKeyframer::GetDefaultNumSlices", ".DefaultNumSlices"),
+    ("CloudKeyframer::GetEdgeNoiseFrequency", ".EdgeNoiseFrequency"),
+    ("CloudKeyframer::GetEdgeNoiseOctaves", ".EdgeNoiseOctaves"),
+    ("CloudKeyframer::GetEdgeNoisePersistence", ".EdgeNoisePersistence"),
+    ("CloudKeyframer::GetEdgeNoiseTextureSize", ".EdgeNoiseTextureSize"),
+    ("CloudKeyframer::GetExplicitOffsets", ".ExplicitOffsets"),
+    ("CloudKeyframer::GetGodraysSteps", ".GodraysSteps"),
+    ("CloudKeyframer::GetMake2DTextures", ".Make2DTextures"),
+    ("CloudKeyframer::GetMaxCloudDistanceKm", ".MaxCloudDistanceKm"),
+    ("CloudKeyframer::GetMeetHorizon", ".MeetHorizon"),
+    ("CloudKeyframer::GetOvercastEffect", ".OvercastEffect"),
+    ("CloudKeyframer::GetOverrideRain", ".OverrideRain"),
+    ("CloudKeyframer::GetOverrideWind", ".OverrideWind"),
+    ("CloudKeyframer::GetShadowTextureSize", ".ShadowTextureSize"),
+    ("CloudKeyframer::GetTimeFactor", ".TimeFactor"),
+    ("CloudKeyframer::GetVisible", ".Visible"),
+    ("CloudKeyframer::GetWindHeadingDegrees", ".WindHeadingDegrees"),
+    ("CloudKeyframer::GetWindSpeed", ".WindSpeed"),
+    ("SkyKeyframer::GetAutomaticMoonPosition", ".AutomaticMoonPosition"),
+    ("SkyKeyframer::GetAutomaticSunPosition", ".AutomaticSunPosition"),
+    ("SkyKeyframer::GetBackgroundBrightness", ".BackgroundBrightness"),
+    ("SkyKeyframer::GetBrightnessPower", ".BrightnessPower"),
+    ("SkyKeyframer::GetEarthTest", ".EarthTest"),
+    ("SkyKeyframer::GetEmissivity", ".Emissivity"),
+    ("SkyKeyframer::GetLatitudeRadians", ".LatitudeRadians"),
+    ("SkyKeyframer::GetLinkKeyframeTimeAndDaytime", ".LinkKeyframeTimeAndDaytime"),
+    ("SkyKeyframer::GetLongitudeRadians", ".LongitudeRadians"),
+    ("SkyKeyframer::GetMaxAltitudeKm", ".MaxAltitudeKm"),
+    ("SkyKeyframer::GetMaxDistanceKm", ".MaxDistanceKm"),
+    ("SkyKeyframer::GetMaxStarMagnitude", ".MaxStarMagnitude"),
+    ("SkyKeyframer::GetOvercastEffectStrength", ".OvercastEffectStrength"),
+    ("SkyKeyframer::GetRecalculateAtNextFrame", ".RecalculateAtNextFrame"),
+    ("SkyKeyframer::GetShowEarthShadow", ".ShowEarthShadow"),
+    ("SkyKeyframer::GetStarBrightness", ".StarBrightness"),
+    ("SkyKeyframer::GetStartDayNumber", ".StartDayNumber"),
+    ("SkyKeyframer::GetTimezoneHours", ".TimezoneHours"),
+    ("SkyKeyframer::GetUrsaMajor", ".UrsaMajor"),
+]
+
+const TS_EXT_SETTERS: [(str, str); 124] = [
+    ("BaseAtmosphericsRenderer::InitInfraRed", ".InfraRed"),
+    ("BaseAtmosphericsRenderer::InitShowGodrays", ".ShowGodrays"),
+    ("BaseAtmosphericsRenderer::SetFogDensity", ".fog_dens"),
+    ("BaseAtmosphericsRenderer::SetFogHeightKm", ".fog_height_km"),
+    ("BaseAtmosphericsRenderer::SetFogScaleHeightKm", ".fog_scale_height_km"),
+    ("BaseAtmosphericsRenderer::SetInfraRed", ".InfraRed"),
+    ("BaseAtmosphericsRenderer::SetMaxFadeDistanceKm", ".fade_distance_km"),
+    ("BaseAtmosphericsRenderer::SetOvercastFactor", ".overcast"),
+    ("BaseAtmosphericsRenderer::SetShowGodrays", ".ShowGodrays"),
+    ("BaseCloudRenderer::InitShouldRenderCloudShadowTexture", ".ShouldRenderCloudShadowTexture"),
+    ("BaseCloudRenderer::InitUseSimulationTime", ".UseSimulationTime"),
+    ("BaseCloudRenderer::SetEnableStorms", ".enable_lightning"),
+    ("BaseCloudRenderer::SetShouldRenderCloudShadowTexture", ".ShouldRenderCloudShadowTexture"),
+    ("BaseCloudRenderer::SetUseSimulationTime", ".UseSimulationTime"),
+    ("BaseKeyframer::InitDayLoop", ".DayLoop"),
+    ("BaseKeyframer::InitLoopRange", ".LoopRange"),
+    ("BaseKeyframer::InitLoopStart", ".LoopStart"),
+    ("BaseKeyframer::SetDayLoop", ".DayLoop"),
+    ("BaseKeyframer::SetLoopRange", ".LoopRange"),
+    ("BaseKeyframer::SetLoopStart", ".LoopStart"),
+    ("BasePrecipitationRenderer::InitFallSpeed", ".FallSpeed"),
+    ("BasePrecipitationRenderer::InitIntensity", ".Intensity"),
+    ("BasePrecipitationRenderer::InitPhase", ".Phase"),
+    ("BasePrecipitationRenderer::InitRainToSnow", ".RainToSnow"),
+    ("BasePrecipitationRenderer::InitRainWindEffect", ".RainWindEffect"),
+    ("BasePrecipitationRenderer::InitReverseDepth", ".ReverseDepth"),
+    ("BasePrecipitationRenderer::InitUseSimulationTime", ".UseSimulationTime"),
+    ("BasePrecipitationRenderer::InitWaver", ".Waver"),
+    ("BasePrecipitationRenderer::SetReverseDepth", ".ReverseDepth"),
+    ("BasePrecipitationRenderer::SetUseSimulationTime", ".UseSimulationTime"),
+    ("BaseSkyRenderer::EnableMoon", ".moon_enabled"),
+    ("BaseSkyRenderer::InitInfraRed", ".InfraRed"),
+    ("BaseSkyRenderer::SetInfraRed", ".InfraRed"),
+    ("BaseWeatherRenderer::EnableSky", ".ShowSky"),
+    ("BaseWeatherRenderer::InitCelestialDisplay", ".CelestialDisplay"),
+    ("BaseWeatherRenderer::InitDownscale", ".Downscale"),
+    ("BaseWeatherRenderer::InitFogAmbientBrightness", ".FogAmbientBrightness"),
+    ("BaseWeatherRenderer::InitFogLightBrightness", ".FogLightBrightness"),
+    ("BaseWeatherRenderer::InitMaxSimpleCloudShadowing", ".MaxSimpleCloudShadowing"),
+    ("BaseWeatherRenderer::InitMaxSimpleCloudShadowingDistance", ".MaxSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::InitMinSimpleCloudShadowing", ".MinSimpleCloudShadowing"),
+    ("BaseWeatherRenderer::InitMinSimpleCloudShadowingDistance", ".MinSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::InitShow2DCloudTextures", ".Show2DCloudTextures"),
+    ("BaseWeatherRenderer::InitShowAtmospherics", ".ShowAtmospherics"),
+    ("BaseWeatherRenderer::InitShowCloudCrossSections", ".ShowCloudCrossSections"),
+    ("BaseWeatherRenderer::InitShowCompositing", ".ShowCompositing"),
+    ("BaseWeatherRenderer::InitShowFades", ".ShowFades"),
+    ("BaseWeatherRenderer::InitShowPlanets", ".ShowPlanets"),
+    ("BaseWeatherRenderer::InitShowQueries", ".ShowQueries"),
+    ("BaseWeatherRenderer::InitShowRain", ".ShowRain"),
+    ("BaseWeatherRenderer::InitShowRainTextures", ".ShowRainTextures"),
+    ("BaseWeatherRenderer::InitShowSky", ".ShowSky"),
+    ("BaseWeatherRenderer::InitSimpleCloudShadowSharpness", ".SimpleCloudShadowSharpness"),
+    ("BaseWeatherRenderer::SetCelestialDisplay", ".CelestialDisplay"),
+    ("BaseWeatherRenderer::SetFogAmbientBrightness", ".FogAmbientBrightness"),
+    ("BaseWeatherRenderer::SetFogLightBrightness", ".FogLightBrightness"),
+    ("BaseWeatherRenderer::SetMaxSimpleCloudShadowingDistance", ".MaxSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::SetMinSimpleCloudShadowingDistance", ".MinSimpleCloudShadowingDistance"),
+    ("BaseWeatherRenderer::SetShow2DCloudTextures", ".Show2DCloudTextures"),
+    ("BaseWeatherRenderer::SetShowAtmospherics", ".ShowAtmospherics"),
+    ("BaseWeatherRenderer::SetShowCloudCrossSections", ".ShowCloudCrossSections"),
+    ("BaseWeatherRenderer::SetShowCompositing", ".ShowCompositing"),
+    ("BaseWeatherRenderer::SetShowFades", ".ShowFades"),
+    ("BaseWeatherRenderer::SetShowPlanets", ".ShowPlanets"),
+    ("BaseWeatherRenderer::SetShowQueries", ".ShowQueries"),
+    ("BaseWeatherRenderer::SetShowRain", ".ShowRain"),
+    ("BaseWeatherRenderer::SetShowRainTextures", ".ShowRainTextures"),
+    ("BaseWeatherRenderer::SetShowSky", ".ShowSky"),
+    ("CloudGeometryHelper::InitDetailPersistence", ".DetailPersistence"),
+    ("CloudGeometryHelper::InitDetailScaleWithAltitude", ".DetailScaleWithAltitude"),
+    ("CloudGeometryHelper::InitOverridePositionDirection", ".OverridePositionDirection"),
+    ("CloudGeometryHelper::SetAdjustCurvature", ".AdjustCurvature"),
+    ("CloudGeometryHelper::SetChurn", ".Churn"),
+    ("CloudGeometryHelper::SetCurvedEarth", ".curved_earth"),
+    ("CloudGeometryHelper::SetNearCloudFade", ".nearCloudFade"),
+    ("CloudGeometryHelper::SetNoFrustumLimit", ".no_frustum_limit"),
+    ("CloudGeometryHelper::SetOverridePositionDirection", ".OverridePositionDirection"),
+    ("CloudKeyframer::InitCloudShadowRange", ".CloudShadowRange"),
+    ("CloudKeyframer::InitDefaultNumSlices", ".DefaultNumSlices"),
+    ("CloudKeyframer::InitEdgeNoiseFrequency", ".EdgeNoiseFrequency"),
+    ("CloudKeyframer::InitEdgeNoiseOctaves", ".EdgeNoiseOctaves"),
+    ("CloudKeyframer::InitEdgeNoisePersistence", ".EdgeNoisePersistence"),
+    ("CloudKeyframer::InitEdgeNoiseTextureSize", ".EdgeNoiseTextureSize"),
+    ("CloudKeyframer::InitExplicitOffsets", ".ExplicitOffsets"),
+    ("CloudKeyframer::InitGodraysSteps", ".GodraysSteps"),
+    ("CloudKeyframer::InitMake2DTextures", ".Make2DTextures"),
+    ("CloudKeyframer::InitMaxCloudDistanceKm", ".MaxCloudDistanceKm"),
+    ("CloudKeyframer::InitMeetHorizon", ".MeetHorizon"),
+    ("CloudKeyframer::InitOvercastEffect", ".OvercastEffect"),
+    ("CloudKeyframer::InitOverrideRain", ".OverrideRain"),
+    ("CloudKeyframer::InitOverrideWind", ".OverrideWind"),
+    ("CloudKeyframer::InitShadowTextureSize", ".ShadowTextureSize"),
+    ("CloudKeyframer::InitVisible", ".Visible"),
+    ("CloudKeyframer::SetCloudShadowRange", ".CloudShadowRange"),
+    ("CloudKeyframer::SetCloudinessScaler", ".CloudinessScaler"),
+    ("CloudKeyframer::SetDefaultNumSlices", ".DefaultNumSlices"),
+    ("CloudKeyframer::SetEdgeNoiseFrequency", ".EdgeNoiseFrequency"),
+    ("CloudKeyframer::SetEdgeNoisePersistence", ".EdgeNoisePersistence"),
+    ("CloudKeyframer::SetEdgeNoiseTextureSize", ".EdgeNoiseTextureSize"),
+    ("CloudKeyframer::SetExplicitOffsets", ".ExplicitOffsets"),
+    ("CloudKeyframer::SetGodraysSteps", ".GodraysSteps"),
+    ("CloudKeyframer::SetMake2DTextures", ".Make2DTextures"),
+    ("CloudKeyframer::SetMeetHorizon", ".MeetHorizon"),
+    ("CloudKeyframer::SetOverrideRain", ".OverrideRain"),
+    ("CloudKeyframer::SetOverrideWind", ".OverrideWind"),
+    ("CloudKeyframer::SetShadowTextureSize", ".ShadowTextureSize"),
+    ("CloudKeyframer::SetVisible", ".Visible"),
+    ("SkyKeyframer::InitBackgroundBrightness", ".BackgroundBrightness"),
+    ("SkyKeyframer::InitColourWavelengthsNm", ".ColourWavelengthsNm"),
+    ("SkyKeyframer::InitEmissivity", ".Emissivity"),
+    ("SkyKeyframer::InitLatitudeRadians", ".LatitudeRadians"),
+    ("SkyKeyframer::InitLongitudeRadians", ".LongitudeRadians"),
+    ("SkyKeyframer::InitRecalculateAtNextFrame", ".RecalculateAtNextFrame"),
+    ("SkyKeyframer::InitShowEarthShadow", ".ShowEarthShadow"),
+    ("SkyKeyframer::InitStarBrightness", ".StarBrightness"),
+    ("SkyKeyframer::InitStartDayNumber", ".StartDayNumber"),
+    ("SkyKeyframer::InitTimezoneHours", ".TimezoneHours"),
+    ("SkyKeyframer::SetColourWavelengthsNm", ".ColourWavelengthsNm"),
+    ("SkyKeyframer::SetRayleigh", ".Rayleigh"),
+    ("SkyKeyframer::SetRecalculateAtNextFrame", ".RecalculateAtNextFrame"),
+    ("SkyKeyframer::SetShowEarthShadow", ".ShowEarthShadow"),
+    ("SkyKeyframer::SetStarlight", ".Starlight"),
+    ("SkyKeyframer::SetStartDayNumber", ".StartDayNumber"),
+    ("SkyKeyframer::SetTimezoneHours", ".TimezoneHours"),
+]
+
+const TS_EXT_PTR_SETTERS: [(str, str); 8] = [
+    ("BaseAtmosphericsRenderer::SetIlluminationTexture", "0:.illuminationTexture"),
+    ("BaseAtmosphericsRenderer::SetLossAndInscatterTextures", "3:.overcInscTexture,1:.skyInscatterTexture,0:.skyLossTexture,2:.skylightTexture"),
+    ("BaseCloudRenderer::SetIlluminationTexture", "0:.illuminationTexture"),
+    ("BaseCloudRenderer::SetLightTableTexture", "0:.lightTableTexture"),
+    ("BaseCloudRenderer::SetLossAndInscatterTextures", "3:.overcInscTexture,1:.skyInscatterTexture,0:.skyLossTexture,2:.skylightTexture"),
+    ("BasePrecipitationRenderer::SetCubemapTexture", "0:.cubemapTexture"),
+    ("BasePrecipitationRenderer::SetRandomTexture3D", "0:.randomTexture3D"),
+    ("BaseSkyRenderer::SetBackgroundTexture", "0:.overrideBackgroundTexture"),
+]
+
+const TS_EXT_CLAMP_F32: [(str, str, str, str); 19] = [
+    ("BasePrecipitationRenderer::SetFallSpeed", ".FallSpeed", "f00000000", "f42c80000"),
+    ("BasePrecipitationRenderer::SetIntensity", ".Intensity", "f00000000", "f3f800000"),
+    ("BasePrecipitationRenderer::SetPhase", ".Phase", "f00000000", "f3f800000"),
+    ("BasePrecipitationRenderer::SetRainToSnow", ".RainToSnow", "f00000000", "f3f800000"),
+    ("BasePrecipitationRenderer::SetRainWindEffect", ".RainWindEffect", "f00000000", "f3f800000"),
+    ("BasePrecipitationRenderer::SetWaver", ".Waver", "f00000000", "f41200000"),
+    ("BaseWeatherRenderer::SetMaxSimpleCloudShadowing", ".MaxSimpleCloudShadowing", "f00000000", "f3f800000"),
+    ("BaseWeatherRenderer::SetMinSimpleCloudShadowing", ".MinSimpleCloudShadowing", "f00000000", "f3f800000"),
+    ("BaseWeatherRenderer::SetSimpleCloudShadowSharpness", ".SimpleCloudShadowSharpness", "f00000000", "f3f800000"),
+    ("CloudGeometryHelper::SetDetailFadeStrength", ".DetailFadeStrength", "f38d1b717", "f3f800001"),
+    ("CloudGeometryHelper::SetDetailPersistence", ".DetailPersistence", "f3f000000", "f3f800000"),
+    ("CloudGeometryHelper::SetDetailScaleWithAltitude", ".DetailScaleWithAltitude", "f3727c5ac", "f47c35000"),
+    ("CloudKeyframer::SetMaxCloudDistanceKm", ".MaxCloudDistanceKm", "f3f800000", "f447a0000"),
+    ("CloudKeyframer::SetOvercastEffect", ".OvercastEffect", "f00000000", "f42480000"),
+    ("SkyKeyframer::SetBackgroundBrightness", ".BackgroundBrightness", "f00000000", "f3f800000"),
+    ("SkyKeyframer::SetEmissivity", ".Emissivity", "f00000000", "f40000000"),
+    ("SkyKeyframer::SetLatitudeRadians", ".LatitudeRadians", "fbf800001", "f3fc8f5c3"),
+    ("SkyKeyframer::SetLongitudeRadians", ".LongitudeRadians", "fbf800001", "f40490fd0"),
+    ("SkyKeyframer::SetStarBrightness", ".StarBrightness", "f00000000", "f461c4000"),
+]
+
+const TS_EXT_CLAMP_I64: [(str, str, i64, i64); 2] = [
+    ("BaseWeatherRenderer::SetDownscale", ".Downscale", 1i64, 16i64),
+    ("CloudKeyframer::SetEdgeNoiseOctaves", ".EdgeNoiseOctaves", 1i64, 4i64),
+]
+
+const TS_EXT_SCALE_F32: [(str, str, str); 2] = [
+    ("BaseCloudRenderer::SetMaxFadeAltitudeKm", ".max_fade_altitude_metres", "f447a0000"),
+    ("BaseCloudRenderer::SetMaxFadeDistanceKm", ".max_fade_distance_metres", "f447a0000"),
+]
+
+const TS_EXT_SET_CB: [(str, str, str, bool); 16] = [
+    ("BaseCloudRenderer::SetInfraRed", ".InfraRed", "|>simul::clouds::BaseCloudRenderer::RecompileShaders(@this;)", false),
+    ("BaseKeyframer::InitNumSubdivisions", ".NumSubdivisions", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BaseKeyframer::InitRecalculationMode", ".RecalculationMode", "|>simul::sky::BaseKeyframer::RecalculationModeChanged(@this;)", true),
+    ("BaseKeyframer::InitSubdivisionMethod", ".SubdivisionMethod", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BaseKeyframer::InitSubdivisionRealTimeInterval", ".SubdivisionRealTimeInterval", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BaseKeyframer::InitSubdivisionTimeInterval", ".SubdivisionTimeInterval", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BaseKeyframer::SetRecalculationMode", ".RecalculationMode", "|>simul::sky::BaseKeyframer::RecalculationModeChanged(@this;)", false),
+    ("BasePrecipitationRenderer::InitAspect", ".Aspect", "|>simul::clouds::BasePrecipitationRenderer::TextureRepeatChanged(@this;)", true),
+    ("BasePrecipitationRenderer::InitRainTextureRepeat", ".RainTextureRepeat", "|>simul::clouds::BasePrecipitationRenderer::TextureRepeatChanged(@this;)", true),
+    ("BasePrecipitationRenderer::SetRainTextureRepeat", ".RainTextureRepeat", "|>simul::clouds::BasePrecipitationRenderer::TextureRepeatChanged(@this;)", false),
+    ("BaseWeatherRenderer::InitInfraRed", ".InfraRed", "|>simul::clouds::BaseWeatherRenderer::RecompileShaders(@this;)|>__security_check_cookie(@symbol __security_cookie;)", true),
+    ("BaseWeatherRenderer::InitUseSimulationTime", ".UseSimulationTime", "|>simul::clouds::BaseWeatherRenderer::UseSimulationTimeChanged(@this;)", true),
+    ("BaseWeatherRenderer::SetInfraRed", ".InfraRed", "|>simul::clouds::BaseWeatherRenderer::RecompileShaders(@this;)|>__security_check_cookie(@symbol __security_cookie;)", false),
+    ("BaseWeatherRenderer::SetUseSimulationTime", ".UseSimulationTime", "|>simul::clouds::BaseWeatherRenderer::UseSimulationTimeChanged(@this;)", false),
+    ("SkyKeyframer::InitLinkKeyframeTimeAndDaytime", ".LinkKeyframeTimeAndDaytime", "|>simul::sky::SkyKeyframer::LinkChanged(@this;)", true),
+    ("SkyKeyframer::SetLinkKeyframeTimeAndDaytime", ".LinkKeyframeTimeAndDaytime", "|>simul::sky::SkyKeyframer::LinkChanged(@this;)", false),
+]
+
+const TS_EXT_CLAMP_F32_CB: [(str, str, str, str, str, bool); 3] = [
+    ("BaseKeyframer::SetSubdivisionRealTimeInterval", ".SubdivisionRealTimeInterval", "f3f800000", "f447a0000", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", false),
+    ("BaseKeyframer::SetSubdivisionTimeInterval", ".SubdivisionTimeInterval", "f3a83126f", "f3dcccccd", "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BasePrecipitationRenderer::SetAspect", ".Aspect", "f3c23d70a", "f447a0000", "|>simul::clouds::BasePrecipitationRenderer::TextureRepeatChanged(@this;)", true),
+]
+
+const TS_EXT_CLAMP_I64_CB: [(str, str, i64, i64, str, bool); 2] = [
+    ("BaseKeyframer::SetNumSubdivisions", ".NumSubdivisions", 1i64, 128i64, "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", true),
+    ("BaseKeyframer::SetSubdivisionMethod", ".SubdivisionMethod", 0i64, 1i64, "|>simul::sky::BaseKeyframer::SubdivisionMethodChanged(@this;)", false),
+]
+
+/// Answers extended TrueSky / Simul `clouds` native frames (`native-atmosphere-extended.tsv`).
+pub fn clouds_extended_answer(function: str, frame: str) -> Option<str> {
+    for i in 0u64..TS_EXT_CONSTS.len() {
+        if TS_EXT_CONSTS[i].0 == function { return .Some(TS_EXT_CONSTS[i].1.clone()) }
+    }
+    for i in 0u64..TS_EXT_GETTERS.len() {
+        if TS_EXT_GETTERS[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.fields.lookup(TS_EXT_GETTERS[i].1) is .Some(v) { return .Some(v.clone()) }
+            return .None
+        }
+    }
+    for i in 0u64..TS_EXT_SETTERS.len() {
+        if TS_EXT_SETTERS[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let fld = TS_EXT_SETTERS[i].1
+            let arg = f.args[0u64]
+            if f.fields.lookup(fld) is .Some(old) {
+                return .Some(if old == arg { "-" } else { "-|$fld=$arg" })
+            }
+            return .Some("-|$fld=$arg")
+        }
+    }
+    for i in 0u64..TS_EXT_PTR_SETTERS.len() {
+        if TS_EXT_PTR_SETTERS[i].0 == function {
+            let f = ts_parse_frame(frame)
+            let pairs = TS_EXT_PTR_SETTERS[i].1.split(",")
+            let out = "-".clone()
+            for p in 0u64..pairs.len() {
+                let col = pairs[p].find(":") catch { NotFound => continue }
+                let idx = ts_i64(pairs[p][0u64..col]).to_u64()
+                let fld = pairs[p][col + 1u64..pairs[p].len()]
+                if idx >= f.args.len() { return .None }
+                let want = if f.args[idx] == "@;" { "@;" } else { "@arg$idx;" }
+                let changed = match f.fields.lookup(fld) {
+                    .Some(old) => old != want
+                    .None => true
+                }
+                if changed { out.push("|$fld=$want") }
+            }
+            return .Some(out)
+        }
+    }
+    for i in 0u64..TS_EXT_CLAMP_F32.len() {
+        if TS_EXT_CLAMP_F32[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let x = ts_f32(f.args[0u64])
+            let lo = ts_f32(TS_EXT_CLAMP_F32[i].2)
+            let hi = ts_f32(TS_EXT_CLAMP_F32[i].3)
+            let c = if x < lo { lo } else if x > hi { hi } else { x }
+            let s = ts_fmt_f32(c)
+            let fld = TS_EXT_CLAMP_F32[i].1
+            if f.fields.lookup(fld) is .Some(old) {
+                return .Some(if old == s { "-" } else { "-|$fld=$s" })
+            }
+            return .Some("-|$fld=$s")
+        }
+    }
+    for i in 0u64..TS_EXT_CLAMP_I64.len() {
+        if TS_EXT_CLAMP_I64[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let x = ts_i64(f.args[0u64])
+            let lo = TS_EXT_CLAMP_I64[i].2
+            let hi = TS_EXT_CLAMP_I64[i].3
+            let c = if x < lo { lo } else if x > hi { hi } else { x }
+            let s = "$c"
+            let fld = TS_EXT_CLAMP_I64[i].1
+            if f.fields.lookup(fld) is .Some(old) {
+                return .Some(if old == s { "-" } else { "-|$fld=$s" })
+            }
+            return .Some("-|$fld=$s")
+        }
+    }
+    for i in 0u64..TS_EXT_SCALE_F32.len() {
+        if TS_EXT_SCALE_F32[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let s = ts_fmt_f32(ts_f32(f.args[0u64]) * ts_f32(TS_EXT_SCALE_F32[i].2))
+            let fld = TS_EXT_SCALE_F32[i].1
+            if f.fields.lookup(fld) is .Some(old) {
+                return .Some(if old == s { "-" } else { "-|$fld=$s" })
+            }
+            return .Some("-|$fld=$s")
+        }
+    }
+    for i in 0u64..TS_EXT_SET_CB.len() {
+        if TS_EXT_SET_CB[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let fld = TS_EXT_SET_CB[i].1
+            let arg = f.args[0u64]
+            let cb = TS_EXT_SET_CB[i].2
+            let always = TS_EXT_SET_CB[i].3
+            let changed = match f.fields.lookup(fld) {
+                .Some(old) => old != arg
+                .None => true
+            }
+            let out = if changed { "-|$fld=$arg" } else { "-" }
+            if changed || always { out.push(cb) }
+            return .Some(out)
+        }
+    }
+    for i in 0u64..TS_EXT_CLAMP_F32_CB.len() {
+        if TS_EXT_CLAMP_F32_CB[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let x = ts_f32(f.args[0u64])
+            let lo = ts_f32(TS_EXT_CLAMP_F32_CB[i].2)
+            let hi = ts_f32(TS_EXT_CLAMP_F32_CB[i].3)
+            let c = if x < lo { lo } else if x > hi { hi } else { x }
+            let s = ts_fmt_f32(c)
+            let fld = TS_EXT_CLAMP_F32_CB[i].1
+            let cb = TS_EXT_CLAMP_F32_CB[i].4
+            let always = TS_EXT_CLAMP_F32_CB[i].5
+            let changed = match f.fields.lookup(fld) {
+                .Some(old) => old != s
+                .None => true
+            }
+            let out = if changed { "-|$fld=$s" } else { "-" }
+            if changed || always { out.push(cb) }
+            return .Some(out)
+        }
+    }
+    for i in 0u64..TS_EXT_CLAMP_I64_CB.len() {
+        if TS_EXT_CLAMP_I64_CB[i].0 == function {
+            let f = ts_parse_frame(frame)
+            if f.args.len() < 1u64 { return .None }
+            let x = ts_i64(f.args[0u64])
+            let lo = TS_EXT_CLAMP_I64_CB[i].2
+            let hi = TS_EXT_CLAMP_I64_CB[i].3
+            let c = if x < lo { lo } else if x > hi { hi } else { x }
+            let s = "$c"
+            let fld = TS_EXT_CLAMP_I64_CB[i].1
+            let cb = TS_EXT_CLAMP_I64_CB[i].4
+            let always = TS_EXT_CLAMP_I64_CB[i].5
+            let changed = match f.fields.lookup(fld) {
+                .Some(old) => old != s
+                .None => true
+            }
+            let out = if changed { "-|$fld=$s" } else { "-" }
+            if changed || always { out.push(cb) }
+            return .Some(out)
+        }
+    }
+    ts_ext_special(function, frame)
+}
+
+priv fn ts_ext_diff_field(f: TsNativeFrame, key: str, val: str) -> str {
+    match f.fields.lookup(key) {
+        .Some(old) => if old == val { "" } else { "|$key=$val" }
+        .None => "|$key=$val"
+    }
+}
+
+priv fn ts_ext_oracles(frame: str) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let parts = frame.split("|")
+    for i in 1u64..parts.len() {
+        let p = parts[i]
+        if p.starts_with("!") {
+            try {
+                let eq = p.find("=")?
+                let call = p[1u64..eq].clone()
+                let res = p[eq + 1u64..p.len()].clone()
+                out.push((move call, move res))
+            } catch { _ => {} }
+        }
+    }
+    out
+}
+
+priv fn ts_ext_oracle_f32(oracles: [(str, str)], idx: u64) -> f32 {
+    if idx >= oracles.len() { return 0.0f32 }
+    std.f32.from_bits(ts_i64(oracles[idx].1).to_u32())
+}
+
+priv fn ts_ext_oracle_f64(oracles: [(str, str)], idx: u64) -> f64 {
+    if idx >= oracles.len() { return 0.0 }
+    std.f64.from_bits(ts_u64_parse(oracles[idx].1))
+}
+
+priv fn ts_u64_parse(s: str) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let v = 0u64
+    for i in 0u64..bytes.len() {
+        let c = bytes[i]
+        if c >= 48u8 && c <= 57u8 { v = v * 10u64 + (c - 48u8).to_u64() }
+    }
+    v
+}
+
+priv fn ts_ext_oracle_arg(oracles: [(str, str)], idx: u64) -> str {
+    if idx >= oracles.len() { return "f00000000" }
+    let c = oracles[idx].0
+    try {
+        let p = c.find("(")?
+        c[p + 1u64..c.len() - 1u64].clone()
+    } catch { _ => "f00000000" }
+}
+
+priv fn ts_ext_oracle_traces(oracles: [(str, str)]) -> str {
+    let out = "".clone()
+    for i in 0u64..oracles.len() {
+        out.push("|>${oracles[i].0}")
+    }
+    out
+}
+
+priv fn ts_ext_base_sky_dist_to_alt(el: f32, alt: f32, target_alt: f32, r_planet: f32, longest: bool, oracles: [(str, str)]) -> f32 {
+    let r0 = r_planet + alt
+    let r1 = r_planet + target_alt
+    let cos_z = if oracles.len() > 0u64 { ts_ext_oracle_f32(oracles, 0u64) } else { std.f32.cos(el + 1.5707964f32) }
+    let b = 2.0f32 * r0 * cos_z
+    let disc = b * b - 4.0f32 * (r0 * r0 - r1 * r1)
+    if disc < 0.0f32 { return -1.0f32 }
+    let s = if oracles.len() > 1u64 { ts_ext_oracle_f32(oracles, 1u64) } else { std.f32.sqrt(disc) }
+    let d1 = (b + s) * 0.5f32
+    let d2 = (b - s) * 0.5f32
+    if longest {
+        d1
+    } else {
+        if d2 > 0.0f32 { d2 } else { d1 }
+    }
+}
+
+priv fn ts_ext_replace_field_val(s: str, prefix: str, new_val: str) -> str {
+    try {
+        let pos = s.find(prefix)?
+        let val_start = pos + prefix.len()
+        let rest = s[val_start..s.len()]
+        let end_rel = try { rest.find(",")? } catch { _ => try { rest.find(")")? } catch { _ => rest.len() } }
+        let out = s[0u64..val_start].clone()
+        out.push(new_val)
+        out.push(s[val_start + end_rel..s.len()])
+        out
+    } catch { _ => s.clone() }
+}
+
+priv fn ts_ext_cloud_recalc_offsets(f: TsNativeFrame, tf_str: str) -> str {
+    let cs = ts_u32_parse(tf_str)
+    let explicit = f.fields.lookup(".ExplicitOffsets") is .Some(v) && v == "T"
+    let out = "".clone()
+    if !explicit {
+        let cs_s = "$cs"
+        if f.fields.lookup(".offset_checksum") is .Some(old) {
+            if old != cs_s { out.push("|.offset_checksum=$cs_s") }
+        } else if cs != 0u32 {
+            out.push("|.offset_checksum=$cs_s")
+        }
+    }
+    out
+}
+
+priv fn ts_ext_special(function: str, frame: str) -> Option<str> {
+    let f = ts_parse_frame(frame)
+    let oracles = ts_ext_oracles(frame)
+
+    if function == "BaseAtmosphericsRenderer::SetCloudOriginAndScale" {
+        if f.args.len() < 2u64 { return .None }
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".cloud_origin", f.args[0u64]))
+        out.push(ts_ext_diff_field(f, ".cloud_scale", f.args[1u64]))
+        return .Some(out)
+    }
+    if function == "BaseCloudRenderer::ClearIterators" {
+        let out = "-".clone()
+        let keys: [str; 6] = [".cloud_tex_depth_z", ".cloud_tex_length_y", ".cloud_tex_width_x", ".illum_tex_depth_z", ".illum_tex_length_y", ".illum_tex_width_x"]
+        for i in 0u64..6u64 {
+            if f.fields.lookup(keys[i]) is .Some(v) && v != "0" { out.push("|${keys[i]}=0") }
+        }
+        return .Some(out)
+    }
+    if function == "BaseCloudRenderer::RecompileShaders" {
+        if f.fields.lookup(".recompile_shaders") is .Some(v) && v != "T" { return .Some("-|.recompile_shaders=T") }
+        return .Some("-")
+    }
+    if function == "BaseCloudRenderer::InitInfraRed" {
+        if f.args.len() < 1u64 { return .None }
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".InfraRed", f.args[0u64]))
+        if f.fields.lookup(".recompile_shaders") is .Some(v) && v != "T" { out.push("|.recompile_shaders=T") }
+        out.push("|>simul::clouds::BaseCloudRenderer::RecompileShaders(@this;)")
+        return .Some(out)
+    }
+    if function == "BaseCloudRenderer::InitRaytrace" {
+        if f.args.len() < 1u64 { return .None }
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".Raytrace", f.args[0u64]))
+        if f.fields.lookup(".recompile_shaders") is .Some(v) && v != "T" { out.push("|.recompile_shaders=T") }
+        out.push("|>simul::clouds::BaseCloudRenderer::RecompileShaders(@this;)")
+        return .Some(out)
+    }
+    if function == "BaseCloudRenderer::SetRaytrace" {
+        if f.args.len() < 1u64 { return .None }
+        if f.fields.lookup(".Raytrace") is .Some(old) && old == f.args[0u64] { return .Some("-") }
+        let out = "-|.Raytrace=${f.args[0u64]}".clone()
+        if f.fields.lookup(".recompile_shaders") is .Some(v) && v != "T" { out.push("|.recompile_shaders=T") }
+        out.push("|>simul::clouds::BaseCloudRenderer::RecompileShaders(@this;)")
+        return .Some(out)
+    }
+    if function == "BaseKeyframer::SortKeyframes" {
+        if f.fields.lookup(".sorted") is .Some(v) && v != "T" { return .Some("-|.sorted=T") }
+        return .Some("-")
+    }
+    if function == "BaseKeyframer::GetKeyframeInterpolation" {
+        if f.args.len() < 1u64 { return .None }
+        let t = f.args[0u64]
+        return .Some("(simul::sky::KeyframeInterpolation keyframe=-1,interpolation=f00000000)|>simul::sky::BaseKeyframer::GetKeyframeAtTime(@this;,$t)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,0)")
+    }
+    if function == "BaseKeyframer::GetSubdivisionInterpolation" {
+        if f.args.len() < 1u64 { return .None }
+        let t = f.args[0u64]
+        return .Some("(simul::sky::SubdivInterpolation subdivision=-9,interpolation=f00000000,time=d0000000000000000,real_time=d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeInterpolation(@this;,@stack65736;,$t)|>simul::sky::BaseKeyframer::GetKeyframeAtTime(@this;,$t)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,0)|>simul::sky::BaseKeyframer::GetSubdivision(@this;,@stack65624;,-9,d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-2)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::BaseKeyframer::GetSubdivision(@this;,@stack65648;,-8,d0000000000000000)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-2)|>simul::sky::BaseKeyframer::GetKeyframeTime(@this;,-1)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)|>MSVCR120%21_isnan(d0000000000000000)|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "BaseCloudRenderer::SetCloudLightpassConstants" {
+        if f.args.len() < 5u64 { return .None }
+        let max_r = if ts_f32(f.args[2u64]) > 0.0f32 {
+            ts_f32(f.args[2u64])
+        } else {
+            1000.0f32 * ts_ext_oracle_f32(oracles, 1u64)
+        }
+        let max_cos = if oracles.len() >= 4u64 { ts_ext_oracle_f32(oracles, 3u64) } else { -1.0f32 }
+        let max_cos_s = ts_fmt_f32(max_cos)
+        let max_r_s = ts_fmt_f32(max_r)
+        let cb_s = "(simul::crossplatform::ConstantBuffer<CloudLightpassConstants> sourcePosMetres=${f.args[0u64]},sourceRadiusMetres=${f.args[1u64]},spectralFluxOver1e6=${f.args[3u64]},maxCosine=$max_cos_s,irradianceThreshold=f3dcccccd,maxRadiusMetres=$max_r_s,platformConstantBuffer=@;,linkedEffects=(std::set<simul::crossplatform::Effect *,std::less<simul::crossplatform::Effect *>,std::allocator<simul::crossplatform::Effect *> > _Myhead=@object4;,_Mysize=0))"
+        let flux = ts_parse_float4(f.args[3u64])
+        let max_ref = if flux.x < flux.y { "@this+964;" } else { "@this+960;" }
+        let out = "-${ts_ext_diff_field(f, ".cloudLightpassConstants", cb_s)}".clone()
+        let sq0 = ts_ext_oracle_arg(oracles, 0u64)
+        let sq1 = ts_ext_oracle_arg(oracles, 1u64)
+        out.push("|>std::max<float%3e(@this+960;,@this+964;)|>std::max<float%3e($max_ref,@this+968;)|>vec3::operator-(@this+944;,@stack65580;,@stack65624;)|>vec3::vec3(@stack65752;,f00000000,f00000000,f00000000)|>length(@stack65608;)|>sqrt($sq0)|>MSVCR120%21sqrtf($sq0)|>sqrt($sq1)|>MSVCR120%21sqrtf($sq1)")
+        if oracles.len() >= 4u64 {
+            let a2 = ts_ext_oracle_arg(oracles, 2u64)
+            let a3 = ts_ext_oracle_arg(oracles, 3u64)
+            out.push("|>asin($a2)|>MSVCR120%21asinf($a2)|>cos($a3)|>MSVCR120%21cosf($a3)")
+        }
+        return .Some(out)
+    }
+    if function == "SkyKeyframe::GetPropertiesChecksum" {
+        let s = 4056167115u64
+        if f.fields.lookup(".AutoMie") is .Some(v) && v == "T" { s = (s + 1361u64) & 4294967295u64 }
+        let keys: [str; 4] = [".Haze", ".HazeBaseKm", ".HazeScaleKm", ".SeaLevelTemperatureK"]
+        for i in 0u64..4u64 {
+            if f.fields.lookup(keys[i]) is .Some(v) {
+                s = (s + ts_u32_parse(v).to_u64()) & 4294967295u64
+            }
+        }
+        for i in 0u64..oracles.len() {
+            s = (s + ts_u64_parse(oracles[i].1)) & 4294967295u64
+        }
+        return .Some("$s${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "SiderealSky::AscensionDeclinationToAzimuthElevation" {
+        if f.args.len() < 7u64 || oracles.len() < 14u64 { return .None }
+        let d_str = f.args[0u64]
+        let d = ts_f64(d_str)
+        let rad2deg = 180.0 / 3.1415926536
+        let lon = ts_f32(f.args[6u64]).to_f64() * rad2deg
+        let lon_str = ts_fmt_f64(lon)
+        let dj = d - 2.0
+        let t = dj / 36525.0
+        let raw = 280.46061837 + 360.98564736629 * dj + 0.000387933 * t * t - (t * t * t) / 38710000.0
+        let n = (raw / 360.0).to_i64()
+        let c2 = raw - n.to_f64() * 360.0
+        let gmst = ts_f64_pos_angle(c2)
+        let sum = (gmst + 180.0) + lon
+        let lst = ts_f64_sym_angle(sum)
+        let ha_deg = lst - ts_f64(f.args[2u64]) * rad2deg
+        let ha_s = ts_fmt_f64(ha_deg)
+        let el_f = ts_ext_oracle_f64(oracles, 12u64).to_f32()
+        let az_f = (ts_ext_oracle_f64(oracles, 13u64) + 3.141592653589793).to_f32()
+        let az_s = ts_fmt_f32(az_f)
+        let el_s = ts_fmt_f32(el_f)
+        let out = "-".clone()
+        if az_s != f.args[3u64] { out.push("|arg3=$az_s") }
+        if el_s != f.args[4u64] { out.push("|arg4=$el_s") }
+        out.push("|>simul::sky::SiderealSky::GetLocalSiderealTimeDegrees(@this;,$d_str,$lon_str)|>simul::sky::SiderealSky::GetSiderealTimeAtGreenwichDegrees(@this;,$d_str)|>PositiveAngleRangeLargeRangeDegrees(${ts_fmt_f64(raw)})|>PositiveAngleRangeDegrees(${ts_fmt_f64(c2)})|>SymmetricAngleRangeDegrees(${ts_fmt_f64(sum)})")
+        out.push("|>cosd($ha_s)|>${oracles[0u64].0}|>${oracles[1u64].0}|>sind($ha_s)|>${oracles[2u64].0}|>${oracles[3u64].0}|>${oracles[4u64].0}|>${oracles[5u64].0}|>${oracles[6u64].0}|>${oracles[7u64].0}|>${oracles[8u64].0}|>${oracles[9u64].0}|>${oracles[10u64].0}|>cosd($ha_s)|>${oracles[11u64].0}|>${oracles[12u64].0}|>${oracles[13u64].0}")
+        return .Some(out)
+    }
+    if function == "BasePrecipitationRenderer::InitializePropertiesDefinition" {
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".FallSpeed", "f40c00000"))
+        out.push(ts_ext_diff_field(f, ".Intensity", "f00000000"))
+        out.push(ts_ext_diff_field(f, ".Phase", "f3dcccccd"))
+        out.push(ts_ext_diff_field(f, ".RainToSnow", "f00000000"))
+        out.push(ts_ext_diff_field(f, ".RainWindEffect", "f3dcccccd"))
+        out.push(ts_ext_diff_field(f, ".Waver", "f00000000"))
+        out.push(ts_accum_props_trace("simul::clouds::BasePrecipitationRenderer", 64i64, -6i64))
+        out.push("|>simul::clouds::BasePrecipitationRenderer::InitFallSpeed(@this;,f40c00000)|>simul::clouds::BasePrecipitationRenderer::InitRainWindEffect(@this;,f3dcccccd)|>simul::clouds::BasePrecipitationRenderer::InitPhase(@this;,f3dcccccd)|>simul::clouds::BasePrecipitationRenderer::InitWaver(@this;,f00000000)|>simul::clouds::BasePrecipitationRenderer::InitIntensity(@this;,f00000000)|>simul::clouds::BasePrecipitationRenderer::InitRainToSnow(@this;,f00000000)")
+        return .Some(out)
+    }
+    if function == "BasePrecipitationRenderer::SetWind" {
+        if f.args.len() < 2u64 { return .None }
+        let rad = ts_fmt_f32(ts_f32(f.args[1u64]) * std.f32.from_bits(0x3c8efa2eu32))
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".wind_heading", rad))
+        out.push(ts_ext_diff_field(f, ".wind_speed", f.args[0u64]))
+        return .Some(out)
+    }
+    if function == "BaseSkyRenderer::CalcSunOcclusion" {
+        if f.args.len() < 2u64 { return .None }
+        let a1 = f.args[1u64]
+        let out = a1.clone()
+        out.push(ts_ext_diff_field(f, ".sun_occlusion", a1))
+        out.push("|>__security_check_cookie(@symbol __security_cookie;)")
+        return .Some(out)
+    }
+    if function == "BaseSkyRenderer::ClearIterators" {
+        let out = "-".clone()
+        let keys: [str; 3] = [".numAltitudes", ".numFadeDistances", ".numFadeElevations"]
+        for i in 0u64..3u64 {
+            if f.fields.lookup(keys[i]) is .Some(v) && v != "0" { out.push("|${keys[i]}=0") }
+        }
+        return .Some(out)
+    }
+    if function == "BaseWeatherRenderer::InitializePropertiesDefinition" {
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".Downscale", "4"))
+        out.push(ts_ext_diff_field(f, ".MaxSimpleCloudShadowing", "f3f000000"))
+        out.push(ts_ext_diff_field(f, ".MinSimpleCloudShadowing", "f3f000000"))
+        out.push(ts_ext_diff_field(f, ".SimpleCloudShadowSharpness", "f3c23d70a"))
+        out.push(ts_accum_props_trace("simul::clouds::BaseWeatherRenderer", 966i64, 819i64))
+        out.push("|>simul::clouds::BaseWeatherRenderer::InitMinSimpleCloudShadowing(@this;,f3f000000)|>simul::clouds::BaseWeatherRenderer::InitMaxSimpleCloudShadowing(@this;,f3f000000)|>simul::clouds::BaseWeatherRenderer::InitSimpleCloudShadowSharpness(@this;,f3c23d70a)|>simul::clouds::BaseWeatherRenderer::InitDownscale(@this;,4)")
+        return .Some(out)
+    }
+    if function == "Cloud2DGeometryHelper::GetGrid" {
+        if f.args.len() < 2u64 { return .None }
+        let out = "-".clone()
+        let r = if f.fields.lookup(".rad_grid") is .Some(v) { v.clone() } else { "0" }
+        let a = if f.fields.lookup(".az_grid") is .Some(v) { v.clone() } else { "0" }
+        if r != f.args[0u64] { out.push("|arg0=$r") }
+        if a != f.args[1u64] { out.push("|arg1=$a") }
+        return .Some(out)
+    }
+    if function == "CloudGeometryHelper::GetGrid" {
+        if f.args.len() < 2u64 { return .None }
+        let out = "-".clone()
+        let e = if f.fields.lookup(".el_grid") is .Some(v) { v.clone() } else { "0" }
+        let a = if f.fields.lookup(".az_grid") is .Some(v) { v.clone() } else { "0" }
+        if e != f.args[0u64] { out.push("|arg0=$e") }
+        if a != f.args[1u64] { out.push("|arg1=$a") }
+        return .Some(out)
+    }
+    if function == "CloudGeometryHelper::GetMaxDistanceKm" {
+        let d = if f.fields.lookup(".max_cloud_distance") is .Some(v) { ts_f32(v) } else { 0.0f32 }
+        return .Some(ts_fmt_f32(d / 1000.0f32))
+    }
+    if function == "CloudGeometryHelper::GetMemoryUsage" {
+        let az = if f.fields.lookup(".az_grid") is .Some(v) { ts_u32_parse(v).to_u64() } else { 0u64 }
+        let el = if f.fields.lookup(".el_grid") is .Some(v) { ts_u32_parse(v).to_u64() } else { 0u64 }
+        let e1 = (el + 1u64) & 4294967295u64
+        let mem = (616u64 + ((az * e1) & 4294967295u64) * 8u64) & 4294967295u64
+        return .Some("$mem|>std::vector<simul::clouds::CloudGeometryHelper::Sequence * __ptr64%2cstd::allocator<simul::clouds::CloudGeometryHelper::Sequence * __ptr64%3e %3e::size(@this+432;)|>std::vector<simul::clouds::Slice * __ptr64%2cstd::allocator<simul::clouds::Slice * __ptr64%3e %3e::size(@this+456;)")
+    }
+    if function == "CloudGeometryHelper::GetVerticalShiftDueToCurvature" {
+        if f.args.len() < 3u64 { return .None }
+        if f.fields.lookup(".curved_earth") is .Some(v) && v == "F" { return .Some("f00000000") }
+        let r = ts_f32(f.args[1u64])
+        let s = if oracles.len() > 0u64 { ts_ext_oracle_f32(oracles, 0u64) } else { 0.0f32 }
+        let sh = s - r
+        let arg_s = if oracles.len() > 0u64 {
+            let c = oracles[0u64].0
+            try {
+                let p = c.find("(")?
+                c[p + 1u64..c.len() - 1u64].clone()
+            } catch { _ => "f00000000" }
+        } else { "f00000000" }
+        return .Some("${ts_fmt_f32(sh)}|>std::max<float%3e(@stack65552;,@stack65556;)|>sqrt($arg_s)|>MSVCR120%21sqrtf($arg_s)")
+    }
+    if function == "CloudGeometryHelper::Initialize" {
+        if f.args.len() < 2u64 { return .None }
+        let out = "-".clone()
+        if f.fields.lookup(".first_frame") is .Some(v) && v != "T" { out.push("|.first_frame=T") }
+        out.push(ts_ext_diff_field(f, ".max_cloud_distance", f.args[1u64]))
+        return .Some(out)
+    }
+    if function == "CloudGeometryHelper::InitializePropertiesDefinition" {
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".DetailPersistence", "f3f59999a"))
+        out.push(ts_ext_diff_field(f, ".DetailScaleWithAltitude", "f41a00000"))
+        out.push(ts_accum_props_trace("simul::clouds::CloudGeometryHelper", 15i64, -6i64))
+        out.push("|>simul::clouds::CloudGeometryHelper::InitDetailPersistence(@this;,f3f59999a)|>simul::clouds::CloudGeometryHelper::InitDetailScaleWithAltitude(@this;,f41a00000)")
+        return .Some(out)
+    }
+    if function == "CloudGeometryHelper::SetMaxLayers" {
+        if f.args.len() < 1u64 { return .None }
+        let out = "-".clone()
+        if f.fields.lookup(".first_frame") is .Some(v) && v != "T" { out.push("|.first_frame=T") }
+        let md = if f.fields.lookup(".max_cloud_distance") is .Some(v) { v.clone() } else { "f00000000" }
+        out.push("|>simul::clouds::CloudGeometryHelper::Initialize(@this;,${f.args[0u64]},$md)")
+        return .Some(out)
+    }
+    if function == "CloudKeyframer::DeleteStorm" {
+        if f.args.len() < 1u64 { return .None }
+        if ts_i64(f.args[0u64]) < 0i64 { return .Some("-") }
+        return .Some("-|>std::vector<simul::clouds::CloudKeyframer::Storm * __ptr64%2cstd::allocator<simul::clouds::CloudKeyframer::Storm * __ptr64%3e %3e::size(@this+264;)")
+    }
+    if function == "CloudKeyframer::GetNumLightningBolts" {
+        if f.args.len() < 1u64 { return .None }
+        return .Some("0|>simul::clouds::CloudKeyframer::GetStorm(@this;,${f.args[0u64]})|>std::vector<simul::clouds::CloudKeyframer::Storm * __ptr64%2cstd::allocator<simul::clouds::CloudKeyframer::Storm * __ptr64%3e %3e::size(@this+264;)")
+    }
+    if function == "CloudKeyframer::GetOffsetChecksum" {
+        let tf = if f.fields.lookup(".TimeFactor") is .Some(v) { ts_u32_parse(v) } else { 0u32 }
+        return .Some("$tf|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+    }
+    if function == "CloudKeyframer::GetSubdivisionKeyframe" {
+        if f.args.len() < 1u64 { return .None }
+        let tc = if f.fields.lookup(".texture_cycle") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let idx = ts_i64(f.args[0u64]) + tc
+        let o1 = 1608i64 + idx * 456i64
+        let o2 = 1344i64 + idx * 456i64
+        return .Some("@this+$o1;|>simul::clouds::KeyframeInUse::GetKeyframe(@this+$o2;)")
+    }
+    if function == "CloudKeyframer::InitializePropertiesDefinition" {
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".EdgeNoiseOctaves", "3"))
+        out.push(ts_ext_diff_field(f, ".MaxCloudDistanceKm", "f42c80000"))
+        out.push(ts_ext_diff_field(f, ".OvercastEffect", "f40400000"))
+        out.push(ts_accum_props_trace("simul::clouds::CloudKeyframer", 499i64, 366i64))
+        out.push("|>simul::clouds::CloudKeyframer::InitOvercastEffect(@this;,f40400000)|>simul::clouds::CloudKeyframer::InitEdgeNoiseOctaves(@this;,3)|>simul::clouds::CloudKeyframer::InitMaxCloudDistanceKm(@this;,f42c80000)")
+        return .Some(out)
+    }
+    if function == "CloudKeyframer::RecalculateOffsets" || function == "CloudKeyframer::TimeFactorChanged" || function == "CloudKeyframer::Synchronize" {
+        if function == "CloudKeyframer::Synchronize" && f.fields.lookup(".OverrideWind") is .Some(v) && v == "T" {
+            return .Some("-")
+        }
+        let tf = if f.fields.lookup(".TimeFactor") is .Some(v) { v.clone() } else { "f00000000" }
+        let cs = ts_u32_parse(tf)
+        let cs_s = "$cs"
+        let explicit = f.fields.lookup(".ExplicitOffsets") is .Some(v) && v == "T"
+        let changed = if f.fields.lookup(".offset_checksum") is .Some(old) { old != cs_s } else { cs != 0u32 }
+        let out = "-".clone()
+        if changed && !explicit { out.push("|.offset_checksum=$cs_s") }
+        if function != "CloudKeyframer::RecalculateOffsets" {
+            out.push("|>simul::clouds::CloudKeyframer::RecalculateOffsets(@this;)")
+        }
+        out.push("|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+        if changed {
+            out.push("|>simul::clouds::CloudKeyframer::CalcOffsets(@this;)")
+            if !explicit {
+                out.push("|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+            }
+        }
+        return .Some(out)
+    }
+    if function == "CloudKeyframer::InitTimeFactor" || function == "CloudKeyframer::SetTimeFactor" {
+        if f.args.len() < 1u64 { return .None }
+        let arg = f.args[0u64]
+        if function == "CloudKeyframer::SetTimeFactor" && f.fields.lookup(".TimeFactor") is .Some(old) && old == arg {
+            return .Some("-")
+        }
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".TimeFactor", arg))
+        let od = ts_ext_cloud_recalc_offsets(f, arg)
+        out.push(od)
+        out.push("|>simul::clouds::CloudKeyframer::TimeFactorChanged(@this;)|>simul::clouds::CloudKeyframer::RecalculateOffsets(@this;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+        if !od.is_empty() {
+            out.push("|>simul::clouds::CloudKeyframer::CalcOffsets(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)|>simul::clouds::CloudKeyframer::GetOffsetChecksum(@this;)|>std::vector<simul::sky::BaseKeyframe * __ptr64%2cstd::allocator<simul::sky::BaseKeyframe * __ptr64%3e %3e::size(@this+56;)")
+        }
+        return .Some(out)
+    }
+    if function == "CloudKeyframer::SetBits" {
+        if f.overload == "^2" && f.args.len() >= 4u64 {
+            let masks: [u64; 4] = [16711680u64, 65280u64, 255u64, 4278190080u64]
+            let ch: [u64; 4] = [16711680u64, 65280u64, 255u64, 4278190080u64]
+            for i in 0u64..4u64 {
+                let idx = ts_i64(f.args[i])
+                if idx >= 0i64 && idx < 4i64 { ch[idx.to_u64()] = masks[i] }
+            }
+            let bs = "(simul::clouds::Bits density=${ch[0u64]},brightness=${ch[1u64]},secondary=${ch[2u64]},ambient=${ch[3u64]},Bytes_per_texel=4,bigendian=F)"
+            return .Some("-${ts_ext_diff_field(f, ".bits", bs)}")
+        }
+        if f.args.len() < 6u64 { return .None }
+        let bs = "(simul::clouds::Bits density=${f.args[0u64]},brightness=${f.args[1u64]},secondary=${f.args[2u64]},ambient=${f.args[3u64]},Bytes_per_texel=${f.args[4u64]},bigendian=${f.args[5u64]})"
+        return .Some("-${ts_ext_diff_field(f, ".bits", bs)}")
+    }
+    if function == "CloudKeyframer::SetRecalculate" {
+        let cur = if f.fields.lookup(".force_recalc") is .Some(v) { ts_u32_parse(v).to_u64() } else { 0u64 }
+        let nxt = (cur + 1u64) & 4294967295u64
+        return .Some("-|.force_recalc=$nxt")
+    }
+    if function == "BaseSky::AzimuthElevationToDirection" {
+        if f.args.len() < 2u64 { return .None }
+        let sin_az = ts_ext_oracle_f32(oracles, 0u64)
+        let cos_el0 = ts_ext_oracle_f32(oracles, 1u64)
+        let cos_az = ts_ext_oracle_f32(oracles, 2u64)
+        let cos_el1 = ts_ext_oracle_f32(oracles, 3u64)
+        let sin_el = ts_ext_oracle_f32(oracles, 4u64)
+        let v = TsFloat4 { x: sin_az * cos_el0, y: cos_az * cos_el1, z: sin_el, w: 0.0f32 }
+        return .Some("${ts_fmt_float4(v)}${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "Stars::GetDirection" {
+        if f.args.len() < 2u64 { return .None }
+        let cos_dec0 = ts_ext_oracle_f32(oracles, 0u64)
+        let cos_ra = ts_ext_oracle_f32(oracles, 1u64)
+        let cos_dec1 = ts_ext_oracle_f32(oracles, 2u64)
+        let sin_ra = ts_ext_oracle_f32(oracles, 3u64)
+        let sin_dec = ts_ext_oracle_f32(oracles, 4u64)
+        let sx = ts_fmt_f32(cos_dec0 * cos_ra)
+        let sy = ts_fmt_f32(cos_dec1 * sin_ra)
+        let sz = ts_fmt_f32(sin_dec)
+        return .Some("(vec3 x=$sx,y=$sy,z=$sz)${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "Sky::HenyeyGreenstein" {
+        if f.args.len() < 2u64 { return .None }
+        let g = ts_f32(f.args[0u64])
+        let denom = ts_ext_oracle_f32(oracles, 0u64)
+        let res = (1.0f32 - g * g) / (12.566371f32 * denom)
+        return .Some("${ts_fmt_f32(res)}${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "BaseSky::GetShortestDistanceToAltitude" || function == "BaseSky::GetLongestDistanceToAltitude" {
+        if f.args.len() < 3u64 { return .None }
+        let el = ts_f32(f.args[0u64])
+        let alt = ts_f32(f.args[1u64])
+        let target = ts_f32(f.args[2u64])
+        let rp = if f.fields.lookup(".PlanetRadius") is .Some(v) { ts_f32(v) } else { 6378.0f32 }
+        let longest = function == "BaseSky::GetLongestDistanceToAltitude"
+        let d = ts_ext_base_sky_dist_to_alt(el, alt, target, rp, longest, oracles)
+        let lg_s = if longest { "T" } else { "F" }
+        return .Some("${ts_fmt_f32(d)}|>simul::sky::BaseSky::GetDistanceToAltitude(@this;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},$lg_s)${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "BaseSky::GetDistanceToEarth" {
+        if f.args.len() < 2u64 { return .None }
+        let el = ts_f32(f.args[0u64])
+        let alt = ts_f32(f.args[1u64])
+        let rp = if f.fields.lookup(".PlanetRadius") is .Some(v) { ts_f32(v) } else { 6378.0f32 }
+        let d = ts_ext_base_sky_dist_to_alt(el, alt, -1.0f32, rp, false, oracles)
+        return .Some("${ts_fmt_f32(d)}|>simul::sky::BaseSky::GetShortestDistanceToAltitude(@this;,${f.args[0u64]},${f.args[1u64]},fbf800000)|>simul::sky::BaseSky::GetDistanceToAltitude(@this;,${f.args[0u64]},${f.args[1u64]},fbf800000,F)${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "BaseSky::GetDistanceToSpace" {
+        if f.args.len() < 2u64 { return .None }
+        let el = ts_f32(f.args[0u64])
+        let alt = ts_f32(f.args[1u64])
+        let rp = if f.fields.lookup(".PlanetRadius") is .Some(v) { ts_f32(v) } else { 6378.0f32 }
+        let at_s = if f.fields.lookup(".AtmosphereThickness") is .Some(v) { v.clone() } else { "f42800000" }
+        let d = ts_ext_base_sky_dist_to_alt(el, alt, ts_f32(at_s), rp, false, oracles)
+        return .Some("${ts_fmt_f32(d)}|>simul::sky::BaseSky::GetShortestDistanceToAltitude(@this;,${f.args[0u64]},${f.args[1u64]},$at_s)|>simul::sky::BaseSky::GetDistanceToAltitude(@this;,${f.args[0u64]},${f.args[1u64]},$at_s,F)${ts_ext_oracle_traces(oracles)}")
+    }
+    if function == "BaseSky::GetHazeFactorOpticalLength" {
+        if f.fields.lookup(".Steps") is .Some(v) && v == "0" {
+            return .Some("f00000000${ts_ext_oracle_traces(oracles)}")
+        }
+        return .None
+    }
+    if function == "SkyKeyframer::DaytimeToEpochTime" {
+        if f.args.len() < 1u64 { return .None }
+        let dt = ts_f32(f.args[0u64]).to_f64()
+        let sd = if f.fields.lookup(".StartDayNumber") is .Some(v) { ts_i64(v).to_f64() } else { 0.0 }
+        let tz = if f.fields.lookup(".TimezoneHours") is .Some(v) { ts_f32(v).to_f64() } else { 0.0 }
+        return .Some(ts_fmt_f64(sd + dt - tz / 24.0))
+    }
+    if function == "SkyKeyframer::EpochTimeToDaytime" {
+        if f.args.len() < 1u64 { return .None }
+        let ep = ts_f64(f.args[0u64])
+        let sd = if f.fields.lookup(".StartDayNumber") is .Some(v) { ts_i64(v).to_f64() } else { 0.0 }
+        let tz = if f.fields.lookup(".TimezoneHours") is .Some(v) { ts_f32(v).to_f64() } else { 0.0 }
+        return .Some(ts_fmt_f32((ep - sd + tz / 24.0).to_f32()))
+    }
+    if function == "SkyKeyframer::GetDaytimeForTime" {
+        if f.args.len() < 1u64 { return .None }
+        if f.fields.lookup(".LinkKeyframeTimeAndDaytime") is .Some(v) && v == "T" {
+            return .Some(f.args[0u64].clone())
+        }
+        return .None
+    }
+    if function == "SkyKeyframer::GetStartDate" {
+        if f.args.len() < 3u64 { return .None }
+        let sd = if f.fields.lookup(".StartDayNumber") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let j = sd + 2451545i64
+        let l0 = j + 68569i64
+        let n = (4i64 * l0) / 146097i64
+        let l1 = l0 - (146097i64 * n + 3i64) / 4i64
+        let ii = (4000i64 * (l1 + 1i64)) / 1461001i64
+        let l2 = l1 - (1461i64 * ii) / 4i64 + 31i64
+        let jj = (80i64 * l2) / 2447i64
+        let d = l2 - (2447i64 * jj) / 80i64
+        let l3 = jj / 11i64
+        let m = jj + 2i64 - 12i64 * l3
+        let y = 100i64 * (n - 49i64) + ii + l3
+        let out = "-".clone()
+        if "$y" != f.args[0u64] { out.push("|arg0=$y") }
+        if "$m" != f.args[1u64] { out.push("|arg1=$m") }
+        if "$d" != f.args[2u64] { out.push("|arg2=$d") }
+        out.push("|>simul::sky::SiderealSky::GetDateFromDayNumber(${ts_fmt_f64(sd.to_f64())},@arg0;,@arg1;,@arg2;)")
+        return .Some(out)
+    }
+    if function == "SkyKeyframer::SetStartDate" {
+        if f.args.len() < 3u64 { return .None }
+        let y = ts_i64(f.args[0u64])
+        let m = ts_i64(f.args[1u64])
+        let d = ts_i64(f.args[2u64])
+        let dn = ts_day_number_from_ymd(y, m, d)
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".StartDayNumber", "$dn"))
+        if f.fields.lookup(".last_checksum") is .Some(v) && v != "0" { out.push("|.last_checksum=0") }
+        out.push("|>simul::sky::SiderealSky::GetDayNumberFromDate($y,$m,$d)|>simul::sky::SiderealSky::GetDateFromDayNumber(${ts_fmt_f64(dn.to_f64())},@stack65568;,@stack65564;,@stack65560;)")
+        return .Some(out)
+    }
+    if function == "SkyKeyframer::GetSubdivisionKeyframe" {
+        if f.args.len() < 1u64 { return .None }
+        let tc = if f.fields.lookup(".texture_cycle") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let off = 2080i64 + (ts_i64(f.args[0u64]) + tc) * 232i64
+        return .Some("@this+$off;")
+    }
+    if function == "SkyKeyframer::GetUseStates" {
+        if f.args.len() < 3u64 { return .None }
+        let cur = if f.fields.lookup(".current_subdivision") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let tc = if f.fields.lookup(".texture_cycle") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let sub = 0i64
+        try {
+            let sp = f.args[0u64].find("subdivision=")?
+            let rest = f.args[0u64][sp + 12u64..f.args[0u64].len()]
+            let cm = rest.find(",")?
+            sub = ts_i64(rest[0u64..cm])
+        } catch { _ => {} }
+        let idx1 = tc + (sub - cur)
+        let idx2 = if idx1 == 2i64 { 0i64 } else { idx1 + 1i64 }
+        let o1 = 2032i64 + idx1 * 232i64
+        let o2 = 2032i64 + idx2 * 232i64
+        return .Some("-|arg1=@this+$o1;|arg2=@this+$o2;|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "SkyKeyframer::InitializePropertiesDefinition" {
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".BackgroundBrightness", "f38d1b717"))
+        out.push(ts_ext_diff_field(f, ".Emissivity", "f00000000"))
+        out.push(ts_ext_diff_field(f, ".LatitudeRadians", "f00000000"))
+        out.push(ts_ext_diff_field(f, ".LongitudeRadians", "f00000000"))
+        out.push(ts_ext_diff_field(f, ".StarBrightness", "f447a0000"))
+        return .Some(out)
+    }
+    if function == "SkyKeyframer::SetTime" {
+        if f.args.len() < 1u64 { return .None }
+        if f.fields.lookup(".interpolatedKeyframe") is .Some(kf) {
+            let nkf = ts_ext_replace_field_val(kf, "time=", f.args[0u64])
+            return .Some(if nkf == kf { "-" } else { "-|.interpolatedKeyframe=$nkf" })
+        }
+        return .None
+    }
+    if function == "SkyKeyframer::GetAnisotropicInscatterFactor" {
+        let z = "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)"
+        if f.overload == "^3" { return .Some(z.clone()) }
+        if f.overload == "^2" { return .Some("${z}|>__security_check_cookie(@symbol __security_cookie;)") }
+        if f.overload == "^1" && f.args.len() >= 5u64 {
+            let out = "${z}|>simul::sky::SkyKeyframer::GetAnisotropicInscatterFactor(@this;,@stack65592;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},${f.args[4u64]})|>__security_check_cookie(@symbol __security_cookie;)".clone()
+            if ts_f32(f.args[3u64]) != 0.0f32 {
+                out.push("|>simul::sky::SkyKeyframer::GetAnisotropicInscatterFactor(@this;,@stack65560;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},${f.args[3u64]})|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::float4::operator-(@stack65592;,@stack65576;,@stack65560;)")
+            }
+            return .Some(out)
+        }
+        return .None
+    }
+    if function == "SkyKeyframer::GetIsotropicInscatter" {
+        let z = "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)"
+        if f.overload == "^2" { return .Some("${z}|>__security_check_cookie(@symbol __security_cookie;)") }
+        if f.overload == "^1" && f.args.len() >= 6u64 {
+            let out = "${z}|>simul::sky::SkyKeyframer::GetIsotropicInscatter(@this;,@stack65592;,${f.args[0u64]},${f.args[1u64]},${f.args[3u64]},${f.args[4u64]},${f.args[5u64]})|>__security_check_cookie(@symbol __security_cookie;)".clone()
+            if ts_f32(f.args[2u64]) != 0.0f32 {
+                out.push("|>simul::sky::SkyKeyframer::GetIsotropicInscatter(@this;,@stack65560;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},${f.args[4u64]},${f.args[5u64]})|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::float4::operator-(@stack65592;,@stack65576;,@stack65560;)")
+            }
+            return .Some(out)
+        }
+        return .None
+    }
+    if function == "SkyKeyframer::GetBlackbodyInscatter" {
+        if f.args.len() < 7u64 { return .None }
+        let z = "(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)"
+        let out = "${z}|>simul::sky::SkyKeyframer::GetIsotropicInscatter(@this;,@result;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},${f.args[3u64]},${f.args[4u64]},${f.args[5u64]})|>simul::sky::SkyKeyframer::GetIsotropicInscatter(@this;,@stack65672;,${f.args[0u64]},${f.args[1u64]},${f.args[3u64]},${f.args[4u64]},${f.args[5u64]})|>__security_check_cookie(@symbol __security_cookie;)".clone()
+        if ts_f32(f.args[2u64]) != 0.0f32 {
+            out.push("|>simul::sky::SkyKeyframer::GetIsotropicInscatter(@this;,@stack65640;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]},${f.args[4u64]},${f.args[5u64]})|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::float4::operator-(@stack65672;,@stack65656;,@stack65640;)")
+        }
+        return .Some(out)
+    }
+    if function == "SkyKeyframer::GetIsotropicColourLossFactor" {
+        if f.overload == "^3" { return .Some("(simul::sky::float4 x=f00000000,y=f00000000,z=f00000000,w=f00000000)") }
+        let one = "(simul::sky::float4 x=f3f800000,y=f3f800000,z=f3f800000,w=f3f800000)"
+        if f.overload == "^2" { return .Some("${one}|>__security_check_cookie(@symbol __security_cookie;)") }
+        if f.overload == "^1" && f.args.len() >= 4u64 {
+            let out = "${one}|>simul::sky::SkyKeyframer::GetIsotropicColourLossFactor(@this;,@stack65592;,${f.args[0u64]},${f.args[1u64]},${f.args[3u64]})|>__security_check_cookie(@symbol __security_cookie;)".clone()
+            if ts_f32(f.args[2u64]) != 0.0f32 {
+                out.push("|>simul::sky::SkyKeyframer::GetIsotropicColourLossFactor(@this;,@stack65560;,${f.args[0u64]},${f.args[1u64]},${f.args[2u64]})|>__security_check_cookie(@symbol __security_cookie;)|>simul::sky::operator/(@stack65576;,@stack65592;,@stack65560;)")
+            }
+            return .Some(out)
+        }
+        return .None
+    }
+    if function == "Texture3D4::CalcChecksum" || function == "Texture3D4::GetChecksum" {
+        if function == "Texture3D4::GetChecksum" && f.fields.lookup(".checksum") is .Some(old) && old != "0" {
+            return .Some(old.clone())
+        }
+        let x = if f.fields.lookup(".X") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let y = if f.fields.lookup(".Y") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let z = if f.fields.lookup(".Z") is .Some(v) { ts_i64(v) } else { 0i64 }
+        let cs = ((x * 11i64 + y * 13i64 + z * 17i64).to_u64()) & 4294967295u64
+        let cs_s = "$cs"
+        let diff = ts_ext_diff_field(f, ".checksum", cs_s)
+        if function == "Texture3D4::CalcChecksum" {
+            return .Some("-${diff}")
+        }
+        return .Some("${cs_s}${diff}|>simul::sky::Texture3D4::CalcChecksum(@this;)")
+    }
+    if function == "Texture3D4::GetDataPointer" || function == "Texture3D4::GetLayerPointer" {
+        let tex = if f.fields.lookup(".tex") is .Some(v) { v.clone() } else { "@;" }
+        let out = tex
+        if f.overload == "^1" && f.fields.lookup(".checksum") is .Some(v) && v != "0" {
+            out.push("|.checksum=0")
+        }
+        return .Some(out)
+    }
+    if function == "Texture3D4::GetSizes" {
+        if f.args.len() < 3u64 { return .None }
+        let out = "-".clone()
+        let x = if f.fields.lookup(".X") is .Some(v) { v.clone() } else { "0" }
+        let y = if f.fields.lookup(".Y") is .Some(v) { v.clone() } else { "0" }
+        let z = if f.fields.lookup(".Z") is .Some(v) { v.clone() } else { "0" }
+        if x != f.args[0u64] { out.push("|arg0=$x") }
+        if y != f.args[1u64] { out.push("|arg1=$y") }
+        if z != f.args[2u64] { out.push("|arg2=$z") }
+        return .Some(out)
+    }
+    if function == "Texture3D4::Setup" {
+        if f.args.len() < 6u64 { return .None }
+        let out = "@;".clone()
+        out.push(ts_ext_diff_field(f, ".Border", f.args[4u64]))
+        out.push(ts_ext_diff_field(f, ".Edge", f.args[5u64]))
+        out.push(ts_ext_diff_field(f, ".Wrap", f.args[3u64]))
+        out.push(ts_ext_diff_field(f, ".X", f.args[0u64]))
+        out.push(ts_ext_diff_field(f, ".Y", f.args[1u64]))
+        out.push(ts_ext_diff_field(f, ".Z", f.args[2u64]))
+        return .Some(out)
+    }
+    if function == "TextureGenerator::SetBits" {
+        if f.args.len() < 6u64 { return .None }
+        let out = "-".clone()
+        out.push(ts_ext_diff_field(f, ".global.big_endian", f.args[5u64]))
+        out.push(ts_ext_diff_field(f, ".global.bytes_per_texel", f.args[4u64]))
+        out.push(ts_ext_diff_field(f, ".global.total_bits", "4294967295"))
+        out.push("|>GetMultAndShift(${f.args[0u64]},@symbol channel_mult;,@symbol channel_shift;)|>GetMultAndShift(${f.args[1u64]},@symbol channel_mult+0x4;,@symbol channel_shift+0x4;)|>GetMultAndShift(${f.args[2u64]},@symbol channel_mult+0x8;,@symbol channel_shift+0x8;)|>GetMultAndShift(${f.args[3u64]},@symbol channel_mult+0xc;,@symbol channel_shift+0xc;)")
+        return .Some(out)
+    }
+
+    // --- Additional native-atmosphere.tsv GPU/Sky/CloudNode stubs, getters & clamped setters ---
+    if function == "BaseGpuCloudGenerator::CanPerformGPULighting"
+        || function == "BaseGpuSkyGenerator::CanPerformGPUGeneration"
+    {
+        return .Some("F")
+    }
+    if function == "BaseGpuCloudGenerator::FillDensityGrid"
+        || function == "BaseGpuCloudGenerator::RestoreDeviceObjects"
+    {
+        return .Some("-|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "BaseGpuCloudGenerator::GPUTransferDataToTexture"
+        || function == "BaseGpuCloudGenerator::PerformGPURelight"
+        || function == "BaseGpuCloudGenerator::RecompileShaders"
+        || function == "BaseGpuCloudGenerator::SetDirectTargets"
+        || function == "BaseGpuCloudGenerator::SimulationStep"
+        || function == "BaseGpuSkyGenerator::MakeLossAndInscatterTextures"
+        || function == "CellularCloudGrid::SetRandomSeed"
+        || function == "MixedResolutionCompositor::RecompileShaders"
+        || function == "SkyKeyframe::GetTableSizes"
+    {
+        return .Some("-")
+    }
+    if function == "BaseGpuSkyGenerator::SetDirectTargets" {
+        if f.args.len() >= 4u64 && f.args[3u64] != "@;" {
+            return .Some("-|.light_table=@arg3;")
+        }
+        return .Some("-")
+    }
+    if function == "CellularCloudGrid::GetCloud"
+        || function == "FastCloudNode::GetCloud"
+        || function == "Sky::GetHorizonElevation"
+    {
+        return .Some("f00000000")
+    }
+    if function == "CellularCloudNode::NeedsRelight" {
+        return .Some("T|>simul::clouds::CellularCloudNode::GetRelightChecksum(@this;)|>simul::clouds::CellularCloudGrid::GetRebuildChecksum(@this;)")
+    }
+    if function == "CellularCloudNode::ReLightPartial" {
+        if f.args.len() < 10u64 { return .None }
+        let out = "F".clone()
+        out.push(ts_ext_diff_field(f, ".lit_humidity", f.args[8u64]))
+        out.push("|>std::max<int%3e(@stack65840;,@stack65832;)|>__security_check_cookie(@symbol __security_cookie;)")
+        return .Some(out)
+    }
+    if function == "CpuSkyGenerator::GetBlockFadeTextureFill" {
+        if f.args.len() < 2u64 { return .None }
+        let idx = ts_i64(f.args[0u64])
+        let o1 = 520i64 + idx * 56i64
+        let o2 = 688i64 + idx * 56i64
+        let o3 = 856i64 + idx * 56i64
+        return .Some("(simul::sky::block_texture_fill texel_index=0,x=0,y=0,z=0,w=0,l=0,d=0,uint32_array=@;,float_array_1=@;,float_array_2=@;,float_array_3=@;)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o1;,0)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o2;,0)|>simul::sky::Texture3D4::GetLayerPointer(@this+$o3;,0)")
+    }
+    if function == "CpuSkyGenerator::Make2DSkyLookupTexture" {
+        return .Some("F|>__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if function == "CpuSkyGenerator::ToFloat16" {
+        if f.args.len() >= 1u64 && f.args[0u64] == "f00000000" { return .Some("0") }
+        return .None
+    }
+    if function == "FastCloudNode::RemoveHumidityCallback" {
+        return .Some("-|>std::vector<simul::clouds::HumidityCallbackInterface * __ptr64%2cstd::allocator<simul::clouds::HumidityCallbackInterface * __ptr64%3e %3e::size(@this+336;)")
+    }
+    if function == "KeyframeInUse::Init" {
+        if f.fields.lookup(".texture_complete") is .Some(v) && v == "T" {
+            return .Some("-|.texture_complete=F")
+        }
+        return .Some("-")
+    }
+    if function == "SiderealSky::DaysInTheYear" {
+        if f.args.len() < 1u64 { return .None }
+        let y = ts_i64(f.args[0u64])
+        let leap = (y % 4i64 == 0i64) && ((y % 100i64 != 0i64) || (y % 400i64 == 0i64))
+        return .Some(if leap { "366" } else { "365" })
+    }
+    if function == "CloudKeyframe::GetPrecipitationCentreKm" {
+        let ox = if f.fields.lookup(".offsetx") is .Some(v) { ts_f32(v) } else { 0.0f32 }
+        let oy = if f.fields.lookup(".offsety") is .Some(v) { ts_f32(v) } else { 0.0f32 }
+        let dx = ox * 0.001f32
+        let dy = oy * 0.001f32
+        let dxs = ts_fmt_f32(dx)
+        let dys = ts_fmt_f32(dy)
+        let rx = ts_fmt_f32(0.0f32 + dx)
+        let ry = ts_fmt_f32(0.0f32 + dy)
+        return .Some("(vec2 x=$rx,y=$ry)|>vec2::vec2(@stack65552;,$dxs,$dys)|>vec2::operator+%3d(@stack65560;,(vec2 x=$dxs,y=$dys))")
+    }
+    if function == "TimedNoise3D::PerlinNoise3D" {
+        if f.overload == "^2" {
+            return .Some("fffc00000|>__security_check_cookie(@symbol __security_cookie;)")
+        }
+        if f.overload == "^1" && f.args.len() >= 4u64 {
+            let ix = ts_i64(f.args[0u64]).to_f32()
+            let iy = ts_i64(f.args[1u64]).to_f32()
+            let iz = ts_i64(f.args[2u64]).to_f32()
+            let fx = ts_fmt_f32((ix + 0.5f32) / ix)
+            let fy = ts_fmt_f32((iy + 0.5f32) / iy)
+            let fz = ts_fmt_f32((iz + 0.5f32) / iz)
+            return .Some("fffc00000|>simul::clouds::TimedNoise3D::PerlinNoise3D(@this;,$fx,$fy,$fz,${f.args[3u64]})|>__security_check_cookie(@symbol __security_cookie;)")
+        }
+        return .None
+    }
+    if function == "Sky::SetOzoneStrength" {
+        if f.args.len() < 1u64 { return .None }
+        let v = ts_f32(f.args[0u64])
+        let hi = std.f32.from_bits(0x3d4ccccdu32)
+        let nv = if v < 0.0f32 { 0.0f32 } else if v > hi { hi } else { v }
+        let nvs = ts_fmt_f32(nv)
+        if f.fields.lookup(".OzoneStrength") is .Some(old) && old == nvs {
+            return .Some("-")
+        }
+        let base = if f.fields.lookup(".BaseOzone") is .Some(bs) { ts_parse_float4(bs) } else { TsFloat4 { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 } }
+        let oz = TsFloat4 { x: base.x * nv, y: base.y * nv, z: base.z * nv, w: base.w * nv }
+        let ozs = ts_fmt_float4(oz)
+        let out = "-|.OzoneStrength=$nvs".clone()
+        out.push(ts_ext_diff_field(f, ".ozone", ozs))
+        out.push("|>simul::sky::Sky::OzoneChanged(@this;)|>simul::sky::float4::operator*%3d(@this+152;,$nvs)")
+        return .Some(out)
+    }
+    if function == "Sky::SetBaseOzone" {
+        if f.args.len() < 1u64 { return .None }
+        let arg = f.args[0u64]
+        if f.fields.lookup(".BaseOzone") is .Some(old) && old == arg {
+            return .Some("-")
+        }
+        let base = ts_parse_float4(arg)
+        let os_s = if f.fields.lookup(".OzoneStrength") is .Some(v) { v.clone() } else { "f3dcccccd" }
+        let os = ts_f32(os_s)
+        let oz = TsFloat4 { x: base.x * os, y: base.y * os, z: base.z * os, w: base.w * os }
+        let ozs = ts_fmt_float4(oz)
+        let out = "-|.BaseOzone=$arg".clone()
+        out.push(ts_ext_diff_field(f, ".ozone", ozs))
+        out.push("|>simul::sky::Sky::OzoneChanged(@this;)|>simul::sky::float4::operator*%3d(@this+152;,$os_s)")
+        return .Some(out)
+    }
+    if f.args.len() >= 1u64 {
+        let cs_opt = ts_ext_clamped_setter(function)
+        if cs_opt is .Some((field, lo_bits, hi_bits, clamped, trace)) {
+            let v = ts_f32(f.args[0u64])
+            let nv = if clamped {
+                let lo = std.f32.from_bits(lo_bits)
+                let hi = std.f32.from_bits(hi_bits)
+                if v < lo { lo } else if v > hi { hi } else { v }
+            } else { v }
+            let nvs = ts_fmt_f32(nv)
+            if f.fields.lookup(field) is .Some(old) && old == nvs {
+                return .Some("-")
+            }
+            return .Some("-|$field=$nvs$trace")
+        }
+    }
+
+    .None
+}
+
+priv fn ts_ext_clamped_setter(function: str) -> Option<(str, u32, u32, bool, str)> {
+    match function {
+        "BaseSky::SetAtmosphereThickness" => .Some((".AtmosphereThickness", 0x00000000u32, 0x42c80000u32, true, "|>simul::sky::BaseSky::AtmosphereThicknessChanged(@this;)")),
+        "BaseSky::SetMoonRadiusArcMinutes" => .Some((".MoonRadiusArcMinutes", 0x00000000u32, 0x45610000u32, true, "")),
+        "BaseSky::SetPlanetRadius" => .Some((".PlanetRadius", 0x42c80000u32, 0x48435000u32, true, "|>simul::sky::BaseSky::PlanetRadiusChanged(@this;)")),
+        "BaseSky::SetSunRadiusArcMinutes" => .Some((".SunRadiusArcMinutes", 0x00000000u32, 0x45610000u32, true, "")),
+        "CellularCloudNode::SetAmbientLightResponse" => .Some((".AmbientLightResponse", 0x00000000u32, 0x40a00000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetChurn" => .Some((".Churn", 0x00000000u32, 0x00000000u32, false, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetDiffusivity" => .Some((".Diffusivity", 0x3ca3d70au32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetExtinction" => .Some((".Extinction", 0x00000000u32, 0x41200000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetLightExtend" => .Some((".LightExtend", 0x00000000u32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetLightResponse" => .Some((".LightResponse", 0x00000000u32, 0x40800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetMieAsymmetry" => .Some((".MieAsymmetry", 0x00000000u32, 0x3f666666u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetMinimumLightElevationDegrees" => .Some((".MinimumLightElevationDegrees", 0xc2b40000u32, 0x42b40000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "CellularCloudNode::SetNoisePeriod" => .Some((".NoisePeriod", 0x00000000u32, 0x65a96816u32, true, "")),
+        "CellularCloudNode::SetOpticalDensity" => .Some((".OpticalDensity", 0x00000000u32, 0x41400000u32, true, "|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetSecondaryLightResponse" => .Some((".SecondaryLightResponse", 0x00000000u32, 0x40800000u32, true, "|>simul::clouds::CellularCloudNode::ChangedSec(@this;)|>simul::clouds::CellularCloudNode::NeedRender(@this;)")),
+        "CellularCloudNode::SetSelfShadowScale" => .Some((".SelfShadowScale", 0x00000000u32, 0x3f800000u32, true, "|>simul::clouds::CellularCloudNode::NeedRelight(@this;)")),
+        "Sky::SetOzoneLayerAltitude" => .Some((".OzoneLayerAltitude", 0x00000000u32, 0x42f00000u32, true, "")),
+        "Sky::SetSeaLevelTemperatureK" => .Some((".SeaLevelTemperatureK", 0x00000000u32, 0x65a96816u32, true, "")),
+        _ => .None,
+    }
+}

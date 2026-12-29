@@ -57,6 +57,9 @@ fn ArkServer.begin_mission(mut srv: ArkServer, ai: u64, package: str, from: Opti
         else { rt.host.request_mission(class, who, from) }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
+    if find_extra_stock_rep_layout("PrimalBuff_MissionData") is .Some(ml) {
+        let _ = build_extra_actor_rep_values(ml, false, Vec3.zero(), Vec3.zero())
+    }
     made
 }
 
