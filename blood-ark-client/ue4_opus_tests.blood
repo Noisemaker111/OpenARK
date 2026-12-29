@@ -117,3 +117,67 @@ test "verify all 868 player_opus_recordings.tsv streams against local ARK SoundW
         assert(verified == 868u32)
     }
 }
+
+test "split_opus_packet and EcDec RFC 6716 range decoder" {
+    // Code-3 CBR 3-frame packet: TOC=0xFB, b1=0x03, 3 frames of 4 bytes each
+    let cbr: [u8; 14] = [0xFBu8, 0x03u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8, 12u8]
+    let fs = split_opus_packet(cbr)?
+    assert(fs.len() == 3u64)
+    assert(fs[0u64].offset == 2u64 && fs[0u64].length == 4u64)
+    assert(fs[1u64].offset == 6u64 && fs[1u64].length == 4u64)
+    assert(fs[2u64].offset == 10u64 && fs[2u64].length == 4u64)
+
+    // Code-3 VBR 3-frame packet: TOC=0xFB, b1=0x83, len0=2, len1=3, payload=2+3+4=9 bytes
+    let vbr: [u8; 13] = [0xFBu8, 0x83u8, 2u8, 3u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8]
+    let fv = split_opus_packet(vbr)?
+    assert(fv.len() == 3u64)
+    assert(fv[0u64].offset == 4u64 && fv[0u64].length == 2u64)
+    assert(fv[1u64].offset == 6u64 && fv[1u64].length == 3u64)
+    assert(fv[2u64].offset == 9u64 && fv[2u64].length == 4u64)
+
+    // EcDec raw trailing bits & range sanity
+    let ec = EcDec.init([0x80u8, 0x00u8, 0x00u8, 0xA5u8])
+    let raw4 = ec.dec_bits(4u32)
+    assert(raw4 == 5u32)
+    let raw4b = ec.dec_bits(4u32)
+    assert(raw4b == 10u32)
+    assert(ec.tell() > 0i32)
+    assert(ec.tell_frac() > 0i32)
+}
+
+@tag("game-files")
+test "decode real cooked ARK CELT 48kHz frame headers and coarse energy" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let p = "$root/ShooterGame/Content/PrimalEarth/Sound/SFX/Characters/HLNA/Japanese/s_hlna_emote_yes_g06_03_jp.uasset"
+        let has = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if !has { return }
+        let raw = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return }
+        let dec = decode_streamed_opus_soundwave(raw.view_of())?
+        let stream = raw.view_of()[dec.bulk_base_offset..(dec.bulk_base_offset + dec.total_stream_bytes)]
+        let ppos = 17u64
+        let frames_decoded = 0u32
+        let silent_frames = 0u32
+        let pf_frames = 0u32
+        let prev_e = Vec.new<f32>()
+        for _ in 0u32..dec.header.num_frames {
+            let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
+            let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
+            let slices = split_opus_packet(pkt)?
+            for si in 0u64..slices.len() {
+                let sl = slices[si]
+                let frame = pkt[sl.offset..(sl.offset + sl.length)]
+                let hdr = decode_celt_frame_header(frame, dec.header.channels, prev_e.clone())
+                assert(hdr.tell_after_header <= hdr.total_bits)
+                assert(hdr.coarse_energy.len() == 21u64 * dec.header.channels.to_u64())
+                if hdr.silence { silent_frames += 1u32 }
+                if hdr.postfilter_gain > 0.0f32 { pf_frames += 1u32 }
+                prev_e = hdr.coarse_energy
+                frames_decoded += 1u32
+            }
+            ppos += 2u64 + plen
+        }
+        dbg("CELT REAL ARK: decoded $frames_decoded 20ms CELT frames (silence=$silent_frames, postfilter=$pf_frames, 0 overruns)")
+        assert(frames_decoded == 42u32)
+    }
+}
