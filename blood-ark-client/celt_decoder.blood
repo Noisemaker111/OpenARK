@@ -569,18 +569,10 @@ pub fn decode_celt_frame_header_ec(mut ec: EcDec, total_bits: i32, channels: u32
         5i32
     }
 
-    // Intensity stereo & dual stereo (for 2-channel frames)
+    // Per RFC 6716 Section 4.3.3, intensity and dual_stereo are decoded inside
+    // clt_compute_allocation_ec (after coded_bands is determined), not in the header.
     let intensity = 21i32
     let dual_stereo = false
-    if ch == 2u64 {
-        let bits_left = (total_bits << 3i32) - ec.tell_frac() - 1i32
-        if bits_left >= (8i32 << 3i32) {
-            intensity = ec.dec_uint(22u32).to_i32()
-            if ec.tell_frac() + (1i32 << 3i32) <= (total_bits << 3i32) {
-                dual_stereo = ec.dec_bit_logp(1u32) != 0u32
-            }
-        }
-    }
 
     (CeltFrameHeader {
         silence: false,

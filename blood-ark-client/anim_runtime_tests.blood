@@ -1,0 +1,63 @@
+/// Unit tests for `anim_runtime.blood` (`BoneHierarchyRuntime`, `blend_space_snap_to_border`,
+/// and `SingleNodeAnimRuntime` playback & update-rate ticking).
+namespace blood_ark_client
+
+test "BoneHierarchyRuntime, blend_space_snap_to_border, and SingleNodeAnimRuntime" {
+    let h = BoneHierarchyRuntime {}
+    let root = h.add_bone("Root", -1i32)
+    let pelvis = h.add_bone("Pelvis", root)
+    let spine = h.add_bone("Spine", pelvis)
+    let head = h.add_bone("Head", spine)
+    assert(h.get_parent_index(head) == spine)
+    assert(h.bone_is_child_of(head, root))
+    assert(h.bone_is_child_of(head, pelvis))
+    assert(!h.bone_is_child_of(pelvis, head))
+    h.set_slot_group("UpperBody", "CombatGroup")
+    assert(h.find_slot_group("UpperBody") == "CombatGroup")
+    assert(h.find_slot_group("MissingSlot") == "DefaultGroup")
+
+    let (sx, sy) = blend_space_snap_to_border(150.0f32, -20.0f32, -100.0f32, 100.0f32, 0.0f32, 100.0f32)
+    assert(sx == 100.0f32 && sy == 0.0f32)
+    assert(blend_space_is_same_point(1.0f32, 2.0f32, 1.0005f32, 1.9995f32))
+
+    let sn = SingleNodeAnimRuntime { update_rate_frames: 2u32 }
+    sn.set_asset("/Game/PrimalEarth/Dinos/Raptor/Animations/Raptor_Run", 1.0f32, true)
+    sn.set_playing(true)
+    assert(!sn.tick_animation(0.3f32))
+    assert(sn.tick_animation(0.3f32))
+    assert(sn.position > 0.59f32 && sn.position < 0.61f32)
+    sn.add_curve_data("FootstepWeight", 0.85f32)
+    assert(sn.get_curve_data("FootstepWeight") == 0.85f32)
+    sn.set_montage_loop(false)
+    assert(!sn.looping)
+
+    let d0 = anim_calculate_direction(1.0f32, 0.0f32, 0.0f32)
+    assert(std.f32.abs(d0) < 1e-4f32)
+    let d90 = anim_calculate_direction(0.0f32, 1.0f32, 0.0f32)
+    assert(std.f32.abs(d90 - 90.0f32) < 1e-3f32)
+
+    let inst = AnimInstanceRuntime {
+        pawn_owner_id: 77u64,
+        active_montage: AnimMontageRuntime {
+            name: "AttackMontage",
+            length: 1.5f32,
+            position: 0.75f32,
+            active: true,
+            sections: [
+                AnimMontageSection { name: "Start", start_time: 0.0f32, next_section: "Swing" },
+                AnimMontageSection { name: "Swing", start_time: 0.5f32, next_section: "Recover" },
+                AnimMontageSection { name: "Recover", start_time: 1.1f32, next_section: "" },
+            ],
+        },
+        root_motion_x: 10.0f32,
+        root_motion_y: -4.0f32,
+        root_motion_z: 0.0f32,
+    }
+    assert(inst.active_montage.is_valid_section_index(1i32))
+    assert(!inst.active_montage.is_valid_section_index(5i32))
+    assert(inst.active_montage.current_section() == "Swing")
+    inst.add_curve_value("DamageWindow", 1.0f32)
+    inst.register_slot_node("UpperBody")
+    let rm = inst.consume_root_motion(0.5f32)
+    assert(rm.0 == 5.0f32 && rm.1 == -2.0f32 && inst.root_motion_x == 0.0f32)
+}

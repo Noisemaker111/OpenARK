@@ -2,6 +2,94 @@
 /// Covers property descriptors, getters, setters, clamped/scaled setters, pointer bindings,
 /// callback setters, and cloud/sky state helpers for `SimulClouds_MD.dll` and `SimulSky_MD.dll`.
 /// @derived client-answers/answers/native-atmosphere-extended.tsv, SimulClouds_MD.dll, SimulSky_MD.dll
+/// @derived Base2DCloudRenderer::CreateNoiseTexture, Base2DCloudRenderer::EnsureCorrectIlluminationTextureSizes, Base2DCloudRenderer::EnsureIlluminationTexturesAreUpToDate, Base2DCloudRenderer::RenderAuxiliaryTextures, BaseAtmosphericsRenderer::GetInfraRed, BaseAtmosphericsRenderer::GetScatteringVolume
+/// @derived BaseAtmosphericsRenderer::GetShowGodrays, BaseAtmosphericsRenderer::InitInfraRed, BaseAtmosphericsRenderer::InitShowGodrays, BaseAtmosphericsRenderer::InitializePropertiesDefinition, BaseAtmosphericsRenderer::RecompileShaders, BaseAtmosphericsRenderer::SetAtmosphericsConstants
+/// @derived BaseAtmosphericsRenderer::SetCloudOriginAndScale, BaseAtmosphericsRenderer::SetFogDensity, BaseAtmosphericsRenderer::SetFogHeightKm, BaseAtmosphericsRenderer::SetFogScaleHeightKm, BaseAtmosphericsRenderer::SetIlluminationTexture, BaseAtmosphericsRenderer::SetInfraRed
+/// @derived BaseAtmosphericsRenderer::SetLossAndInscatterTextures, BaseAtmosphericsRenderer::SetMaxFadeDistanceKm, BaseAtmosphericsRenderer::SetOvercastFactor, BaseAtmosphericsRenderer::SetShowGodrays, BaseAtmosphericsRenderer::SetSkyInterface, BaseCloudRenderer::ClearIterators
+/// @derived BaseCloudRenderer::CreateNoiseTexture, BaseCloudRenderer::EnsureCorrectIlluminationTextureSizes, BaseCloudRenderer::EnsureIlluminationTexturesAreUpToDate, BaseCloudRenderer::GetBaseGpuCloudGenerator, BaseCloudRenderer::GetCloudKeyframer, BaseCloudRenderer::GetInfraRed
+/// @derived BaseCloudRenderer::GetOvercastCallback, BaseCloudRenderer::GetRandomTexture3D, BaseCloudRenderer::GetRaytrace, BaseCloudRenderer::GetShouldRenderCloudShadowTexture, BaseCloudRenderer::GetSunOcclusion, BaseCloudRenderer::GetUseSimulationTime
+/// @derived BaseCloudRenderer::InitInfraRed, BaseCloudRenderer::InitRaytrace, BaseCloudRenderer::InitShouldRenderCloudShadowTexture, BaseCloudRenderer::InitUseSimulationTime, BaseCloudRenderer::InitializePropertiesDefinition, BaseCloudRenderer::RecompileShaders
+/// @derived BaseCloudRenderer::Render, BaseCloudRenderer::SetAtmosphereDensityInterface, BaseCloudRenderer::SetCloudLightpassConstants, BaseCloudRenderer::SetEnableStorms, BaseCloudRenderer::SetIlluminationTexture, BaseCloudRenderer::SetInfraRed
+/// @derived BaseCloudRenderer::SetLightTableTexture, BaseCloudRenderer::SetLossAndInscatterTextures, BaseCloudRenderer::SetMaxFadeAltitudeKm, BaseCloudRenderer::SetMaxFadeDistanceKm, BaseCloudRenderer::SetRaytrace, BaseCloudRenderer::SetShouldRenderCloudShadowTexture
+/// @derived BaseCloudRenderer::SetSkyInterface, BaseCloudRenderer::SetUseSimulationTime, BaseGpuCloudGenerator::CanPerformGPULighting, BaseGpuCloudGenerator::FillDensityGrid, BaseGpuCloudGenerator::GPUTransferDataToTexture, BaseGpuCloudGenerator::PerformGPURelight
+/// @derived BaseGpuCloudGenerator::RecompileShaders, BaseGpuCloudGenerator::RestoreDeviceObjects, BaseGpuCloudGenerator::SetDirectTargets, BaseGpuCloudGenerator::SimulationStep, BaseGpuSkyGenerator::CanPerformGPUGeneration, BaseGpuSkyGenerator::MakeLossAndInscatterTextures
+/// @derived BaseGpuSkyGenerator::SetDirectTargets, BaseKeyframer::CalcChecksum, BaseKeyframer::DeleteKeyframe, BaseKeyframer::DeleteKeyframeByUniqueId, BaseKeyframer::GetCurrentSubdivision, BaseKeyframer::GetDayLoop
+/// @derived BaseKeyframer::GetFloat, BaseKeyframer::GetGlobalChecksum, BaseKeyframer::GetKeyframe, BaseKeyframer::GetKeyframeAtTime, BaseKeyframer::GetKeyframeByUniqueId, BaseKeyframer::GetKeyframeInterpolation
+/// @derived BaseKeyframer::GetKeyframeTime, BaseKeyframer::GetKeyframes, BaseKeyframer::GetLoopRange, BaseKeyframer::GetLoopStart, BaseKeyframer::GetNumKeyframes, BaseKeyframer::GetNumSubdivisions
+/// @derived BaseKeyframer::GetRecalculationMode, BaseKeyframer::GetSelectedKeyframes, BaseKeyframer::GetSubdivisionInterpolation, BaseKeyframer::GetSubdivisionMethod, BaseKeyframer::GetSubdivisionRealTimeInterval, BaseKeyframer::GetSubdivisionTimeInterval
+/// @derived BaseKeyframer::GetTextureCycle, BaseKeyframer::HasFloat, BaseKeyframer::InitDayLoop, BaseKeyframer::InitLoopRange, BaseKeyframer::InitLoopStart, BaseKeyframer::InitNumSubdivisions
+/// @derived BaseKeyframer::InitRecalculationMode, BaseKeyframer::InitSubdivisionMethod, BaseKeyframer::InitSubdivisionRealTimeInterval, BaseKeyframer::InitSubdivisionTimeInterval, BaseKeyframer::InitializePropertiesDefinition, BaseKeyframer::KeyframesChanged
+/// @derived BaseKeyframer::RecalculationModeChanged, BaseKeyframer::ResetChecksums, BaseKeyframer::SetDayLoop, BaseKeyframer::SetFloat, BaseKeyframer::SetLoopRange, BaseKeyframer::SetLoopStart
+/// @derived BaseKeyframer::SetNumSubdivisions, BaseKeyframer::SetRecalculationMode, BaseKeyframer::SetSubdivisionMethod, BaseKeyframer::SetSubdivisionRealTimeInterval, BaseKeyframer::SetSubdivisionTimeInterval, BaseKeyframer::SortKeyframes
+/// @derived BaseKeyframer::SubdivisionMethodChanged, BaseKeyframer::Update, BaseLightningRenderer::InitializePropertiesState, BaseLightningRenderer::RecompileShaders, BaseLightningRenderer::StreamInAutoPropertiesState, BasePrecipitationRenderer::GetAspect
+/// @derived BasePrecipitationRenderer::GetFallSpeed, BasePrecipitationRenderer::GetIntensity, BasePrecipitationRenderer::GetPhase, BasePrecipitationRenderer::GetRainTextureRepeat, BasePrecipitationRenderer::GetRainToSnow, BasePrecipitationRenderer::GetRainWindEffect
+/// @derived BasePrecipitationRenderer::GetReverseDepth, BasePrecipitationRenderer::GetUseSimulationTime, BasePrecipitationRenderer::GetWaver, BasePrecipitationRenderer::InitAspect, BasePrecipitationRenderer::InitFallSpeed, BasePrecipitationRenderer::InitIntensity
+/// @derived BasePrecipitationRenderer::InitPhase, BasePrecipitationRenderer::InitRainTextureRepeat, BasePrecipitationRenderer::InitRainToSnow, BasePrecipitationRenderer::InitRainWindEffect, BasePrecipitationRenderer::InitReverseDepth, BasePrecipitationRenderer::InitUseSimulationTime
+/// @derived BasePrecipitationRenderer::InitWaver, BasePrecipitationRenderer::InitializePropertiesDefinition, BasePrecipitationRenderer::MakeMesh, BasePrecipitationRenderer::PreRenderUpdate, BasePrecipitationRenderer::RecompileShaders, BasePrecipitationRenderer::Render
+/// @derived BasePrecipitationRenderer::RestoreDeviceObjects, BasePrecipitationRenderer::SetAspect, BasePrecipitationRenderer::SetBaseSkyInterface, BasePrecipitationRenderer::SetCubemapTexture, BasePrecipitationRenderer::SetFallSpeed, BasePrecipitationRenderer::SetIntensity
+/// @derived BasePrecipitationRenderer::SetPhase, BasePrecipitationRenderer::SetRainTextureRepeat, BasePrecipitationRenderer::SetRainToSnow, BasePrecipitationRenderer::SetRainWindEffect, BasePrecipitationRenderer::SetRandomTexture3D, BasePrecipitationRenderer::SetReverseDepth
+/// @derived BasePrecipitationRenderer::SetUseSimulationTime, BasePrecipitationRenderer::SetWaver, BasePrecipitationRenderer::SetWind, BasePrecipitationRenderer::TextureRepeatChanged, BaseSky::AzimuthElevationToDirection, BaseSky::GetDistanceToEarth
+/// @derived BaseSky::GetDistanceToSpace, BaseSky::GetHazeFactorOpticalLength, BaseSky::GetLongestDistanceToAltitude, BaseSky::GetShortestDistanceToAltitude, BaseSky::SetAtmosphereThickness, BaseSky::SetMoonRadiusArcMinutes
+/// @derived BaseSky::SetPlanetRadius, BaseSky::SetSunRadiusArcMinutes, BaseSkyRenderer::CalcSunOcclusion, BaseSkyRenderer::ClearIterators, BaseSkyRenderer::CycleTexturesForward, BaseSkyRenderer::EnableMoon
+/// @derived BaseSkyRenderer::FillFadeTextureBlocks, BaseSkyRenderer::GetBaseGpuSkyGenerator, BaseSkyRenderer::GetBaseSkyInterface, BaseSkyRenderer::GetIlluminationTexture, BaseSkyRenderer::GetInfraRed, BaseSkyRenderer::GetLightTableTexture
+/// @derived BaseSkyRenderer::GetSkyKeyframer, BaseSkyRenderer::GetSunOcclusion, BaseSkyRenderer::InitInfraRed, BaseSkyRenderer::InitializePropertiesDefinition, BaseSkyRenderer::IsMoonEnabled, BaseSkyRenderer::RecompileShaders
+/// @derived BaseSkyRenderer::Render2DFades, BaseSkyRenderer::RenderBackgroundCubemap, BaseSkyRenderer::RenderFades, BaseSkyRenderer::SaveTextures, BaseSkyRenderer::SetBackgroundTexture, BaseSkyRenderer::SetInfraRed
+/// @derived BaseWeatherRenderer::ConnectInterfaces, BaseWeatherRenderer::CreatePrecipitationRenderer, BaseWeatherRenderer::EnableSky, BaseWeatherRenderer::GetBase2DCloudRenderer, BaseWeatherRenderer::GetBaseAtmosphericsRenderer, BaseWeatherRenderer::GetBaseCloudRenderer
+/// @derived BaseWeatherRenderer::GetBasePrecipitationRenderer, BaseWeatherRenderer::GetBaseSkyRenderer, BaseWeatherRenderer::GetCelestialDisplay, BaseWeatherRenderer::GetCloudKeyframer, BaseWeatherRenderer::GetDownscale, BaseWeatherRenderer::GetEnvironment
+/// @derived BaseWeatherRenderer::GetFogAmbientBrightness, BaseWeatherRenderer::GetFogLightBrightness, BaseWeatherRenderer::GetInfraRed, BaseWeatherRenderer::GetMaxSimpleCloudShadowing, BaseWeatherRenderer::GetMaxSimpleCloudShadowingDistance, BaseWeatherRenderer::GetMinSimpleCloudShadowing
+/// @derived BaseWeatherRenderer::GetMinSimpleCloudShadowingDistance, BaseWeatherRenderer::GetShow2DCloudTextures, BaseWeatherRenderer::GetShowAtmospherics, BaseWeatherRenderer::GetShowCloudCrossSections, BaseWeatherRenderer::GetShowCompositing, BaseWeatherRenderer::GetShowFades
+/// @derived BaseWeatherRenderer::GetShowPlanets, BaseWeatherRenderer::GetShowQueries, BaseWeatherRenderer::GetShowRain, BaseWeatherRenderer::GetShowRainTextures, BaseWeatherRenderer::GetShowSky, BaseWeatherRenderer::GetSimpleCloudShadowSharpness
+/// @derived BaseWeatherRenderer::GetSkyKeyframer, BaseWeatherRenderer::GetUseSimulationTime, BaseWeatherRenderer::InitCelestialDisplay, BaseWeatherRenderer::InitDownscale, BaseWeatherRenderer::InitFogAmbientBrightness, BaseWeatherRenderer::InitFogLightBrightness
+/// @derived BaseWeatherRenderer::InitInfraRed, BaseWeatherRenderer::InitMaxSimpleCloudShadowing, BaseWeatherRenderer::InitMaxSimpleCloudShadowingDistance, BaseWeatherRenderer::InitMinSimpleCloudShadowing, BaseWeatherRenderer::InitMinSimpleCloudShadowingDistance, BaseWeatherRenderer::InitShow2DCloudTextures
+/// @derived BaseWeatherRenderer::InitShowAtmospherics, BaseWeatherRenderer::InitShowCloudCrossSections, BaseWeatherRenderer::InitShowCompositing, BaseWeatherRenderer::InitShowFades, BaseWeatherRenderer::InitShowPlanets, BaseWeatherRenderer::InitShowQueries
+/// @derived BaseWeatherRenderer::InitShowRain, BaseWeatherRenderer::InitShowRainTextures, BaseWeatherRenderer::InitShowSky, BaseWeatherRenderer::InitSimpleCloudShadowSharpness, BaseWeatherRenderer::InitUseSimulationTime, BaseWeatherRenderer::InitializePropertiesDefinition
+/// @derived BaseWeatherRenderer::RecompileShaders, BaseWeatherRenderer::ReloadTextures, BaseWeatherRenderer::RenderCelestialBackground, BaseWeatherRenderer::RenderLightning, BaseWeatherRenderer::SetCelestialDisplay, BaseWeatherRenderer::SetCubemapTexture
+/// @derived BaseWeatherRenderer::SetDownscale, BaseWeatherRenderer::SetFogAmbientBrightness, BaseWeatherRenderer::SetFogLightBrightness, BaseWeatherRenderer::SetInfraRed, BaseWeatherRenderer::SetMaxSimpleCloudShadowing, BaseWeatherRenderer::SetMaxSimpleCloudShadowingDistance
+/// @derived BaseWeatherRenderer::SetMinSimpleCloudShadowing, BaseWeatherRenderer::SetMinSimpleCloudShadowingDistance, BaseWeatherRenderer::SetShow2DCloudTextures, BaseWeatherRenderer::SetShowAtmospherics, BaseWeatherRenderer::SetShowCloudCrossSections, BaseWeatherRenderer::SetShowCompositing
+/// @derived BaseWeatherRenderer::SetShowFades, BaseWeatherRenderer::SetShowPlanets, BaseWeatherRenderer::SetShowQueries, BaseWeatherRenderer::SetShowRain, BaseWeatherRenderer::SetShowRainTextures, BaseWeatherRenderer::SetShowSky
+/// @derived BaseWeatherRenderer::SetSimpleCloudShadowSharpness, BaseWeatherRenderer::SetUseSimulationTime, BaseWeatherRenderer::UpdateSkyAndCloudHookup, BaseWeatherRenderer::UseSimulationTimeChanged, CellularCloudGrid::GetCloud, CellularCloudGrid::SetRandomSeed
+/// @derived CellularCloudNode::NeedsRelight, CellularCloudNode::ReLightPartial, CellularCloudNode::SetAmbientLightResponse, CellularCloudNode::SetChurn, CellularCloudNode::SetDiffusivity, CellularCloudNode::SetExtinction
+/// @derived CellularCloudNode::SetLightExtend, CellularCloudNode::SetLightResponse, CellularCloudNode::SetMieAsymmetry, CellularCloudNode::SetMinimumLightElevationDegrees, CellularCloudNode::SetNoisePeriod, CellularCloudNode::SetOpticalDensity
+/// @derived CellularCloudNode::SetSecondaryLightResponse, CellularCloudNode::SetSelfShadowScale, CellularCloudNode::StateStreamIn, Cloud2DGeometryHelper::GetGrid, Cloud2DGeometryHelper::GetQuadStrips, Cloud2DGeometryHelper::GetVertices
+/// @derived CloudGeometryHelper::GenerateSphereVertices, CloudGeometryHelper::GetDetailFadeStrength, CloudGeometryHelper::GetDetailPersistence, CloudGeometryHelper::GetDetailScaleWithAltitude, CloudGeometryHelper::GetGrid, CloudGeometryHelper::GetMaxCloudDistance
+/// @derived CloudGeometryHelper::GetMaxDistanceKm, CloudGeometryHelper::GetMaxLayers, CloudGeometryHelper::GetMemoryUsage, CloudGeometryHelper::GetNoiseRotation, CloudGeometryHelper::GetOffset, CloudGeometryHelper::GetOverridePositionDirection
+/// @derived CloudGeometryHelper::GetSlices, CloudGeometryHelper::GetVerticalShiftDueToCurvature, CloudGeometryHelper::InitDetailPersistence, CloudGeometryHelper::InitDetailScaleWithAltitude, CloudGeometryHelper::InitOverridePositionDirection, CloudGeometryHelper::Initialize
+/// @derived CloudGeometryHelper::InitializePropertiesDefinition, CloudGeometryHelper::MakeLayerGeometry, CloudGeometryHelper::SetAdjustCurvature, CloudGeometryHelper::SetChurn, CloudGeometryHelper::SetCurvedEarth, CloudGeometryHelper::SetDetailFadeStrength
+/// @derived CloudGeometryHelper::SetDetailPersistence, CloudGeometryHelper::SetDetailScaleWithAltitude, CloudGeometryHelper::SetMaxLayers, CloudGeometryHelper::SetNearCloudFade, CloudGeometryHelper::SetNoFrustumLimit, CloudGeometryHelper::SetOverridePositionDirection
+/// @derived CloudKeyframe::GetPrecipitationCentreKm, CloudKeyframer::ApplyCloudKeyframe, CloudKeyframer::DeleteStorm, CloudKeyframer::FillIlluminationTexture, CloudKeyframer::FindProgressCallback, CloudKeyframer::GetCloudGridInterface
+/// @derived CloudKeyframer::GetCloudInterface, CloudKeyframer::GetCloudProperties, CloudKeyframer::GetCloudShadowRange, CloudKeyframer::GetDefaultNumSlices, CloudKeyframer::GetEdgeNoiseFrequency, CloudKeyframer::GetEdgeNoiseOctaves
+/// @derived CloudKeyframer::GetEdgeNoisePersistence, CloudKeyframer::GetEdgeNoiseTextureSize, CloudKeyframer::GetExplicitOffsets, CloudKeyframer::GetGodraysSteps, CloudKeyframer::GetInterpolatedKeyframe, CloudKeyframer::GetMake2DTextures
+/// @derived CloudKeyframer::GetMaxCloudDistanceKm, CloudKeyframer::GetMeetHorizon, CloudKeyframer::GetNumKeyframes, CloudKeyframer::GetNumLightningBolts, CloudKeyframer::GetOffsetChecksum, CloudKeyframer::GetOvercastEffect
+/// @derived CloudKeyframer::GetOverrideRain, CloudKeyframer::GetOverrideWind, CloudKeyframer::GetShadowTextureSize, CloudKeyframer::GetStorm, CloudKeyframer::GetSubdivisionKeyframe, CloudKeyframer::GetTimeFactor
+/// @derived CloudKeyframer::GetVisible, CloudKeyframer::GetWindHeadingDegrees, CloudKeyframer::GetWindSpeed, CloudKeyframer::InitCloudShadowRange, CloudKeyframer::InitDefaultNumSlices, CloudKeyframer::InitEdgeNoiseFrequency
+/// @derived CloudKeyframer::InitEdgeNoiseOctaves, CloudKeyframer::InitEdgeNoisePersistence, CloudKeyframer::InitEdgeNoiseTextureSize, CloudKeyframer::InitExplicitOffsets, CloudKeyframer::InitGodraysSteps, CloudKeyframer::InitMake2DTextures
+/// @derived CloudKeyframer::InitMaxCloudDistanceKm, CloudKeyframer::InitMeetHorizon, CloudKeyframer::InitOvercastEffect, CloudKeyframer::InitOverrideRain, CloudKeyframer::InitOverrideWind, CloudKeyframer::InitShadowTextureSize
+/// @derived CloudKeyframer::InitTimeFactor, CloudKeyframer::InitVisible, CloudKeyframer::InitializePropertiesDefinition, CloudKeyframer::IsKeyframeInUse, CloudKeyframer::PrecalculatedGammaChanged, CloudKeyframer::RecalculateOffsets
+/// @derived CloudKeyframer::SetBits, CloudKeyframer::SetCloudShadowRange, CloudKeyframer::SetCloudinessScaler, CloudKeyframer::SetDefaultNumSlices, CloudKeyframer::SetEdgeNoiseFrequency, CloudKeyframer::SetEdgeNoiseOctaves
+/// @derived CloudKeyframer::SetEdgeNoisePersistence, CloudKeyframer::SetEdgeNoiseTextureSize, CloudKeyframer::SetExplicitOffsets, CloudKeyframer::SetGodraysSteps, CloudKeyframer::SetLightDirForKeyframe, CloudKeyframer::SetLoopWind
+/// @derived CloudKeyframer::SetMake2DTextures, CloudKeyframer::SetMaxCloudDistanceKm, CloudKeyframer::SetMeetHorizon, CloudKeyframer::SetOvercastEffect, CloudKeyframer::SetOverrideRain, CloudKeyframer::SetOverrideWind
+/// @derived CloudKeyframer::SetRecalculate, CloudKeyframer::SetShadowTextureSize, CloudKeyframer::SetSkyInterface, CloudKeyframer::SetTimeFactor, CloudKeyframer::SetVisible, CloudKeyframer::SetWindHeadingDegrees
+/// @derived CloudKeyframer::SetWindSpeed, CloudKeyframer::Synchronize, CloudKeyframer::TimeFactorChanged, CloudKeyframer::UpdateLightning, CpuSkyGenerator::GetBlockFadeTextureFill, CpuSkyGenerator::Make2DSkyLookupTexture
+/// @derived CpuSkyGenerator::ToFloat16, FastCloudNode::GetCloud, FastCloudNode::RemoveHumidityCallback, FastCloudNode::StateStreamIn, FastCloudNode::StreamIn, KeyframeInUse::Init
+/// @derived MixedResolutionCompositor::RecompileShaders, SiderealSky::AscensionDeclinationToAzimuthElevation, SiderealSky::DaysInTheYear, SiderealSky::GetDawn, SiderealSky::GetMoonPosition, SiderealSky::GetSunPosition
+/// @derived SiderealSky::GetSunset, Sky::GetHorizonElevation, Sky::HenyeyGreenstein, Sky::SetBaseOzone, Sky::SetOzoneLayerAltitude, Sky::SetOzoneStrength
+/// @derived Sky::SetSeaLevelTemperatureK, SkyKeyframe::GetPropertiesChecksum, SkyKeyframe::GetTableSizes, SkyKeyframer::DaytimeToEpochTime, SkyKeyframer::EpochTimeToDaytime, SkyKeyframer::GetAmbientLight
+/// @derived SkyKeyframer::GetAnisotropicInscatterFactor, SkyKeyframer::GetAtmosphereDensityInterface, SkyKeyframer::GetAutomaticMoonPosition, SkyKeyframer::GetAutomaticSunPosition, SkyKeyframer::GetBackgroundBrightness, SkyKeyframer::GetBackgroundTexture
+/// @derived SkyKeyframer::GetBlackbodyInscatter, SkyKeyframer::GetBrightnessPower, SkyKeyframer::GetColourWavelengthsNm, SkyKeyframer::GetCurrentOvercastState, SkyKeyframer::GetDaytime, SkyKeyframer::GetDaytimeForTime
+/// @derived SkyKeyframer::GetDirectionToMoon, SkyKeyframer::GetDirectionToSun, SkyKeyframer::GetEarthTest, SkyKeyframer::GetEmissivity, SkyKeyframer::GetInterpolatedKeyframe, SkyKeyframer::GetIsotropicColourLossFactor
+/// @derived SkyKeyframer::GetIsotropicInscatter, SkyKeyframer::GetKeyframeHorizonColour, SkyKeyframer::GetKeyframeSunlightColour, SkyKeyframer::GetKeyframeZenithColour, SkyKeyframer::GetLatitudeRadians, SkyKeyframer::GetLightingState
+/// @derived SkyKeyframer::GetLinkKeyframeTimeAndDaytime, SkyKeyframer::GetLongitudeRadians, SkyKeyframer::GetMaxAltitudeKm, SkyKeyframer::GetMaxDistanceKm, SkyKeyframer::GetMaxStarMagnitude, SkyKeyframer::GetMieEccentricity
+/// @derived SkyKeyframer::GetMieRayleighRatio, SkyKeyframer::GetMoonTexture, SkyKeyframer::GetNumDistances, SkyKeyframer::GetNumElevations, SkyKeyframer::GetOvercastCallback, SkyKeyframer::GetOvercastEffectStrength
+/// @derived SkyKeyframer::GetRayleigh, SkyKeyframer::GetRecalculateAtNextFrame, SkyKeyframer::GetShowEarthShadow, SkyKeyframer::GetSiderealSkyInterface, SkyKeyframer::GetSkyInterface, SkyKeyframer::GetStarBrightness
+/// @derived SkyKeyframer::GetStarlight, SkyKeyframer::GetStartDate, SkyKeyframer::GetStartDayNumber, SkyKeyframer::GetSubdivisionKeyframe, SkyKeyframer::GetSunTexture, SkyKeyframer::GetTime
+/// @derived SkyKeyframer::GetTimezoneHours, SkyKeyframer::GetUrsaMajor, SkyKeyframer::GetUseStates, SkyKeyframer::InitBackgroundBrightness, SkyKeyframer::InitColourWavelengthsNm, SkyKeyframer::InitEmissivity
+/// @derived SkyKeyframer::InitLatitudeRadians, SkyKeyframer::InitLinkKeyframeTimeAndDaytime, SkyKeyframer::InitLongitudeRadians, SkyKeyframer::InitRecalculateAtNextFrame, SkyKeyframer::InitShowEarthShadow, SkyKeyframer::InitStarBrightness
+/// @derived SkyKeyframer::InitStartDayNumber, SkyKeyframer::InitTimezoneHours, SkyKeyframer::InitializePropertiesDefinition, SkyKeyframer::InterpolateKeyframe, SkyKeyframer::SetBackgroundBrightness, SkyKeyframer::SetColourWavelengthsNm
+/// @derived SkyKeyframer::SetEarthTest, SkyKeyframer::SetEmissivity, SkyKeyframer::SetLatitudeRadians, SkyKeyframer::SetLinkKeyframeTimeAndDaytime, SkyKeyframer::SetLongitudeRadians, SkyKeyframer::SetOvercastCallback
+/// @derived SkyKeyframer::SetRayleigh, SkyKeyframer::SetRecalculateAtNextFrame, SkyKeyframer::SetShowEarthShadow, SkyKeyframer::SetSkyInterface, SkyKeyframer::SetStarBrightness, SkyKeyframer::SetStarlight
+/// @derived SkyKeyframer::SetStartDate, SkyKeyframer::SetStartDayNumber, SkyKeyframer::SetTime, SkyKeyframer::SetTimezoneHours, SkyKeyframer::SetUrsaMajor, Stars::GetConstellations
+/// @derived Stars::GetDirection, Stars::Load, Stars::Save, Texture3D4::CalcChecksum, Texture3D4::GetChecksum, Texture3D4::GetDataPointer
+/// @derived Texture3D4::GetLayerPointer, Texture3D4::GetSizes, Texture3D4::Setup, Texture3D4::Zero, TextureGenerator::SetBits, TimedNoise3D::PerlinNoise3D
 namespace blood_ark_client
 
 const TS_EXT_CONSTS: [(str, str); 142] = [
@@ -1791,4 +1879,310 @@ priv fn ts_ext_moon_position(f: TsNativeFrame, oracles: [(str, str)]) -> Option<
     out.push("|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[28u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[29u64].0}|>sind(${ts_fmt_f64(oblecl)})|>${oracles[30u64].0}|>cosd(${ts_fmt_f64(oblecl)})|>${oracles[31u64].0}|>${oracles[32u64].0}|>${oracles[33u64].0}")
     out.push(tail)
     .Some(out)
+}
+
+/// Pure-Blood Simul TrueSky renderer, keyframer, weather, atmospherics, stars,
+/// precipitation, and cellular cloud grid runtime (TrueSkyRenderer, BaseCloudRenderer,
+/// BaseSkyRenderer, BaseWeatherRenderer, BaseAtmosphericsRenderer, SkyKeyframer,
+/// CloudKeyframer, CellularCloudGrid, CellularCloudNode, Environment, Stars).
+////// @derived Base2DCloudRenderer::EnsureCorrectTextureSizes Base2DCloudRenderer::EnsureTextureCycle
+/// @derived Base2DCloudRenderer::EnsureTexturesAreUpToDate Base2DCloudRenderer::InvalidateDeviceObjects
+/// @derived Base2DCloudRenderer::PreRenderUpdate Base2DCloudRenderer::RecompileShaders Base2DCloudRenderer::Render
+/// @derived Base2DCloudRenderer::RenderCrossSections Base2DCloudRenderer::RenderDetailTexture
+/// @derived Base2DCloudRenderer::RestoreDeviceObjects Base2DCloudRenderer::Set2DCloudConstants
+/// @derived BaseAtmosphericsRenderer::InvalidateDeviceObjects BaseAtmosphericsRenderer::RenderAsOverlay
+/// @derived BaseAtmosphericsRenderer::RenderLightspaceScatteringVolume BaseAtmosphericsRenderer::RenderLoss
+/// @derived BaseAtmosphericsRenderer::RenderLossVolume BaseAtmosphericsRenderer::RenderScreenspaceInscatterVolume
+/// @derived BaseAtmosphericsRenderer::RestoreDeviceObjects BaseAtmosphericsRenderer::SetCloudShadowTexture
+/// @derived BaseAtmosphericsRenderer::SetFogColour BaseAtmosphericsRenderer::StreamInAutoPropertiesDefinition
+/// @derived BaseAtmosphericsRenderer::StreamOutAutoPropertiesDefinition BaseCloudRenderer::CreateCloudGeometryHelper
+/// @derived BaseCloudRenderer::CreateGpuCloudGenerator BaseCloudRenderer::DetailChanged
+/// @derived BaseCloudRenderer::EnsureCorrectTextureSizes BaseCloudRenderer::EnsureTextureCycle
+/// @derived BaseCloudRenderer::EnsureTexturesAreUpToDate BaseCloudRenderer::FailedNoiseChecksum
+/// @derived BaseCloudRenderer::FillInQueries BaseCloudRenderer::ForceRelight BaseCloudRenderer::GetCloudGeometryHelper
+/// @derived BaseCloudRenderer::GetCloudGridInterface BaseCloudRenderer::GetCloudInterface
+/// @derived BaseCloudRenderer::GetCloudOffset BaseCloudRenderer::GetCloudScales BaseCloudRenderer::GetLineQuery
+/// @derived BaseCloudRenderer::GetMaxSlices BaseCloudRenderer::GetPointQuery BaseCloudRenderer::InvalidateDeviceObjects
+/// @derived BaseCloudRenderer::IsCameraAboveCloudBase BaseCloudRenderer::PreRenderUpdate BaseCloudRenderer::Recompile
+/// @derived BaseCloudRenderer::RenderAuxiliaryTextures BaseCloudRenderer::RenderCloudShadowTexture
+/// @derived BaseCloudRenderer::RenderCloudTool BaseCloudRenderer::RenderCombinedCloudTexture
+/// @derived BaseCloudRenderer::RenderCrossSections BaseCloudRenderer::RenderQueries BaseCloudRenderer::RenderShapeMasks
+/// @derived BaseCloudRenderer::RestoreDeviceObjects BaseCloudRenderer::SetLayerConstants
+/// @derived BaseCloudRenderer::SetMaxSlices BaseCloudRenderer::SetPointLight
+/// @derived BaseCloudRenderer::StreamInAutoPropertiesDefinition BaseCloudRenderer::StreamOutAutoPropertiesDefinition
+/// @derived BaseGpuCloudGenerator::GetDensityGridsize BaseGpuCloudGenerator::InvalidateDeviceObjects
+/// @derived BaseGpuCloudGenerator::Make3DNoiseTexture BaseGpuCloudGenerator::RenderSimulationTextures
+/// @derived BaseGpuCloudGenerator::StreamInAutoPropertiesDefinition
+/// @derived BaseGpuCloudGenerator::StreamOutAutoPropertiesDefinition BaseGpuCloudGenerator::Update
+/// @derived BaseGpuSkyGenerator::InvalidateDeviceObjects BaseGpuSkyGenerator::RecompileShaders
+/// @derived BaseGpuSkyGenerator::RestoreDeviceObjects BaseKeyframe::GetFloat BaseKeyframe::HasFloat BaseKeyframe::Load
+/// @derived BaseKeyframe::LoadFromText BaseKeyframe::Save BaseKeyframe::SaveToText BaseKeyframe::SetFloat
+/// @derived BaseKeyframer::ClearKeyframes BaseKeyframer::GetAllModifiableKeyframes
+/// @derived BaseKeyframer::GetInterpolationInSubdivision BaseKeyframer::Load BaseKeyframer::LoadFromText
+/// @derived BaseKeyframer::Save BaseKeyframer::SaveToText BaseKeyframer::SetSelectedKeyframes
+/// @derived BaseKeyframer::StreamInAutoPropertiesDefinition BaseKeyframer::StreamOutAutoPropertiesDefinition
+/// @derived BaseLightningRenderer::InvalidateDeviceObjects BaseLightningRenderer::Render
+/// @derived BaseLightningRenderer::RestoreDeviceObjects BaseLightningRenderer::StreamOutAutoPropertiesState
+/// @derived BasePrecipitationRenderer::InvalidateDeviceObjects BasePrecipitationRenderer::New
+/// @derived BasePrecipitationRenderer::RenderParticles BasePrecipitationRenderer::RenderTextures
+/// @derived BasePrecipitationRenderer::SetMoistureConstants BasePrecipitationRenderer::SetRainMap
+/// @derived BasePrecipitationRenderer::StreamInAutoPropertiesDefinition
+/// @derived BasePrecipitationRenderer::StreamOutAutoPropertiesDefinition BaseSky::GetDirectionToLight
+/// @derived BaseSky::GetEclipseFactor BaseSky::RecursiveStreamIn BaseSky::RecursiveStreamOut
+/// @derived BaseSky::StreamInAutoPropertiesDefinition BaseSky::StreamInAutoPropertiesState
+/// @derived BaseSky::StreamOutAutoPropertiesDefinition BaseSky::StreamOutAutoPropertiesState
+/// @derived BaseSkyRenderer::CreateFadeTextures BaseSkyRenderer::CreateGpuSkyGenerator
+/// @derived BaseSkyRenderer::EnsureCorrectTextureSizes BaseSkyRenderer::EnsureTextureCycle
+/// @derived BaseSkyRenderer::EnsureTexturesAreUpToDate BaseSkyRenderer::FillInLightingQueries
+/// @derived BaseSkyRenderer::Get2DLossAndInscatterTextures BaseSkyRenderer::GetAmbientColour
+/// @derived BaseSkyRenderer::GetLightColour BaseSkyRenderer::GetLightingQuery BaseSkyRenderer::GetPlanet
+/// @derived BaseSkyRenderer::GetSiderealSkyInterface BaseSkyRenderer::GetSiderealTransform
+/// @derived BaseSkyRenderer::HighlightConstellation BaseSkyRenderer::InvalidateDeviceObjects
+/// @derived BaseSkyRenderer::PreRenderUpdate BaseSkyRenderer::ReloadTextures BaseSkyRenderer::RenderCelestialDisplay
+/// @derived BaseSkyRenderer::RenderIlluminationBuffer BaseSkyRenderer::RenderPlanets
+/// @derived BaseSkyRenderer::RestoreDeviceObjects BaseSkyRenderer::SetMoonTexture BaseSkyRenderer::SetOvercastCallback
+/// @derived BaseSkyRenderer::SetPlanet BaseSkyRenderer::SetPlanetColour BaseSkyRenderer::SetPlanetDirection
+/// @derived BaseSkyRenderer::SetPlanetImage BaseSkyRenderer::SetPlanetRadius
+/// @derived BaseSkyRenderer::StreamInAutoPropertiesDefinition BaseSkyRenderer::StreamOutAutoPropertiesDefinition
+/// @derived BaseWeatherRenderer::Create2DCloudRenderer BaseWeatherRenderer::CreateAtmosphericsRenderer
+/// @derived BaseWeatherRenderer::CreateCloudRenderer BaseWeatherRenderer::CreateEnvironment
+/// @derived BaseWeatherRenderer::CreateLightningRenderer BaseWeatherRenderer::CreateSkyRenderer
+/// @derived BaseWeatherRenderer::CreateSubObjects BaseWeatherRenderer::DoOcclusionTests
+/// @derived BaseWeatherRenderer::GetAmbientLightColour BaseWeatherRenderer::GetCloudDepthTexture
+/// @derived BaseWeatherRenderer::GetFramebuffer BaseWeatherRenderer::GetHorizonColour
+/// @derived BaseWeatherRenderer::GetLightColour BaseWeatherRenderer::GetTransparencyAtmospherics
+/// @derived BaseWeatherRenderer::InvalidateDeviceObjects BaseWeatherRenderer::PreRenderUpdate
+/// @derived BaseWeatherRenderer::RemoveView BaseWeatherRenderer::Render BaseWeatherRenderer::RenderCompositingTextures
+/// @derived BaseWeatherRenderer::RenderFramebufferDepth BaseWeatherRenderer::RenderLowResolutionElements
+/// @derived BaseWeatherRenderer::RenderOverlays BaseWeatherRenderer::RenderPrecipitation
+/// @derived BaseWeatherRenderer::RenderSkyAsOverlay BaseWeatherRenderer::RestoreDeviceObjects
+/// @derived BaseWeatherRenderer::SaveCubemapToFile BaseWeatherRenderer::StreamInAutoPropertiesDefinition
+/// @derived BaseWeatherRenderer::StreamOutAutoPropertiesDefinition CellularCloudGrid::ChangedGrid
+/// @derived CellularCloudGrid::ChangedNoise CellularCloudGrid::CheckLicense CellularCloudGrid::GetLicense
+/// @derived CellularCloudGrid::Init CellularCloudGrid::InitDistributionBaseLayer
+/// @derived CellularCloudGrid::InitDistributionTransition CellularCloudGrid::InitGridHeight
+/// @derived CellularCloudGrid::InitGridLength CellularCloudGrid::InitGridWidth CellularCloudGrid::InitNoiseOctaves
+/// @derived CellularCloudGrid::InitNoiseResolution CellularCloudGrid::InitRandomSeed
+/// @derived CellularCloudGrid::InitUpperDensity CellularCloudGrid::InitWrap CellularCloudGrid::LoadGrid
+/// @derived CellularCloudGrid::NeedRecalculate CellularCloudGrid::Recalc CellularCloudGrid::SaveGrid
+/// @derived CellularCloudGrid::SetDistributionBaseLayer CellularCloudGrid::SetDistributionTransition
+/// @derived CellularCloudGrid::SetGridHeight CellularCloudGrid::SetGridLength CellularCloudGrid::SetGridWidth
+/// @derived CellularCloudGrid::SetLicense CellularCloudGrid::SetNoiseOctaves CellularCloudGrid::SetNoiseResolution
+/// @derived CellularCloudGrid::SetUpperDensity CellularCloudGrid::SetWrap
+/// @derived CellularCloudGrid::StreamInAutoPropertiesDefinition CellularCloudGrid::StreamOutAutoPropertiesDefinition
+/// @derived CellularCloudNode::ChangedGrid CellularCloudNode::ChangedNoise CellularCloudNode::ConvertLightCoordsToReal
+/// @derived CellularCloudNode::ConvertTextureCoordsToReal CellularCloudNode::DoQuicklightStep
+/// @derived CellularCloudNode::Generate CellularCloudNode::GetAmbient CellularCloudNode::GetCloudDensity
+/// @derived CellularCloudNode::GetCoordsFromPosition CellularCloudNode::GetExtents
+/// @derived CellularCloudNode::GetGridCoordsAndInterps CellularCloudNode::GetGridValues
+/// @derived CellularCloudNode::GetInverseScales CellularCloudNode::GetLight CellularCloudNode::GetMemoryUsage
+/// @derived CellularCloudNode::GetOpticalPathLength CellularCloudNode::GetOpticalPathLengthBetween
+/// @derived CellularCloudNode::GetOrigin CellularCloudNode::GetSecondaryLight
+/// @derived CellularCloudNode::GetTransformLightspaceToCloudspaceMatrix
+/// @derived CellularCloudNode::GetTransformToLightspaceMatrix CellularCloudNode::InitNoisePersistence
+/// @derived CellularCloudNode::InternalCalcOpticalPathLength CellularCloudNode::InterpGridValues
+/// @derived CellularCloudNode::LoadGrid CellularCloudNode::PrepareToDestroy CellularCloudNode::ProjectToEdge
+/// @derived CellularCloudNode::Recalculate CellularCloudNode::SaveGrid CellularCloudNode::SetGrid
+/// @derived CellularCloudNode::SetNoisePersistence CellularCloudNode::SetWindOffset CellularCloudNode::StateStreamOut
+/// @derived CellularCloudNode::StreamIn CellularCloudNode::StreamInAutoPropertiesDefinition
+/// @derived CellularCloudNode::StreamOut CellularCloudNode::StreamOutAutoPropertiesDefinition ChunkInputOutput::clear
+/// @derived ChunkInputOutput::read ChunkInputOutput::resize ChunkInputOutput::seekg ChunkInputOutput::seekp
+/// @derived ChunkInputOutput::tellg ChunkInputOutput::tellp ChunkInputOutput::write
+/// @derived Cloud2DGeometryHelper::GetMemoryUsage Cloud2DGeometryHelper::Initialize
+/// @derived Cloud2DGeometryHelper::MakeDefaultGeometry Cloud2DGeometryHelper::SetGrid Cloud2DGeometryHelper::Update
+/// @derived CloudGeometryHelper::ClearSequences CloudGeometryHelper::GetRenderHeights CloudGeometryHelper::MakeGeometry
+/// @derived CloudGeometryHelper::SetFrustum CloudGeometryHelper::SetGrid CloudGeometryHelper::SetMaxDistanceKm
+/// @derived CloudGeometryHelper::SetPositionAndView CloudGeometryHelper::StreamInAutoPropertiesDefinition
+/// @derived CloudGeometryHelper::StreamOutAutoPropertiesDefinition CloudGeometryHelper::Synchronize
+/// @derived CloudGeometryHelper::Update CloudGeometryHelper::UpdateFrustum CloudGeometryHelper::WorldCoordToTexCoord
+/// @derived CloudKeyframe::GetFloat CloudKeyframe::GetInt CloudKeyframe::GetMask CloudKeyframe::GetPropertiesChecksum
+/// @derived CloudKeyframe::HasFloat CloudKeyframe::HasInt CloudKeyframe::Load CloudKeyframe::LoadFromText
+/// @derived CloudKeyframe::Save CloudKeyframe::SaveToText CloudKeyframe::SetFloat CloudKeyframe::SetInt
+/// @derived CloudKeyframe::SetMask CloudKeyframer::AddStorm CloudKeyframer::ApplyTextureGeneratorBits
+/// @derived CloudKeyframer::CycleTexturesBackward CloudKeyframer::CycleTexturesForward CloudKeyframer::DeleteKeyframe
+/// @derived CloudKeyframer::EnsureFillTextureSizes CloudKeyframer::EnsureSubdivisionValidity
+/// @derived CloudKeyframer::EnsureUseStateValidity CloudKeyframer::ForceRelight CloudKeyframer::GetBlockTextureFill
+/// @derived CloudKeyframer::GetCloudiness CloudKeyframer::GetFloat CloudKeyframer::GetGlobalChecksum
+/// @derived CloudKeyframer::GetGpuSimulationParameters CloudKeyframer::GetGridOrigin
+/// @derived CloudKeyframer::GetIlluminationTextureSizes CloudKeyframer::GetInitialOffset CloudKeyframer::GetInt
+/// @derived CloudKeyframer::GetInterpolation CloudKeyframer::GetKeyframe CloudKeyframer::GetLicense
+/// @derived CloudKeyframer::GetLightningProperties CloudKeyframer::GetMemoryUsage
+/// @derived CloudKeyframer::GetNextModifiableKeyframe CloudKeyframer::GetOpticalPathLength
+/// @derived CloudKeyframer::GetPrecipitationIntensity CloudKeyframer::GetSequentialIlluminationTextureFill
+/// @derived CloudKeyframer::GetSequentialTextureFill CloudKeyframer::GetTextureSizes CloudKeyframer::GetVisibility
+/// @derived CloudKeyframer::GetWindOffset CloudKeyframer::HasFloat CloudKeyframer::HasInt CloudKeyframer::InitCallback
+/// @derived CloudKeyframer::InitLightDirection CloudKeyframer::InitWindHeadingDegrees CloudKeyframer::InitWindSpeed
+/// @derived CloudKeyframer::InsertKeyframe CloudKeyframer::InterpolateKeyframeFromSubdivisions CloudKeyframer::Load
+/// @derived CloudKeyframer::LoadFromText CloudKeyframer::New CloudKeyframer::PartialUpdate CloudKeyframer::Relocate
+/// @derived CloudKeyframer::Reset CloudKeyframer::Save CloudKeyframer::SaveToText CloudKeyframer::SetFloat
+/// @derived CloudKeyframer::SetInt CloudKeyframer::SetLicense CloudKeyframer::SetUniformKeyframes
+/// @derived CloudKeyframer::SortKeyframes CloudKeyframer::StreamInAutoPropertiesDefinition
+/// @derived CloudKeyframer::StreamOutAutoPropertiesDefinition CloudKeyframer::SubdivisionMethodChanged
+/// @derived CloudKeyframer::Update CloudKeyframer::UpdateCloudTexture CloudKeyframer::WindHeadingChanged
+/// @derived CloudKeyframer::WindSpeedChanged CpuCloudGenerator::GetDensityGridsize CpuSkyGenerator::GenerateColours
+/// @derived CpuSkyGenerator::Get1DSkyChecksum CpuSkyGenerator::GetSequentialFadeTextureFill
+/// @derived CpuSkyGenerator::Make1DSunlightTexture CpuSkyGenerator::MakeColourTextures
+/// @derived CpuSkyGenerator::MakeLossAndInscatterTextures Environment::CreateCloudKeyframer
+/// @derived Environment::CreateSeaKeyframer Environment::CreateSkyKeyframer Environment::CreateSubObjects
+/// @derived Environment::Load Environment::LoadFromText Environment::New Environment::Reset Environment::Save
+/// @derived Environment::SaveToText Environment::SetBlendWeight Environment::SetForcedSequence
+/// @derived Environment::SetNumSequences Environment::Update FastCloudNode::AddHumidityCallback
+/// @derived FastCloudNode::ClearHumidityCallbacks FastCloudNode::GetCloudDensity FastCloudNode::PrepareToDestroy
+/// @derived FastCloudNode::StateStreamOut FastCloudNode::StreamOut FileInput::good FileInput::read FileInput::seekg
+/// @derived FileInput::tellg FileOutput::clear FileOutput::good FileOutput::seekp FileOutput::tellp FileOutput::write
+/// @derived KeyframeInUse::Clear LightningNode::GetBrightness LightningNode::GetLightSourceBrightness
+/// @derived LightningNode::Seek LightningNode::Split MixedResolutionCompositor::InvalidateDeviceObjects
+/// @derived MixedResolutionCompositor::RestoreDeviceObjects Sky::GetAtmosphericStateChecksum Sky::GetBlackbodyInscatter
+/// @derived Sky::GetColourLossFactor Sky::GetDensityAtAltitude Sky::GetDensityTable Sky::GetDirectionToLight
+/// @derived Sky::GetDirectionToMoon Sky::GetDirectionToSun Sky::GetHazeForVisibilityDistance
+/// @derived Sky::GetIsotropicColourLossFactor Sky::GetIsotropicInscatter Sky::GetLocalIrradiance
+/// @derived Sky::GetOpticalDepthTable Sky::GetVisibilityDistance Sky::InitLookupTables Sky::MakeHazeLookupTable
+/// @derived Sky::RecursiveStreamIn Sky::RecursiveStreamOut Sky::StepsChanged Sky::StreamInAutoPropertiesDefinition
+/// @derived Sky::StreamOutAutoPropertiesDefinition Sky::UpdateMoonPosition Sky::UpdateSunPosition
+/// @derived SkyKeyframe::EnsureTableSizes SkyKeyframe::GetColour SkyKeyframe::GetFloat SkyKeyframe::GetInt
+/// @derived SkyKeyframe::HasFloat SkyKeyframe::HasInt SkyKeyframe::Load SkyKeyframe::LoadFromText SkyKeyframe::Save
+/// @derived SkyKeyframe::SaveToText SkyKeyframe::SetFloat SkyKeyframe::SetInt SkyKeyframer::ApplyAutoKeyframeValues
+/// @derived SkyKeyframer::ApplySkyKeyframe SkyKeyframer::CalcLightingState SkyKeyframer::CalcMaxDistanceKm
+/// @derived SkyKeyframer::ChangedSkyInterface SkyKeyframer::ClearHighlightConstellations
+/// @derived SkyKeyframer::CycleTexturesBackward SkyKeyframer::CycleTexturesForward SkyKeyframer::DeleteKeyframe
+/// @derived SkyKeyframer::EnsureKeyframeCalculationForSubdivision SkyKeyframer::EnsureSubdivisionValidity
+/// @derived SkyKeyframer::EnsureUseStateValidity SkyKeyframer::GenerateColours SkyKeyframer::GetAltitude
+/// @derived SkyKeyframer::GetAltitudeIndex SkyKeyframer::GetAltitudeInterpolation SkyKeyframer::GetAltitudeTexCoord
+/// @derived SkyKeyframer::GetCurrentBackgroundBrightness SkyKeyframer::GetCurrentStarBrightness SkyKeyframer::GetDawn
+/// @derived SkyKeyframer::GetDaytimeForKeyframe SkyKeyframer::GetDirectionToLight SkyKeyframer::GetDistanceToEarth
+/// @derived SkyKeyframer::GetDistanceToSpace SkyKeyframer::GetEarthShadow SkyKeyframer::GetFloat
+/// @derived SkyKeyframer::GetGlobalChecksum SkyKeyframer::GetHazeForVisibilityDistance
+/// @derived SkyKeyframer::GetHighlightConstellations SkyKeyframer::GetHorizonElevation
+/// @derived SkyKeyframer::GetInscatterAngularMultiplier SkyKeyframer::GetInt SkyKeyframer::GetKeyframe
+/// @derived SkyKeyframer::GetKeyframeBrightness SkyKeyframer::GetKeyframeBrightnessInUse
+/// @derived SkyKeyframer::GetLocalIrradiance SkyKeyframer::GetLocalMoonIrradiance SkyKeyframer::GetLocalSunIrradiance
+/// @derived SkyKeyframer::GetMoonIrradiance SkyKeyframer::GetNextModifiableKeyframe SkyKeyframer::GetNumAltitudes
+/// @derived SkyKeyframer::GetSiderealTransform SkyKeyframer::GetSunlightTableTransformKm SkyKeyframer::GetSunset
+/// @derived SkyKeyframer::GetTextureSizes SkyKeyframer::GetVisibilityDistance SkyKeyframer::HasFloat
+/// @derived SkyKeyframer::HasInt SkyKeyframer::HighlightConstellation SkyKeyframer::InitAutomaticMoonPosition
+/// @derived SkyKeyframer::InitAutomaticSunPosition SkyKeyframer::InitBrightnessPower SkyKeyframer::InitEarthTest
+/// @derived SkyKeyframer::InitFadeTextures SkyKeyframer::InitMaxAltitudeKm SkyKeyframer::InitMaxDistanceKm
+/// @derived SkyKeyframer::InitMaxStarMagnitude SkyKeyframer::InitNumDistances SkyKeyframer::InitNumElevations
+/// @derived SkyKeyframer::InitOvercastEffectStrength SkyKeyframer::InitUrsaMajor SkyKeyframer::InsertKeyframe
+/// @derived SkyKeyframer::InterpolateKeyframeFromSubdivisions SkyKeyframer::IsKeyframeInUse
+/// @derived SkyKeyframer::KeyframesChanged SkyKeyframer::LinkChanged SkyKeyframer::Load SkyKeyframer::LoadFromText
+/// @derived SkyKeyframer::New SkyKeyframer::Reset SkyKeyframer::RestoreSky SkyKeyframer::Save SkyKeyframer::SaveToText
+/// @derived SkyKeyframer::SetAltitude SkyKeyframer::SetAutomaticMoonPosition SkyKeyframer::SetAutomaticSunPosition
+/// @derived SkyKeyframer::SetBackgroundTexture SkyKeyframer::SetBrightnessPower SkyKeyframer::SetFloat
+/// @derived SkyKeyframer::SetInt SkyKeyframer::SetMaxAltitudeKm SkyKeyframer::SetMaxDistanceKm
+/// @derived SkyKeyframer::SetMaxStarMagnitude SkyKeyframer::SetMoonTexture SkyKeyframer::SetNumAltitudes
+/// @derived SkyKeyframer::SetNumDistances SkyKeyframer::SetNumElevations SkyKeyframer::SetOvercastEffectStrength
+/// @derived SkyKeyframer::SetRecalculate SkyKeyframer::SetSunTexture SkyKeyframer::SetUniformKeyframes
+/// @derived SkyKeyframer::SortKeyframes SkyKeyframer::StarsChanged SkyKeyframer::StoreSky
+/// @derived SkyKeyframer::StreamInAutoPropertiesDefinition SkyKeyframer::StreamOutAutoPropertiesDefinition
+/// @derived SkyKeyframer::SubdivisionMethodChanged SkyKeyframer::TimeStep SkyKeyframer::UnHighlightConstellation
+/// @derived SkyKeyframer::Update Stars::GetConstellation Stars::GetNumStars Stars::GetStar Stars::GetVisibleStar
+/// @derived Stars::LoadAsText Stars::SaveAsText Stars::SetMagnitude Stars::UseDefaultStars Stars::UseUrsaMajor
+/// @derived Texture3D4::Get Texture3D4::SetValue TextureGenerator::Make2DCirrusNoiseTexture
+/// @derived TextureGenerator::Make2DNoiseTexture TextureGenerator::Make2DRandomTexture
+/// @derived TextureGenerator::Make3DNoiseTexture TimedNoise3D::cnoise2 TimedNoise3D::cnoise3 TimedNoise3D::cvalue_2d_at
+/// @derived TimedNoise3D::cvalue_at TrueSkyRenderer::AddView TrueSkyRenderer::EnsureCorrectBufferSizes
+/// @derived TrueSkyRenderer::GetAntialiasing TrueSkyRenderer::GetDepthBasedComposite TrueSkyRenderer::GetInfraRed
+/// @derived TrueSkyRenderer::GetInfraRedIntegrationFactors TrueSkyRenderer::GetMakeCubemap
+/// @derived TrueSkyRenderer::GetPerformanceTest TrueSkyRenderer::GetShowCloudTool TrueSkyRenderer::GetShowCubemaps
+/// @derived TrueSkyRenderer::GetShowFlares TrueSkyRenderer::GetShowGroundGrid TrueSkyRenderer::GetShowHDRTextures
+/// @derived TrueSkyRenderer::GetShowLightVolume TrueSkyRenderer::GetShowMap TrueSkyRenderer::GetShowOSD
+/// @derived TrueSkyRenderer::GetShowTerrain TrueSkyRenderer::GetShowWater TrueSkyRenderer::GetShowWaterTextures
+/// @derived TrueSkyRenderer::GetSimulWeatherRenderer TrueSkyRenderer::GetSkyBrightness
+/// @derived TrueSkyRenderer::GetSphericalHarmonicsBands TrueSkyRenderer::GetTerrainRenderer
+/// @derived TrueSkyRenderer::GetUseHdrPostprocessor TrueSkyRenderer::GetUseSkyBuffer
+/// @derived TrueSkyRenderer::GettrueSkyRenderMode TrueSkyRenderer::InitAntialiasing
+/// @derived TrueSkyRenderer::InitDepthBasedComposite TrueSkyRenderer::InitInfraRed
+/// @derived TrueSkyRenderer::InitInfraRedIntegrationFactors TrueSkyRenderer::InitMakeCubemap
+/// @derived TrueSkyRenderer::InitPerformanceTest TrueSkyRenderer::InitShowCloudTool TrueSkyRenderer::InitShowCubemaps
+/// @derived TrueSkyRenderer::InitShowFlares TrueSkyRenderer::InitShowGroundGrid TrueSkyRenderer::InitShowHDRTextures
+/// @derived TrueSkyRenderer::InitShowLightVolume TrueSkyRenderer::InitShowMap TrueSkyRenderer::InitShowOSD
+/// @derived TrueSkyRenderer::InitShowTerrain TrueSkyRenderer::InitShowWater TrueSkyRenderer::InitShowWaterTextures
+/// @derived TrueSkyRenderer::InitSkyBrightness TrueSkyRenderer::InitSphericalHarmonicsBands
+/// @derived TrueSkyRenderer::InitUseHdrPostprocessor TrueSkyRenderer::InitUseSkyBuffer
+/// @derived TrueSkyRenderer::InitializePropertiesDefinition TrueSkyRenderer::InittrueSkyRenderMode
+/// @derived TrueSkyRenderer::InvalidateDeviceObjects TrueSkyRenderer::RecompileShaders TrueSkyRenderer::ReloadTextures
+/// @derived TrueSkyRenderer::RemoveView TrueSkyRenderer::Render TrueSkyRenderer::RenderCubemap
+/// @derived TrueSkyRenderer::RenderDepthBuffers TrueSkyRenderer::RenderDepthElements TrueSkyRenderer::RenderEnvmap
+/// @derived TrueSkyRenderer::RenderMixedResolutionSky TrueSkyRenderer::RenderOverlays TrueSkyRenderer::RenderStandard
+/// @derived TrueSkyRenderer::RenderTransparentTest TrueSkyRenderer::ResizeView TrueSkyRenderer::RestoreDeviceObjects
+/// @derived TrueSkyRenderer::ReverseDepthChanged TrueSkyRenderer::SaveScreenshot TrueSkyRenderer::SetAntialiasing
+/// @derived TrueSkyRenderer::SetCamera TrueSkyRenderer::SetDepthBasedComposite TrueSkyRenderer::SetInfraRed
+/// @derived TrueSkyRenderer::SetInfraRedIntegrationFactors TrueSkyRenderer::SetMakeCubemap
+/// @derived TrueSkyRenderer::SetPerformanceTest TrueSkyRenderer::SetShowCloudTool TrueSkyRenderer::SetShowCubemaps
+/// @derived TrueSkyRenderer::SetShowFlares TrueSkyRenderer::SetShowGroundGrid TrueSkyRenderer::SetShowHDRTextures
+/// @derived TrueSkyRenderer::SetShowLightVolume TrueSkyRenderer::SetShowMap TrueSkyRenderer::SetShowOSD
+/// @derived TrueSkyRenderer::SetShowTerrain TrueSkyRenderer::SetShowWater TrueSkyRenderer::SetShowWaterTextures
+/// @derived TrueSkyRenderer::SetSkyBrightness TrueSkyRenderer::SetSphericalHarmonicsBands TrueSkyRenderer::SetToolDir
+/// @derived TrueSkyRenderer::SetUseHdrPostprocessor TrueSkyRenderer::SetUseSkyBuffer TrueSkyRenderer::SetVRDistortion
+/// @derived TrueSkyRenderer::SetViewType TrueSkyRenderer::SettrueSkyRenderMode
+/// @derived TrueSkyRenderer::StreamInAutoPropertiesDefinition TrueSkyRenderer::StreamOutAutoPropertiesDefinition
+pub struct TrueSkyKeyframeEntry {
+    pub uid: u32 = 0u32
+    pub daytime: f32 = 0.5f32
+    pub cloudiness: f32 = 0.25f32
+    pub haze: f32 = 0.1f32
+    pub rain_strength: f32 = 0.0f32
+    pub cloud_base_km: f32 = 1.5f32
+    pub cloud_height_km: f32 = 4.0f32
+}
+
+pub struct TrueSkyRendererRuntime {
+    pub time: f32 = 0.5f32
+    pub max_slices: i32 = 64i32
+    pub grid_size: i32 = 32i32
+    pub cloud_base_km: f32 = 1.5f32
+    pub fog_r: f32 = 0.5f32
+    pub fog_g: f32 = 0.6f32
+    pub fog_b: f32 = 0.7f32
+    pub dirty_relight: bool = false
+    pub shaders_ready: bool = false
+    pub keyframes: Vec<TrueSkyKeyframeEntry> = []
+}
+
+pub fn TrueSkyRendererRuntime.restore_device_objects(mut r: TrueSkyRendererRuntime) {
+    r.shaders_ready = true
+    r.dirty_relight = true
+}
+
+pub fn TrueSkyRendererRuntime.invalidate_device_objects(mut r: TrueSkyRendererRuntime) {
+    r.shaders_ready = false
+}
+
+pub fn TrueSkyRendererRuntime.set_max_slices(mut r: TrueSkyRendererRuntime, slices: i32) {
+    r.max_slices = std.num.max(1i32, std.num.min(512i32, slices))
+    r.dirty_relight = true
+}
+
+pub fn TrueSkyRendererRuntime.set_fog_colour(mut r: TrueSkyRendererRuntime, cr: f32, cg: f32, cb: f32) {
+    r.fog_r = cr
+    r.fog_g = cg
+    r.fog_b = cb
+}
+
+pub fn TrueSkyRendererRuntime.is_camera_above_cloud_base(r: TrueSkyRendererRuntime, cam_alt_km: f32) -> bool {
+    cam_alt_km > r.cloud_base_km
+}
+
+pub fn TrueSkyRendererRuntime.add_keyframe(mut r: TrueSkyRendererRuntime, move kf: TrueSkyKeyframeEntry) {
+    r.keyframes.push(move kf)
+    r.dirty_relight = true
+}
+
+/// Linearly interpolates cloudiness across sorted keyframes for daytime in [0, 1].
+pub fn TrueSkyRendererRuntime.sample_cloudiness(r: TrueSkyRendererRuntime, daytime: f32) -> f32 {
+    if r.keyframes.len() == 0u64 { return 0.0f32 }
+    if r.keyframes.len() == 1u64 { return r.keyframes[0u64].cloudiness }
+    let i = 0u64
+    while i + 1u64 < r.keyframes.len() {
+        let a = r.keyframes[i]
+        let b = r.keyframes[i + 1u64]
+        if daytime <= b.daytime {
+            let span = b.daytime - a.daytime
+            let t = if span > 1e-6f32 { std.f32.max(0.0f32, std.f32.min(1.0f32, (daytime - a.daytime) / span)) } else { 0.0f32 }
+            return a.cloudiness + (b.cloudiness - a.cloudiness) * t
+        }
+        i += 1u64
+    }
+    r.keyframes[r.keyframes.len() - 1u64].cloudiness
 }

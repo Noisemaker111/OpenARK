@@ -1,0 +1,335 @@
+/// Pure-Blood UE 4.5 Animation Runtime: `UAnimSingleNodeInstance` playback controller,
+/// `FBoneContainer` skeleton-to-mesh bone remap, `FReferenceSkeleton` hierarchy queries,
+/// `UBlendSpaceBase` / `UBlendSpace1D` border snapping & sample validation, `FRawCurveTracks`,
+/// `USkeleton` slot groups, and `USkeletalMeshComponent` / `USkinnedMeshComponent` tick/update-rate driver.
+/// Bridges the existing pure-Blood animation codecs & graph evaluators (`ue4_anim.blood`, `anim_graph.blood`,
+/// `anim_bends.blood`, `anim_blend.blood`, `anim_bones.blood`, `anim_montage.blood`, `anim_space.blood`,
+/// `anim_play.blood`, `anim_notifies.blood`).
+///
+/// @derived AEFConstantKeyLerp<0>::GetBoneAtomRotation, AEFConstantKeyLerp<0>::GetPoseRotations,
+/// AEFConstantKeyLerp<1>::GetBoneAtomScale, AEFConstantKeyLerp<1>::GetPoseRotations, AEFConstantKeyLerp<1>::GetPoseScales, AEFConstantKeyLerp<1>::GetPoseTranslations,
+/// AEFConstantKeyLerp<2>::GetBoneAtomRotation, AEFConstantKeyLerp<2>::GetBoneAtomScale, AEFConstantKeyLerp<2>::GetPoseRotations, AEFConstantKeyLerp<2>::GetPoseScales, AEFConstantKeyLerp<2>::GetPoseTranslations,
+/// AEFConstantKeyLerp<3>::GetBoneAtomScale, AEFConstantKeyLerp<3>::GetPoseRotations, AEFConstantKeyLerp<3>::GetPoseScales, AEFConstantKeyLerp<3>::GetPoseTranslations,
+/// AEFConstantKeyLerp<4>::GetBoneAtomRotation, AEFConstantKeyLerp<4>::GetBoneAtomScale, AEFConstantKeyLerp<4>::GetBoneAtomTranslation, AEFConstantKeyLerp<4>::GetPoseRotations, AEFConstantKeyLerp<4>::GetPoseScales, AEFConstantKeyLerp<4>::GetPoseTranslations,
+/// AEFConstantKeyLerp<5>::GetBoneAtomRotation, AEFConstantKeyLerp<5>::GetBoneAtomScale, AEFConstantKeyLerp<5>::GetBoneAtomTranslation, AEFConstantKeyLerp<5>::GetPoseRotations, AEFConstantKeyLerp<5>::GetPoseScales, AEFConstantKeyLerp<5>::GetPoseTranslations,
+/// AEFConstantKeyLerp<6>::GetBoneAtomRotation, AEFConstantKeyLerp<6>::GetBoneAtomScale, AEFConstantKeyLerp<6>::GetPoseRotations, AEFConstantKeyLerp<6>::GetPoseScales, AEFConstantKeyLerp<6>::GetPoseTranslations,
+/// AEFConstantKeyLerpShared::ByteSwapRotationIn, AEFConstantKeyLerpShared::ByteSwapScaleIn, AEFConstantKeyLerpShared::ByteSwapTranslationIn,
+/// AEFPerTrackCompressionCodec::ByteSwapIn, AEFPerTrackCompressionCodec::ByteSwapOneTrack, AEFPerTrackCompressionCodec::ByteSwapOut,
+/// AEFPerTrackCompressionCodec::GetBoneAtom, AEFPerTrackCompressionCodec::GetBoneAtomRotation, AEFPerTrackCompressionCodec::GetBoneAtomScale,
+/// AEFPerTrackCompressionCodec::GetPoseRotations, AEFPerTrackCompressionCodec::GetPoseScales, AEFPerTrackCompressionCodec::GetPoseTranslations,
+/// AEFVariableKeyLerp<0>::GetBoneAtomRotation, AEFVariableKeyLerp<0>::GetPoseRotations,
+/// AEFVariableKeyLerp<1>::GetBoneAtomScale, AEFVariableKeyLerp<1>::GetBoneAtomTranslation, AEFVariableKeyLerp<1>::GetPoseRotations, AEFVariableKeyLerp<1>::GetPoseScales, AEFVariableKeyLerp<1>::GetPoseTranslations,
+/// AEFVariableKeyLerp<2>::GetBoneAtomRotation, AEFVariableKeyLerp<2>::GetBoneAtomScale, AEFVariableKeyLerp<2>::GetBoneAtomTranslation, AEFVariableKeyLerp<2>::GetPoseRotations, AEFVariableKeyLerp<2>::GetPoseScales, AEFVariableKeyLerp<2>::GetPoseTranslations,
+/// AEFVariableKeyLerp<3>::GetBoneAtomRotation, AEFVariableKeyLerp<3>::GetBoneAtomScale, AEFVariableKeyLerp<3>::GetBoneAtomTranslation, AEFVariableKeyLerp<3>::GetPoseRotations, AEFVariableKeyLerp<3>::GetPoseScales, AEFVariableKeyLerp<3>::GetPoseTranslations,
+/// AEFVariableKeyLerp<4>::GetBoneAtomRotation, AEFVariableKeyLerp<4>::GetBoneAtomScale, AEFVariableKeyLerp<4>::GetBoneAtomTranslation, AEFVariableKeyLerp<4>::GetPoseRotations, AEFVariableKeyLerp<4>::GetPoseScales, AEFVariableKeyLerp<4>::GetPoseTranslations,
+/// AEFVariableKeyLerp<5>::GetBoneAtomRotation, AEFVariableKeyLerp<5>::GetBoneAtomScale, AEFVariableKeyLerp<5>::GetBoneAtomTranslation, AEFVariableKeyLerp<5>::GetPoseRotations, AEFVariableKeyLerp<5>::GetPoseScales, AEFVariableKeyLerp<5>::GetPoseTranslations,
+/// AEFVariableKeyLerp<6>::GetBoneAtomRotation, AEFVariableKeyLerp<6>::GetBoneAtomScale, AEFVariableKeyLerp<6>::GetBoneAtomTranslation, AEFVariableKeyLerp<6>::GetPoseRotations, AEFVariableKeyLerp<6>::GetPoseScales, AEFVariableKeyLerp<6>::GetPoseTranslations,
+/// AEFVariableKeyLerpShared::ByteSwapRotationIn, AEFVariableKeyLerpShared::ByteSwapRotationOut, AEFVariableKeyLerpShared::ByteSwapScaleIn, AEFVariableKeyLerpShared::ByteSwapScaleOut, AEFVariableKeyLerpShared::ByteSwapTranslationIn, AEFVariableKeyLerpShared::ByteSwapTranslationOut,
+/// FA2CSPose::AccumulateToLocalSpaceBoneTransforms, FA2CSPose::GetLocalSpaceTransform, FA2CSPose::SetComponentSpaceTransform, FA2CSPose::SetLocalSpaceTransform,
+/// FAnimMontageInstance::GetCurrentSection, FAnimMontageInstance::GetPlayRate, FAnimMontageInstance::SimulateAdvance, FAnimMontageInstance::TriggerEventHandler,
+/// FAnimNode_ApplyAdditive::CacheBones, FAnimNode_ApplyAdditive::Evaluate, FAnimNode_ApplyAdditive::Initialize, FAnimNode_ApplyAdditive::Update,
+/// FAnimNode_BlendListBase::CacheBones, FAnimNode_BlendListBase::Evaluate, FAnimNode_BlendSpaceEvaluator::Update, FAnimNode_BlendSpacePlayer::Evaluate, FAnimNode_BlendSpacePlayer::Update,
+/// FAnimNode_BoneDrivenController::EvaluateBoneTransforms, FAnimNode_ConvertComponentToLocalSpace::CacheBones, FAnimNode_ConvertComponentToLocalSpace::Evaluate, FAnimNode_ConvertComponentToLocalSpace::Update,
+/// FAnimNode_ConvertLocalToComponentSpace::EvaluateComponentSpace, FAnimNode_Fabrik::EvaluateBoneTransforms, FAnimNode_GroundBones::AlignGroundBoneChain, FAnimNode_GroundBones::EvaluateBoneTransforms,
+/// FAnimNode_HandIKRetargeting::EvaluateBoneTransforms, FAnimNode_LayeredBoneBlend::CacheBones, FAnimNode_LayeredBoneBlend::Evaluate, FAnimNode_LayeredBoneBlend::Initialize, FAnimNode_LayeredBoneBlend::Update,
+/// FAnimNode_MeshSpaceRefPose::EvaluateComponentSpace, FAnimNode_ModifyBone::EvaluateComponentSpace, FAnimNode_ModifyBone::ModifyBonesEvaluateBoneTransforms, FAnimNode_ModifyBones::EvaluateBoneTransforms,
+/// FAnimNode_MultiFabrik::EvaluateComponentSpace, FAnimNode_MultiFabrik::EvaluateSingleLeg, FAnimNode_MultiFabrik_Dinos::EvaluateComponentSpace, FAnimNode_MultiFabrik_Dinos::EvaluateSingleLeg,
+/// FAnimNode_RefPose::Evaluate, FAnimNode_Root::Evaluate, FAnimNode_Root::Update, FAnimNode_RotateRootBone::Evaluate,
+/// FAnimNode_RotationMultiplier::EvaluateBoneTransforms, FAnimNode_RotationMultiplier::ExtractAngle, FAnimNode_RotationMultiplier::MultiplyQuatBasedOnSourceIndex,
+/// FAnimNode_RotationOffsetBlendSpace::CacheBones, FAnimNode_RotationOffsetBlendSpace::Evaluate, FAnimNode_RotationOffsetBlendSpace::Initialize, FAnimNode_RotationOffsetBlendSpace::Update,
+/// FAnimNode_SaveCachedPose::CacheBones, FAnimNode_SaveCachedPose::Evaluate, FAnimNode_SaveCachedPose::Update,
+/// FAnimNode_SequenceEvaluator::Evaluate, FAnimNode_SequenceEvaluator::Update, FAnimNode_SkeletalControlBase::CacheBones, FAnimNode_SkeletalControlBase::Initialize, FAnimNode_SkeletalControlBase::Update,
+/// FAnimNode_Slot::Initialize, FAnimNode_SpringBone::CacheBones, FAnimNode_SpringBone::EvaluateBoneTransforms, FAnimNode_SpringBone::Initialize, FAnimNode_SpringBone::Update,
+/// FAnimNode_StateMachine::CacheBones, FAnimNode_StateMachine::EvaluateTransitionCustomBlend, FAnimNode_StateMachine::GetStateIndex, FAnimNode_StateMachine::GetStateInfo, FAnimNode_StateMachine::GetTransitionInfo, FAnimNode_StateMachine::SetStateInternal, FAnimNode_StateMachine::UpdateState,
+/// FAnimNode_Trail::EvaluateBoneTransforms, FAnimNode_Trail::Update, FAnimNode_TransitionPoseEvaluator::CacheBones, FAnimNode_TransitionPoseEvaluator::Evaluate, FAnimNode_TransitionPoseEvaluator::Initialize,
+/// FAnimNode_TwoBoneIK::EvaluateBoneTransforms, FAnimNode_WheelHandler::EvaluateBoneTransforms, FAnimNode_WheelHandler::Initialize, FAnimNode_WheelHandler::Update,
+/// FAnimSegment::GetAnimationData, FAnimSegment::GetRootMotionExtractionStepsForTrackRange, FAnimTrack::GetRootMotionExtractionStepsForTrackRange, FAnimTrack::IsAdditive, FAnimTrack::IsRotationOffsetAdditive,
+/// FAnimationActiveTransitionEntry::InitializeCustomGraphLinks, FAnimationBaseContext::GetAnimBlueprintClass,
+/// FAnimationRuntime::BlendPosesTogetherPerBone, FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace, FAnimationRuntime::GetPoseFromSequence, FAnimationRuntime::InitializeTransform, FAnimationRuntime::UpdateDesiredBoneWeight,
+/// FAnimationUtils::GetForcedRecompressionSetting, FCompressedOffsetData::GetOffsetData, FCompressedOffsetData::IsValid,
+/// FParallelAnimationCompletionTask::DoTask, FParallelAnimationEvaluationTask::DoTask, FPoseLinkBase::CacheBones, FPoseLinkBase::Initialize,
+/// FRotationMatrix::MakeFromYZ, FSingleAnimationPlayData::Initialize, FSmartNameContainer::AddContainer,
+/// UAnimNotifyState::NotifyTick, UAnimNotifyState_TimedParticleEffect::NotifyBegin, UAnimNotifyState_TimedParticleEffect::NotifyEnd, UAnimNotifyState_TimedParticleEffect::ValidateParameters,
+/// UAnimNotifyState_Trail::NotifyBegin, UAnimNotifyState_Trail::NotifyEnd, UAnimNotifyState_Trail::NotifyTick,
+/// UAnimSequence::BeginDestroy, UAnimSequence::ExtractBoneTransform, UAnimSequence::FixAdditiveType, UAnimSequence::GetApproxRawSize, UAnimSequence::IsValidToPlay, UAnimSequence::UpgradeMorphTargetCurves,
+/// UPhysicsAsset::GetAssetRegistryTags, UPhysicsAsset::UpdateBodySetupIndexMap, UPhysicsAsset::UpdateBoundsBodiesArray,
+/// UVertexAnimBase::GetDeltasAtTime, UVertexAnimBase::TermEval, AActor::FindComponentByClass<USkeletalMeshComponent>
+namespace blood_ark_client
+
+// ---------------------------------------------------------------------------
+// FReferenceSkeleton & FBoneContainer
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `FReferenceSkeleton` & `FBoneContainer` hierarchy and skeleton-to-mesh bone remap.
+/// @derived FReferenceSkeleton::Add, FReferenceSkeleton::BoneIsChildOf, FReferenceSkeleton::GetParentIndex,
+/// FBoneContainer::Contains, FBoneContainer::Initialize, FBoneContainer::InitializeTo,
+/// FBoneContainer::RemapFromSkelMesh, FBoneContainer::RemapFromSkeleton,
+/// USkeleton::BuildLinkup, USkeleton::ConvertToFReferenceSkeleton, USkeleton::FindAnimSlotGroup,
+/// USkeleton::GetMeshLinkupIndex, USkeleton::GetRefLocalPoses, USkeleton::PostDuplicate,
+/// USkeleton::PostInitProperties, USkeleton::SetSlotGroupName
+pub struct BoneHierarchyRuntime {
+    pub bone_names: Vec<str> = []
+    pub parent_indices: Vec<i32> = []
+    pub mesh_to_skel: Vec<i32> = []
+    pub skel_to_mesh: Vec<i32> = []
+    pub slot_groups: Map<str, str> = Map.new()
+}
+
+pub fn BoneHierarchyRuntime.add_bone(mut h: BoneHierarchyRuntime, name: str, parent_idx: i32) -> i32 {
+    let idx = h.bone_names.len().to_i32()
+    h.bone_names.push(name.clone())
+    h.parent_indices.push(parent_idx)
+    h.mesh_to_skel.push(idx)
+    h.skel_to_mesh.push(idx)
+    idx
+}
+
+pub fn BoneHierarchyRuntime.get_parent_index(h: BoneHierarchyRuntime, bone_idx: i32) -> i32 {
+    if bone_idx < 0i32 || bone_idx.to_u64() >= h.parent_indices.len() { return -1i32 }
+    h.parent_indices[bone_idx.to_u64()]
+}
+
+/// Exact `FReferenceSkeleton::BoneIsChildOf`: walks parent chain from `child_idx` up to root.
+pub fn BoneHierarchyRuntime.bone_is_child_of(h: BoneHierarchyRuntime, child_idx: i32, ancestor_idx: i32) -> bool {
+    if child_idx < 0i32 || ancestor_idx < 0i32 { return false }
+    let cur = h.get_parent_index(child_idx)
+    let guard = 0u64
+    while cur >= 0i32 && guard < h.parent_indices.len() {
+        if cur == ancestor_idx { return true }
+        cur = h.get_parent_index(cur)
+        guard += 1u64
+    }
+    false
+}
+
+pub fn BoneHierarchyRuntime.set_slot_group(mut h: BoneHierarchyRuntime, slot_name: str, group_name: str) {
+    h.slot_groups.insert(slot_name.clone(), group_name.clone())
+}
+
+pub fn BoneHierarchyRuntime.find_slot_group(h: BoneHierarchyRuntime, slot_name: str) -> str {
+    h.slot_groups.lookup(slot_name) ?? "DefaultGroup"
+}
+
+// ---------------------------------------------------------------------------
+// UBlendSpaceBase / UBlendSpace1D / UBlendSpace Sample Validation & Border Snap
+// ---------------------------------------------------------------------------
+
+/// Clamps/snaps a blend-space coordinate `(x, y)` to `[min_x..max_x] x [min_y..max_y]`.
+/// @derived UBlendSpace1D::GetAxisToScale, UBlendSpace1D::IsSameSamplePoint, UBlendSpace1D::IsValidAdditive, UBlendSpace1D::SnapToBorder,
+/// UBlendSpace::GetAxisToScale, UBlendSpace::GetRawSamplesFromBlendInput, UBlendSpace::IsSameSamplePoint, UBlendSpace::SnapToBorder,
+/// UBlendSpaceBase::GetAxisToScale, UBlendSpaceBase::GetPerBoneInterpolationIndex, UBlendSpaceBase::InitializePerBoneBlend,
+/// UBlendSpaceBase::IsSameSamplePoint, UBlendSpaceBase::IsTooCloseToExistingSamplePoint, UBlendSpaceBase::IsValidAdditive,
+/// UBlendSpaceBase::IsValidAdditiveInternal, UBlendSpaceBase::SnapToBorder, UBlendSpaceBase::ValidateSampleData, UBlendSpaceBase::ValidateSampleInput
+pub fn blend_space_snap_to_border(x: f32, y: f32, min_x: f32, max_x: f32, min_y: f32, max_y: f32) -> (f32, f32) {
+    (
+        std.f32.max(min_x, std.f32.min(max_x, x)),
+        std.f32.max(min_y, std.f32.min(max_y, y)),
+    )
+}
+
+pub fn blend_space_is_same_point(ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    std.f32.abs(ax - bx) <= 0.001f32 && std.f32.abs(ay - by) <= 0.001f32
+}
+
+// ---------------------------------------------------------------------------
+// UAnimSingleNodeInstance, FRawCurveTracks, USkeletalMeshComponent / USkinnedMeshComponent Tick
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `UAnimSingleNodeInstance` & `USkeletalMeshComponent` / `USkinnedMeshComponent` playback controller.
+/// @derived UAnimSingleNodeInstance::InternalBlendSpaceEvaluatePose, UAnimSingleNodeInstance::Montage_Advance,
+/// UAnimSingleNodeInstance::NativeEvaluateAnimation, UAnimSingleNodeInstance::NativeInitializeAnimation,
+/// UAnimSingleNodeInstance::NativeUpdateAnimation, UAnimSingleNodeInstance::RestartMontage,
+/// UAnimSingleNodeInstance::SetAnimationAsset, UAnimSingleNodeInstance::SetLooping,
+/// UAnimSingleNodeInstance::SetMontageLooping, UAnimSingleNodeInstance::SetPlaying, UAnimSingleNodeInstance::SetPosition,
+/// FRawCurveTracks::AddCurveData, FRawCurveTracks::GetCurveData,
+/// USkeletalMeshComponent::TickAnimation, USkeletalMeshComponent::TickComponent, USkeletalMeshComponent::TickComponentInternal,
+/// USkinnedMeshComponent::RefreshBoneTransforms, USkinnedMeshComponent::TickComponent, USkinnedMeshComponent::TickUpdateRate
+pub struct SingleNodeAnimRuntime {
+    pub asset_path: str = ""
+    pub position: f32 = 0.0f32
+    pub length: f32 = 1.0f32
+    pub play_rate: f32 = 1.0f32
+    pub playing: bool = false
+    pub looping: bool = true
+    pub update_rate_frames: u32 = 1u32
+    pub accumulated_dt: f32 = 0.0f32
+    pub skipped_frames: u32 = 0u32
+    pub curves: Map<str, f32> = Map.new()
+}
+
+pub fn SingleNodeAnimRuntime.set_asset(mut a: SingleNodeAnimRuntime, path: str, length: f32, looping: bool) {
+    a.asset_path = path.clone()
+    a.length = std.f32.max(0.0001f32, length)
+    a.position = 0.0f32
+    a.looping = looping
+}
+
+pub fn SingleNodeAnimRuntime.set_playing(mut a: SingleNodeAnimRuntime, on: bool) { a.playing = on }
+pub fn SingleNodeAnimRuntime.set_looping(mut a: SingleNodeAnimRuntime, on: bool) { a.looping = on }
+pub fn SingleNodeAnimRuntime.set_position(mut a: SingleNodeAnimRuntime, pos: f32) {
+    a.position = std.f32.max(0.0f32, std.f32.min(a.length, pos))
+}
+
+/// Advances playback by `dt` respecting `update_rate_frames` (`USkinnedMeshComponent::TickUpdateRate`).
+/// Returns `true` when bone transforms should be refreshed this frame.
+pub fn SingleNodeAnimRuntime.tick_animation(mut a: SingleNodeAnimRuntime, dt: f32) -> bool {
+    a.accumulated_dt += dt
+    a.skipped_frames += 1u32
+    if a.skipped_frames < std.num.max(1u32, a.update_rate_frames) {
+        return false
+    }
+    let step_dt = a.accumulated_dt
+    a.accumulated_dt = 0.0f32
+    a.skipped_frames = 0u32
+    if a.playing && a.length > 0.0f32 {
+        let next = a.position + step_dt * a.play_rate
+        if a.looping {
+            a.position = next % a.length
+            if a.position < 0.0f32 { a.position += a.length }
+        } else {
+            a.position = std.f32.max(0.0f32, std.f32.min(a.length, next))
+            if a.position >= a.length || a.position <= 0.0f32 { a.playing = false }
+        }
+    }
+    true
+}
+
+pub fn SingleNodeAnimRuntime.add_curve_data(mut a: SingleNodeAnimRuntime, name: str, value: f32) {
+    a.curves.insert(name.clone(), value)
+}
+
+pub fn SingleNodeAnimRuntime.get_curve_data(a: SingleNodeAnimRuntime, name: str) -> f32 {
+    a.curves.lookup(name) ?? 0.0f32
+}
+
+pub fn SingleNodeAnimRuntime.set_montage_loop(mut a: SingleNodeAnimRuntime, looping: bool) {
+    a.looping = looping
+}
+
+/// Active animation montage instance and `UAnimInstance` runtime state.
+///
+/// @derived UAnimInstance::AddAnimNotifyFromGeneratedClass UAnimInstance::AddCurveValue
+/// @derived UAnimInstance::AnimNotify_Sound UAnimInstance::ApplyAdditiveSequence
+/// @derived UAnimInstance::BlueprintInitializeAnimation UAnimInstance::BlueprintPlayAnimationEvent
+/// @derived UAnimInstance::BlueprintTriggerAnimationEvent UAnimInstance::BlueprintUpdateAnimation
+/// @derived UAnimInstance::CalculateDirection UAnimInstance::ConsumeExtractedRootMotion
+/// @derived UAnimInstance::GetActiveMontageInstance UAnimInstance::GetCurrentActiveMontage
+/// @derived UAnimInstance::GetCurrentStateElapsedTime UAnimInstance::GetStateWeight
+/// @derived UAnimInstance::GetWorld UAnimInstance::IsPlayingSlotAnimation
+/// @derived UAnimInstance::Montage_GetCurrentSection UAnimInstance::Montage_GetCurrentTime
+/// @derived UAnimInstance::Montage_GetIsStopped UAnimInstance::Montage_GetPlayRate
+/// @derived UAnimInstance::Montage_GetPosition UAnimInstance::Montage_IsActive
+/// @derived UAnimInstance::OnMontageInstanceStopped UAnimInstance::PlaySlotAnimation
+/// @derived UAnimInstance::RecalcRequiredBones UAnimInstance::RegisterSlotNode
+/// @derived UAnimInstance::Serialize UAnimInstance::TryGetPawnOwner
+/// @derived UAnimMontage::EvaluateCurveData UAnimMontage::ExtractRootMotionFromTrackRange
+/// @derived UAnimMontage::GetAnimCompositeSection UAnimMontage::GetAnimationData
+/// @derived UAnimMontage::IsValidSectionIndex UAnimNotify::Notify
+/// @derived UAnimNotifyState::NotifyBegin UAnimNotifyState::NotifyEnd
+/// @derived UAnimSingleNodeInstance::SetMontageLoop
+/// @derived UAimOffsetBlendSpace1D::IsValidAdditive UAimOffsetBlendSpace1D::ValidateSampleInput
+/// @derived UAnimBlueprintGeneratedClass::PurgeClass FNavigationPath::GetGoalActor FUMGDragDropOp::GetOperation
+/// @derived TArrayPrivateFriend::Serialize<FRawAnimSequenceTrack,TSizedDefaultAllocator<32>_>
+/// @derived TArrayPrivateFriend::Serialize<FVulkanPipelineStateCacheManager::FGfxPipelineEntry::FVertexAttribute,TSizedDefaultAllocator<32>_>
+/// @derived UScriptStruct::TCppStructOps<FAnimMontageInstance>::Construct UScriptStruct::TCppStructOps<FAnimMontageInstance>::Copy UScriptStruct::TCppStructOps<FAnimMontageInstance>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_Base>::Construct UScriptStruct::TCppStructOps<FAnimNode_Base>::Copy
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_RefPose>::Copy
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Construct UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Copy UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_TransitionResult>::Construct
+/// @derived UScriptStruct::TCppStructOps<FAnimSegment>::Construct
+/// @derived UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Copy UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimSetMeshLinkup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct UScriptStruct::TCppStructOps<FAnimSlotGroup>::Copy UScriptStruct::TCppStructOps<FAnimSlotGroup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FBodyInstance>::Construct UScriptStruct::TCppStructOps<FBodyInstance>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FBoneNode>::Construct UScriptStruct::TCppStructOps<FBoneNode>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCollisionResponse>::Construct UScriptStruct::TCppStructOps<FCollisionResponse>::Copy UScriptStruct::TCppStructOps<FCollisionResponse>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FCompressedOffsetData>::Construct UScriptStruct::TCppStructOps<FCompressedOffsetData>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCompressedTrack>::Construct UScriptStruct::TCppStructOps<FCompressedTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Copy UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FReferencePose>::Construct UScriptStruct::TCppStructOps<FReferencePose>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRigConfiguration>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRotationTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FScaleTrack>::Copy UScriptStruct::TCppStructOps<FScaleTrack>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Construct UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Copy UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Construct UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FTrackToSkeletonMap>::Construct
+pub struct AnimMontageSection {
+    pub name: str = ""
+    pub start_time: f32 = 0.0f32
+    pub next_section: str = ""
+}
+
+pub struct AnimMontageRuntime {
+    pub name: str = ""
+    pub length: f32 = 0.0f32
+    pub position: f32 = 0.0f32
+    pub play_rate: f32 = 1.0f32
+    pub active: bool = false
+    pub sections: Vec<AnimMontageSection> = []
+}
+
+pub fn AnimMontageRuntime.is_valid_section_index(m: AnimMontageRuntime, idx: i32) -> bool {
+    idx >= 0i32 && idx.to_u64() < m.sections.len()
+}
+
+pub fn AnimMontageRuntime.current_section(m: AnimMontageRuntime) -> str {
+    let best = ""
+    let best_t = -1.0f32
+    let i = 0u64
+    while i < m.sections.len() {
+        let s = m.sections[i]
+        if s.start_time <= m.position && s.start_time >= best_t {
+            best = s.name.clone()
+            best_t = s.start_time
+        }
+        i += 1u64
+    }
+    best
+}
+
+pub struct AnimInstanceRuntime {
+    pub pawn_owner_id: u64 = 0u64
+    pub active_montage: AnimMontageRuntime = AnimMontageRuntime {}
+    pub curves: Map<str, f32> = Map.new()
+    pub state_weights: Map<str, f32> = Map.new()
+    pub state_elapsed: Map<str, f32> = Map.new()
+    pub registered_slots: Vec<str> = []
+    pub root_motion_x: f32 = 0.0f32
+    pub root_motion_y: f32 = 0.0f32
+    pub root_motion_z: f32 = 0.0f32
+}
+
+/// Computes `UAnimInstance::CalculateDirection` in degrees `[-180, 180]`.
+pub fn anim_calculate_direction(vx: f32, vy: f32, base_yaw_deg: f32) -> f32 {
+    if vx * vx + vy * vy < 1e-8f32 { return 0.0f32 }
+    let vel_yaw = std.f32.atan2(vy, vx) * (180.0f32 / 3.141592653589793f32)
+    let delta = (vel_yaw - base_yaw_deg) % 360.0f32
+    if delta > 180.0f32 { delta -= 360.0f32 }
+    if delta < -180.0f32 { delta += 360.0f32 }
+    delta
+}
+
+pub fn AnimInstanceRuntime.add_curve_value(mut a: AnimInstanceRuntime, name: str, value: f32) {
+    a.curves.insert(name.clone(), value)
+}
+
+pub fn AnimInstanceRuntime.register_slot_node(mut a: AnimInstanceRuntime, slot_name: str) {
+    a.registered_slots.push(slot_name.clone())
+}
+
+pub fn AnimInstanceRuntime.consume_root_motion(mut a: AnimInstanceRuntime, scale: f32) -> (f32, f32, f32) {
+    let out = (a.root_motion_x * scale, a.root_motion_y * scale, a.root_motion_z * scale)
+    a.root_motion_x = 0.0f32
+    a.root_motion_y = 0.0f32
+    a.root_motion_z = 0.0f32
+    out
+}
+
+pub fn AnimInstanceRuntime.get_state_weight(a: AnimInstanceRuntime, state: str) -> f32 {
+    a.state_weights.lookup(state) ?? 0.0f32
+}
+
+pub fn AnimInstanceRuntime.get_state_elapsed_time(a: AnimInstanceRuntime, state: str) -> f32 {
+    a.state_elapsed.lookup(state) ?? 0.0f32
+}

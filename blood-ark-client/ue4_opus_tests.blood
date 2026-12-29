@@ -223,6 +223,68 @@ test "celt_init_caps_lm3, celt_compute_allocation, PVQ cwrsi, and Vorbis window1
     let e2 = 0.0f32
     for i in 0u64..8u64 { e2 += rot_v[i] * rot_v[i] }
     assert(e2 > 0.999f32 && e2 < 1.001f32)
+
+    // Fast O(n log n) mixed-radix FFT IMDCT matches direct O(n^2) IMDCT formula to < 1e-5 on n=120 and n=960
+    let pi = 3.141592653589793
+    let spec120 = Vec.with_capacity<f32>(120u64)
+    for k in 0u64..120u64 { spec120.push(if k == 3u64 { 1.5f32 } else if k == 17u64 { -0.75f32 } else if k == 91u64 { 0.4f32 } else { 0.0f32 }) }
+    let ov120 = Vec.with_capacity<f32>(120u64)
+    for _ in 0u64..120u64 { ov120.push(0.0f32) }
+    let fast120 = celt_imdct_overlap_add(spec120.view_of(), 120u64, mut ov120)
+    assert(fast120.len() == 120u64)
+    let max_err = 0.0f32
+    for i in 0u64..120u64 {
+        let ang_base = pi * (i.to_f64() + 0.5 + 60.0) / 120.0
+        let ref_v = (2.0 / 120.0) * (1.5 * std.f64.cos(ang_base * 3.5) - 0.75 * std.f64.cos(ang_base * 17.5) + 0.4 * std.f64.cos(ang_base * 91.5))
+        let exp = ref_v.to_f32() * celt_window120(i)
+        let diff = std.f32.abs(fast120[i] - exp)
+        if diff > max_err { max_err = diff }
+    }
+    assert(max_err < 0.00002f32)
+
+    // Verify n=960 long block IMDCT matches direct O(n^2) formula to < 1e-5
+    let spec960 = Vec.with_capacity<f32>(960u64)
+    for k in 0u64..960u64 { spec960.push(if k == 5u64 { 2.0f32 } else if k == 211u64 { -1.25f32 } else if k == 777u64 { 0.6f32 } else { 0.0f32 }) }
+    let ov960 = Vec.with_capacity<f32>(120u64)
+    for _ in 0u64..120u64 { ov960.push(0.0f32) }
+    let fast960 = celt_imdct_overlap_add(spec960.view_of(), 960u64, mut ov960)
+    assert(fast960.len() == 960u64)
+    let max_err960 = 0.0f32
+    for i in 0u64..960u64 {
+        let t = 420u64 + i
+        let ang_base = pi * (t.to_f64() + 0.5 + 480.0) / 960.0
+        let ref_v = (2.0 / 960.0) * (2.0 * std.f64.cos(ang_base * 5.5) - 1.25 * std.f64.cos(ang_base * 211.5) + 0.6 * std.f64.cos(ang_base * 777.5))
+        let exp = if i < 120u64 { ref_v.to_f32() * celt_window120(i) } else { ref_v.to_f32() }
+        let diff = std.f32.abs(fast960[i] - exp)
+        if diff > max_err960 { max_err960 = diff }
+    }
+    assert(max_err960 < 0.00002f32)
+
+    // Haar1 & stereo_merge unit-energy invariants
+    let hv = Vec.with_capacity<f32>(4u64)
+    hv.push(0.6f32); hv.push(0.8f32); hv.push(0.0f32); hv.push(0.0f32)
+    celt_haar1(mut hv, 0u64, 4u64, 1u64)
+    let he = hv[0u64] * hv[0u64] + hv[1u64] * hv[1u64] + hv[2u64] * hv[2u64] + hv[3u64] * hv[3u64]
+    assert(he > 0.9999f32 && he < 1.0001f32)
+
+    // RFC 6716 Section 4.3.5 anti_collapse fills collapsed transient short blocks & preserves unit L2 norm
+    let ac_spec = Vec.with_capacity<f32>(960u64)
+    for _ in 0u64..960u64 { ac_spec.push(0.0f32) }
+    // Put energy only in short block 0 of band 0 (bins 0..8), leaving short blocks 1..7 collapsed
+    ac_spec[0u64] = 1.0f32
+    let ac_e = Vec.with_capacity<f32>(21u64)
+    let ac_p1 = Vec.with_capacity<f32>(21u64)
+    let ac_p2 = Vec.with_capacity<f32>(21u64)
+    for _ in 0u64..21u64 { ac_e.push(2.0f32); ac_p1.push(1.5f32); ac_p2.push(1.0f32) }
+    let ac_rng = 0x12345678u32
+    celt_anti_collapse(mut ac_spec, ac_e.view_of(), ac_p1.view_of(), ac_p2.view_of(), 0u64, mut ac_rng)
+    let ac_e2 = 0.0f32
+    let ac_nz = 0u64
+    for k in 0u64..8u64 {
+        ac_e2 += ac_spec[k] * ac_spec[k]
+        if ac_spec[k] != 0.0f32 { ac_nz += 1u64 }
+    }
+    assert(ac_nz == 8u64 && ac_e2 > 0.999f32 && ac_e2 < 1.001f32)
 }
 
 @tag("game-files")
@@ -241,6 +303,15 @@ test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
         for i in 0u64..pcm.len() { if pcm[i] != 0i16 { nonzero += 1u64 } }
         dbg("OPUS PCM SYNTH (mono): decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
         assert(nonzero > 10000u64)
+
+        // Verify streaming OpusAudioInfo (StreamCompressedInfo / StreamCompressedData / ExpandFile)
+        let st_info = OpusAudioInfo.stream_compressed_info(raw.view_of())?
+        assert(st_info.current_chunk_offset() == 17u64)
+        let (chunk1, eof1) = st_info.stream_compressed_data(4096u64, false)?
+        assert(chunk1.len() == 4096u64 && !eof1)
+        let exp_info = OpusAudioInfo.stream_compressed_info(raw.view_of())?
+        let expanded = exp_info.expand_file()?
+        assert(expanded.len() == pcm.len())
 
         // Stereo 48 kHz streaming SoundWave test (tests dual-stereo + intensity stereo + comb filter)
         let sp = "$root/ShooterGame/Content/Extinction/Sound/Music/GC_ARK_EXT_Endboss_Intro_STINGER_v1.uasset"

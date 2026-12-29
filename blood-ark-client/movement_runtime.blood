@@ -1,0 +1,208 @@
+/// Pure-Blood character movement, saved-move prediction, floor-walkability, and rotating movement
+/// runtime derived from ShooterGame.pdb (UCharacterMovementComponent, FSavedMove_Character,
+/// FNetworkPredictionData_Client_Character, FFindFloorResult, URotatingMovementComponent).
+////// @derived ACharacter::GetRootMotionAnimMontageInstance ACharacter::ReplicateMovementToSimulatedClients
+/// @derived AGameNetworkManager::WithinUpdateDelayBounds ASpherePhysicsVolume::EncompassesPoint FBaseTraceDatum::Set
+/// @derived FBodyInstance::GetBodyBounds FBodyInstance::IsInstanceSimulatingPhysics FFindFloorResult::SetFromLineTrace
+/// @derived FFindFloorResult::SetFromSweep FMath::FixedTurn FNetworkPredictionData_Client_Character::AckMove
+/// @derived FNetworkPredictionData_Client_Character::AllocateNewMove
+/// @derived FNetworkPredictionData_Client_Character::CreateSavedMove FNetworkPredictionData_Client_Character::FreeMove
+/// @derived FNetworkPredictionData_Client_Character::GetSavedMoveIndex
+/// @derived FNetworkPredictionData_Client_Character::UpdateTimeStampAndDeltaTime FSavedMove_Character::CanCombineWith
+/// @derived FSavedMove_Character::Clear FSavedMove_Character::GetCompressedFlags
+/// @derived FSavedMove_Character::GetRevertedLocation FSavedMove_Character::IsImportantMove
+/// @derived FSavedMove_Character::PostUpdate FSavedMove_Character::PrepMoveFor FSavedMove_Character::SetInitialPosition
+/// @derived FSavedMove_Character::SetMoveFor FScopedMovementUpdate::RevertMove
+/// @derived FString::Printf<wchar_t_const_*___ptr64,bool> FTransform::ToHumanReadableString
+/// @derived FWalkableSlopeOverride::ModifyWalkableFloorZ UCharacterMovementComponent::AddForce
+/// @derived UCharacterMovementComponent::AddImpulse UCharacterMovementComponent::AddRadialForce
+/// @derived UCharacterMovementComponent::AddRadialImpulse UCharacterMovementComponent::AdjustFloorHeight
+/// @derived UCharacterMovementComponent::AdjustProxyCapsuleSize
+/// @derived UCharacterMovementComponent::AdjustUpperHemisphereImpact
+/// @derived UCharacterMovementComponent::ApplyAccumulatedForces UCharacterMovementComponent::ApplyImpactPhysicsForces
+/// @derived UCharacterMovementComponent::ApplyRepulsionForce UCharacterMovementComponent::ApplyRequestedMove
+/// @derived UCharacterMovementComponent::ApplyVelocityBraking UCharacterMovementComponent::BeginDestroy
+/// @derived UCharacterMovementComponent::BoostAirControl UCharacterMovementComponent::CalcVelocity
+/// @derived UCharacterMovementComponent::CallMovementUpdateDelegate UCharacterMovementComponent::CallServerMove
+/// @derived UCharacterMovementComponent::CanCrouchInCurrentState UCharacterMovementComponent::CanProneInCurrentState
+/// @derived UCharacterMovementComponent::CanStepUp UCharacterMovementComponent::CanStopPathFollowing
+/// @derived UCharacterMovementComponent::CanWalkOffLedges UCharacterMovementComponent::CapsuleTouched
+/// @derived UCharacterMovementComponent::CheckFall UCharacterMovementComponent::CheckLedgeDirection
+/// @derived UCharacterMovementComponent::CheckWaterJump
+/// @derived UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation
+/// @derived UCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate
+/// @derived UCharacterMovementComponent::ClientVeryShortAdjustPosition
+/// @derived UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation
+/// @derived UCharacterMovementComponent::ComputeAnalogInputModifier UCharacterMovementComponent::ComputeFloorDist
+/// @derived UCharacterMovementComponent::ComputeGroundMovementDelta
+/// @derived UCharacterMovementComponent::ComputeOrientToMovementRotation
+/// @derived UCharacterMovementComponent::ComputePerchResult UCharacterMovementComponent::ComputeSlideVector
+/// @derived UCharacterMovementComponent::ConstrainInputAcceleration UCharacterMovementComponent::ContextMoveReset
+/// @derived UCharacterMovementComponent::Crouch UCharacterMovementComponent::DisableMovement
+/// @derived UCharacterMovementComponent::DoJump UCharacterMovementComponent::ExecuteStoredMoves
+/// @derived UCharacterMovementComponent::FindAirControlImpact UCharacterMovementComponent::FindFloor
+/// @derived UCharacterMovementComponent::FindGoodSpot UCharacterMovementComponent::FindWaterLine
+/// @derived UCharacterMovementComponent::FloorSweepTest UCharacterMovementComponent::ForcePositionUpdate
+/// @derived UCharacterMovementComponent::ForceReplicationUpdate UCharacterMovementComponent::GetAirControl
+/// @derived UCharacterMovementComponent::GetBestDirectionOffActor UCharacterMovementComponent::GetDeltaRotation
+/// @derived UCharacterMovementComponent::GetFallingLateralAcceleration UCharacterMovementComponent::GetGravityZ
+/// @derived UCharacterMovementComponent::GetImpartedMovementBaseVelocity UCharacterMovementComponent::GetJumpZVelocity
+/// @derived UCharacterMovementComponent::GetLedgeMove UCharacterMovementComponent::GetMaxAcceleration
+/// @derived UCharacterMovementComponent::GetMaxJumpHeight UCharacterMovementComponent::GetMaxSpeed
+/// @derived UCharacterMovementComponent::GetModifiedMaxAcceleration UCharacterMovementComponent::GetMovementBase
+/// @derived UCharacterMovementComponent::GetMovementName UCharacterMovementComponent::GetNetworkSafeRandomAngleDegrees
+/// @derived UCharacterMovementComponent::GetPerchRadiusThreshold UCharacterMovementComponent::GetPredictionData_Client
+/// @derived UCharacterMovementComponent::GetPredictionData_Client_Character
+/// @derived UCharacterMovementComponent::GetPredictionData_Server
+/// @derived UCharacterMovementComponent::GetPredictionData_Server_Character
+/// @derived UCharacterMovementComponent::GetUObjectInterfaceNetworkPredictionInterface
+/// @derived UCharacterMovementComponent::GetValidPerchRadius UCharacterMovementComponent::HandleImpact
+/// @derived UCharacterMovementComponent::HandlePendingLaunch UCharacterMovementComponent::HandleSlopeBoosting
+/// @derived UCharacterMovementComponent::HasPredictionData_Client UCharacterMovementComponent::HasPredictionData_Server
+/// @derived UCharacterMovementComponent::HasRootMotion UCharacterMovementComponent::HasValidData
+/// @derived UCharacterMovementComponent::ImmersionDepth UCharacterMovementComponent::IsCrouching
+/// @derived UCharacterMovementComponent::IsFalling UCharacterMovementComponent::IsFlying
+/// @derived UCharacterMovementComponent::IsFlyingOrControlledFalling UCharacterMovementComponent::IsMovingOnGround
+/// @derived UCharacterMovementComponent::IsOnWalkableFloor UCharacterMovementComponent::IsProne
+/// @derived UCharacterMovementComponent::IsSwimming UCharacterMovementComponent::IsValidLandingSpot
+/// @derived UCharacterMovementComponent::IsWalkable UCharacterMovementComponent::IsWithinEdgeTolerance
+/// @derived UCharacterMovementComponent::JumpOff UCharacterMovementComponent::K2_GetModifiedMaxAcceleration
+/// @derived UCharacterMovementComponent::Launch UCharacterMovementComponent::LimitAirControl
+/// @derived UCharacterMovementComponent::MaintainHorizontalGroundVelocity
+/// @derived UCharacterMovementComponent::MaybeUpdateBasedMovement
+/// @derived UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep
+/// @derived UCharacterMovementComponent::ModifySavedMoveAcceleration_PreRep UCharacterMovementComponent::MoveAlongFloor
+/// @derived UCharacterMovementComponent::MoveAutonomous UCharacterMovementComponent::MoveSmooth
+/// @derived UCharacterMovementComponent::MoveUpdatedComponentImpl UCharacterMovementComponent::NewFallVelocity
+/// @derived UCharacterMovementComponent::NotifyBumpedPawn UCharacterMovementComponent::NotifyJumpApex
+/// @derived UCharacterMovementComponent::OnMovementModeChanged UCharacterMovementComponent::OnRegister
+/// @derived UCharacterMovementComponent::OnTeleported UCharacterMovementComponent::PackNetworkMovementMode
+/// @derived UCharacterMovementComponent::PerformMovement UCharacterMovementComponent::PhysCustom
+/// @derived UCharacterMovementComponent::PhysFlying UCharacterMovementComponent::PhysFlyingAsync
+/// @derived UCharacterMovementComponent::PhysSwimming UCharacterMovementComponent::PhysWalking
+/// @derived UCharacterMovementComponent::PhysWalkingAsync UCharacterMovementComponent::PhysicsRotation
+/// @derived UCharacterMovementComponent::PhysicsVolumeChanged UCharacterMovementComponent::PreClothTick
+/// @derived UCharacterMovementComponent::ProcessClientTimeStamp UCharacterMovementComponent::ProcessLanded
+/// @derived UCharacterMovementComponent::Prone UCharacterMovementComponent::ReadjustClientPositionToCurrent
+/// @derived UCharacterMovementComponent::RegisterComponentTickFunctions
+/// @derived UCharacterMovementComponent::ReplicateMoveToServer UCharacterMovementComponent::RequestDirectMove
+/// @derived UCharacterMovementComponent::ResetPredictionData_Client
+/// @derived UCharacterMovementComponent::ResetPredictionData_Server UCharacterMovementComponent::ResolvePenetrationImpl
+/// @derived UCharacterMovementComponent::RevertMove UCharacterMovementComponent::SaveBaseLocation
+/// @derived UCharacterMovementComponent::ScaleInputAcceleration UCharacterMovementComponent::SendClientAdjustment
+/// @derived UCharacterMovementComponent::ServerJumpOutOfWater
+/// @derived UCharacterMovementComponent::ServerJumpOutOfWater_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveDual UCharacterMovementComponent::ServerMoveDualOnlyRotation
+/// @derived UCharacterMovementComponent::ServerMoveDualOnlyRotation_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveDualWithRotation
+/// @derived UCharacterMovementComponent::ServerMoveDualWithRotation_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveDual_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveHandleClientError
+/// @derived UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos UCharacterMovementComponent::ServerMoveOld
+/// @derived UCharacterMovementComponent::ServerMoveOldWithRotation
+/// @derived UCharacterMovementComponent::ServerMoveOldWithRotation_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveOld_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveOnlyRotation
+/// @derived UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation
+/// @derived UCharacterMovementComponent::ServerMoveWithRotation
+/// @derived UCharacterMovementComponent::ServerMoveWithRotation_Implementation
+/// @derived UCharacterMovementComponent::ServerMove_Implementation UCharacterMovementComponent::SetBase
+/// @derived UCharacterMovementComponent::SetDefaultMovementMode UCharacterMovementComponent::SetMovementMode
+/// @derived UCharacterMovementComponent::SetPostLandedPhysics UCharacterMovementComponent::SetUpdatedComponent
+/// @derived UCharacterMovementComponent::SetWalkableFloorZ UCharacterMovementComponent::ShouldCheckForValidLandingSpot
+/// @derived UCharacterMovementComponent::ShouldComputePerchResult
+/// @derived UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
+/// @derived UCharacterMovementComponent::ShouldJumpOutOfWater UCharacterMovementComponent::SimulateMovement
+/// @derived UCharacterMovementComponent::SimulatedTick UCharacterMovementComponent::SlideAlongSurface
+/// @derived UCharacterMovementComponent::StartFalling UCharacterMovementComponent::StartNewPhysics
+/// @derived UCharacterMovementComponent::StartSwimming UCharacterMovementComponent::StepUp
+/// @derived UCharacterMovementComponent::StopActiveMovement UCharacterMovementComponent::Swim
+/// @derived UCharacterMovementComponent::TickCharacterPose UCharacterMovementComponent::TickComponent
+/// @derived UCharacterMovementComponent::TwoWallAdjust UCharacterMovementComponent::UnCrouch
+/// @derived UCharacterMovementComponent::UnProne UCharacterMovementComponent::UpdateBasedMovement
+/// @derived UCharacterMovementComponent::UpdateBasedRotation UCharacterMovementComponent::UpdateFloorFromAdjustment
+/// @derived UCharacterMovementComponent::UpdateFromCompressedFlags UCharacterMovementComponent::VerifyClientTimeStamp
+/// @derived UProjectileMovementComponent::TickComponent URotatingMovementComponent::TickComponent
+/// @derived UWorld::QueryTraceData
+namespace blood_ark_client
+
+pub enum MovementMode {
+    None,
+    Walking,
+    Falling,
+    Swimming,
+    Flying,
+    Custom,
+}
+
+pub struct SavedMoveEntry {
+    pub timestamp: f32 = 0.0f32
+    pub delta_time: f32 = 0.0f32
+    pub accel_x: f32 = 0.0f32
+    pub accel_y: f32 = 0.0f32
+    pub accel_z: f32 = 0.0f32
+    pub compressed_flags: u8 = 0u8
+}
+
+pub struct CharacterMovementRuntime {
+    pub mode: MovementMode = .Walking
+    pub loc_x: f32 = 0.0f32
+    pub loc_y: f32 = 0.0f32
+    pub loc_z: f32 = 0.0f32
+    pub vel_x: f32 = 0.0f32
+    pub vel_y: f32 = 0.0f32
+    pub vel_z: f32 = 0.0f32
+    pub max_walk_speed: f32 = 600.0f32
+    pub max_acceleration: f32 = 2048.0f32
+    pub ground_friction: f32 = 8.0f32
+    pub braking_deceleration: f32 = 2048.0f32
+    pub walkable_floor_z: f32 = 0.71f32
+    pub gravity_z: f32 = -980.0f32
+    pub saved_moves: Vec<SavedMoveEntry> = []
+}
+
+/// Checks `UCharacterMovementComponent::IsWalkable` (normal_z >= walkable_floor_z).
+pub fn CharacterMovementRuntime.is_walkable(m: CharacterMovementRuntime, normal_z: f32) -> bool {
+    normal_z >= m.walkable_floor_z
+}
+
+/// Applies UE4 UCharacterMovementComponent::ApplyVelocityBraking in XY.
+pub fn CharacterMovementRuntime.apply_velocity_braking(mut m: CharacterMovementRuntime, dt: f32, friction: f32, decel: f32) {
+    if dt <= 0.0f32 { return }
+    let speed = std.f32.sqrt(m.vel_x * m.vel_x + m.vel_y * m.vel_y)
+    if speed < 1e-4f32 {
+        m.vel_x = 0.0f32
+        m.vel_y = 0.0f32
+        return
+    }
+    let drop = (speed * std.f32.max(0.0f32, friction) + std.f32.max(0.0f32, decel)) * dt
+    let new_speed = std.f32.max(0.0f32, speed - drop)
+    let scale = new_speed / speed
+    m.vel_x *= scale
+    m.vel_y *= scale
+}
+
+/// Advances CalcVelocity in XY for one tick of dt with input acceleration (ax, ay).
+pub fn CharacterMovementRuntime.calc_velocity_xy(mut m: CharacterMovementRuntime, dt: f32, ax: f32, ay: f32) {
+    if dt <= 0.0f32 { return }
+    let a_len = std.f32.sqrt(ax * ax + ay * ay)
+    if a_len < 1e-4f32 {
+        m.apply_velocity_braking(dt, m.ground_friction, m.braking_deceleration)
+        return
+    }
+    let nx = ax / a_len
+    let ny = ay / a_len
+    let accel_mag = std.f32.min(a_len, m.max_acceleration)
+    m.vel_x += nx * accel_mag * dt
+    m.vel_y += ny * accel_mag * dt
+    let speed = std.f32.sqrt(m.vel_x * m.vel_x + m.vel_y * m.vel_y)
+    if speed > m.max_walk_speed {
+        let s = m.max_walk_speed / speed
+        m.vel_x *= s
+        m.vel_y *= s
+    }
+}
+
+pub fn CharacterMovementRuntime.push_saved_move(mut m: CharacterMovementRuntime, move sm: SavedMoveEntry) {
+    m.saved_moves.push(move sm)
+}

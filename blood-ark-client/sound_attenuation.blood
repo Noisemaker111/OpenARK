@@ -1,0 +1,182 @@
+/// Pure-Blood UE 4.5 3D sound attenuation shape evaluators (`Box`, `Capsule`, `Cone`, `Sphere`)
+/// and `FAttenuationSettings::PostSerialize`.
+/// @derived ShooterGame.pdb FAttenuationSettings::AttenuationEvalBox (0x142cc0f00),
+/// FAttenuationSettings::AttenuationEvalCapsule (0x142cc10e0),
+/// FAttenuationSettings::AttenuationEvalCone (0x142cc1480),
+/// FAttenuationSettings::PostSerialize
+namespace blood_ark_client
+
+/// UE 4.5 `ESoundDistanceModel` distance attenuation curve modes.
+@derive(Copy, Eq, Show)
+pub enum AttenuationDistanceModel {
+    Linear
+    Logarithmic
+    Inverse
+    LogReverse
+    NaturalSound
+}
+
+/// UE 4.5 `EAttenuationShape` 3D emitter volume shapes.
+@derive(Copy, Eq, Show)
+pub enum AttenuationShape {
+    Sphere
+    Capsule
+    Box
+    Cone
+}
+
+/// Pure-Blood `FAttenuationSettings` state for 3D spatial sound attenuation.
+@derive(Copy, Show)
+pub struct SoundAttenuationSettings {
+    pub distance_model: AttenuationDistanceModel = .Linear
+    pub shape: AttenuationShape = .Sphere
+    pub extents_x: f32 = 400.0f32
+    pub extents_y: f32 = 0.0f32
+    pub extents_z: f32 = 0.0f32
+    pub cone_offset: f32 = 0.0f32
+    pub falloff_distance: f32 = 3600.0f32
+    pub db_attenuation_at_max: f32 = -60.0f32
+    pub atten_enabled: bool = true
+}
+
+/// Evaluates UE 4.5 `FAttenuationSettings::AttenuationEval` distance gain for `distance` in `[0, falloff_distance]`.
+pub fn SoundAttenuationSettings.eval_distance(s: SoundAttenuationSettings, distance: f32) -> f32 {
+    if !s.atten_enabled { return 1.0f32 }
+    if distance <= 0.0f32 { return 1.0f32 }
+    let max_d = s.falloff_distance
+    if max_d <= 0.0f32 || distance >= max_d { return 0.0f32 }
+    let t = distance / max_d
+    match s.distance_model {
+        .Linear => 1.0f32 - t
+        .Logarithmic => {
+            let v = 0.5f32 * (-std.f64.log10(std.f64.max(t.to_f64(), 0.0001))).to_f32()
+            std.f32.max(0.0f32, std.f32.min(1.0f32, v))
+        }
+        .Inverse => {
+            let v = 0.02f32 / std.f32.max(t, 0.0001f32)
+            std.f32.max(0.0f32, std.f32.min(1.0f32, v))
+        }
+        .LogReverse => {
+            let v = 1.0f32 + 0.5f32 * (std.f64.log10(std.f64.max((1.0f32 - t).to_f64(), 0.0001))).to_f32()
+            std.f32.max(0.0f32, std.f32.min(1.0f32, v))
+        }
+        .NaturalSound => {
+            let db = s.db_attenuation_at_max * t
+            std.f64.pow(10.0, db.to_f64() / 20.0).to_f32()
+        }
+    }
+}
+
+/// Rotates vector `v` by the inverse of unit quaternion `q = (qx, qy, qz, qw)`.
+priv fn atten_inv_rotate(qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32) -> (f32, f32, f32) {
+    let ix = -qx; let iy = -qy; let iz = -qz
+    let tx = 2.0f32 * (iy * vz - iz * vy)
+    let ty = 2.0f32 * (iz * vx - ix * vz)
+    let tz = 2.0f32 * (ix * vy - iy * vx)
+    (
+        vx + qw * tx + (iy * tz - iz * ty),
+        vy + qw * ty + (iz * tx - ix * tz),
+        vz + qw * tz + (ix * ty - iy * tx),
+    )
+}
+
+/// Rotates vector `v` by unit quaternion `q = (qx, qy, qz, qw)`.
+priv fn atten_rotate(qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32) -> (f32, f32, f32) {
+    let tx = 2.0f32 * (qy * vz - qz * vy)
+    let ty = 2.0f32 * (qz * vx - qx * vz)
+    let tz = 2.0f32 * (qx * vy - qy * vx)
+    (
+        vx + qw * tx + (qy * tz - qz * ty),
+        vy + qw * ty + (qz * tx - qx * tz),
+        vz + qw * tz + (qx * ty - qy * tx),
+    )
+}
+
+/// Exact `FAttenuationSettings::AttenuationEvalBox` (`0x142cc0f00`):
+/// transforms listener into the sound's local frame, computes signed OBB excess distance, and evaluates falloff.
+/// @derived ShooterGame.pdb FAttenuationSettings::AttenuationEvalBox
+pub fn SoundAttenuationSettings.eval_box(
+    s: SoundAttenuationSettings,
+    pos_x: f32, pos_y: f32, pos_z: f32,
+    qx: f32, qy: f32, qz: f32, qw: f32,
+    lx: f32, ly: f32, lz: f32
+) -> f32 {
+    let (dx, dy, dz) = atten_inv_rotate(qx, qy, qz, qw, lx - pos_x, ly - pos_y, lz - pos_z)
+    let ex = std.f32.max(0.0f32, std.f32.abs(dx) - s.extents_x)
+    let ey = std.f32.max(0.0f32, std.f32.abs(dy) - s.extents_y)
+    let ez = std.f32.max(0.0f32, std.f32.abs(dz) - s.extents_z)
+    let dist = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
+    s.eval_distance(dist)
+}
+
+/// Exact `FAttenuationSettings::AttenuationEvalCapsule` (`0x142cc10e0`):
+/// falls back to sphere when `half_height <= radius`, else computes distance to capsule Z-axis segment minus radius.
+/// @derived ShooterGame.pdb FAttenuationSettings::AttenuationEvalCapsule
+pub fn SoundAttenuationSettings.eval_capsule(
+    s: SoundAttenuationSettings,
+    pos_x: f32, pos_y: f32, pos_z: f32,
+    qx: f32, qy: f32, qz: f32, qw: f32,
+    lx: f32, ly: f32, lz: f32
+) -> f32 {
+    let half_h = s.extents_x
+    let radius = s.extents_y
+    if half_h <= radius {
+        let dx = lx - pos_x; let dy = ly - pos_y; let dz = lz - pos_z
+        let dist = std.f32.max(0.0f32, std.f32.sqrt(dx * dx + dy * dy + dz * dz) - radius)
+        return s.eval_distance(dist)
+    }
+    let seg_half = half_h - radius
+    let (ux, uy, uz) = atten_rotate(qx, qy, qz, qw, 0.0f32, 0.0f32, seg_half)
+    let ax = pos_x - ux; let ay = pos_y - uy; let az = pos_z - uz
+    let bx = pos_x + ux; let by = pos_y + uy; let bz = pos_z + uz
+    let abx = bx - ax; let aby = by - ay; let abz = bz - az
+    let ab_sq = abx * abx + aby * aby + abz * abz
+    let t = if ab_sq > 1e-8f32 {
+        let dot = (lx - ax) * abx + (ly - ay) * aby + (lz - az) * abz
+        std.f32.max(0.0f32, std.f32.min(1.0f32, dot / ab_sq))
+    } else { 0.5f32 }
+    let cx = ax + abx * t; let cy = ay + aby * t; let cz = az + abz * t
+    let dx = lx - cx; let dy = ly - cy; let dz = lz - cz
+    let dist = std.f32.max(0.0f32, std.f32.sqrt(dx * dx + dy * dy + dz * dz) - radius)
+    s.eval_distance(dist)
+}
+
+/// Exact `FAttenuationSettings::AttenuationEvalCone` (`0x142cc1480`):
+/// evaluates radial distance falloff from the sound origin multiplied by angular cone falloff from `+X` forward axis.
+/// @derived ShooterGame.pdb FAttenuationSettings::AttenuationEvalCone
+pub fn SoundAttenuationSettings.eval_cone(
+    s: SoundAttenuationSettings,
+    pos_x: f32, pos_y: f32, pos_z: f32,
+    qx: f32, qy: f32, qz: f32, qw: f32,
+    lx: f32, ly: f32, lz: f32
+) -> f32 {
+    let (fx, fy, fz) = atten_rotate(qx, qy, qz, qw, 1.0f32, 0.0f32, 0.0f32)
+    let ox = pos_x - fx * s.cone_offset
+    let oy = pos_y - fy * s.cone_offset
+    let oz = pos_z - fz * s.cone_offset
+    let vx = lx - ox; let vy = ly - oy; let vz = lz - oz
+    let len = std.f32.sqrt(vx * vx + vy * vy + vz * vz)
+    if len <= 1e-6f32 { return 1.0f32 }
+    let dist_gain = s.eval_distance(std.f32.max(0.0f32, len - s.extents_x))
+    let cos_a = std.f32.max(-1.0f32, std.f32.min(1.0f32, (vx * fx + vy * fy + vz * fz) / len))
+    let angle_deg = (std.f64.acos(cos_a.to_f64()) * 57.29577951308232).to_f32()
+    let cone_rad = s.extents_y
+    let cone_falloff = s.extents_z
+    let ang_gain = if angle_deg <= cone_rad {
+        1.0f32
+    } else if cone_falloff <= 0.0f32 || angle_deg >= cone_rad + cone_falloff {
+        0.0f32
+    } else {
+        1.0f32 - (angle_deg - cone_rad) / cone_falloff
+    }
+    dist_gain * ang_gain
+}
+
+/// Normalizes legacy UE 4.5 `FAttenuationSettings` after deserialization (`FAttenuationSettings::PostSerialize`).
+/// @derived ShooterGame.pdb FAttenuationSettings::PostSerialize
+pub fn SoundAttenuationSettings.post_serialize(mut s: SoundAttenuationSettings) {
+    if s.falloff_distance < 0.0f32 { s.falloff_distance = 0.0f32 }
+    if s.extents_x < 0.0f32 { s.extents_x = 0.0f32 }
+    if s.extents_y < 0.0f32 { s.extents_y = 0.0f32 }
+    if s.extents_z < 0.0f32 { s.extents_z = 0.0f32 }
+}
