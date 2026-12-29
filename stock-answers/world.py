@@ -89,6 +89,7 @@ class World:
         a.set_global("GIsUnloadingWorld", b"\0")
         a.set_global("GUpdateStencilInfo", b"\0")
         a.make_new, a.is_actor = self.new, self.is_actor
+        self._cdo_building = set()
         a.answer("UClass::GetDefaultObject", self._default_object)
         a.set_global("Internal::GObjInitialized", b"\1")
         a.set_global("ObjectRestoreAfterInitProps", bytes(8))
@@ -324,9 +325,13 @@ class World:
             cdo = a.u64(addr)
             if cdo and (cdo < h or a.filled[cdo - h]):
                 return cdo
-        if cls not in a.class_names:
-            raise Unanswered("GetDefaultObject on unknown class")
-        cdo = self.new(cls)
+        if cls not in a.class_names or cls in self._cdo_building:
+            raise Unanswered("GetDefaultObject on unknown or recursive class")
+        self._cdo_building.add(cls)
+        try:
+            cdo = self.new(cls)
+        finally:
+            self._cdo_building.discard(cls)
         a.set(cls, "UClass", "ClassDefaultObject", cdo)
         return cdo
 
