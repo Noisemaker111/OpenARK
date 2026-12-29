@@ -75,6 +75,17 @@ class KeepPart(Exception):
     """A component the constructor made: the Blueprint names the same one."""
 
 
+def dump_packages(files):
+    """Read the packages together, keyed by the exact file passed to the reader."""
+    run = subprocess.run(["openark", "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
+    rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+    by_file = {r["path"]: r for r in rows}
+    for package, file in files:
+        if str(file) not in by_file:
+            raise Unanswered(f"cannot read cooked package {package}: {run.stderr[-300:]}")
+    return by_file
+
+
 class Cooked:
     def __init__(self):
         self.status_parts = {}
@@ -115,14 +126,10 @@ class Cooked:
         return out
 
     def _dump_new(self, files):
-        run = subprocess.run(["openark", "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
-        rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
-        by_file = {r["path"]: r for r in rows}
+        by_file = dump_packages(files)
         out = {}
         for p, f in files:
-            r = by_file.get(str(f))
-            if r is None:
-                raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
+            r = by_file[str(f)]
             keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith(("Interp", "Blackboard", "BT")) or "Component" in e["class"]]
             # What its scripts make parts of: the class lists each by its name.
             made_of = {n.split(" ")[0] for e in r["exports"] if e["class"] == "BlueprintGeneratedClass" for q in e["props"] if q["name"] == "ComponentTemplates" for n in q["value"] if isinstance(n, str)}

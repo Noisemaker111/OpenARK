@@ -79,6 +79,93 @@ class Objects(TestCase):
         with self.assertRaisesRegex(Unanswered, "different function order"):
             stable_frames(StringIO(first+end), StringIO(first), StringIO())
 
+    def test_materials_resolve_in_domain_order_and_reject_unknown_or_escaping_paths(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from native_materials import settings
+        names = ["engine-ini:/Script/Engine.Engine.Surface", "engine-ini:/Script/Engine.Engine.Decal"]
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for rel, value in (("Engine/Config/BaseEngine.ini", "Decal=/Engine/Test/D.D\nSurface=/Engine/Test/A.A"),
+                               ("ShooterGame/Config/DefaultEngine.ini", "Surface=/Engine/Test/B.B"),
+                               ("Engine/Config/Windows/WindowsEngine.ini", "surface=/Engine/Test/C.C")):
+                file = root/rel
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("[/Script/Engine.Engine]\n"+value+"\n[Other]\nDecal=/Engine/Wrong/X.X")
+            self.assertEqual(list(settings(root, names)), [["/Engine/Test/C", "C"], ["/Engine/Test/D", "D"]])
+            for refs in [names+["engine-ini:/Script/Engine.Engine.Unknown"], ["Other.Path"]]:
+                with self.assertRaises(Unanswered):
+                    list(settings(root, refs))
+            file.write_text("[/Script/Engine.Engine]\nSurface=/Engine/../Test/A.A")
+            with self.assertRaises(Unanswered):
+                list(settings(root, names))
+
+    def test_default_materials_require_a_unique_matching_top_level_export(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from native_materials import load_defaults
+        a = SimpleNamespace(layouts=SimpleNamespace(enum=lambda k: {"MD_MAX": 1}),
+                            by_name={k: [(0, 8, "data", "")] for k in ("GDefaultMaterialNames", "GDefaultMaterials")},
+                            rva=lambda k: 0, wide=lambda at: "key", u64=lambda at: BASE)
+        material = {"class": "Material", "name": "M", "outer": "", "props": []}
+        for entries in ([], [material, material], [dict(material, outer="nested")], [dict(material, name="N")],
+                        [dict(material, **{"class": "MaterialInstance"})]):
+            package = {"Engine/Content/Test/M.uasset": {"exports": entries}}
+            with patch("native_materials.settings", return_value=[("/Engine/Test/M", "M")]), \
+                    patch("cooked.dump_packages", return_value=package):
+                with self.assertRaisesRegex(Unanswered, "missing or ambiguous"):
+                    load_defaults(SimpleNamespace(a=a), Path("."))
+
+    def test_shared_package_reader_reports_missing_files(self):
+        from unittest.mock import patch
+        import cooked
+        with patch("cooked.subprocess.run", return_value=SimpleNamespace(stdout="", stderr="cannot open package")):
+            with self.assertRaisesRegex(Unanswered, "cannot open package"):
+                cooked.dump_packages([("/Engine/Test/M", "missing.uasset")])
+
+    def test_cooked_links_vary_each_domain_and_restore_the_pointer_after_a_failed_sample(self):
+        frame = Ask.__new__(Ask)
+        frame.obj, frame.kind = HEAP, "FResource"
+        frame.level = SimpleNamespace(objects={}, regions=[], by_type={})
+        frame.materials = {HEAP+i*64: "peer"+str(i-1) for i in range(1, 5)}
+        original = HEAP+512
+        link = [0]
+        frame.a = SimpleNamespace(get=lambda *_: 1, classes={"UMaterial": 1},
+                                  write=lambda at, raw: link.__setitem__(0, int.from_bytes(raw, "little")))
+        frame.empty_links = lambda *_: [(HEAP, "UMaterial")]
+        frame.instance = lambda _: original
+        frame.size = lambda _: 64
+
+        def run(*_):
+            if link[0] in (0, HEAP+128):
+                raise Unanswered("unavailable field")
+            return {link[0]: "same"}, {1, 2}, {1 if link[0] == original else 2}
+
+        frame.questions_for_object = run
+        rows, edges, reached = frame.linked_questions(0, 1)
+        self.assertEqual(set(rows), {original, HEAP+64, HEAP+192, HEAP+256})
+        self.assertEqual(reached, edges)
+        self.assertEqual(link, [0])
+        self.assertFalse(frame.level.regions)
+
+    def test_text_startup_restores_the_shared_reply_table_on_success_and_failure(self):
+        from unittest.mock import Mock, patch
+        from native_style import start_text
+        for published in (0, HEAP):
+            a = SimpleNamespace(handlers={"known": 1}, replaced=["old"], put_back=Mock(), uc=Mock(),
+                                set_global=Mock(), u64=lambda _: published, rva=lambda _: 0)
+            def configure(ark, directory):
+                ark.handlers.update(known=2, temporary=3)
+            with patch("text_library.here", return_value=True), patch("text_library.start", side_effect=configure):
+                if published:
+                    start_text(SimpleNamespace(a=a))
+                else:
+                    with self.assertRaisesRegex(Unanswered, "break iterator"):
+                        start_text(SimpleNamespace(a=a))
+            self.assertEqual(a.handlers, {"known": 1})
+            a.put_back.assert_called_once_with(1)
+            a.uc.ctl_flush_tb.assert_called_once()
+
     def test_application_settings_use_layer_order_and_reject_unsupported_values(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -312,6 +399,7 @@ class Objects(TestCase):
     def test_missing_links_require_an_observed_concrete_pointer_and_restore_on_exit(self):
         frame = Ask.__new__(Ask)
         frame.kind, frame.obj = "UView", HEAP
+        frame.materials = {}
         peer, nested = HEAP+128, HEAP+256
         frame.level = SimpleNamespace(objects={}, regions=[], by_type={})
         layouts = SimpleNamespace(enum=lambda t: {"CLASS_Abstract": 1}, known=lambda k: True,

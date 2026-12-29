@@ -30,13 +30,17 @@ def options():
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
     parser.add_argument("--linked", action="store_true", help="retry failed receivers with constructed objects for PDB pointer fields they read")
     parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
+    parser.add_argument("--materials", type=Path, help="load the configured default material packages from a private depot root")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
     parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
     parser.add_argument("--application", type=Path, help="with --slate, also boot input and the application with this private game config root")
+    parser.add_argument("--icu", action="store_true", help="with --application, initialize the client text library from ARK_CONTENT")
     parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
     args = parser.parse_args()
     if args.application and not args.slate:
         parser.error("--application also needs --slate")
+    if args.icu and not args.application:
+        parser.error("--icu needs --application")
     return args
 
 
@@ -149,6 +153,7 @@ class Ask:
         self.a.uc.ctl_flush_tb()
         self.components = None
         self.linked = False
+        self.materials = {}
         self.referenced_parts = set()
         self.graphics = None
         self.level = None
@@ -328,7 +333,7 @@ class Ask:
         if v in self.labels:
             return "@" + self.labels[v] + ";"
         if self.level and v in self.level.objects:
-            if self.components and self.level.objects[v][0].startswith("part"):
+            if v in self.materials or self.components and self.level.objects[v][0].startswith("part"):
                 self.referenced_parts.add(v)
             return "@" + self.level.objects[v][0] + ";"
         if self.shaders and v in self.shaders.names:
@@ -923,9 +928,14 @@ class Ask:
                 if p in self.referenced_parts or any(obj == p for _, obj, _ in surrounding):
                     offset, size, *_ = a.layouts.field(kind, "Class")
                     surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
+        for p, label in self.materials.items():
+            if p in self.referenced_parts or any(obj == p for _, obj, _ in surrounding):
+                for field in ("Class", "MaterialDomain"):
+                    offset, size, *_ = a.layouts.field("UMaterial", field)
+                    surrounding.update((label, p, f) for f in self.fields("UMaterial", offset, size))
         if self.linked:
             for p, _, label, kind in self.level.regions:
-                if label.startswith("peer"):
+                if label.startswith("peer") and p not in self.materials:
                     offset, size, *_ = a.layouts.field(kind, "Class")
                     surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
         for label, p, field in sorted(surrounding):
@@ -1048,12 +1058,14 @@ class Ask:
         """Retry with constructed objects for empty fields, restoring each link even on a fault."""
         a = self.a
         linked = []
+        samples = []
         regions = []
         self.reads = set()
         try:
             while True:
                 try:
-                    return self.questions_for_object(r, size, False)
+                    rows, edges, reached = self.questions_for_object(r, size, False)
+                    break
                 except FAULTS:
                     if len(linked) >= 6:
                         raise
@@ -1068,17 +1080,35 @@ class Ask:
                         if at == self.obj or not a.classes.get(kind) or a.get(at, kind, "Class") != a.classes[kind]:
                             continue
                         if at not in self.level.objects:
-                            label = f"peer{len(regions)}"
+                            label = f"peer{len(self.materials)+len(regions)}"
                             region = at, self.size(kind), label, kind
                             self.level.objects[at] = label, kind
                             self.level.regions.append(region)
                             regions.append(region)
                         linked.append(addr)
+                        if kind == "UMaterial" and self.materials:
+                            samples.append((addr, at))
                         a.write(addr, struct.pack("<Q", at))
                         break
                     else:
                         raise
                     self.reads = set()
+            # Vary one link at a time with the cooked objects of its declared
+            # class. Preserve every distinct frame even for branchless getters.
+            for addr, original in samples:
+                for sample in self.materials:
+                    a.write(addr, struct.pack("<Q", sample))
+                    try:
+                        extra, other, hit = self.questions_for_object(r, size, False)
+                    except FAULTS:
+                        continue
+                    finally:
+                        a.write(addr, struct.pack("<Q", original))
+                    if other != edges or any(k in rows and rows[k] != v for k, v in extra.items()):
+                        raise Unanswered("conflicting results for a cooked object link")
+                    rows.update(extra)
+                    reached.update(hit)
+            return rows, edges, reached
         finally:
             for addr in linked:
                 a.write(addr, bytes(8))
@@ -1394,6 +1424,11 @@ def main(args, destination=None, fill=0):
             raise SystemExit("--components needs a client or server level")
         a.built_parts = re.compile(a.built_parts.pattern + r"|U\w*Component")
         ask.components = {}
+    if args.materials:
+        if not ask.level:
+            raise SystemExit("--materials needs a client or server level")
+        from native_materials import load_defaults
+        load_defaults(ask, args.materials)
     if args.null_rhi:
         if args.side != "client":
             raise SystemExit("--null-rhi needs the client program")
@@ -1402,6 +1437,9 @@ def main(args, destination=None, fill=0):
     if args.slate:
         from native_style import start as start_style
         start_style(ask, args.slate, fill, args.application)
+        if args.icu:
+            from native_style import start_text
+            start_text(ask)
     server = args.side == "server"
     family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
