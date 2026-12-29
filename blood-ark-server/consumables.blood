@@ -15,6 +15,18 @@ const STATUS_OXYGEN: u8 = 3u8
 const STATUS_FOOD: u8 = 4u8
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Water
 const STATUS_WATER: u8 = 5u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Temperature
+const STATUS_TEMPERATURE: u8 = 6u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Weight
+const STATUS_WEIGHT: u8 = 7u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::MeleeDamageMultiplier
+const STATUS_MELEE: u8 = 8u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::SpeedMultiplier
+const STATUS_SPEED: u8 = 9u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::TemperatureFortitude
+const STATUS_FORTITUDE: u8 = 10u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::CraftingSpeedMultiplier
+const STATUS_CRAFTING_SPEED: u8 = 11u8
 /// Any other status, and `StopAtValueNearMax` left at `MAX`.
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::MAX
 const STATUS_NONE: u8 = 255u8
@@ -39,6 +51,10 @@ pub struct UseValue {
     pub most: f32 = 0.0f32
     /// Takes the place of the first change of its label.
     pub replaces: bool = false
+    /// `bSetValue`: sets the status value instead of adding.
+    pub sets: bool = false
+    /// `bSetAdditionalValue`: sets the additional status value.
+    pub sets_extra: bool = false
 }
 
 /// A change still under way in actor `actor`.
@@ -78,6 +94,12 @@ fn status_named(name: str) -> u8 {
     else if name.ends_with("::Oxygen") { STATUS_OXYGEN }
     else if name.ends_with("::Food") { STATUS_FOOD }
     else if name.ends_with("::Water") { STATUS_WATER }
+    else if name.ends_with("::Temperature") { STATUS_TEMPERATURE }
+    else if name.ends_with("::Weight") { STATUS_WEIGHT }
+    else if name.ends_with("::MeleeDamageMultiplier") { STATUS_MELEE }
+    else if name.ends_with("::SpeedMultiplier") { STATUS_SPEED }
+    else if name.ends_with("::TemperatureFortitude") { STATUS_FORTITUDE }
+    else if name.ends_with("::CraftingSpeedMultiplier") { STATUS_CRAFTING_SPEED }
     else { STATUS_NONE }
 }
 

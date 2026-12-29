@@ -113,7 +113,7 @@ priv fn used_answer(s: ClassSettings, how: str, k: u64) -> Vec<f32> {
     if k < use.values.len() {
         let v = use.values[k]
         let stop: f32 = if v.stop_near == STATUS_NONE { 12.0f32 } else { v.stop_near.to_f32() }
-        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), 0.0f32, v.label.to_f32(), one_if(v.replaces), v.most, 0.0f32, stop]
+        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), one_if(v.sets), v.label.to_f32(), one_if(v.replaces), v.most, one_if(v.sets_extra), stop]
         for i in 0..row.len() { out.push(row[i]) }
     } else { for _ in 0..11 { out.push(0.0f32) } }
     out.push(text_number(ascii_lower_str(package_of_class_path(use.gives))))

@@ -149,7 +149,14 @@ fn ArkServer.receive_mission_calls(mut srv: ArkServer, pi: u64, guid: NetworkGui
         .Err(detail) => srv.not_1to1("rpc-undecoded:PrimalBuff_MissionData", detail)
         .Ok(dec) => {
             srv.report_skipped_rpcs("PrimalBuff_MissionData", dec.skipped)
-            for k in 0..dec.blocks.len() { if dec.blocks[k] is .Rpc { rpc, .. } { srv.answer_mission_call(pi, ai, rpc) } }
+            let mission_classes: Vec<str> = ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]
+            for k in 0..dec.blocks.len() {
+                if dec.blocks[k] is .Rpc { rpc, .. } {
+                    if !srv.validate_native_rpc(mission_classes.clone(), guid, rpc.clone()) { continue }
+                    let _ = srv.exec_native_rpc(mission_classes.clone(), guid, rpc.clone())
+                    srv.answer_mission_call(pi, ai, rpc)
+                }
+            }
         }
     }
     true

@@ -50,7 +50,7 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
-    let pc_classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+    let pc_classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "UCheatManager", "AActor"]
     srv.native_runtime.set_field(srv.peers[pi].pc_guid, "bIsAdmin", if srv.admin.admins.contains(pi) { "T" } else { "F" })
     if !srv.validate_native_rpc(pc_classes.clone(), srv.peers[pi].pc_guid, rpc.clone()) { return }
     let _ = srv.exec_native_rpc(pc_classes, srv.peers[pi].pc_guid, rpc.clone())

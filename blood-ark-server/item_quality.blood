@@ -97,16 +97,19 @@ pub fn roll_item(kind: u16, quality: f32, min_random: f32, mut rng: u64) -> Item
     item_from_dice(kind, quality, min_random, dice)
 }
 
-/// The same with `dice` for each stat, uniform in `[0, 1]`.
+/// The same with `dice` for each stat, uniform in `[0, 1]`, using explicit stat rules.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
-fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> ItemRoll {
+fn item_from_dice_rules(rules: [StatRule; 8], quality: f32, min_random: f32, dice: [f32; 8]) -> ItemRoll {
     let roll = ItemRoll.none()
-    if !(quality > 0.0f32) || !item_rolls_quality(kind) { return roll }
+    if !(quality > 0.0f32) { return roll }
+    let has_used = for stat in 0u64..8u64 { if rules[stat].used { break true } } else { false }
+    if !has_used { return roll }
     let sum = 0.0f32
     let counted = 0u32
     for stat in 0u8..8u8 {
         let at = stat.to_u64()
-        let .Some(rule) = cooked_item_stat(kind, stat) else { continue }
+        let rule = rules[at]
+        if !rule.used { continue }
         let r = dice[at]
         if min_random > 0.0f32 {
             let floor = std.f32.min(min_random, quality) / quality
@@ -125,6 +128,16 @@ fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> I
     roll
 }
 
+/// The same with `dice` for each stat, uniform in `[0, 1]`.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> ItemRoll {
+    let rules = [
+        item_stat_rule(kind, 0u8), item_stat_rule(kind, 1u8), item_stat_rule(kind, 2u8), item_stat_rule(kind, 3u8),
+        item_stat_rule(kind, 4u8), item_stat_rule(kind, 5u8), item_stat_rule(kind, 6u8), item_stat_rule(kind, 7u8),
+    ]
+    item_from_dice_rules(rules, quality, min_random, dice)
+}
+
 /// How much `roll` multiplies the plain item's value of `stat`.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
 pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
@@ -141,14 +154,19 @@ pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
 pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> { raised_cost(recipe.ingredients, kind, roll) }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
-priv fn raised_cost(asked: Vec<CookedIngredient>, kind: u16, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> {
-    let steep = QUALITY_COSTS[std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)] * cooked_craft_scale(kind) * roll.rating
+pub fn raised_cost_with_scale(asked: Vec<CookedIngredient>, scale: f32, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> {
+    let steep = QUALITY_COSTS[std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)] * scale * roll.rating
     let out = Vec.new<(CookedIngredient, u32)>()
     for i in 0..asked.len() {
         let factor = if roll.rating > 0.0f32 { std.f32.pow(1.0f32 + steep * asked[i].per_rating, asked[i].rating_power) } else { 1.0f32 }
         out.push((asked[i].clone(), std.num.max(std.f32.floor(asked[i].qty.to_f32() * factor).to_u32(), 1u32)))
     }
     out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
+priv fn raised_cost(asked: Vec<CookedIngredient>, kind: u16, roll: ItemRoll) -> Vec<(CookedIngredient, u32)> {
+    raised_cost_with_scale(asked, cooked_craft_scale(kind), roll)
 }
 
 /// What mending an item whole takes at its `roll`: what making it does, or what its class asks for that instead.
