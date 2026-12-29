@@ -281,6 +281,8 @@ def class_of(a, name, parent=None):
         a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{own}@@6B@"]))
         # How many objects were named after it.
         a.set(at, "UClass", "ClassUnique", 0)
+        for link in ("PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
+            a.set(at, "UClass", link, 0)
         a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])

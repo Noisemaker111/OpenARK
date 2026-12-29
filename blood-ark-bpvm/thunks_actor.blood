@@ -74,7 +74,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setbrushfromtexture" | "setbrushcolor" | "setischecked" | "setcheckedstate"
         | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat" | "ongraphicspresetvaluechanged"
         | "getchildrencount" | "addchild" | "clearchildren" | "removefromparent"
-        | "removefromviewport" | "addtoviewport" | "getowningplayerpawn" | "playanimation"
+        | "removefromviewport" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport" | "getowningplayerpawn" | "playanimation"
         | "setpercent" | "setselectedoption" | "setselectedindex" | "getselectedindex"
         | "getoptionatindex" | "addoption" | "setscrolloffset" | "create" | "slotascanvasslot"
         | "setoffsets" | "setposition_canvas" | "setsize" | "getsize" | "setanchors"
@@ -857,8 +857,17 @@ pub fn call_actor_thunk(
             }
             .Some(.Object(pc))
         }
+        // @derived ShooterGameServer.pdb UPrimalUI::RemoveFromViewport (0xa773f0)
+        // @runs UPrimalUI::RemovedFromViewport
+        "removefromviewport" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "bRemovedFromViewport", .Bool(true))
+                let _ = host.raise(id, "RemovedFromViewport", [])
+            }
+            .None
+        }
         "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
-        | "setbrushcolor" | "removefromparent" | "removefromviewport" | "addtoviewport"
+        | "setbrushcolor" | "removefromparent" | "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" | "setfocustogameviewport"
         | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
         | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
         | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"

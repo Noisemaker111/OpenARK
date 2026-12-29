@@ -1004,6 +1004,13 @@ pub fn ArkNativeHost.move_value(mut host: ArkNativeHost, who: ObjectId, stat: u6
         let args: Vec<Value> = [.Byte(stat.to_u8()), .Float(amount), .Class(.None), .Bool(by_hand)]
         if host.raise_if(on[i], "bBPAdjustStatusValueModification", "BPAdjustStatusValueModification", move args) is .Some(v) { amount = v.as_f32() }
     }
+    if host.held_flag(who, "bUseBPAdjustStatusValueModification") {
+        let bp_args: Vec<Value> = [.Byte(stat.to_u8()), .Float(amount), .Class(.None), .Bool(by_hand)]
+        if host.raise(who, "BPAdjustStatusValueModification", move bp_args) is .Some(v) {
+            amount = v.as_f32()
+            if amount == 0.0f32 && how != .To { return }
+        }
+    }
     let st = host.take_or_init_status(who)
     if stat < st.felt.len() { amount = amount * (if amount < 0.0f32 { st.felt[stat].1 } else { st.felt[stat].0 }) }
     let (now, most) = (st.current_values[stat], st.max_values[stat])

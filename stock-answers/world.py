@@ -86,7 +86,17 @@ class World:
             a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
         a.set_global("GIsOfficialServer", b"\0")
         a.set_global("GIsGarbageCollecting", b"\0")
+        a.set_global("GIsUnloadingWorld", b"\0")
+        a.set_global("Internal::GObjInitialized", b"\1")
+        a.set_global("ObjectRestoreAfterInitProps", bytes(8))
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
+        # Minimal Slate singletons so UUserWidget::RemoveFromViewport / AddToViewport don't dereference null globals.
+        slate_ref = a.alloc(24, note="slate shared ref controller")
+        a.write(slate_ref, struct.pack("<iiQQ", 1, 1, 0, 0))
+        null_widget = a.alloc(max(a.layouts.size("SNullWidget") if a.layouts.known("SNullWidget") else 0x200, 0x200), note="SNullWidget")
+        a.set_global("SNullWidget::NullWidget", struct.pack("<QQ", null_widget, slate_ref))
+        slate_app = a.alloc(max(a.layouts.size("FSlateApplication") if a.layouts.known("FSlateApplication") else 0x600, 0x600), note="FSlateApplication")
+        a.set_global("FSlateApplication::CurrentApplication", struct.pack("<QQ", slate_app, slate_ref))
         # UObject::execLet assigns through None into a static zero-initialized scratch buffer
         # (`lea rax, [rip+disp32]`), only zeroing its first 16 bytes; zero the whole buffer
         # so struct copy ops (FSlateBrush, FSlateColor, FProgressBarStyle) never read unfilled .bss.
