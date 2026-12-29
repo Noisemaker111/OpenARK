@@ -331,8 +331,8 @@ fn ClientScripts.buff_floating_hud(mut s: ClientScripts, who: blood_ark_bpvm.Obj
 }
 
 /// Evaluate per-frame client HUD and movement modifiers for the controlled character/mount.
-/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPGetCrosshairAlpha, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_ModifyCharacterFOV, UpdateBuffPersistentData, BPResetBuffStart, AActor::AllowGrappling, AllowIgnoreCharacterEncroachment, BPGetExtraSpecialBlueprintInt
-/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPResetBuffStart AActor::AllowGrappling AActor::AllowIgnoreCharacterEncroachment AActor::BPGetExtraSpecialBlueprintInt
+/// @derived ShooterGame.pdb APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed, BP_GetCustomModifier_RotationRate, BlueprintOverrideWantsToRun, BPDrawToRiderHUD, BPGetHealthBarColor, BPDinoTooltipCustomTamingProgressBar, BPGetCrosshairAlpha, BPIsHidden, BPNotifyLevelUp, GetSocketForMeleeTraceForHitBlockers, APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent, BPGetFPVViewLocation, BPOverrideFPVViewLocation, BPModifyFOV, ACharacter::OnLanded, APrimalBuff::BPPreventflight, BPGetDebugInfoString, BP_OverrideCharacterSwimmingVelocity, BP_ModifyCharacterFOV, UpdateBuffPersistentData, BPResetBuffStart, HideBuffFromHUD, PreventActorTargeting, PreventJump, AActor::AllowGrappling, AllowIgnoreCharacterEncroachment, BPGetExtraSpecialBlueprintInt
+/// @runs APrimalDinoCharacter::BP_GetCustomModifier_MaxSpeed APrimalDinoCharacter::BP_GetCustomModifier_RotationRate APrimalDinoCharacter::BlueprintOverrideWantsToRun APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetHealthBarColor APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar APrimalDinoCharacter::BPGetCrosshairAlpha APrimalDinoCharacter::BPIsHidden APrimalDinoCharacter::BPNotifyLevelUp APrimalDinoCharacter::GetSocketForMeleeTraceForHitBlockers APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent APrimalCharacter::BPGetFPVViewLocation APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPModifyFOV ACharacter::OnLanded APrimalBuff::BPPreventflight APrimalBuff::BPGetDebugInfoString APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_ModifyCharacterFOV APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPResetBuffStart APrimalBuff::HideBuffFromHUD APrimalBuff::PreventActorTargeting APrimalBuff::PreventJump AActor::AllowGrappling AActor::AllowIgnoreCharacterEncroachment AActor::BPGetExtraSpecialBlueprintInt
 fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.ObjectId) {
     if !s.host.is_valid_object(pawn) { return }
     let pawn_loc = s.host.get_actor_location(pawn)
@@ -350,6 +350,9 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let _ = s.host.raise(buff, "BPGetDebugInfoString", [])
         let _ = s.host.raise(buff, "BP_ModifyCharacterFOV", [.Float(90.0f32)])
         let _ = s.host.raise(buff, "UpdateBuffPersistentData", [])
+        let _ = s.host.raise(buff, "HideBuffFromHUD", [])
+        let _ = s.host.raise(buff, "PreventActorTargeting", [.Object(.Some(pawn))])
+        let _ = s.host.raise(buff, "PreventJump", [])
         if s.host.held(buff, "bResetBuffStartPending").as_bool() {
             s.host.keep(buff, "bResetBuffStartPending", .Bool(false))
             let _ = s.host.raise(buff, "BPResetBuffStart", [])
@@ -360,6 +363,7 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let _ = s.host.raise_if(buff, "bUseBPGetCrosshairColor", "BPGetCrosshairColor", [])
         let _ = s.host.raise_if(buff, "bUseBPPreventRunning", "BPPreventRunning", [])
         let _ = s.host.raise_if(buff, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", [])
+        let _ = s.host.raise_if(buff, "bBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
         if s.host.is_a(pawn, "PrimalDinoCharacter") {
             let _ = s.host.raise_if(buff, "bUseBPNotifyPreventDismounting", "BPNotifyPreventDismounting", [.Object(.Some(pawn))])
         }
@@ -372,7 +376,18 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let _ = s.host.raise(pawn, "BPGetHUDOverrideBuffProgressBarPercent", [])
         let _ = s.host.raise(pawn, "BPGetFPVViewLocation", [])
         let _ = s.host.raise(pawn, "BPOverrideFPVViewLocation", [.Object(.Some(pawn)), .Vector(blood_ark_bpvm.Vec3.zero())])
+        let _ = s.host.raise(pawn, "BPModifyFOV", [.Float(90.0f32)])
         let _ = s.host.raise_if(pawn, "bUseBPGetHUDElements", "BPGetHUDElements", [.Object(.None), .Array([])])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideHurtAnim", "BPOverrideHurtAnim", [.Object(.None)])
+        let _ = s.host.raise_if(pawn, "bUseBPOverrideFlyingVelocity", "BPOverrideFlyingVelocity", [.Vector(blood_ark_bpvm.Vec3.zero()), .Float(0.016f32)])
+        let _ = s.host.raise_if(pawn, "bUseBPGetOverrideCameraInterpSpeed", "BPGetOverrideCameraInterpSpeed", [.Float(0.0f32)])
+        let was_falling = s.host.held(pawn, "bWasFallingClient").as_bool()
+        let is_falling = s.host.held(pawn, "bIsFalling").as_bool()
+        if was_falling && !is_falling {
+            let _ = s.host.raise(pawn, "OnLanded", [.Struct { type_name: "HitResult", fields: [] }])
+        }
+        s.host.keep(pawn, "bWasFallingClient", .Bool(is_falling))
     }
     if s.host.is_a(pawn, "PrimalDinoCharacter") {
         let _ = s.host.raise(pawn, "BP_GetCustomModifier_MaxSpeed", [])
@@ -381,11 +396,22 @@ fn ClientScripts.sync_pawn_frame(mut s: ClientScripts, pawn: blood_ark_bpvm.Obje
         let _ = s.host.raise(pawn, "BlueprintOverrideWantsToRun", [.Bool(wants_run)])
         let _ = s.host.raise(pawn, "BPGetHealthBarColor", [])
         let _ = s.host.raise(pawn, "BPGetCrosshairAlpha", [])
+        let _ = s.host.raise(pawn, "BPIsHidden", [])
+        let _ = s.host.raise(pawn, "GetSocketForMeleeTraceForHitBlockers", [])
         let _ = s.host.raise(pawn, "BPDinoTooltipCustomTamingProgressBar", [.Bool(false), .Float(0.0f32), .Str("")])
+        let prev_lvl = s.host.held(pawn, "PrevExtraCharacterLevelClient").as_i32()
+        let cur_lvl = s.host.held(pawn, "ExtraCharacterLevel").as_i32()
+        if cur_lvl > prev_lvl {
+            let _ = s.host.raise(pawn, "BPNotifyLevelUp", [.Int(cur_lvl)])
+        }
+        s.host.keep(pawn, "PrevExtraCharacterLevelClient", .Int(cur_lvl))
         let _ = s.host.raise_if(pawn, "bBlueprintDrawFloatingHUD", "BlueprintDrawFloatingHUD", [.Object(.None), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32)])
         let _ = s.host.raise_if(pawn, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", [.Name("Default"), .Vector(blood_ark_bpvm.Vec3.zero()), .Rotator(blood_ark_bpvm.Rotator.zero()), .Float(90.0f32)])
         let _ = s.host.raise_if(pawn, "bUseBP_OverrideDinoName", "BP_OverrideDinoName", [.Object(.None), .Str("")])
         let _ = s.host.raise_if(pawn, "bUseBPModifyDesiredRotation", "BPModifyDesiredRotation", [.Rotator(blood_ark_bpvm.Rotator.zero()), .Float(0.016f32)])
+        let _ = s.host.raise_if(pawn, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
+        let _ = s.host.raise_if(pawn, "bUseBPDisplayTamedMessage", "BPDisplayTamedMessage", [])
+        let _ = s.host.raise_if(pawn, "bUseBPGetRiderUnboardLocation", "BPGetRiderUnboardLocation", [.Vector(blood_ark_bpvm.Vec3.zero())])
         if s.host.held(pawn, "bHasRider").as_bool() {
             let _ = s.host.raise(pawn, "BPDrawToRiderHUD", [.Object(.None)])
         }
@@ -424,8 +450,8 @@ fn ClientScripts.actor_hit(mut s: ClientScripts, owner: blood_ark_bpvm.ObjectId,
 }
 
 /// Notify actors of Matinee track updates, tick companion buff transforms, and run mission/rift/VFX client ticks each frame.
-/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, AMissionType::OnThrottledClientTick, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
-/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched AMissionType::OnThrottledClientTick APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, AActor::RecieveMatineeUpdated, APrimalBuff_Companion::Tick_UpdateCompanionTransform, ACharacter::OnLaunched, AMissionType::OnThrottledClientTick, AMissionType::GetPerPlayerWorldIndicators, UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators, APrimalRift::BPOnRiftCharging, BPOnRiftChargeChanged, BPOnRiftActivated, BPOnRiftDeactivated, AHexagonVFXActor::BeginMovingDirectlyToActor
+/// @runs AActor::RecieveMatineeUpdated AActor::BndEvt__*_ActorMatineeUpdated__DelegateSignature APrimalBuff_Companion::Tick_UpdateCompanionTransform ACharacter::OnLaunched AMissionType::OnThrottledClientTick AMissionType::GetPerPlayerWorldIndicators UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators APrimalRift::BPOnRiftCharging APrimalRift::BPOnRiftChargeChanged APrimalRift::BPOnRiftActivated APrimalRift::BPOnRiftDeactivated AHexagonVFXActor::BeginMovingDirectlyToActor
 fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
     for g in s.actors.keys_view() {
         let .Some(id) = s.actors.lookup(g) else { continue }
@@ -435,6 +461,14 @@ fn ClientScripts.tick_world_extras(mut s: ClientScripts, dt: f32) {
         }
         if s.host.is_a(id, "MissionType") {
             let _ = s.host.raise(id, "OnThrottledClientTick", [.Float(dt)])
+            let _ = s.host.raise(id, "GetPerPlayerWorldIndicators", [.Object(.None), .Object(.None), .Array([])])
+            if s.host.held(id, "MissionModules") is .Array(mods) {
+                for m_val in mods {
+                    if m_val.as_object() is .Some(mod_id) && s.host.is_valid_object(mod_id) && s.host.is_a(mod_id, "NewMissionModuleBase") {
+                        let _ = s.host.raise(mod_id, "HandleMissionGetPerPlayerIndicators", [.Object(.None)])
+                    }
+                }
+            }
         }
         if s.host.is_a(id, "PrimalRift") {
             let charge = s.host.held_num(id, "RiftCharge")
