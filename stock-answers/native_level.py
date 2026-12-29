@@ -2,10 +2,33 @@
 import struct
 
 import ark_image as image
-from ark_image import BASE
+from ark_image import BASE, Unanswered
+from iced_x86 import Decoder, Mnemonic, OpKind, MemorySizeExt
 from engine_calls import COUNTER_SAMPLE, class_of, construct, register
 from stock_archive import clear_allocations
 from world import first_actor, make_level, make_timers, set_world_time
+
+
+def singleton(a, getter):
+    """An unnamed static pointer in zero-filled data. Require the getter to read and
+    store the same slot, then let its own constructor supply the object.
+    """
+    (r, size), = {(r, n) for r, n, kind, _ in a.by_name[getter] if kind == "func" and n}
+    loads, stores = set(), set()
+    for op in Decoder(64, a.read(BASE+r, size), ip=BASE+r):
+        if op.mnemonic == Mnemonic.MOV and op.is_ip_rel_memory_operand and MemorySizeExt.size(op.memory_size) == 8:
+            (stores if op.op0_kind == OpKind.MEMORY else loads).add(op.ip_rel_memory_address)
+    if len(loads & stores) != 1:
+        raise Unanswered("ambiguous singleton storage for " + getter)
+    slot, = loads & stores
+    if not a.unset_from <= slot <= a.unset_to-8:
+        raise Unanswered("not a zero-initialized singleton " + getter)
+    if not any(a.set_globals[slot-a.data_from:slot-a.data_from+8]):
+        a.write(slot, bytes(8))
+    obj = a.call(getter)
+    if not obj or a.u64(slot) != obj:
+        raise Unanswered("singleton was not installed by " + getter)
+    return obj
 
 
 class Level:
@@ -82,6 +105,9 @@ class Level:
         a.set(instance, "UGameInstance", "WorldContext", context)
         self.objects[context] = "context", "FWorldContext"
         if image.PROGRAM.name == "ShooterGame.exe":
+            # Text histories consult the process singleton, including on a blank level.
+            words = singleton(a, "FTextLocalizationManager::Get")
+            self.objects[words] = "localization", "FTextLocalizationManager"
             viewport = construct(a, "UShooterGameViewportClient")
             a.set(viewport, "UGameViewportClient", "World", world)
             a.set(viewport, "UGameViewportClient", "GameInstance", instance)

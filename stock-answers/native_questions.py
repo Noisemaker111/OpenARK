@@ -208,6 +208,10 @@ class Ask:
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
             else:
+                if self.components is not None:
+                    # Constructing every subobject can take as much work as the
+                    # initial world. The function itself retains its own limit.
+                    self.budget = 500000
                 if self.a.default_at is None:
                     # Sky and cloud constructors calculate atmospheric tables before use.
                     self.budget = 5000000
@@ -317,6 +321,8 @@ class Ask:
             symbol = self.a.name_of(v)
             if symbol.startswith("0x") or "+0x" in symbol and not any(
                     r <= v - BASE < r + n for r, n, _, _ in self.a.by_name.get(symbol.rsplit("+0x", 1)[0], ())):
+                if self.p.constant_span(v, 1) and (number := self.p.constant_ids.get(v)):
+                    return f"@constant{number};"
                 raise Unanswered("image pointer outside a named symbol")
             if symbol.endswith("::`vcall'"):
                 thunks = sorted({r for r, _, k, _ in self.a.by_name[symbol] if k == "func"})
@@ -369,6 +375,13 @@ class Ask:
             if kind == "FTransform" and t == "__m128":
                 t = "FQuat" if name == "Rotation" else "FVector"
                 part = part[:self.size(t)]
+            if t == "float" and at+8 <= len(data):
+                # A misidentified union can otherwise publish an address as
+                # two colour channels, constant across both scratch patterns.
+                ptr = int.from_bytes(data[at:at+8], "little")
+                if (HEAP <= ptr < HEAP+HEAP_SIZE or image.STACK <= ptr < image.STACK+image.STACK_SIZE
+                        or BASE <= ptr < image.TRAPS):
+                    raise Unanswered("possible pointer in float field " + kind + "." + name)
             if count:
                 value = scalar(t, int.from_bytes(part, "little") >> bit & ((1 << count)-1))
             else:

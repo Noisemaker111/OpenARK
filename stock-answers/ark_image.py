@@ -227,11 +227,13 @@ class Ark:
         size = struct.unpack_from("<I", raw, opt + 56)[0]
         assert struct.unpack_from("<Q", raw, opt + 24)[0] == BASE
         self.sections = []
+        self.section_flags = {}
         for i in range(count):
             at = table + 40 * i
             name = raw[at:at + 8].rstrip(b"\0").decode()
             vsize, rva, rsize, off = struct.unpack_from("<4I", raw, at + 8)
             self.sections.append((name, rva, vsize, rsize, off))
+            self.section_flags[rva] = struct.unpack_from("<I", raw, at + 36)[0]
         image = bytearray((size + 0xFFF) & ~0xFFF)
         for _, rva, _, rsize, off in self.sections:
             image[rva:rva + rsize] = raw[off:off + rsize]
@@ -930,6 +932,11 @@ class Ark:
             except UnmadeDefault as e:
                 self._start_over(*start)
                 (e.maker or self.make_default)(e.cls)
+            except Exception:
+                # A failed constructor can leave a static guard set before the
+                # guarded value exists. No later question may see that attempt.
+                self._start_over(*start)
+                raise
             else:
                 if observe is None:
                     return result

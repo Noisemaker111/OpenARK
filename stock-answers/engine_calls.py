@@ -529,6 +529,16 @@ def _asset(m):
     return found
 
 
+def _finder(m):
+    """What a constructor names is the package an asset lies in: the finder keeps it and gives itself."""
+    find = _asset(m)
+
+    def keep(a):
+        a.write(a.arg(0), struct.pack("<Q", find(a)))
+        return a.arg(0)
+    return keep
+
+
 def _find_function(of_class):
     """`FindFunctionByName(Name)` of a class and `FindFunctionChecked(Name)` of an object: the Blueprint's own function or
     ARK's (`blueprints.py`). A name neither has code for is something to hand to `_event`, which then does nothing."""
@@ -626,6 +636,7 @@ def install(a):
     a.answer_all(r"FPostConstructInitializeProperties::CreateDefaultSubobject<(\w+),(\w+)>", _subobject)
     a.answer_all(r"FPostConstructInitializeProperties::SetDefaultSubobjectClass<(\w+)>", _subobject_class)
     a.answer_all(r"ConstructorHelpersInternal::FindOrLoadObject<(\w+)>", _asset)
+    a.answer_all(r"ConstructorHelpers::FObjectFinder<(UPackage)>::FObjectFinder<UPackage>", _finder)
     _allocator(a)
     _object_list(a)
     for rva, *_ in a.by_name["LoadStringCacheProperty"]:
@@ -715,6 +726,9 @@ def install(a):
     for n in ("pow", "atan2", "fmod"):
         scalar(n, ("double", "double"), _double(n, 2))
     # The program never leaves the C locale, where only these letters have two cases.
+    scalar("toupper", ("int",), lambda a: (a.arg(0) & 0xFFFFFFFF) - (32 if 97 <= a.arg(0) & 0xFFFFFFFF <= 122 else 0))
+    scalar("tolower", ("int",), lambda a: (a.arg(0) & 0xFFFFFFFF) + (32 if 65 <= a.arg(0) & 0xFFFFFFFF <= 90 else 0))
+    scalar("iswdigit", ("wchar_t",), lambda a: int(48 <= a.arg(0) & 0xFFFF <= 57))
     scalar("towupper", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0))
     scalar("towlower", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0))
     a.handlers[f"{c}!_wtoi"] = lambda a: _whole(a.wide(a.arg(0)), 10, 31)

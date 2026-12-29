@@ -46,10 +46,6 @@ class Started(Ark):
 def text_functions(a):
     """Microsoft's text functions that registration needs beside those of `engine_calls.py`."""
     low = lambda t: re.sub("[A-Z]", lambda m: m[0].lower(), t)
-    a.handlers["MSVCR120!toupper"] = lambda a: (a.arg(0) & 0xFFFFFFFF) - (32 if 97 <= a.arg(0) & 0xFFFFFFFF <= 122 else 0)
-    a.handlers["MSVCR120!tolower"] = lambda a: (a.arg(0) & 0xFFFFFFFF) + (32 if 65 <= a.arg(0) & 0xFFFFFFFF <= 90 else 0)
-    a.handlers["MSVCR120!towlower"] = lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0)
-    a.handlers["MSVCR120!iswdigit"] = lambda a: int(48 <= a.arg(0) & 0xFFFF <= 57)
     for n, wide in (("_stricmp", 0), ("_strnicmp", 0), ("strcmp", 0), ("strncmp", 0), ("_wcsicmp", 1), ("_wcsnicmp", 1), ("wcscmp", 1), ("wcsncmp", 1)):
         def compare(a, n=n, wide=wide):
             x, y = (a.wide(a.arg(k)) if wide else a.text(a.arg(k)).decode("latin1") for k in (0, 1))

@@ -1,0 +1,113 @@
+"""Synthetic checks for the native asker. No game files required."""
+from types import SimpleNamespace
+from unittest import TestCase, main
+
+import unicorn as U
+
+from ark_image import Ark, BASE, HEAP, Unanswered
+from native_calls import spills_only
+from native_program import Program
+from native_level import singleton
+from native_results import returned_fields
+from native_questions import Ask
+
+
+class Objects(TestCase):
+    def test_only_home_slot_saves(self):
+        self.assertTrue(spills_only(bytes.fromhex("48894c2408 4c89442418 c3")))
+        # Saving over the return address, using the wrong slot, loading an
+        # argument, returning a value, and a missing return are all different.
+        for code in ("48890c24 c3", "48894c2410 c3", "488b4c2408 c3", "4889c8 c3",
+                     "48894c2408", "48894c2408 c20800", "48894c2408 c3 90"):
+            self.assertFalse(spills_only(bytes.fromhex(code)), code)
+
+    def test_immutable_ranges(self):
+        program = Program.__new__(Program)
+        program.a = SimpleNamespace(section_flags={32: 0x40000040, 64: 0xc0000040, 96: 0x60000020},
+                                    sections=[(".rdata", 32, 32, 16, 0), (".rdata", 64, 32, 32, 0),
+                                              ("_RDATA", 96, 32, 32, 0)])
+        self.assertTrue(program.constant_span(BASE+32, 16))
+        self.assertFalse(program.constant_span(BASE+32, 17))
+        self.assertFalse(program.constant_span(BASE+48, 1))
+        self.assertFalse(program.constant_span(BASE+64, 8))
+        self.assertFalse(program.constant_span(BASE+32, 0))
+        self.assertFalse(program.constant_span(BASE+96, 1))
+
+    def test_constructor_failure_does_not_leave_a_static_guard(self):
+        a = Ark.__new__(Ark)
+        a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+        a.uc.mem_map(BASE, 4096)
+        a.data_from, a.unset_to = BASE, BASE+4096
+        a.set_globals = bytearray(4096)
+        a.top, a.kept, a.registered = HEAP, HEAP+4096, 0
+        a.objects, a.notes, a.rolls = [], [[]], []
+        a.journal, a.began, a.kept_before = None, 0, 0
+
+        def fails(*_):
+            a.write(BASE+48, b"\x01\x00\x00\x00")
+            a.write(BASE+49, b"\x04")
+            a.notes[0].append("unfinished")
+            a.rolls.append(5)
+            raise Unanswered("constructor stopped")
+
+        a._call = fails
+        with self.assertRaisesRegex(Unanswered, "constructor stopped"):
+            a.call(BASE+64)
+        self.assertEqual(a.u32(BASE+48), 0)
+        self.assertFalse(any(a.set_globals))
+        self.assertEqual((a.notes, a.rolls, a.journal), ([[]], [], None))
+
+    def test_heap_reference_cannot_be_published_as_colour_channels(self):
+        frame = Ask.__new__(Ask)
+        frame.a = SimpleNamespace(layouts=SimpleNamespace(known=lambda _: True, enum=lambda _: {}))
+        frame.fields = lambda *_: [("R", 0, 4, 0, 0, "float"), ("G", 4, 4, 0, 0, "float")]
+        with self.assertRaisesRegex(Unanswered, "possible pointer"):
+            frame.aggregate("FLinearColor", (HEAP+16).to_bytes(8, "little"))
+        self.assertEqual(frame.aggregate("FLinearColor", bytes(8)), "(LinearColor R=f00000000,G=f00000000)")
+
+    def test_observed_allocation_needs_every_store_and_agreeing_layouts(self):
+        layout = SimpleNamespace(known=lambda _: True, size=lambda _: 16)
+        a = SimpleNamespace(objects=[(HEAP, 16, "", "")], layouts=layout, u64=lambda _: BASE,
+                            filled=bytes([1])*16, read=lambda *_: bytes(4))
+        types = {"First"}
+        frame = SimpleNamespace(a=a, sig=SimpleNamespace(result="void"), trace=SimpleNamespace(released={}),
+                                p=SimpleNamespace(return_tables={BASE: types}), payloads=set(),
+                                labels={HEAP: "object1"}, aggregate=lambda *_: "0",
+                                fields=lambda kind, *_: [(kind, 8, 4, 0, 0, "int")])
+        stores = {(HEAP, 8), (HEAP+8, 4)}
+        def observe():
+            return returned_fields(frame, 0, (HEAP, 0, 0), stores)
+        self.assertEqual(observe(), [".object1.vftable=@table First;", ".object1.First=0"])
+        self.assertEqual(frame.payloads, stores)
+        types.add("Other")
+        with self.assertRaisesRegex(Unanswered, "conflicting"):
+            observe()
+        types.remove("Other")
+        stores.add((HEAP+12, 1))
+        with self.assertRaisesRegex(Unanswered, "unnamed store"):
+            observe()
+        frame.trace.released[HEAP] = 16
+        self.assertEqual(observe(), [])
+
+    def test_singleton_requires_one_matching_pointer(self):
+        # Synthetic getter reads and writes the same static slot.
+        raw = bytes.fromhex("488b0519000000 48890512000000 c3")
+        slot = BASE+32
+        writes = []
+        a = SimpleNamespace(by_name={"get": [(0, len(raw), "func", "")]},
+                            data_from=BASE, unset_from=BASE+16, unset_to=BASE+64,
+                            set_globals=bytearray(64), read=lambda *_: raw,
+                            write=lambda p, data: writes.append((p, data)),
+                            call=lambda _: HEAP, u64=lambda p: HEAP if p == slot else 0)
+        self.assertEqual(singleton(a, "get"), HEAP)
+        self.assertEqual(writes, [(slot, bytes(8))])
+        a.set_globals[32:40] = bytes([1])*8
+        self.assertEqual(singleton(a, "get"), HEAP)
+        self.assertEqual(len(writes), 1)
+        a.read = lambda *_: raw.replace(b"\x12", b"\x13")
+        with self.assertRaises(Unanswered):
+            singleton(a, "get")
+
+
+if __name__ == "__main__":
+    main()

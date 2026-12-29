@@ -1,11 +1,29 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
 from functools import lru_cache
 
-from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, Register, RegisterExt
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
 from native_ranges import forwarding_slots
 from ark_image import HEAP, HEAP_SIZE, STACK, STACK_SIZE
+
+
+def spills_only(code):
+    """The x64 caller reserves one home slot per argument register. A variadic helper
+    which only saves registers there and returns never consumes any of the arguments.
+    Keep the call itself. A read, a branch, a result or any other write rules this out.
+    """
+    slots = {Register.RCX: 8, Register.RDX: 16, Register.R8: 24, Register.R9: 32}
+    for op in Decoder(64, code):
+        if op.is_invalid or op.has_segment_prefix or op.has_lock_prefix:
+            return False
+        if op.mnemonic == Mnemonic.RET:
+            return op.next_ip == len(code) and op.op_count == 0 and op.stack_pointer_increment == 8
+        if (op.mnemonic != Mnemonic.MOV or op.op0_kind != OpKind.MEMORY or op.op1_kind != OpKind.REGISTER
+                or op.memory_base != Register.RSP or op.memory_index != Register.NONE
+                or slots.get(op.op1_register) != op.memory_displacement):
+            return False
+    return False
 
 
 class Calls:
@@ -197,6 +215,9 @@ class Calls:
         try:
             sig = self.p.prototype(address-BASE, name, symbol)
         except Unanswered as error:
+            if address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
+                self.heard.append(">" + quoted(name) + "()")
+                return
             raise Unanswered(f"no call signature for {name}: {error}") from None
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)

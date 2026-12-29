@@ -152,6 +152,8 @@ class Outside:
         def check(at, read):
             if not n or STACK <= at <= STACK + STACK_SIZE - n:
                 return
+            if read and frame.p.constant_span(at, n):
+                return
             if not HEAP <= at <= HEAP + HEAP_SIZE - n or not any(
                     p <= at and at+n <= p+size for p, size, *_ in reversed(a.objects)):
                 raise Unanswered("CRT transfer outside stack or objects " + name)

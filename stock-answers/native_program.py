@@ -136,6 +136,35 @@ class Program:
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
 
+    @cached_property
+    def constants(self):
+        """Only initialized bytes from read-only PE sections, never executable or writable data."""
+        return [(BASE+r, BASE+r+min(n, raw)) for name, r, n, raw, _ in self.a.sections
+                if name in (".rdata", "_RDATA") and self.a.section_flags[r] & 0xe0000000 == 0x40000000]
+
+    def constant_span(self, address, size):
+        return size > 0 and any(lo <= address and address+size <= hi for lo, hi in self.constants)
+
+    @cached_property
+    def constant_ids(self):
+        """An unnamed literal still has identity. Number the distinct read-only references of this
+        build, independent of query order. Never publish the addresses or the literal bytes.
+        Read the original file because the running emulator redirects a few procedure entries.
+        """
+        def find():
+            _, first, size, stored, offset = self.a.sections[0]
+            code = image.PROGRAM.read_bytes()[offset:offset+min(size, stored)]
+            bodies = {(r, n) for entries in self.funcs.values() for r, n, _ in entries}
+            refs = set()
+            for r, n in bodies:
+                if not first <= r < first+len(code):
+                    continue
+                for op in Decoder(64, code[r-first:r-first+n], ip=BASE+r):
+                    if op.is_ip_rel_memory_operand and self.constant_span(op.ip_rel_memory_address, 1):
+                        refs.add(op.ip_rel_memory_address-BASE)
+            return sorted(refs)
+        return {BASE+r: i for i, r in enumerate(image.cached("native-constant-refs", find), 1)}
+
     @lru_cache(maxsize=8192)
     def receivers(self, kind, offset):
         """All subobjects that start at offset, including embedded containers and base classes."""

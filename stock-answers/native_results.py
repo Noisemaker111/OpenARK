@@ -1,4 +1,4 @@
-"""Named fields of newly allocated objects returned by native calls."""
+"""Named fields of fresh objects observed in native call arguments and results."""
 from ark_image import BASE, HEAP, Unanswered
 from script_questions import quoted
 
@@ -18,25 +18,32 @@ def returned_fields(frame, raw, mark, written):
     A folded table may represent several concrete types. All have to
     describe every store the same way, including the values in containers.
     """
+    result = raw if frame.sig.result.endswith("*") else None
+    output = []
+    for ptr, length, _, _ in frame.a.objects[mark[1]:]:
+        if (ptr, 8) not in written or ptr not in frame.labels or ptr in frame.trace.released:
+            continue
+        # The trace already names the address. Describe writes to it even if
+        # the caller stores the pointer in a field instead of returning it.
+        declared = frame.sig.result[:-1].strip() if ptr == result else ""
+        output.extend(allocated_fields(frame, ptr, length, declared, written))
+    return output
+
+
+def allocated_fields(frame, raw, length, declared, written):
     a = frame.a
-    if not frame.sig.result.endswith("*") or not raw or (raw, 8) not in written:
-        return []
-    length = next((n for ptr, n, _, _ in a.objects[mark[1]:] if ptr == raw), 0)
-    if not length:
-        return []
     table = a.u64(raw)
-    declared = frame.sig.result[:-1].strip()
     candidates = frame.p.return_tables.get(table, ())
     if not all(a.layouts.known(k) for k in candidates):
         raise Unanswered("incomplete returned object layouts for " + declared)
     kinds = sorted(k for k in candidates if a.layouts.size(k) == length
-                   and (k == declared or (0, declared) in a.layouts.of(k)[2]))
+                   and (not declared or k == declared or (0, declared) in a.layouts.of(k)[2]))
     if not kinds:
         return []
     label = frame.labels[raw]
     names = kinds if len(kinds) <= 2 else [min(kinds, key=len), "+" + str(len(kinds)-1)]
     output = [f".{label}.vftable=@table " + quoted("/".join(names)) + ";"]
-    accesses = {(at, n) for at, n in written if raw <= at < raw+length}
+    accesses = {(at, n) for at, n in written if raw <= at and at+n <= raw+length}
     seen = None
     for kind in kinds:
         fields = set()
