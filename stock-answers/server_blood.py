@@ -278,6 +278,25 @@ def write_support(out, namespace=SERVER_NAMESPACE):
                 "    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: \"\", named: [], odd: false, live }",
                 1,
             )
+            # Class arguments keep their package identity in calls. IsChildOf
+            # begins at the native parent read from the actual Blueprint.
+            src = src.replace(
+                "    things: Vec<str> = []",
+                "    things: Vec<str> = []\n    parents: Map<str, str> = Map.new()",
+                1,
+            ).replace(
+                "    while !of.is_empty() {",
+                "    if h.parents.lookup(of) is .Some(base) { of = base.clone() }\n    while !of.is_empty() {",
+                1,
+            ).replace(
+                "priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {",
+                """priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
+    run_with_parents(function, frame, live, Map.new<str, str>())
+}
+
+pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str, str>) -> Option<str> {""",
+                1,
+            ).replace("heard: Heard { on: true }", "heard: Heard { on: true, parents: parents.clone() }", 1)
             src += f'''\npriv fn native_math(call: str) -> bool {{
     match call.split("(")[0] {{
         {maths} => true

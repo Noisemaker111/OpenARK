@@ -318,7 +318,11 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
     } else if save.name_is(save.objects[row].class_name, "WeapFists_C") { ITEM_NONE } else { return .None }
     let class = srv.metadata[ai].class_name.clone()
     let roots = srv.dino_registry.roots.clone()
-    let socket = attach_socket(roots, package, "OverrideAttachPoint") ?? attach_socket(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}", "WeaponAttachPoint") ?? ""
+    let socket = attach_socket(roots, package, "OverrideAttachPoint") ?? {
+        let pawn = read_class_settings(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}")
+        let name = pawn.method_effect("AShooterCharacter::GetWeaponAttachPoint", "member") ?? return .None
+        blood_ark_bpvm.frame_name(name) ?? return .None
+    }
     let .Some(grip) = load_grip(roots, class, socket) else {
         srv.log_net("[sleepers] $class: its hand \"$socket\" could not be read, so the weapon lying with it is not shown")
         return .None

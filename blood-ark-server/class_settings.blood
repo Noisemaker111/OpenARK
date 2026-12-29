@@ -23,6 +23,8 @@ pub struct ClassSettings {
     /// The class and all it descends from, lower case and without a Blueprint's `_C`.
     pub line: Vec<str>
     values: Map<str, Setting>
+    /// Package to native base for TSubclassOf fields read by generated methods.
+    class_bases: Map<str, str> = Map.new<str, str>()
 }
 
 /// A class nothing is known of, or one of which only the line it descends in is.
@@ -226,6 +228,22 @@ fn native_settings(name: str) -> ClassSettings {
     s
 }
 
+/// IsChildOf walks the referenced Blueprint's own parent chain, which need not
+/// be the same as the declared constraint on its TSubclassOf field.
+/// @derived ShooterGameServer.pdb UStruct::IsChildOf and UBlueprintGeneratedClass SuperStruct
+priv fn ClassSettings.link_references(mut s: ClassSettings, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let fields = blood_ark_server_functions.setting_references()
+    for i in 0..fields.len() {
+        let .Some(.Text { v }) = s.values.get_view(fields[i]) else { continue }
+        if !v.starts_with("/Game/") || !v.ends_with("_C") { continue }
+        let package = package_of_class_path(v)
+        let key = blood_ark_bpvm.frame_quote(package)
+        if s.class_bases.contains(key) { continue }
+        let .Some(base) = blood_ark_server_functions.setting_class(native_class_of(roots, package)) else { continue }
+        s.class_bases.insert(key, base)
+    }
+}
+
 /// Reads the class in `package`: the native class under it first, then each Blueprint from the oldest on.
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
 fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
@@ -243,6 +261,7 @@ fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs 
             s.write(setting_key(class.pkg.name(p.name), p.array_index), cooked_setting(class.pkg, from, p.tag, p.value))
         }
     }
+    s.link_references(roots)
     s
 }
 
@@ -313,6 +332,7 @@ fn read_part_of_kind(roots: ArkMapRoots, package: str, part: str, native: str) -
             }
         }
     }
+    s.link_references(roots)
     s
 }
 

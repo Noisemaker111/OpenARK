@@ -63,6 +63,8 @@ Missing local verdicts leave comparisons open. Exporting this table changes no s
 
 The generated methods follow the native class of the cooked receiver. An override can read fewer settings than the parent. Only the members read by that body are bound. The world and game mode both refer to the Shooter game state installed at level setup. A path that requires an unsupported allocation stays open.
 
+Class methods take names, asset paths, class references and array lengths from the receiver. A method that reads the storage or an element cannot use a length alone. A class reference retains its Blueprint package in the call trace. Parent tests start at the native class found by following that package’s cooked parents. An unresolved class reference leaves the call unanswered. When loading a saved sleeper the weapon's own attachment override takes precedence, then the pawn's generated `GetWeaponAttachPoint` supplies the socket.
+
 The call comparison distinguishes an unused register from a zero argument. A frame can supply the incoming value of a mutable program scalar as `.global.<symbol>` when the symbol and full width agree with the write. The answer includes only changes to that value. Run `blood test class_effects_tests.blood native_functions_tests.blood` in the server package. A generated method also needs a server dispatch path and a complete comparison to count.
 
 ## Saved values on creature and structure channels

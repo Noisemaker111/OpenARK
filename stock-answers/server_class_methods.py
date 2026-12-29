@@ -1,4 +1,4 @@
-"""Bind the native server reader's full effects to reflected scalar class inputs."""
+"""Bind the native server reader's full effects to reflected class inputs."""
 from collections import Counter, defaultdict
 import io
 import re
@@ -10,16 +10,43 @@ from setting_sites import direct
 
 
 def inputs(fn, settings):
+    """The scalar-only interface used by the original scalar recorder."""
+    for field, kind in method_inputs(fn, settings):
+        if kind in ("bool", "i32", "u8", "u16", "u32", "f32"):
+            yield field, kind
+
+
+def method_inputs(fn, settings):
     """A reflected receiver member, never a same-named argument or another bit in its byte."""
     layouts = fn.made.reader.a.layouts
     names = {k.partition("::")[2] for k in touched(fn, layouts, settings)}
-    for leaf in fn.touched.get("this", ()):
-        if len(leaf.paths) != 1 or leaf.kind not in ("bool", "i32", "u8", "u16", "u32", "f32"):
+    leaves = fn.touched.get("this", ())
+    for leaf in leaves:
+        if len(leaf.paths) != 1 or ("this", leaf) not in fn.m.reads:
             continue
-        name = leaf.paths[0].removeprefix(".")
-        if name not in names or not member_path(layouts, fn.m.kind, leaf, name):
+        path = leaf.paths[0].removeprefix(".")
+        name = path.removesuffix("#num").removesuffix(".Class")
+        if name not in names or not re.fullmatch(r"\w+", name):
             continue
-        yield name, leaf.kind
+        offset, size, _, _, decl = layouts.field(fn.m.kind, name)
+        if path == name + "#num":
+            # A count cannot supply storage, capacity or an element. Leave the
+            # whole field to the runtime if the method needs any of those too.
+            if (leaf.kind == "i32" and leaf.width == 32 and decl.startswith("TArray<")
+                    and size == 16 and leaf.at == (offset + 8) * 8
+                    and all(not (offset * 8 <= x.at < (offset + size) * 8) or x == leaf for x in leaves)):
+                yield name, "count"
+        elif path == name + ".Class":
+            if (leaf.kind == "obj" and decl.startswith("TSubclassOf<") and size == 8
+                    and member_path(layouts, fn.m.kind, leaf, name)):
+                yield name, "class"
+        elif path == name and member_path(layouts, fn.m.kind, leaf, name):
+            if leaf.kind == "obj" and re.fullmatch(r"[AU]\w+\* \w+", decl):
+                yield name, "asset"
+            elif leaf.kind == "name" and decl.startswith("FName "):
+                yield name, "name"
+            elif leaf.kind in ("bool", "i32", "u8", "u16", "u32", "f32"):
+                yield name, leaf.kind
 
 
 def extend(made, groups):
@@ -47,7 +74,7 @@ def extend(made, groups):
         if not fn:
             stops[made.why[name]] += 1
             continue
-        fields = sorted(set(inputs(fn, settings)))
+        fields = sorted(set(method_inputs(fn, settings)))
         if not fields:
             continue
         extra.append(made.functions[-1])
@@ -74,6 +101,15 @@ pub fn setting_parent(name: str) -> Option<str> {
     .Some(base[1u64..base.len()].clone())
 }
 
+/// Native class references in the config table omit the C++ prefix.
+/// @derived ShooterGameServer.pdb native class hierarchy
+pub fn setting_class(name: str) -> Option<str> {
+    let actor = !ark_parent("A$name").is_empty()
+    let object = !ark_parent("U$name").is_empty()
+    if actor == object { return .None }
+    .Some(if actor { "A$name" } else { "U$name" })
+}
+
 /// The owner, arity and typed settings read by a native method.
 /// @derived ShooterGameServer.pdb receiver layouts and ShooterGameServer.exe loads
 pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> {
@@ -84,6 +120,9 @@ pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> {
         values = ", ".join(f'("{field}", "{kind}")' for field, kind in fields)
         out.append(f'        "{name}" => .Some(("{owner[1:]}", {arity}u64, [{values}]))')
     out.append("        _ => .None\n    }\n}\n")
+    references = sorted({field for _, fields, _ in methods.values() for field, kind in fields if kind == "class"})
+    out.append('/// @derived ShooterGameServer.pdb TSubclassOf receiver fields')
+    out.append('pub fn setting_references() -> Vec<str> { [' + ", ".join(f'"{k}"' for k in references) + '] }')
     return "\n".join(out) + "\n" + enum_table(reader.a.layouts, methods) + "\n" + calls
 
 
@@ -137,7 +176,7 @@ pub fn setting_body(function: str, native: str) -> Option<str> {
             fn = made.add(name, receiver=kind)
             label = f"{name}@{kind}"
             arm = f'        ("{name}", "{kind[1:]}") => '
-            actual = sorted(set(inputs(fn, settings))) if fn else []
+            actual = sorted(set(method_inputs(fn, settings))) if fn else []
             if not fn or not actual:
                 out.append(arm + ".None")
                 blocked += 1
