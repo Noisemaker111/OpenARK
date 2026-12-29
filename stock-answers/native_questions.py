@@ -133,6 +133,8 @@ class Ask:
         self.a.make_new = self.new
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
+        self.a.uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, self.trace.stack_access,
+                           begin=image.STACK, end=image.STACK+image.STACK_SIZE-1)
         self.a.uc.ctl_flush_tb()
         self.components = None
         self.referenced_parts = set()
@@ -671,6 +673,7 @@ class Ask:
             raw = a._call(self.start, given, "int", require_return=True)
             if any(self.outside.held.values()):
                 raise Unanswered("critical section still held after return")
+            self.trace.check_saved()
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result

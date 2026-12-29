@@ -139,6 +139,11 @@ A class receiver identifies its registered class. Name arguments include real me
 Function lookup and event dispatch run in the image, including events without script bodies. Event calls
 carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
 Registration also supplies the property chain, including offsets, flags and links for output parameters.
+For arrays it links the inner property to the array that owns it. They share a name, so the inner
+property has an extra `.Inner` in the trace. Struct parameters share one registered layout per type,
+with parent links, declared fields and the program's C++ copy operations. The cache keeps indices
+for these relationships. The asker rebuilds the pointers in its own heap before dispatch. An absent
+layout or an unfilled field cannot stand in for an empty struct.
 The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 For a parameterless void event the engine can pass its all-ones return offset relative to null locals.
@@ -211,10 +216,13 @@ Alongside null pointers the asker tries the receiver or its class when the types
 small values and structures. As with references, those inputs carry the initial value and any changed value
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
 gets neighbours of the same precision as the instruction. A missing enum width or conflicting results from the same input stop that sample.
-If a scalar argument register still holds a pointer into the heap, the asker follows the actual path
-through the callee. A full overwrite or return before any read proves the slot unused on this path.
-Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
-unverified stack slot stops the sample instead of recording an address.
+If a scalar argument register still holds a pointer or an enum value outside its declarations,
+the asker follows the actual path through the callee. A full overwrite or return before any use
+proves the register dead. The compiler can first save the register in its own x64 home slot.
+The asker checks the destination and width of the store, then watches every saved byte. The
+program must overwrite them all before reading them, leaving for an external service or finishing
+the question. Only then can the trace show ~ in that position. An unresolved transfer with a live
+register, a load of even one saved byte or a save to another slot stops the sample.
 
 Some variadic helpers have no usable signature. If the entire executed body only saves x64
 argument registers to their own home slots and returns, the trace keeps the call with no live

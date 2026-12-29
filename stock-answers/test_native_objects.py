@@ -4,12 +4,13 @@ from unittest import TestCase, main
 
 import unicorn as U
 
-from ark_image import Ark, BASE, HEAP, Layouts, Unanswered
-from native_calls import spills_only
+from ark_image import Ark, BASE, HEAP, STACK, TRAPS, X, Layouts, Unanswered
+from native_calls import Calls, spills_only
 from native_program import Program
 from native_level import singleton
 from native_results import returned_fields
 from native_questions import Ask
+from native_registry import Structs, properties
 
 
 class Objects(TestCase):
@@ -45,6 +46,75 @@ class Objects(TestCase):
         for code in ("48890c24 c3", "48894c2410 c3", "488b4c2408 c3", "4889c8 c3",
                      "48894c2408", "48894c2408 c20800", "48894c2408 c3 90"):
             self.assertFalse(spills_only(bytes.fromhex(code)), code)
+
+    def test_array_of_structs_keeps_ownership_and_parent_by_index(self):
+        links = {(1, "Children"): 2, (2, "Inner"): 3, (3, "Outer"): 2,
+                 (3, "Struct"): 4, (4, "SuperStruct"): 5, (5, "Children"): 6}
+        kinds = {2: "ArrayProperty", 3: "StructProperty", 6: "FloatProperty"}
+        a = SimpleNamespace(get=lambda p, t, k: links.get((p, k), 0), u64=lambda p: BASE+p)
+        registry = SimpleNamespace(a=a, name=str, kind=kinds.get,
+                                   fields=lambda p: {1: [2], 5: [6]}.get(p, []))
+        structs = Structs(registry)
+        heads, props = properties(registry, 1, structs, "event")
+        self.assertEqual(heads["Children"], 1)
+        self.assertEqual(props[0][-1]["Inner"], 2)
+        self.assertEqual(props[1][-1], {"Outer": 1})
+        self.assertEqual(structs.uses["event"][1], structs.index(4))
+        self.assertEqual(structs.entries[0][4], structs.index(5))
+        self.assertEqual(structs.entries[1][5][1][0][1], "UFloatProperty")
+        self.assertEqual(len(structs.entries), 2)
+        self.assertEqual(len(properties(registry, 1)[1]), 1)
+        links[3, "Outer"] = 1
+        with self.assertRaisesRegex(Unanswered, "inconsistent inner"):
+            properties(registry, 1, structs, "event")
+
+    def test_undeclared_enum_must_be_proved_dead(self):
+        a = SimpleNamespace(top=HEAP, arg=lambda i: 7, where=lambda: "callee",
+                            layouts=SimpleNamespace(enum=lambda t: {"valid": 1}))
+        frame = SimpleNamespace(storage=lambda sig: False, size=lambda t: 4)
+        calls = Calls(SimpleNamespace(a=a), frame)
+        sig = SimpleNamespace(member=False, params=("enum Choice",))
+        with self.assertRaisesRegex(Unanswered, "undeclared enum"):
+            list(calls.arguments(sig, 4))
+        self.assertEqual(list(calls.arguments(sig, 4, watched=True)), ["~"])
+        self.assertIn("undeclared enum", calls.pending[0])
+        calls.spilled[STACK] = calls.pending.pop(0)
+        with self.assertRaisesRegex(Unanswered, "undeclared enum"):
+            calls.block(TRAPS, 1)
+
+    def test_unused_argument_has_no_live_register_or_stack_copy(self):
+        def run(body):
+            a = Ark.__new__(Ark)
+            a.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
+            a.uc.mem_map(BASE, 4096)
+            a.uc.mem_map(STACK, 4096)
+            a.uc.reg_write(X.UC_X86_REG_RSP, STACK + 128)
+            a.uc.reg_write(X.UC_X86_REG_R8, 0x51515151)
+            a.top, a.why = HEAP, None
+            calls = Calls(SimpleNamespace(a=a), SimpleNamespace(active=True))
+            calls.enter = lambda *_: None
+            calls.pending[2] = "unresolved third argument"
+            code = bytes.fromhex(body)
+            a.uc.mem_write(BASE, code)
+            a.uc.hook_add(U.UC_HOOK_BLOCK, lambda uc, ip, size, _: calls.block(ip, size))
+            a.uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, calls.stack_access,
+                          begin=STACK, end=STACK+4095)
+            a.uc.emu_start(BASE, BASE+len(code))
+            if a.why:
+                raise a.why
+            calls.check_saved()
+            self.assertFalse(calls.pending)
+
+        save = "4489442418 "  # mov [rsp+24], r8d
+        discard = "4531c0 "  # xor r8d, r8d
+        clear = "c744241800000000 "
+        run(save + discard + clear)
+        run(discard)
+        for body in (save + discard, save + discard + "8b442418 " + clear,
+                     save + discard + "c644241800", save + "4489c0 " + discard + clear,
+                     "4489442420 " + discard + clear):
+            with self.subTest(body=body), self.assertRaisesRegex(Unanswered, "unresolved third argument"):
+                run(body)
 
     def test_immutable_ranges(self):
         program = Program.__new__(Program)

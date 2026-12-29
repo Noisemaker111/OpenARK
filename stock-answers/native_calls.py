@@ -1,6 +1,8 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
 from functools import lru_cache
 
+import unicorn as U
+
 from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
@@ -43,6 +45,8 @@ class Calls:
         self.fresh = self.a.top
         self.released = {}
         self.pending = {}
+        self.saves = {}
+        self.spilled = {}
 
     @lru_cache(maxsize=16)
     def service_method(self, name):
@@ -115,32 +119,71 @@ class Calls:
 
     @lru_cache(maxsize=8192)
     def use(self, address, length, slot):
-        """Does this executed block read the incoming register before replacing it?"""
+        """Track a register and any copies stored in its Windows x64 home slot."""
         if address >= TRAPS or not length:
-            return "unknown"
+            return "unknown", ()
         reg = (Register.RCX, Register.RDX, Register.R8, Register.R9)[slot]
         factory = InstructionInfoFactory()
+        saves = []
         for op in Decoder(64, self.a.read(address, length), ip=address):
             if op.is_invalid:
-                return "unknown"
+                return "unknown", ()
             uses = [r for r in factory.info(op).used_registers() if RegisterExt.full_register(r.register) == reg]
+            if (op.mnemonic == Mnemonic.MOV and op.op0_kind == OpKind.MEMORY and op.op1_kind == OpKind.REGISTER
+                    and not op.has_segment_prefix and op.memory_base == Register.RSP and op.memory_index == Register.NONE
+                    and op.memory_displacement == 8 * (slot + 1) and RegisterExt.full_register(op.op1_register) == reg):
+                saves.append((op.ip, RegisterExt.size(op.op1_register)))
+                continue
             if any(r.access == OpAccess.READ and r.register == reg for r in uses):
-                return "read pointer width"
+                return "read pointer width", tuple(saves)
             if any(r.access != OpAccess.WRITE for r in uses):
-                return "read"
+                return "read", tuple(saves)
             if any(r.register == reg for r in uses) or op.flow_control == FlowControl.RETURN:
-                return "dead"
+                return "dead", tuple(saves)
             # No inference through calls, tail jumps, or a transfer to a handler.
             if op.flow_control not in (FlowControl.NEXT, FlowControl.CONDITIONAL_BRANCH):
-                return "unknown"
-        return "later"
+                return "unknown", tuple(saves)
+        return "later", tuple(saves)
+
+    def stack_access(self, uc, access, address, size, value, _):
+        """A discarded register can still have a live copy. Require every byte to be
+        overwritten by the program before it is read, passed to a service or left behind."""
+        if not self.frame.active or not (self.saves or self.spilled):
+            return
+        touched = range(address, address+size)
+        if access == U.UC_MEM_READ:
+            for at in touched:
+                if at in self.spilled:
+                    self.a._stop(Unanswered(self.spilled[at]))
+                    return
+            return
+        save = self.saves.pop(uc.reg_read(X.UC_X86_REG_RIP), None) if self.saves else None
+        if save:
+            expected, width, why = save
+            if address != expected or size != width:
+                self.a._stop(Unanswered(why))
+                return
+            self.spilled.update(dict.fromkeys(touched, why))
+        else:
+            for at in touched:
+                self.spilled.pop(at, None)
+
+    def check_saved(self):
+        if self.saves:
+            raise Unanswered(next(iter(self.saves.values()))[2])
+        if self.spilled:
+            raise Unanswered(next(iter(self.spilled.values())))
 
     def block(self, address, length):
+        if self.saves or address >= TRAPS:
+            self.check_saved()
         self.enter(address, length)
-        if not self.pending:
-            return
         for slot in list(self.pending):
-            state = self.use(address, length, slot)
+            state, saves = self.use(address, length, slot)
+            if saves:
+                home = self.a.uc.reg_read(X.UC_X86_REG_RSP) + 8 * (slot + 1)
+                for ip, width in saves:
+                    self.saves[ip] = home, width, self.pending[slot]
             if state == "dead":
                 del self.pending[slot]
             elif state != "later":
@@ -286,7 +329,7 @@ class Calls:
         # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
-            if self.use(*self.last, i) == "read pointer width":
+            if self.use(*self.last, i)[0] == "read pointer width":
                 args.append(self.frame.describe("void *", self.a.arg(i)))
                 continue
             self.pending[i] = f"ambiguous argument {i} of {name}"
@@ -391,7 +434,12 @@ class Calls:
             if t.startswith("enum ") and not t.endswith(("*", "&")):
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
-                    raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
+                    why = f"undeclared enum call argument {i} of {self.a.where()}: {t}"
+                    if not watched or i >= 4:
+                        raise Unanswered(why)
+                    self.pending[i] = why
+                    yield "~"
+                    continue
             if (self.frame.registry and t == "void *" and sig.params[-2:] == ("FFrame &", "void *")
                     and self.frame.registry.empty_result(self.a, self.last[0], i, value)):
                 yield "@no result;"
