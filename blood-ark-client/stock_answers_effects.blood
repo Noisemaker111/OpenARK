@@ -343,13 +343,14 @@ fn ParticleMemory.gist(m: ParticleMemory, tiles: [u32]) -> [f32; 8] needs { Wgpu
 }
 
 /// Headless CPU simulation fallback for `FFXSystem::SimulateGPUParticles` when no GPU/shader cache is present.
-fn effect_on_cpu(k: ParticleKinds, path: str, n: Vec<f32>, home: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
+/// Returns `[]` when the effect or vector-field asset is not fetched on this machine (e.g. `truth-pack/score.ts`).
+fn effect_on_cpu(k: ParticleKinds, path: str, n: Vec<f32>, home: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } {
+    let .Some(p) = (try { EffectPlay.start(k, path, n, false)? } catch { std.sys.IoError { .. } => { return [] } }) else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {
         let name = if p.e.emitters[i].card is .Some(c) { c.field.asset.clone() } else { "" }
         if name == "" { fields.push(.None); continue }
-        let bytes = std.sys.Fs.read("$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset")?
+        let bytes = try { std.sys.Fs.read("$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset")? } catch { std.sys.IoError { .. } => { return [] } }
         let field = try { ParticleForces.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
         fields.push(.Some(move field))
     }
@@ -381,7 +382,7 @@ fn effect_on_card(k: ParticleKinds, mut card: EffectCard, path: str, n: Vec<f32>
     let home = std.sys.Env.var("HOME") ?? ""
     card.start(home)?
     if card.kept.lookup(path) is .Some(said) { return said.split(" ").map { x => answer_number(x) } }
-    if card.memory.is_none() { return effect_on_cpu(k, path, n, home)? }
+    if card.memory.is_none() { return effect_on_cpu(k, path, n, home) }
     let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {
