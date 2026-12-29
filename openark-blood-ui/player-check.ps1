@@ -20,9 +20,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   public struct POINT { public int X, Y; }
-  public struct CURSORINFO { public int size, flags; public IntPtr cursor; public POINT pos; }
-  [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
-  [DllImport("user32.dll")] public static extern IntPtr LoadCursorW(IntPtr instance, IntPtr id); public struct RECT { public int L, T, R, B; }
+  public struct RECT { public int L, T, R, B; }
 }
 '@
 [void][Win]::SetProcessDPIAware()
@@ -143,17 +141,18 @@ try {
     Offer $tag
     $p = Start-App $old
     $h = Window $p; $r = New-Object Win+RECT; [void][Win]::GetClientRect($h, [ref]$r); $o = New-Object Win+POINT; [void][Win]::ClientToScreen($h, [ref]$o)
-    # v0.1.20 paints its own controls. WM_SETCURSOR switches to IDC_HAND
-    # when the UpdateInstall button is live. Moving a pixel refreshes hover.
+    # The legacy control is owner-drawn. Its two edges turn cyan when the
+    # update is offered, even on desktops with no visible mouse cursor.
     $x = $o.X + 92; $y = $o.Y + $r.B - 82
-    $hand = [Win]::LoadCursorW([IntPtr]::Zero, [IntPtr]32649)
-    $cursor = New-Object Win+CURSORINFO
-    $cursor.size = [Runtime.InteropServices.Marshal]::SizeOf($cursor)
-    Until 'The old update button becoming clickable' 12 {
-      [void][Win]::SetCursorPos($x + 1, $y)
-      [void][Win]::SetCursorPos($x, $y)
-      [Win]::GetCursorInfo([ref]$cursor) -and $cursor.cursor -eq $hand -and $hand -ne [IntPtr]::Zero
-    } | Out-Null
+    $strip = [Drawing.Bitmap]::new(99, 1)
+    $graphics = [Drawing.Graphics]::FromImage($strip)
+    try {
+      Until 'The old update button being painted' 12 {
+        $graphics.CopyFromScreen(($x - 49), ($y - 10), 0, 0, $strip.Size)
+        $left = $strip.GetPixel(0, 0); $right = $strip.GetPixel(98, 0)
+        $left.G -gt 200 -and $left.B -gt 200 -and $left.R -lt 200 -and $right -eq $left
+      } | Out-Null
+    } finally { $graphics.Dispose(); $strip.Dispose() }
     Shot 'upgrade-1-offered'
     Click-At $x $y
     $new = Until 'The new app' 60 { Apps | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
