@@ -317,6 +317,31 @@ priv fn Frame.resolve_hops(f: Frame, p: str, depth: u64) -> Option<str> {
     .None
 }
 
+/// Grows a scalar list in the frame to `want` elements before `put_others` fills the new slots.
+fn Frame.grow_list(mut f: Frame, list: str, want: u64) {
+    let had = f.count(list)
+    if want <= had { return }
+    let close = "$list]"
+    for p in 0..f.parts.len() {
+        let close_at = f.parts[p].pieces.len()
+        for i in 0..f.parts[p].pieces.len() {
+            if f.parts[p].pieces[i].path == close { close_at = i; break }
+        }
+        if close_at < f.parts[p].pieces.len() {
+            let out: Vec<Piece> = Vec.with_capacity(f.parts[p].pieces.len() + (want - had) * 2u64)
+            for i in 0..close_at { out.push(f.parts[p].pieces[i].clone()) }
+            for idx in had..want {
+                if idx > 0u64 { out.push(Piece { path: "$list.$idx,", text: "," }) }
+                out.push(Piece { path: "$list.$idx", text: "" })
+            }
+            for i in close_at..f.parts[p].pieces.len() { out.push(f.parts[p].pieces[i].clone()) }
+            f.parts[p].pieces = move out
+            f.values.insert("$list#num", "$want")
+            return
+        }
+    }
+}
+
 /// Puts a value back. One the frame never named may only be what it was: nothing.
 fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
     let resolved = Vec.with_capacity<str>(paths.len())

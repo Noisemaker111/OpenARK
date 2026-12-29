@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
+from native_meaning import FIRST_NODES, Leaf, Loop, Node, NotPlain, Reader, ONE, ZERO, const, is_const, ite, native_flow, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -389,9 +389,9 @@ def compact_calls(calls):
         if (not test.hole and not a.hole and not b.hole and (on == off or not on or not off)
                 and trace_only(on or off)):
             condition = ite(test, a, b)
-            if condition is ONE:
+            if is_const(condition, 1):
                 out.extend(on or off)
-            elif condition is not ZERO:
+            elif not is_const(condition, 0):
                 out.append((condition, on or off, ()))
         else:
             out.append((test, left, right))
@@ -557,6 +557,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 4 and c[0] == "zero":
+                    yield c[2]
+                    yield c[3]
                 elif len(c) == 5 and c[0] == "put":
                     yield c[2]
                     yield c[4]
@@ -564,6 +567,10 @@ class Function:
                     yield c[2]
                     yield c[3]
                     yield c[4]
+                elif len(c) == 6 and c[0] == "copy":
+                    yield c[2]
+                    yield c[4]
+                    yield c[5]
 
         def loops(told):
             for c in told:
@@ -575,13 +582,13 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 4, 5, 6) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
 
         def puts(told):
             for c in told:
                 if len(c) == 5 and c[0] == "put":
                     yield c[1], c[3]
-                elif len(c) == 5 and c[0] == "move":
+                elif len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy"):
                     leaves = self.made.places.of(m.kinds[c[1]])
                     if not leaves or len(leaves) > 16 or any(x.kind == "clash" for x in leaves):
                         raise NotPlain("moves a complex list element")
@@ -722,16 +729,23 @@ class Function:
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif len(c) == 4 and c[0] == "zero":
+                    _, base, dst, count = c
+                    out += self.zero_in(base, bare(w.u(dst)), bare(w.u(count)))
                 elif len(c) == 5 and c[0] == "put":
                     _, base, idx, leaf, val = c
                     if val.op == "unk" or leaf.kind == "clash":
                         raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
                     if leaf.kind in ("obj", "data") and not a_place(val):
                         raise NotPlain("makes a place out of numbers")
-                    out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
+                    which = (bare(w.u(idx.a[0])), bare(w.u(idx.a[1]))) if idx.op == "pair" else bare(w.u(idx))
+                    out += self.put_into(base, leaf, which, bare(w.as_kind(val, leaf)))
                 elif len(c) == 5 and c[0] == "move":
                     _, base, dst, src, count = c
                     out += self.move_in(base, bare(w.u(dst)), bare(w.u(src)), bare(w.u(count)))
+                elif len(c) == 6 and c[0] == "copy":
+                    _, dst_base, dst, src_base, src, count = c
+                    out += self.copy_in(dst_base, bare(w.u(dst)), src_base, bare(w.u(src)), bare(w.u(count)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -743,9 +757,15 @@ class Function:
         # What it leaves in things others point at is worked out before anything is put: each value is of the state it found.
         put_back = []
         for i, (((base, index), leaf), v) in enumerate(others.items()):
-            lines.append(f"let which{i + 1} = {bare(w.u(index))}")
-            lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
-            put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
+            if index.op == "pair":
+                lines.append(f"let which{i + 1}_a = {bare(w.u(index.a[0]))}")
+                lines.append(f"let which{i + 1}_b = {bare(w.u(index.a[1]))}")
+                lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
+                put_back += self.put_into(base, leaf, (f"which{i + 1}_a", f"which{i + 1}_b"), f"left{i + 1}")
+            else:
+                lines.append(f"let which{i + 1} = {bare(w.u(index))}")
+                lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
+                put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
         lines.extend(self.effects(w, {k: v for k, v in writes.items() if k[0] != "result"}))
         self.gives = None
         if m.result:
@@ -782,10 +802,15 @@ class Function:
         self.loop_puts = list(dict.fromkeys(puts(m.calls)))
         params = []
         self.params = []
+        def root_owner(b):
+            while b in m.lists:
+                b = m.lists[b][0]
+            return b
+
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists and b not in self.embedded)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
-                or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
+            changed = any(b == base for b, _ in writes) or any(b == base or root_owner(b) == base for (b, _), _ in others) \
+                or any(b == base or root_owner(b) == base for b, _ in self.loop_puts)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -856,6 +881,31 @@ class Function:
         """One value put into a thing out of a table or a list, where it holds such a one."""
         self.touched[base][leaf] = True
         field = "" if simple(leaf) else "." + self.made.field(self.m.kinds[base], leaf)
+        if isinstance(which, tuple):
+            outer_idx, inner_idx = which
+            holder, held = self.m.lists[base]
+            row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
+            self.touched[holder][row] = True
+            inner_field = self.made.field(self.m.kinds[holder], row)
+            if holder in self.m.lists:
+                top, top_held = self.m.lists[holder]
+                top_row = Leaf(top_held.at, 0, f"Vec<{self.struct_of(holder)}>", (top_held.paths[0].replace("#data", "") + "[]",), holder)
+                self.touched[top][top_row] = True
+                outer = f"{self.base_name(top)}.{self.made.field(self.m.kinds[top], top_row)}"
+                return [f"if {outer_idx} < {outer}.len() && {inner_idx} < {outer}[{outer_idx}].{inner_field}.len() {{ {outer}[{outer_idx}].{inner_field}[{inner_idx}]{field} = {value} }}"]
+            if holder[0] == "*":
+                outer = self.base_name(holder)
+                return [
+                    f"if {outer}.lookup({outer_idx}) is .Some(found) {{",
+                    "    let thing = found.clone()",
+                    f"    if {inner_idx} < thing.{inner_field}.len() {{",
+                    f"        thing.{inner_field}[{inner_idx}]{field} = {value}",
+                    f"        {outer}.insert({outer_idx}, move thing)",
+                    "    }",
+                    "}",
+                ]
+            outer = self.base_name(holder)
+            return [f"if {outer_idx} < {outer}.len() && {inner_idx} < {outer}[{outer_idx}].{inner_field}.len() {{ {outer}[{outer_idx}].{inner_field}[{inner_idx}]{field} = {value} }}"]
         if base in self.m.lists:
             holder, held = self.m.lists[base]
             row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
@@ -866,10 +916,15 @@ class Function:
             return [f"if {where}.lookup({which}) is .Some(found) {{", "    let thing = found.clone()", f"    thing{field} = {value}" if field else f"    thing = {value}", f"    {where}.insert({which}, move thing)", "}"]
         else:
             where = self.base_name(base)
-        return [f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}"]
+        out = []
+        if base in self.m.grown:
+            kind = self.struct_of(base)
+            none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+            out.append(f"while {where}.len() <= {which} && {which} < 65536u64 {{ {where}.push({none}) }}")
+        out.append(f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}")
+        return out
 
-    def move_in(self, base, dst, src, count):
-        """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
+    def list_expr(self, base):
         leaves = self.made.places.of(self.m.kinds[base])
         for leaf in leaves:
             self.touched[base][leaf] = True
@@ -880,6 +935,52 @@ class Function:
             where = f"{self.base_name(holder)}.{self.made.field(self.m.kinds[holder], row)}"
         else:
             where = self.base_name(base)
+        return where, leaves
+
+    def zero_in(self, base, dst, count):
+        """Zeroes `count` elements in a list starting at `dst` (`TArray::AddZeroed`/`SetNumZeroed`)."""
+        where, _ = self.list_expr(base)
+        kind = self.struct_of(base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        grow = [f"    while {where}.len() <= mm_dst_{n} + mm_i_{n} {{ {where}.push({none}) }}"] if base in self.m.grown else []
+        return [
+            f"let mm_dst_{n} = {dst}",
+            f"let mm_n_{n} = {count}",
+            f"let mm_i_{n} = 0u64",
+            f"while mm_i_{n} < mm_n_{n} && mm_dst_{n} + mm_i_{n} < 65536u64 {{",
+            *grow,
+            f"    if mm_dst_{n} + mm_i_{n} < {where}.len() {{ {where}[mm_dst_{n} + mm_i_{n}] = {none} }}",
+            f"    mm_i_{n} += 1u64",
+            "}",
+        ]
+
+    def copy_in(self, dst_base, dst, src_base, src, count):
+        """Copies `count` elements from `src_base[src..]` into `dst_base[dst..]`."""
+        dst_where, leaves = self.list_expr(dst_base)
+        src_where, _ = self.list_expr(src_base)
+        kind = self.struct_of(dst_base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+        copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        grow = [f"    while {dst_where}.len() <= mm_dst_{n} + mm_i_{n} {{ {dst_where}.push({none}) }}"] if dst_base in self.m.grown else []
+        return [
+            f"let mm_dst_{n} = {dst}",
+            f"let mm_src_{n} = {src}",
+            f"let mm_n_{n} = {count}",
+            f"let mm_i_{n} = 0u64",
+            f"while mm_i_{n} < mm_n_{n} && mm_src_{n} + mm_i_{n} < {src_where}.len() && mm_dst_{n} + mm_i_{n} < 65536u64 {{",
+            *grow,
+            f"    if mm_dst_{n} + mm_i_{n} < {dst_where}.len() {{ {dst_where}[mm_dst_{n} + mm_i_{n}] = {src_where}[mm_src_{n} + mm_i_{n}]{copy} }}",
+            f"    mm_i_{n} += 1u64",
+            "}",
+        ]
+
+    def move_in(self, base, dst, src, count):
+        """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
+        where, leaves = self.list_expr(base)
         self.moved = getattr(self, "moved", 0) + 1
         n = self.moved
         copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
@@ -1161,17 +1262,14 @@ class Made:
             return self.method(owner, name + "_", whole)
         return name
 
-    def add(self, name, receiver=None, self_arg=None):
-        # These dictionaries only grow during a read. Roll back the additions
-        # on refusal without copying every class already read on each attempt.
+    def add_meaning(self, name, m, assumed, receiver=None):
+        """Finish translating a precomputed `Meaning` in exact declaration order."""
         self.new_fields.clear()
-        before = len(self.fields), len(self.types), len(self.rdata_tables)
+        before = (len(self.fields), len(self.types), len(self.rdata_tables),
+                  len(self.names), len(self.classes), len(self.symbols), len(self.methods))
+        self.reader.assumed = set(assumed)
         try:
-            if self_arg is None:
-                meaning = self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name)
-            else:
-                meaning = self.reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
-            fn = Function(self, meaning)
+            fn = Function(self, m)
             if fn.oversized():
                 calls = compact_calls(fn.m.calls)
                 if calls != fn.m.calls:
@@ -1191,11 +1289,25 @@ class Made:
             self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             for fields, leaf in self.new_fields:
                 del fields[leaf]
-            for table, size in zip((self.fields, self.types, self.rdata_tables), before):
+            for table, size in zip((self.fields, self.types, self.rdata_tables,
+                                    self.names, self.classes, self.symbols, self.methods), before):
                 while len(table) > size:
                     table.popitem()
         finally:
             self.new_fields.clear()
+
+    def add(self, name, receiver=None, self_arg=None):
+        # These dictionaries only grow during a read. Roll back the additions
+        # on refusal without copying every class already read on each attempt.
+        try:
+            if self_arg is None:
+                m = self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name)
+            else:
+                m = self.reader.meaning(name, receiver, self_arg)._replace(name=f"{name}#self_{self_arg}")
+        except (NotPlain, Unanswered) as e:
+            self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
+            return None
+        return self.add_meaning(name, m, self.reader.assumed, receiver)
 
     def own_name(self, text, number, width=64):
         """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
@@ -1230,7 +1342,9 @@ class Made:
             if not changed or base not in m.kinds:
                 continue
             written = [x for b, x in m.writes if b == base]
-            for face in self.places.faces.get(m.kinds[base], ()):
+            owner_kind = m.kinds[base]
+            self.places.of(owner_kind)
+            for face in self.places.faces.get(owner_kind, ()):
                 if any(x.at < face.at + face.width and face.at < x.at + x.width for x in written):
                     turned_too[base].append((face, self.under(m.kinds[base], face)))
                     for x in turned_too[base][-1][1]:
@@ -1315,6 +1429,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
+        grown_done = set()
         for (b, leaf) in dict.fromkeys([(k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)] + fn.loop_puts):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
@@ -1323,11 +1438,43 @@ class Made:
             elif b in m.lists and m.lists[b][0] == base or b == base:
                 holder = base if b != base else base[:base.rindex("[]")]
                 row = name
-                path = (base + m.lists[b][1].paths[0].replace("#data", "") if b in m.lists else holder) + ".$i" + (b[b.rindex("[]") + 2:] if b not in m.lists else "")
+                list_path = base + m.lists[b][1].paths[0].replace("#data", "") if b in m.lists else holder
+                path = list_path + ".$i" + (b[b.rindex("[]") + 2:] if b not in m.lists else "")
                 if b in m.lists:
                     held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
                     row = f"{name}.{self.field(m.kinds[base], held)}"
+                if b in m.grown and simple(leaf) and list_path not in grown_done:
+                    grown_done.add(list_path)
+                    lines.append(f'f.grow_list("{list_path}", {row}.len())')
                 lines += [f"for i in 0..{row}.len() {{", "    " + self.put(path, leaf, value(f"{row}[i]")), "}"]
+            elif b in m.lists and m.lists[b][0] in m.lists and m.lists[m.lists[b][0]][0] == base:
+                holder = m.lists[b][0]
+                top_held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == holder)
+                inner_held = next(x for x in fn.touched[holder] if x.kind.startswith("Vec<") and x.to == b)
+                outer_row = f"{name}.{self.field(m.kinds[base], top_held)}"
+                inner_f = self.field(m.kinds[holder], inner_held)
+                outer_path = base + m.lists[holder][1].paths[0].replace("#data", "") + ".$i"
+                inner_path = outer_path + m.lists[b][1].paths[0].replace("#data", "") + ".$j"
+                lines += [
+                    f"for i in 0..{outer_row}.len() {{",
+                    f"    for j in 0..{outer_row}[i].{inner_f}.len() {{",
+                    "        " + self.put(inner_path, leaf, value(f"{outer_row}[i].{inner_f}[j]")),
+                    "    }",
+                    "}",
+                ]
+            elif b in m.lists and m.lists[b][0] == base and base[0] == "*":
+                inner_held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
+                inner_f = self.field(m.kinds[base], inner_held)
+                inner_path = "$who" + m.lists[b][1].paths[0].replace("#data", "") + ".$j"
+                lines += [
+                    "for who in f.holders() {",
+                    f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
+                    f"        for j in 0..left.{inner_f}.len() {{",
+                    "            " + self.put(inner_path, leaf, value(f"left.{inner_f}[j]")),
+                    "        }",
+                    "    }",
+                    "}",
+                ]
         return lines
 
     def under(self, kind, face):
@@ -1592,6 +1739,9 @@ class Unread:
         if all(name in previous for name in names):
             return
         native_flow()  # Build and bind once before forking the reader pool.
+        import gc
+        gc.collect()
+        gc.freeze()
         workers = min(4, os.cpu_count() or 2)
         children = []
         parts = [self.path.with_suffix(f".{os.getpid()}.part{k}") for k in range(workers)]
@@ -1600,6 +1750,7 @@ class Unread:
                 children.append(pid)
                 continue
             try:
+                gc.disable()
                 with part.open("w", buffering=1) as out:
                     for name in names[k::workers]:
                         if name in previous:
@@ -1718,6 +1869,115 @@ def write_package(files):
             dest.write_bytes(content)
 
 
+def register_nodes(root):
+    """Register unpickled `Node`s into `Node.made` so parent `node()` calls match exact identity."""
+    made = dict(FIRST_NODES)
+    Node.made = made
+    seen = set()
+    stack = [root]
+    while stack:
+        x = stack.pop()
+        ix = id(x)
+        if ix in seen:
+            continue
+        seen.add(ix)
+        tx = type(x)
+        if tx is Node:
+            made[(x.op, x.w, x.a)] = x
+            stack.extend(x.a)
+        elif tx is Loop:
+            stack.extend(x.vars.values())
+            stack.extend(x.first.values())
+            stack.extend(x.next.values())
+            stack.extend(x.ends)
+            stack.extend(x.calls)
+        elif tx is dict:
+            stack.extend(x.keys())
+            stack.extend(x.values())
+        elif isinstance(x, (tuple, list)):
+            stack.extend(x)
+
+
+def parallel_meanings(made, names, unread):
+    """Compute `reader.meaning()` in parallel with dynamic chunk scheduling.
+
+    Returns `{name: (ok, payload)}` where `ok=True` has `(meaning, assumed)`
+    and `ok=False` has the refusal reason string. The caller still runs
+    `Function()`/`bind()` sequentially in original order so emitted output is
+    byte-for-byte identical.
+    """
+    if len(names) <= 40:
+        return None
+    import fcntl
+    import gc
+    import pickle
+    import tempfile
+
+    native_flow()  # Build and bind once before forking the reader pool.
+    gc.collect()
+    gc.freeze()
+    workers = min(4, os.cpu_count() or 2)
+    chunk = 16
+    results = {}
+    with tempfile.TemporaryDirectory(dir=image.KEEP) as tmp:
+        tmp_path = Path(tmp)
+        cursor_path = tmp_path / "cursor"
+        cursor_path.write_text("0\n")
+        parts = [tmp_path / f"part-{k}.pkl" for k in range(workers)]
+        children = []
+        total = len(names)
+        for k, part in enumerate(parts):
+            if pid := os.fork():
+                children.append(pid)
+                continue
+            try:
+                gc.disable()
+                reader = made.reader
+                with cursor_path.open("r+") as cur, part.open("wb") as out:
+                    dump = pickle.Pickler(out, protocol=5).dump
+                    while True:
+                        fcntl.flock(cur, fcntl.LOCK_EX)
+                        cur.seek(0)
+                        lo = int(cur.read().strip() or "0")
+                        if lo >= total:
+                            fcntl.flock(cur, fcntl.LOCK_UN)
+                            break
+                        hi = min(total, lo + chunk)
+                        cur.seek(0)
+                        cur.truncate()
+                        cur.write(f"{hi}\n")
+                        cur.flush()
+                        fcntl.flock(cur, fcntl.LOCK_UN)
+                        batch = []
+                        for idx in range(lo, hi):
+                            name = names[idx]
+                            try:
+                                m = reader.meaning(name)
+                                batch.append((idx, True, (m, tuple(reader.assumed))))
+                            except (NotPlain, Unanswered) as e:
+                                batch.append((idx, False, str(e)))
+                        dump(batch)
+                os._exit(0)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)
+        statuses = [os.waitpid(pid, 0)[1] for pid in children]
+        if any(statuses):
+            raise SystemExit("reading the functions failed")
+        for part in parts:
+            with part.open("rb") as f:
+                load = pickle.Unpickler(f).load
+                while True:
+                    try:
+                        batch = load()
+                    except EOFError:
+                        break
+                    for idx, ok, payload in batch:
+                        results[names[idx]] = (ok, payload)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("families", nargs="*")
@@ -1746,17 +2006,46 @@ def main():
     for family, names in family_names(args.families, args.only).items():
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
-    unread.find(made, [one for _, ones in all_names.values() for one in ones])
-    for family, (names, ones) in all_names.items():
-        first = len(made.functions)
-        for one in ones:
-            if why := unread.known.get(one):
-                made.why[one] = why
-            else:
-                made.add(one)
-        families[family] = made.functions[first:]
-        count += len(names)
-        print(f"{family}: {len(families[family])} of {len(names)} read whole")
+    pending = [one for _, ones in all_names.values() for one in ones if one not in unread.known]
+    computed = parallel_meanings(made, pending, unread)
+    import gc
+    gc.freeze()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    new_unread = []
+    try:
+        for family, (names, ones) in all_names.items():
+            first = len(made.functions)
+            for one in ones:
+                if why := unread.known.get(one):
+                    made.why[one] = why
+                elif computed is not None:
+                    ok, payload = computed[one]
+                    if ok:
+                        m, assumed = payload
+                        register_nodes(m)
+                        made.add_meaning(one, m, assumed)
+                        if (why := made.why.get(one, "")) and not why.startswith("two types"):
+                            new_unread.append((one, why))
+                    else:
+                        made.why[one] = payload
+                        if not payload.startswith("two types"):
+                            new_unread.append((one, payload))
+                else:
+                    made.add(one)
+            families[family] = made.functions[first:]
+            count += len(names)
+            print(f"{family}: {len(families[family])} of {len(names)} read whole")
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+    if new_unread:
+        import fcntl
+        with unread.path.open("a") as out:
+            fcntl.flock(out, fcntl.LOCK_EX)
+            for one, why in new_unread:
+                out.write(one + "\t" + re.sub(r"\s+", " ", why) + "\n")
+        unread.read()
     if args.why:
         said = Counter(re.sub(r"^(calls|reads the global|goes on in|a jump on something undefined in) .*", r"\1 ..", w) for w in made.why.values())
         for why, n in said.most_common(40):

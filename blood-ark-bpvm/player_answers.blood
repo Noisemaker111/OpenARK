@@ -9,7 +9,7 @@ fn has_player_answer(lower: str) -> bool {
         | "getcraftingspeedmodifier" | "getcharacterlevel" | "setextracharacterlevel" | "setleveluppoints" | "clearallleveluppoints" | "getbaselevelfromleveluppoints"
         | "convertinttocharacterstatusenum" | "getweaponclipammo" | "bpgetitemid" | "bpbreakitemid" | "bpmatchesitemid" | "getitemstatvalues" | "setitemstatvalues"
         | "doesitemusecolorregion" | "getitemcustomcolor" | "isdyed" | "getattachedcomponentsnum" | "getcraftingresourcerequirement" | "getactualequipmenttype"
-        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "getitemicon" | "usesammo"
+        | "getstructuretobuild" | "setskintemplate" | "removecustomitemdata" | "canusewithitemdestination" | "getuseitemaddcharacterstatusvalue" | "getitemicon" | "canequipweapon" | "usesammo"
         | "hasinfiniteammo" | "isinmeleeattack" | "getcurrentspread" | "getbeamtarget" | "getconsumedurabilitypershot" | "getmaxinventoryitems" | "iscraftingallowed"
         | "getlastplacementproperties" => true
         _ => false
@@ -222,6 +222,15 @@ priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: 
             let broken_icon = host.held(id, "BrokenIcon")
             if broken && broken_icon.as_object().is_some() { return .Some(.Some(broken_icon)) }
             .Some(host.held(id, "ItemIcon"))
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon (0x82a3d0)
+        "canequipweapon" => {
+            if host.held_flag(id, "bUseItemDurability") {
+                if host.own(id, "ItemDurability") is .Some(d) && d.as_f32() <= 0.0f32 {
+                    return .Some(.Some(.Bool(false)))
+                }
+            }
+            .Some(.Bool(true))
         }
         "canusewithitemdestination" => match first.as_object() {
             .Some(other) => {

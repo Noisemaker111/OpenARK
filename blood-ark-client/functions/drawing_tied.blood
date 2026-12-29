@@ -305,6 +305,65 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Origin.Z"], f.heard.f32(this.origin_z))
             f.give("-")
         }
+        "FBatchedElements::AddPoint" => {
+            let row1: Vec<FBatchedElements_FBatchedPoint> = []
+            for i in 0..f.count("this.Points") {
+                row1.push(FBatchedElements_FBatchedPoint { position_x: f.f32(["this.Points.$i.Position.X"]), position_y: f.f32(["this.Points.$i.Position.Y"]), position_z: f.f32(["this.Points.$i.Position.Z"]), size: f.f32(["this.Points.$i.Size"]), color_b: f.number(["this.Points.$i.Color.B"]).to_u8(), color_g: f.number(["this.Points.$i.Color.G"]).to_u8(), color_r: f.number(["this.Points.$i.Color.R"]).to_u8(), color_a: f.number(["this.Points.$i.Color.A"]).to_u8(), hit_proxy_id_index: f.number(["this.Points.$i.HitProxyId.Index"]).to_i32() })
+            }
+            let this = FBatchedElements { points: row1, points_data: f.thing(["this.Points#data"]), points_count: f.number(["this.Points#num"]).to_i32(), points_room: f.number(["this.Points#max"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FLinearColor { r: f.f32(["arg2.R"]), g: f.f32(["arg2.G"]), b: f.f32(["arg2.B"]) }
+            let arg3 = FHitProxyId { index: f.number(["arg3.Index"]).to_i32() }
+            FBatchedElements.add_point(mut this, arg0, arg1, arg2, arg3, mut f.heard)
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Position.X"], f.heard.f32(this.points[i].position_x))
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Position.Y"], f.heard.f32(this.points[i].position_y))
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Position.Z"], f.heard.f32(this.points[i].position_z))
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Size"], f.heard.f32(this.points[i].size))
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Color.B"], "${this.points[i].color_b}")
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Color.G"], "${this.points[i].color_g}")
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Color.R"], "${this.points[i].color_r}")
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.Color.A"], "${this.points[i].color_a}")
+            }
+            for i in 0..this.points.len() {
+                f.put(["this.Points.$i.HitProxyId.Index"], "${this.points[i].hit_proxy_id_index}")
+            }
+            f.put(["this.Points#data"], f.heard.thing(this.points_data))
+            f.put(["this.Points#num"], "${this.points_count}")
+            f.put(["this.Points#max"], "${this.points_room}")
+            f.give("-")
+        }
+        "FBatchedElements::AddReserveLines" => {
+            let this = FBatchedElements { line_vertices_data: f.thing(["this.LineVertices#data"]), line_vertices_count: f.number(["this.LineVertices#num"]).to_i32(), line_vertices_room: f.number(["this.LineVertices#max"]).to_i32(), wire_tris_data: f.thing(["this.WireTris#data"]), wire_tris_count: f.number(["this.WireTris#num"]).to_i32(), wire_tris_room: f.number(["this.WireTris#max"]).to_i32(), wire_tri_verts_data: f.thing(["this.WireTriVerts#data"]), wire_tri_verts_count: f.number(["this.WireTriVerts#num"]).to_i32(), wire_tri_verts_room: f.number(["this.WireTriVerts#max"]).to_i32(), thick_lines_data: f.thing(["this.ThickLines#data"]), thick_lines_count: f.number(["this.ThickLines#num"]).to_i32(), thick_lines_room: f.number(["this.ThickLines#max"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            FBatchedElements.add_reserve_lines(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.LineVertices#data"], f.heard.thing(this.line_vertices_data))
+            f.put(["this.LineVertices#max"], "${this.line_vertices_room}")
+            f.put(["this.WireTris#data"], f.heard.thing(this.wire_tris_data))
+            f.put(["this.WireTris#max"], "${this.wire_tris_room}")
+            f.put(["this.WireTriVerts#data"], f.heard.thing(this.wire_tri_verts_data))
+            f.put(["this.WireTriVerts#max"], "${this.wire_tri_verts_room}")
+            f.put(["this.ThickLines#data"], f.heard.thing(this.thick_lines_data))
+            f.put(["this.ThickLines#max"], "${this.thick_lines_room}")
+            f.give("-")
+        }
         "FBoneContainer::GetAsset" => {
             let this = FBoneContainer { asset_object_index: f.number(["this.Asset.ObjectIndex"]).to_i32(), asset_object_serial_number: f.number(["this.Asset.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -619,6 +678,13 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             FHeightfieldLightingAtlas.release_dynamic_rhi(this, program, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet" => {
             let this = FHierarchicalStaticMeshSceneProxy { instanced_render_data_b_is_ready: f.bool(["this.InstancedRenderData.bIsReady"]) }
             let given = FHierarchicalStaticMeshSceneProxy.allow_threaded_dynamic_get(this)
@@ -631,13 +697,6 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.SceneProxyCreatedFrameNumberRenderThread"], "${this.scene_proxy_created_frame_number_render_thread}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries" => {
             let this = FHierarchicalStaticMeshSceneProxy { occlusion_bounds_count: f.number(["this.OcclusionBounds#num"]).to_i32() }
             let given = FHierarchicalStaticMeshSceneProxy.has_subprimitive_occlusion_queries(this)
@@ -799,6 +858,33 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
                 f.put(["arg0.$i*.CurrentSkyBentNormal.W"], f.heard.f32(arg0_each_at[i].current_sky_bent_normal_w))
             }
             f.give("-")
+        }
+        "FInstancedStaticMeshSceneProxy::CreateHitProxies" => {
+            let row1: Vec<TRefCountPtr_HHitProxy> = []
+            for i in 0..f.count("this.InstancedRenderData.HitProxies") {
+                row1.push(TRefCountPtr_HHitProxy { reference: f.thing(["this.InstancedRenderData.HitProxies.$i.Reference"]) })
+            }
+            let this = FInstancedStaticMeshSceneProxy { instanced_render_data_hit_proxies: row1, instanced_render_data_hit_proxies_count: f.number(["this.InstancedRenderData.HitProxies#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = TArray_TRefCountPtr_HHitProxy_TSizedDefaultAllocator_32 { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let arg0_at = UBrushComponent { outer: f.thing(["arg0*.Outer"]), b_has_cached_owner: f.bool(["arg0*.bHasCachedOwner"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let this_instanced_render_data_hit_proxies_each_reference_at: Vec<HHitProxy> = []
+            for i in 0..f.count("this.InstancedRenderData.HitProxies") {
+                this_instanced_render_data_hit_proxies_each_reference_at.push(HHitProxy { num_refs: f.number(["this.InstancedRenderData.HitProxies.$i.Reference*.NumRefs"]).to_i32() })
+            }
+            let given = FInstancedStaticMeshSceneProxy.create_hit_proxies(this, arg0, mut arg1, every_u_object, mut arg0_at, mut this_instanced_render_data_hit_proxies_each_reference_at, mut f.heard)
+            f.put(["arg1#data"], f.heard.thing(arg1.data))
+            f.put(["arg1#num"], "${arg1.count}")
+            f.put(["arg1#max"], "${arg1.room}")
+            f.put(["arg0*.bHasCachedOwner"], if arg0_at.b_has_cached_owner { "T" } else { "F" })
+            for i in 0..this_instanced_render_data_hit_proxies_each_reference_at.len() {
+                f.put(["this.InstancedRenderData.HitProxies.$i.Reference*.NumRefs"], "${this_instanced_render_data_hit_proxies_each_reference_at[i].num_refs}")
+            }
+            f.give(f.heard.thing(given))
         }
         "FInstancedStaticMeshSceneProxy::GetMeshElement" => {
             let this = FInstancedStaticMeshSceneProxy {  }
@@ -1225,6 +1311,23 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FMatrix.transpose_adjoint(this)
             f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
         }
+        "FMemMark::PushChildMark" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ChildMarks") {
+                row1.push(f.thing(["this.ChildMarks.$i"]))
+            }
+            let this = FMemMark { child_marks: row1, child_marks_data: f.thing(["this.ChildMarks#data"]), child_marks_count: f.number(["this.ChildMarks#num"]).to_i32(), child_marks_room: f.number(["this.ChildMarks#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            FMemMark.push_child_mark(mut this, arg0, mut f.heard)
+            f.grow_list("this.ChildMarks", this.child_marks.len())
+            for i in 0..this.child_marks.len() {
+                f.put(["this.ChildMarks.$i"], f.heard.thing(this.child_marks[i]))
+            }
+            f.put(["this.ChildMarks#data"], f.heard.thing(this.child_marks_data))
+            f.put(["this.ChildMarks#num"], "${this.child_marks_count}")
+            f.put(["this.ChildMarks#max"], "${this.child_marks_room}")
+            f.give("-")
+        }
         "FMeshDrawingPolicy::GetTypeHash" => {
             let this = FMeshDrawingPolicy { vertex_factory: f.thing(["this.VertexFactory"]), material_render_proxy: f.thing(["this.MaterialRenderProxy"]) }
             let given = FMeshDrawingPolicy.get_type_hash(this)
@@ -1366,6 +1469,13 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FNavTestSceneProxy.get_view_relevance(this, arg0, arg0_at, mut f.heard)
             f.give("(PrimitiveViewRelevance bStaticRelevance=${if given.b_static_relevance { "T" } else { "F" }},bDynamicRelevance=${if given.b_dynamic_relevance { "T" } else { "F" }},bDrawRelevance=${if given.b_draw_relevance { "T" } else { "F" }},bShadowRelevance=${if given.b_shadow_relevance { "T" } else { "F" }},bRenderCustomDepth=${if given.b_render_custom_depth { "T" } else { "F" }},bRenderInMainPass=${if given.b_render_in_main_pass { "T" } else { "F" }},bEditorPrimitiveRelevance=${if given.b_editor_primitive_relevance { "T" } else { "F" }},bEditorNoDepthTestPrimitiveRelevance=${if given.b_editor_no_depth_test_primitive_relevance { "T" } else { "F" }},bNeedsPreRenderView=${if given.b_needs_pre_render_view { "T" } else { "F" }},bHasSimpleLights=${if given.b_has_simple_lights { "T" } else { "F" }},bOpaqueRelevance=${if given.b_opaque_relevance { "T" } else { "F" }},bMaskedRelevance=${if given.b_masked_relevance { "T" } else { "F" }},bDistortionRelevance=${if given.b_distortion_relevance { "T" } else { "F" }},bSeparateTranslucencyRelevance=${if given.b_separate_translucency_relevance { "T" } else { "F" }},bNormalTranslucencyRelevance=${if given.b_normal_translucency_relevance { "T" } else { "F" }},bSubsurfaceProfileRelevance=${if given.b_subsurface_profile_relevance { "T" } else { "F" }},bIsClutterPrimitive=${if given.b_is_clutter_primitive { "T" } else { "F" }},bIsLandscapePrimitive=${if given.b_is_landscape_primitive { "T" } else { "F" }},bInitializedThisFrame=${if given.b_initialized_this_frame { "T" } else { "F" }})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FOutputDeviceConsoleWindows::IsShown" => {
             let this = FOutputDeviceConsoleWindows { console_handle: f.thing(["this.ConsoleHandle"]) }
             let given = FOutputDeviceConsoleWindows.is_shown(this)
@@ -1399,13 +1509,6 @@ priv fn drawing_tied_2(function: str, mut f: Frame) -> bool {
             let given = FPlane.transform_by_using_adjoint_t(this, arg0, arg1, arg2)
             f.give("(Plane X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FPointLightSceneProxy::GetBoundingSphere" => {
             let this = FPointLightSceneProxy { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]), position_z: f.f32(["this.Position.Z"]), radius: f.f32(["this.Radius"]) }
             let given = FPointLightSceneProxy.get_bounding_sphere(this, mut f.heard)
@@ -1493,6 +1596,50 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = FPooledRenderTargetDesc.is_valid(this, program)
             f.give(if given { "T" } else { "F" })
+        }
+        "FPrecomputedVisibilityHandler::ApplyWorldOffset" => {
+            let row1: Vec<FPrecomputedVisibilityBucket> = []
+            for i in 0..f.count("this.PrecomputedVisibilityCellBuckets") {
+                let row2: Vec<FPrecomputedVisibilityCell> = []
+                for i2 in 0..f.count("this.PrecomputedVisibilityCellBuckets.$i.Cells") {
+                    row2.push(FPrecomputedVisibilityCell { min_x: f.f32(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$i2.Min.X"]), min_y: f.f32(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$i2.Min.Y"]), min_z: f.f32(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$i2.Min.Z"]) })
+                }
+                row1.push(FPrecomputedVisibilityBucket { cells: row2, cells_count: f.number(["this.PrecomputedVisibilityCellBuckets.$i.Cells#num"]).to_i32() })
+            }
+            let this = FPrecomputedVisibilityHandler { precomputed_visibility_cell_bucket_origin_xy_x: f.f32(["this.PrecomputedVisibilityCellBucketOriginXY.X"]), precomputed_visibility_cell_bucket_origin_xy_y: f.f32(["this.PrecomputedVisibilityCellBucketOriginXY.Y"]), precomputed_visibility_cell_buckets: row1, precomputed_visibility_cell_buckets_count: f.number(["this.PrecomputedVisibilityCellBuckets#num"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            FPrecomputedVisibilityHandler.apply_world_offset(mut this, arg0)
+            for i in 0..this.precomputed_visibility_cell_buckets.len() {
+                for j in 0..this.precomputed_visibility_cell_buckets[i].cells.len() {
+                    f.put(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$j.Min.X"], f.heard.f32(this.precomputed_visibility_cell_buckets[i].cells[j].min_x))
+                }
+            }
+            for i in 0..this.precomputed_visibility_cell_buckets.len() {
+                for j in 0..this.precomputed_visibility_cell_buckets[i].cells.len() {
+                    f.put(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$j.Min.Y"], f.heard.f32(this.precomputed_visibility_cell_buckets[i].cells[j].min_y))
+                }
+            }
+            for i in 0..this.precomputed_visibility_cell_buckets.len() {
+                for j in 0..this.precomputed_visibility_cell_buckets[i].cells.len() {
+                    f.put(["this.PrecomputedVisibilityCellBuckets.$i.Cells.$j.Min.Z"], f.heard.f32(this.precomputed_visibility_cell_buckets[i].cells[j].min_z))
+                }
+            }
+            f.put(["this.PrecomputedVisibilityCellBucketOriginXY.X"], f.heard.f32(this.precomputed_visibility_cell_bucket_origin_xy_x))
+            f.put(["this.PrecomputedVisibilityCellBucketOriginXY.Y"], f.heard.f32(this.precomputed_visibility_cell_bucket_origin_xy_y))
+            f.give("-")
+        }
+        "FPrimitiveSceneProxy::CreateHitProxies" => {
+            let this = FPrimitiveSceneProxy {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = TArray_TRefCountPtr_HHitProxy_TSizedDefaultAllocator_32 {  }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let arg0_at = UBrushComponent { outer: f.thing(["arg0*.Outer"]), b_has_cached_owner: f.bool(["arg0*.bHasCachedOwner"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let given = FPrimitiveSceneProxy.create_hit_proxies(this, arg0, arg1, every_u_object, mut arg0_at, mut f.heard)
+            f.put(["arg0*.bHasCachedOwner"], if arg0_at.b_has_cached_owner { "T" } else { "F" })
+            f.give(f.heard.thing(given))
         }
         "FPrimitiveSceneProxy::DrawDynamicElements#1" => {
             let this = FPrimitiveSceneProxy {  }
@@ -1859,6 +2006,13 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = FRCPassPostProcessRoot.compute_output_desc(this, arg0, mut f.heard)
             f.give("(PooledRenderTargetDesc ClearValue=(ClearValueBinding ColorBinding=${given.clear_value_color_binding},Value=(ClearValueBinding::ClearValueType Color=[${f.heard.f32(given.clear_value_value_color_0)},${f.heard.f32(given.clear_value_value_color_1)},${f.heard.f32(given.clear_value_value_color_2)},${f.heard.f32(given.clear_value_value_color_3)}],DSValue=(ClearValueBinding::DSVAlue Depth=${f.heard.f32(given.clear_value_value_color_0)},Stencil=${std.f32.to_bits(given.clear_value_value_color_1)}))),Extent=(IntPoint X=${given.extent_x},Y=${given.extent_y}),Depth=${given.depth},ArraySize=${given.array_size},bIsArray=${if given.b_is_array { "T" } else { "F" }},NumMips=${given.num_mips},NumSamples=${given.num_samples},Format=${given.format},Flags=${given.flags},TargetableFlags=${given.targetable_flags},bForceSeparateTargetAndShaderResource=${if given.b_force_separate_target_and_shader_resource { "T" } else { "F" }},DebugName=${f.heard.thing(given.debug_name)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FRCPassPostProcessSubsurfaceSetup::Process" => {
             let this = FRCPassPostProcessSubsurfaceSetup {  }
             let arg0 = FRenderingCompositePassContext {  }
@@ -1976,13 +2130,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             FReflectionEnvironmentCubemapArray.release_dynamic_rhi(this, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FRenderTargetPool::FindIndex" => {
             let this = FRenderTargetPool {  }
             let arg0 = f.thing(["arg0"])
@@ -2005,6 +2152,23 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
         "FRendererModule::GetFilterVertexDeclaration" => {
             let this = FRendererModule {  }
             let given = FRendererModule.get_filter_vertex_declaration(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRenderingCompositionGraph::RegisterPass<FRCPassPostProcessInput>" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Nodes") {
+                row1.push(f.thing(["this.Nodes.$i"]))
+            }
+            let this = FRenderingCompositionGraph { nodes: row1, nodes_data: f.thing(["this.Nodes#data"]), nodes_count: f.number(["this.Nodes#num"]).to_i32(), nodes_room: f.number(["this.Nodes#max"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let given = FRenderingCompositionGraph.register_pass_frc_pass_post_process_input(mut this, arg0, mut f.heard)
+            f.grow_list("this.Nodes", this.nodes.len())
+            for i in 0..this.nodes.len() {
+                f.put(["this.Nodes.$i"], f.heard.thing(this.nodes[i]))
+            }
+            f.put(["this.Nodes#data"], f.heard.thing(this.nodes_data))
+            f.put(["this.Nodes#num"], "${this.nodes_count}")
+            f.put(["this.Nodes#max"], "${this.nodes_room}")
             f.give(f.heard.thing(given))
         }
         "FRenderingCompositionGraph::ResetDependencies" => {
@@ -2338,6 +2502,100 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticMeshSceneProxy.can_be_occluded(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FStaticMeshSceneProxy::GetDistancefieldAtlasData" => {
+            let this = FStaticMeshSceneProxy { local_to_world_m_0: f.f32(["this.LocalToWorld.M.0"]), local_to_world_m_1: f.f32(["this.LocalToWorld.M.1"]), local_to_world_m_2: f.f32(["this.LocalToWorld.M.2"]), local_to_world_m_3: f.f32(["this.LocalToWorld.M.3"]), local_to_world_m_4: f.f32(["this.LocalToWorld.M.4"]), local_to_world_m_5: f.f32(["this.LocalToWorld.M.5"]), local_to_world_m_6: f.f32(["this.LocalToWorld.M.6"]), local_to_world_m_7: f.f32(["this.LocalToWorld.M.7"]), local_to_world_m_8: f.f32(["this.LocalToWorld.M.8"]), local_to_world_m_9: f.f32(["this.LocalToWorld.M.9"]), local_to_world_m_10: f.f32(["this.LocalToWorld.M.10"]), local_to_world_m_11: f.f32(["this.LocalToWorld.M.11"]), local_to_world_m_12: f.f32(["this.LocalToWorld.M.12"]), local_to_world_m_13: f.f32(["this.LocalToWorld.M.13"]), local_to_world_m_14: f.f32(["this.LocalToWorld.M.14"]), local_to_world_m_15: f.f32(["this.LocalToWorld.M.15"]), distance_field_data: f.thing(["this.DistanceFieldData"]), distance_field_runtime_quality: f.f32(["this.DistanceFieldRuntimeQuality"]) }
+            let arg0 = FBox { min_x: f.f32(["arg0.Min.X"]), min_y: f.f32(["arg0.Min.Y"]), min_z: f.f32(["arg0.Min.Z"]), max_x: f.f32(["arg0.Max.X"]), max_y: f.f32(["arg0.Max.Y"]), max_z: f.f32(["arg0.Max.Z"]), is_valid: f.number(["arg0.IsValid"]).to_u8() }
+            let arg1 = FIntVector { x: f.number(["arg1.X"]).to_i32(), y: f.number(["arg1.Y"]).to_i32(), z: f.number(["arg1.Z"]).to_i32() }
+            let arg2 = FIntVector { x: f.number(["arg2.X"]).to_i32(), y: f.number(["arg2.Y"]).to_i32(), z: f.number(["arg2.Z"]).to_i32() }
+            let arg3 = f.bool(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            let row1: Vec<FMatrix> = []
+            for i in 0..f.count("arg5") {
+                row1.push(FMatrix { m_0: f.f32(["arg5.$i.M.0"]), m_1: f.f32(["arg5.$i.M.1"]), m_2: f.f32(["arg5.$i.M.2"]), m_3: f.f32(["arg5.$i.M.3"]), m_4: f.f32(["arg5.$i.M.4"]), m_5: f.f32(["arg5.$i.M.5"]), m_6: f.f32(["arg5.$i.M.6"]), m_7: f.f32(["arg5.$i.M.7"]), m_8: f.f32(["arg5.$i.M.8"]), m_9: f.f32(["arg5.$i.M.9"]), m_10: f.f32(["arg5.$i.M.10"]), m_11: f.f32(["arg5.$i.M.11"]), m_12: f.f32(["arg5.$i.M.12"]), m_13: f.f32(["arg5.$i.M.13"]), m_14: f.f32(["arg5.$i.M.14"]), m_15: f.f32(["arg5.$i.M.15"]) })
+            }
+            let arg5 = TArray_FMatrix_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg5#data"]), count: f.number(["arg5#num"]).to_i32(), room: f.number(["arg5#max"]).to_i32() }
+            let arg6 = f.f32(["arg6"])
+            let this_distance_field_data = FDistanceFieldVolumeData { local_bounding_box_min_x: f.f32(["this.DistanceFieldData.LocalBoundingBox.Min.X"]), local_bounding_box_min_y: f.f32(["this.DistanceFieldData.LocalBoundingBox.Min.Y"]), local_bounding_box_min_z: f.f32(["this.DistanceFieldData.LocalBoundingBox.Min.Z"]), local_bounding_box_max_x: f.f32(["this.DistanceFieldData.LocalBoundingBox.Max.X"]), local_bounding_box_max_y: f.f32(["this.DistanceFieldData.LocalBoundingBox.Max.Y"]), local_bounding_box_max_z: f.f32(["this.DistanceFieldData.LocalBoundingBox.Max.Z"]), local_bounding_box_is_valid: f.number(["this.DistanceFieldData.LocalBoundingBox.IsValid"]).to_u8(), b_built_as_if_two_sided: f.bool(["this.DistanceFieldData.bBuiltAsIfTwoSided"]), b_mesh_was_plane: f.bool(["this.DistanceFieldData.bMeshWasPlane"]), volume_texture_atlas_allocation_min_x: f.number(["this.DistanceFieldData.VolumeTexture.AtlasAllocationMin.X"]).to_i32(), volume_texture_atlas_allocation_min_y: f.number(["this.DistanceFieldData.VolumeTexture.AtlasAllocationMin.Y"]).to_i32(), volume_texture_atlas_allocation_min_z: f.number(["this.DistanceFieldData.VolumeTexture.AtlasAllocationMin.Z"]).to_i32() }
+            let this_distance_field_data_volume_texture_volume_data = FDistanceFieldVolumeData { size_x: f.number(["this.DistanceFieldData.VolumeTexture.VolumeData.Size.X"]).to_i32(), size_y: f.number(["this.DistanceFieldData.VolumeTexture.VolumeData.Size.Y"]).to_i32(), size_z: f.number(["this.DistanceFieldData.VolumeTexture.VolumeData.Size.Z"]).to_i32() }
+            let was_0 = arg1.x
+            let was_1 = arg1.y
+            let was_2 = arg1.z
+            let was_3 = arg2.x
+            let was_4 = arg2.y
+            let was_5 = arg2.z
+            let was_6 = arg3
+            let was_7 = arg4
+            let was_8 = arg6
+            FStaticMeshSceneProxy.get_distancefield_atlas_data(this, mut arg0, mut arg1, mut arg2, mut arg3, mut arg4, mut arg5, mut arg6, this_distance_field_data, this_distance_field_data_volume_texture_volume_data, mut f.heard)
+            f.put(["arg0.Min.X"], f.heard.f32(arg0.min_x))
+            f.put(["arg0.Min.Y"], f.heard.f32(arg0.min_y))
+            f.put(["arg0.Min.Z"], f.heard.f32(arg0.min_z))
+            f.put(["arg0.Max.X"], f.heard.f32(arg0.max_x))
+            f.put(["arg0.Max.Y"], f.heard.f32(arg0.max_y))
+            f.put(["arg0.Max.Z"], f.heard.f32(arg0.max_z))
+            f.put(["arg0.IsValid"], "${arg0.is_valid}")
+            if arg1.x != was_0 { f.put(["arg1.X"], "${arg1.x}") }
+            if arg1.y != was_1 { f.put(["arg1.Y"], "${arg1.y}") }
+            if arg1.z != was_2 { f.put(["arg1.Z"], "${arg1.z}") }
+            if arg2.x != was_3 { f.put(["arg2.X"], "${arg2.x}") }
+            if arg2.y != was_4 { f.put(["arg2.Y"], "${arg2.y}") }
+            if arg2.z != was_5 { f.put(["arg2.Z"], "${arg2.z}") }
+            if arg3 != was_6 { f.put(["arg3"], if arg3 { "T" } else { "F" }) }
+            if arg4 != was_7 { f.put(["arg4"], if arg4 { "T" } else { "F" }) }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.0"], f.heard.f32(arg5.items[i].m_0))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.1"], f.heard.f32(arg5.items[i].m_1))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.2"], f.heard.f32(arg5.items[i].m_2))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.3"], f.heard.f32(arg5.items[i].m_3))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.4"], f.heard.f32(arg5.items[i].m_4))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.5"], f.heard.f32(arg5.items[i].m_5))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.6"], f.heard.f32(arg5.items[i].m_6))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.7"], f.heard.f32(arg5.items[i].m_7))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.8"], f.heard.f32(arg5.items[i].m_8))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.9"], f.heard.f32(arg5.items[i].m_9))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.10"], f.heard.f32(arg5.items[i].m_10))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.11"], f.heard.f32(arg5.items[i].m_11))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.12"], f.heard.f32(arg5.items[i].m_12))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.13"], f.heard.f32(arg5.items[i].m_13))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.14"], f.heard.f32(arg5.items[i].m_14))
+            }
+            for i in 0..arg5.items.len() {
+                f.put(["arg5.$i.M.15"], f.heard.f32(arg5.items[i].m_15))
+            }
+            f.put(["arg5#data"], f.heard.thing(arg5.data))
+            f.put(["arg5#num"], "${arg5.count}")
+            f.put(["arg5#max"], "${arg5.room}")
+            if arg6.to_bits() != was_8.to_bits() { f.put(["arg6"], f.heard.f32(arg6)) }
+            f.give("-")
+        }
         "FStaticMeshSceneProxy::GetLandscapeInfoMask" => {
             let this = FStaticMeshSceneProxy { landscape_info_mask: f.number(["this.LandscapeInfoMask"]).to_i32() }
             let given = FStaticMeshSceneProxy.get_landscape_info_mask(this)
@@ -2348,6 +2606,13 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticMeshSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FStaticMeshSceneProxy::GetStaticMesh" => {
             let this = FStaticMeshSceneProxy { static_mesh: f.thing(["this.StaticMesh"]) }
             let arg0 = f.thing(["arg0"])
@@ -2401,13 +2666,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = FStaticMeshStaticLightingMesh.is_uniform_shadow_caster(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FStaticMeshStaticLightingMesh::SetLocalToWorld" => {
             let this = FStaticMeshStaticLightingMesh { local_to_world_m_0: f.f32(["this.LocalToWorld.M.0"]), local_to_world_m_1: f.f32(["this.LocalToWorld.M.1"]), local_to_world_m_2: f.f32(["this.LocalToWorld.M.2"]), local_to_world_m_3: f.f32(["this.LocalToWorld.M.3"]), local_to_world_m_4: f.f32(["this.LocalToWorld.M.4"]), local_to_world_m_5: f.f32(["this.LocalToWorld.M.5"]), local_to_world_m_6: f.f32(["this.LocalToWorld.M.6"]), local_to_world_m_7: f.f32(["this.LocalToWorld.M.7"]), local_to_world_m_8: f.f32(["this.LocalToWorld.M.8"]), local_to_world_m_9: f.f32(["this.LocalToWorld.M.9"]), local_to_world_m_10: f.f32(["this.LocalToWorld.M.10"]), local_to_world_m_11: f.f32(["this.LocalToWorld.M.11"]), local_to_world_m_12: f.f32(["this.LocalToWorld.M.12"]), local_to_world_m_13: f.f32(["this.LocalToWorld.M.13"]), local_to_world_m_14: f.f32(["this.LocalToWorld.M.14"]), local_to_world_m_15: f.f32(["this.LocalToWorld.M.15"]), local_to_world_inverse_transpose_m_0: f.f32(["this.LocalToWorldInverseTranspose.M.0"]), local_to_world_inverse_transpose_m_1: f.f32(["this.LocalToWorldInverseTranspose.M.1"]), local_to_world_inverse_transpose_m_2: f.f32(["this.LocalToWorldInverseTranspose.M.2"]), local_to_world_inverse_transpose_m_3: f.f32(["this.LocalToWorldInverseTranspose.M.3"]), local_to_world_inverse_transpose_m_4: f.f32(["this.LocalToWorldInverseTranspose.M.4"]), local_to_world_inverse_transpose_m_5: f.f32(["this.LocalToWorldInverseTranspose.M.5"]), local_to_world_inverse_transpose_m_6: f.f32(["this.LocalToWorldInverseTranspose.M.6"]), local_to_world_inverse_transpose_m_7: f.f32(["this.LocalToWorldInverseTranspose.M.7"]), local_to_world_inverse_transpose_m_8: f.f32(["this.LocalToWorldInverseTranspose.M.8"]), local_to_world_inverse_transpose_m_9: f.f32(["this.LocalToWorldInverseTranspose.M.9"]), local_to_world_inverse_transpose_m_10: f.f32(["this.LocalToWorldInverseTranspose.M.10"]), local_to_world_inverse_transpose_m_11: f.f32(["this.LocalToWorldInverseTranspose.M.11"]), local_to_world_inverse_transpose_m_12: f.f32(["this.LocalToWorldInverseTranspose.M.12"]), local_to_world_inverse_transpose_m_13: f.f32(["this.LocalToWorldInverseTranspose.M.13"]), local_to_world_inverse_transpose_m_14: f.f32(["this.LocalToWorldInverseTranspose.M.14"]), local_to_world_inverse_transpose_m_15: f.f32(["this.LocalToWorldInverseTranspose.M.15"]), local_to_world_determinant: f.f32(["this.LocalToWorldDeterminant"]) }
             let arg0 = FMatrix { m_0: f.f32(["arg0.M.0"]), m_1: f.f32(["arg0.M.1"]), m_2: f.f32(["arg0.M.2"]), m_3: f.f32(["arg0.M.3"]), m_4: f.f32(["arg0.M.4"]), m_5: f.f32(["arg0.M.5"]), m_6: f.f32(["arg0.M.6"]), m_7: f.f32(["arg0.M.7"]), m_8: f.f32(["arg0.M.8"]), m_9: f.f32(["arg0.M.9"]), m_10: f.f32(["arg0.M.10"]), m_11: f.f32(["arg0.M.11"]), m_12: f.f32(["arg0.M.12"]), m_13: f.f32(["arg0.M.13"]), m_14: f.f32(["arg0.M.14"]), m_15: f.f32(["arg0.M.15"]) }
@@ -3036,6 +3294,13 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_cull_objects_for_shadow_cs_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FCullObjectsForShadowCS<3>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3140,13 +3405,6 @@ priv fn drawing_tied_5(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_downsample_light_shafts_vertex_shader(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FDownsampleSceneDepthPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3823,6 +4081,13 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_anti_aliasing_ps_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessAntiAliasingPS<2>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -3927,13 +4192,6 @@ priv fn drawing_tied_6(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_bloom_down_vs_es2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessBloomSetupPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4610,6 +4868,13 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_motion_blur_ps_4(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessMotionBlurRecombinePS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -4714,13 +4979,6 @@ priv fn drawing_tied_7(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_screen_space_reflections_ps_0_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessScreenSpaceReflectionsPS<0,2,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5397,6 +5655,13 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_3(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS<4>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -5501,13 +5766,6 @@ priv fn drawing_tied_8(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_post_process_tonemap_ps_es2_10(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FPostProcessTonemapPS_ES2<11>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6184,6 +6442,13 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_reflection_apply_ps_1_1_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FReflectionApplyPS<1,1,1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6288,13 +6553,6 @@ priv fn drawing_tied_9(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_setup_vpl_cullndirect_arguments_cs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FShaderComplexityApplyPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -6971,6 +7229,13 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_deferred_light_vs_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDeferredLightVS<1>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7075,13 +7340,6 @@ priv fn drawing_tied_10(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_distance_field_shadowing_cs_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TDistanceFieldShadowingCS<2>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7758,6 +8016,13 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_19_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<2,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -7862,13 +8127,6 @@ priv fn drawing_tied_11(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_21_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<21,2>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8545,6 +8803,13 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_ps_8_2(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterPS<9,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -8649,13 +8914,6 @@ priv fn drawing_tied_12(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_filter_vs_14(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TFilterVS<15>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9332,6 +9590,13 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_post_process_subsurface_ps_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TPostProcessSubsurfacePS<1,2>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -9436,13 +9701,6 @@ priv fn drawing_tied_13(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_reflection_environment_tiled_deferred_cs_0_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TReflectionEnvironmentTiledDeferredCS<1,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -10057,6 +10315,13 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.get_opacity_mask_clip_value_internal(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterial::GetPhysicalMaterial" => {
             let this = UMaterial { phys_material: f.thing(["this.PhysMaterial"]) }
             let program_g_engine = UEngine { default_phys_material: f.thing(["program.GEngine.DefaultPhysMaterial"]) }
@@ -10107,13 +10372,6 @@ priv fn drawing_tied_14(function: str, mut f: Frame) -> bool {
             let given = UMaterial.get_used_with_flag_optimizations_opt_out_internal(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterial::HasDuplicateDynamicParameters" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Expressions") {
@@ -10183,11 +10441,25 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpression.compile_preview(this, arg0, arg1, arg2, mut f.heard)
             f.give("${given}")
         }
+        "UMaterialExpression::Modify" => {
+            let this = UMaterialExpression { b_need_to_update_preview: f.bool(["this.bNeedToUpdatePreview"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UMaterialExpression.modify(mut this, arg0, mut f.heard)
+            f.put(["this.bNeedToUpdatePreview"], if this.b_need_to_update_preview { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "UMaterialExpressionBreakMaterialAttributes::GetInput" => {
             let this = UMaterialExpressionBreakMaterialAttributes {  }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UMaterialExpressionBreakMaterialAttributes.get_input(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionComment::Modify" => {
+            let this = UMaterialExpressionComment { b_need_to_update_preview: f.bool(["this.bNeedToUpdatePreview"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UMaterialExpressionComment.modify(mut this, arg0, mut f.heard)
+            f.put(["this.bNeedToUpdatePreview"], if this.b_need_to_update_preview { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
         }
         "UMaterialExpressionFeatureLevelSwitch::GetInput" => {
             let this = UMaterialExpressionFeatureLevelSwitch {  }
@@ -10204,6 +10476,49 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let this_font = UFont { textures_: row1, textures_count: f.number(["this.Font.Textures#num"]).to_i32() }
             let given = UMaterialExpressionFontSample.get_referenced_texture(this, this_font)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionFontSampleParameter::GetAllParameterNames" => {
+            let this = UMaterialExpressionFontSampleParameter { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionFontSampleParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
         }
         "UMaterialExpressionFontSampleParameter::GetParameterExpressionId" => {
             let this = UMaterialExpressionFontSampleParameter {  }
@@ -10226,16 +10541,232 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UMaterialExpressionLandscapeLayerBlend.get_referenced_texture(this, program_g_engine)
             f.give(f.heard.thing(given))
         }
+        "UMaterialExpressionLandscapeLayerSample::GetAllParameterNames" => {
+            let this = UMaterialExpressionLandscapeLayerSample { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionLandscapeLayerSample.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
+        }
+        "UMaterialExpressionLandscapeLayerSwitch::GetAllParameterNames" => {
+            let this = UMaterialExpressionLandscapeLayerSwitch { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionLandscapeLayerSwitch.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
+        }
         "UMaterialExpressionLandscapeLayerSwitch::GetParameterExpressionId" => {
             let this = UMaterialExpressionLandscapeLayerSwitch {  }
             let given = UMaterialExpressionLandscapeLayerSwitch.get_parameter_expression_id(this)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionLandscapeLayerWeight::GetAllParameterNames" => {
+            let this = UMaterialExpressionLandscapeLayerWeight { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionLandscapeLayerWeight.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
+        }
+        "UMaterialExpressionLandscapeVisibilityMask::GetAllParameterNames" => {
+            let this = UMaterialExpressionLandscapeVisibilityMask { expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let program = ArkProgram {}
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionLandscapeVisibilityMask.get_all_parameter_names(this, mut arg0, mut arg1, program, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
         }
         "UMaterialExpressionMaterialFunctionCall::GetInput" => {
             let this = UMaterialExpressionMaterialFunctionCall { function_inputs_data: f.thing(["this.FunctionInputs#data"]), function_inputs_count: f.number(["this.FunctionInputs#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UMaterialExpressionMaterialFunctionCall.get_input(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionParameter::GetAllParameterNames" => {
+            let this = UMaterialExpressionParameter { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
         }
         "UMaterialExpressionTextureBase::GetSamplerTypeForTexture" => {
             let arg0 = f.thing(["arg0"])
@@ -10249,6 +10780,49 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
             let given = UMaterialExpressionTextureSample.get_input(this, arg0, this_outer, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionTextureSampleParameter::GetAllParameterNames" => {
+            let this = UMaterialExpressionTextureSampleParameter { parameter_name: f.name(["this.ParameterName"]), expression_guid_a: f.number(["this.ExpressionGUID.A"]).to_u32(), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), expression_guid_d: f.number(["this.ExpressionGUID.D"]).to_u32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.name(["arg0.$i"]))
+            }
+            let arg0 = TArray_FName_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FGuid> = []
+            for i in 0..f.count("arg1") {
+                row2.push(FGuid { a: f.number(["arg1.$i.A"]).to_u32(), b: f.number(["arg1.$i.B"]).to_u32(), c: f.number(["arg1.$i.C"]).to_u32(), d: f.number(["arg1.$i.D"]).to_u32() })
+            }
+            let arg1 = TArray_FGuid_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32(), room: f.number(["arg1#max"]).to_i32() }
+            let was_0 = arg0.data
+            let was_1 = arg0.count
+            let was_2 = arg0.room
+            let was_3 = arg1.data
+            let was_4 = arg1.count
+            let was_5 = arg1.room
+            UMaterialExpressionTextureSampleParameter.get_all_parameter_names(this, mut arg0, mut arg1, mut f.heard)
+            f.grow_list("arg0", arg0.items_.len())
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i"], f.heard.name(arg0.items_[i]))
+            }
+            if arg0.data != was_0 { f.put(["arg0#data"], f.heard.thing(arg0.data)) }
+            if arg0.count != was_1 { f.put(["arg0#num"], "${arg0.count}") }
+            if arg0.room != was_2 { f.put(["arg0#max"], "${arg0.room}") }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.A"], "${arg1.items[i].a}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.B"], "${arg1.items[i].b}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.C"], "${arg1.items[i].c}")
+            }
+            for i in 0..arg1.items.len() {
+                f.put(["arg1.$i.D"], "${arg1.items[i].d}")
+            }
+            if arg1.data != was_3 { f.put(["arg1#data"], f.heard.thing(arg1.data)) }
+            if arg1.count != was_4 { f.put(["arg1#num"], "${arg1.count}") }
+            if arg1.room != was_5 { f.put(["arg1#max"], "${arg1.room}") }
+            f.give("-")
         }
         "UMaterialFunction::AppendReferencedTextures" => {
             let row1: Vec<u64> = []
@@ -10474,6 +11048,13 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             let given = UMaterialInstance.get_usage_material(this, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UMaterialInstance::GetUsedWithFlagOptimizationsOptOut_Internal" => {
             let this = UMaterialInstance { b_opt_out_of_material_used_with_flag_optimizations: f.bool(["this.bOptOutOfMaterialUsedWithFlagOptimizations"]) }
             let given = UMaterialInstance.get_used_with_flag_optimizations_opt_out_internal(this)
@@ -10591,13 +11172,6 @@ priv fn drawing_tied_15(function: str, mut f: Frame) -> bool {
             UMaterialInterface.update_material_render_proxy(this, arg0, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UMaterialParameterCollection::GetParameterIndex" => {
             let row1: Vec<FCollectionScalarParameter> = []
             for i in 0..f.count("this.ScalarParameters") {
@@ -10988,6 +11562,13 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Output.MaskA"], "${arg0_at.output_mask_a}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FLayerBlendInput>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FLayerBlendInput {  }
             let arg0 = f.thing(["arg0"])
@@ -11207,13 +11788,6 @@ priv fn drawing_tied_16(function: str, mut f: Frame) -> bool {
             let given = USkeletalMeshComponent.is_any_simulating_physics(this, this_bodies_each_at)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "USkeletalMeshComponent::IsPlayingAnimationMontagesOnSlotName" => {
             let this = USkeletalMeshComponent { anim_script_instance: f.thing(["this.AnimScriptInstance"]) }
             let arg0 = f.name(["arg0"])
@@ -12082,6 +12656,12 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = USplineMeshComponent.get_body_setup(this, this_body_setup)
             f.give(f.heard.thing(given))
         }
+        "USplineMeshComponent::Modify" => {
+            let this = USplineMeshComponent { body_setup: f.thing(["this.BodySetup"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = USplineMeshComponent.modify(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UStaticMeshComponent::DoesSocketExist" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let arg0 = f.name(["arg0"])
@@ -12103,6 +12683,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = UStaticMeshComponent.get_body_setup(this, this_static_mesh)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
+    match function {
         "UStaticMeshComponent::GetComponentInstanceDataType" => {
             let this = UStaticMeshComponent {  }
             let given = UStaticMeshComponent.get_component_instance_data_type(this)
@@ -12298,13 +12885,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = UTexture2DDynamic.get_surface_height(this)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
-    match function {
         "UTexture2DDynamic::GetSurfaceWidth" => {
             let this = UTexture2DDynamic { size_x: f.number(["this.SizeX"]).to_i32() }
             let given = UTexture2DDynamic.get_surface_width(this)

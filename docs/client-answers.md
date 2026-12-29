@@ -50,7 +50,17 @@ from the entry and back from all exits, using one bit per block and count-bucket
 for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arrays directly in a single pass with a
 fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
 data references in native code instead of a Python loop.
-The symbolic evaluation and source generation still run for every selected function.
+The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
+`parallel_meanings()` computes `reader.meaning()` once per pending function across up to 4 forked workers pulling
+16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork and `gc.disable()` inside workers and the
+ordered pass), avoiding both worker tail skew and duplicate translation of newly lifted functions. The parent then
+re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.places.of(owner_kind)` is populated before
+checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
+`symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.
+In symbolic evaluation, `join()` skips `ite()`/`initial()`/`unwritten()` on identical entries without allocating merged
+dicts, `const()` and `node()` avoid `STRICT`/generator overhead while respecting `Node.made` resets, `Places.parts()`
+uses precompiled regexes and `max_hi` overlap tracking, `pieces()` jumps straight to the first overlapping leaf with
+`bisect_right`, and `Reader.step()` fast-paths `mov`/`movzx`/`movsx`/`movsxd`/`lea`.
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing

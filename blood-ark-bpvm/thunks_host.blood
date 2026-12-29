@@ -627,6 +627,9 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
     let mem = MemoryHost.new()
     mem.fail_on_assert = false
     mem.know_buff_classes()
+    mem.know_ship_ability_classes()
+    mem.know_player_data_classes()
+    mem.know_extra_world_classes()
     let tfs: Map<u64, Transform> = Map.new()
 
     let w_id = mem.spawn_object("PersistentLevel_World", "World")
@@ -1456,7 +1459,8 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     host.buffs_feel_blow(victim, dmg, blow)
     if dmg > 0.0f32 && !blow.kind.is_empty() && host.is_a(victim, "PrimalCharacter") {
         let dt_cdo = host.default_object(blow.kind)
-        let buff_cls = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
+        let usual = class_arg_name(host.held(dt_cdo, "BuffToGiveVictimCharacter"))
+        let buff_cls = host.buff_of_blow(victim, dmg, blow, usual)
         if !buff_cls.is_empty() {
             let _ = host.add_buff(buff_cls, victim, .None, blow.causer)
         }
@@ -1491,7 +1495,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                 if prevent { return dmg }
             }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
-            if blow.causer is .Some(killer) && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
+            if blow.causer is .Some(killer) && killer != victim && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
             host.creature_dies(victim)

@@ -1,0 +1,18 @@
+/// Unit tests for Wave 58 (final 17 PGARK/landscape/variant native thunks + BPWaterSurfaceJump parity).
+namespace blood_ark_bpvm
+
+test "wave58 final pgark landscape variant thunks and water surface jump" {
+    let host = ArkNativeHost.new()
+    let act = host.memory.spawn_object("Struct_W58", "PrimalStructure")
+    let var_args: Vec<Value> = [.Int(3i32)]
+    let _ = host.call_native(.Some(act), .None, "SetVariant", mut var_args) catch { _ => .None }
+    assert host.held(act, "CurrentVariantIndex").as_i32() == 3i32
+
+    let pt = Vec3.new(100.0f32, 200.0f32, 50.0f32)
+    let land_args: Vec<Value> = [.Vector(pt)]
+    assert (host.call_native(.None, .None, "GetLocationOnLandscape", mut land_args) catch { _ => .None }) == .Some(.Vector(pt))
+
+    let pg_args: Vec<Value> = []
+    let pg = host.call_native(.None, .None, "Erosion", mut pg_args) catch { _ => .None }
+    assert pg is .Some(.Object(.Some(_)))
+}

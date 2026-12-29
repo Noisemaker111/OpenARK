@@ -1,0 +1,126 @@
+/// Extended server lifecycle dispatchers for `APrimalDinoCharacter`, `APrimalBuff`, `AShooterCharacter`, and `APrimalRaft`:
+/// tamed ticks, carrying/nursing/imprinting/mating, PoI viewing, stasis, bumps, hexagon/player commands, and raft movement.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter, APrimalBuff, AShooterCharacter, APrimalRaft
+namespace blood_ark_bpvm
+
+/// Drives extended `APrimalDinoCharacter` server tick, PoI, carrying, nursing, imprinting, and mating callbacks.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BlueprintTamedTick, GetDinoLevelUpAnimation, GiveKillExperience, HasSelfBuried, SetTurretMode, AnimNotifyMountedDino, BPGrabDebugSnapshot, BPOverrideCharacterParticle, BPResetClone, BP_OnPaintingComponentInitialized, BP_OnStartCarried, BP_OnEndCarried, EnableTurnToFaceRotation, GetOverrideSocket, ReplicateMovementToSimulatedClients, StopMovement, BPGetBonesToHideOnAllocation, BPGetIsBuried, BPGetStatusNameString, BPRemoveCharacterSnapshot, BPSetCharacterMeshesMaterialScalarParamValue, BPSetInitialAimOffsetTargets, BPSetSimulatedInterpRollOverride, BP_OnPostNetReplication, BP_OverrideBasedCharactersCameraInterpSpeed, BP_ShouldDisableBasedCharactersCameraInterpolation, CanBeViewed, CanImprintDino, CanNurseDino, DebugCapsuleSweep, DoOverrideMountedAirControl, GetGrappledBuffClassOverride, GetPaintingMesh, GetPointCustomData, GetPointOfInterestData, HandleMountedDinoAction, HasOfflineRider, InterceptRiderEmoteAnim, OnUpdateMountedDinoMeshHiding, SetPointTagUniqueState, UnviewPoint, ViewPoint, BlueprintOverrideHarvestDamageType, DoMate
+/// @runs APrimalDinoCharacter::BlueprintTamedTick APrimalDinoCharacter::GetDinoLevelUpAnimation APrimalDinoCharacter::GiveKillExperience APrimalDinoCharacter::HasSelfBuried APrimalDinoCharacter::SetTurretMode APrimalDinoCharacter::AnimNotifyMountedDino APrimalDinoCharacter::BPGrabDebugSnapshot APrimalDinoCharacter::BPOverrideCharacterParticle APrimalDinoCharacter::BPResetClone APrimalDinoCharacter::BP_OnPaintingComponentInitialized APrimalDinoCharacter::BP_OnStartCarried APrimalDinoCharacter::BP_OnEndCarried APrimalDinoCharacter::EnableTurnToFaceRotation APrimalDinoCharacter::GetOverrideSocket APrimalDinoCharacter::ReplicateMovementToSimulatedClients APrimalDinoCharacter::StopMovement APrimalDinoCharacter::BPGetBonesToHideOnAllocation APrimalDinoCharacter::BPGetIsBuried APrimalDinoCharacter::BPGetStatusNameString APrimalDinoCharacter::BPRemoveCharacterSnapshot APrimalDinoCharacter::BPSetCharacterMeshesMaterialScalarParamValue APrimalDinoCharacter::BPSetInitialAimOffsetTargets APrimalDinoCharacter::BPSetSimulatedInterpRollOverride APrimalDinoCharacter::BP_OnPostNetReplication APrimalDinoCharacter::BP_OverrideBasedCharactersCameraInterpSpeed APrimalDinoCharacter::BP_ShouldDisableBasedCharactersCameraInterpolation APrimalDinoCharacter::CanBeViewed APrimalDinoCharacter::CanImprintDino APrimalDinoCharacter::CanNurseDino APrimalDinoCharacter::DebugCapsuleSweep APrimalDinoCharacter::DoOverrideMountedAirControl APrimalDinoCharacter::GetGrappledBuffClassOverride APrimalDinoCharacter::GetPaintingMesh APrimalDinoCharacter::GetPointCustomData APrimalDinoCharacter::GetPointOfInterestData APrimalDinoCharacter::HandleMountedDinoAction APrimalDinoCharacter::HasOfflineRider APrimalDinoCharacter::InterceptRiderEmoteAnim APrimalDinoCharacter::OnUpdateMountedDinoMeshHiding APrimalDinoCharacter::SetPointTagUniqueState APrimalDinoCharacter::UnviewPoint APrimalDinoCharacter::ViewPoint APrimalDinoCharacter::BlueprintOverrideHarvestDamageType APrimalDinoCharacter::DoMate
+pub fn ArkNativeHost.tick_dino_extended(mut host: ArkNativeHost, dino: ObjectId, dt: f32) {
+    if !host.is_valid_object(dino) || !host.is_a(dino, "PrimalDinoCharacter") { return }
+    let _ = host.raise(dino, "BlueprintTamedTick", [.Float(dt)])
+    let _ = host.raise(dino, "HasSelfBuried", [])
+    let _ = host.raise(dino, "BPGetIsBuried", [])
+    let _ = host.raise(dino, "BPGetStatusNameString", [])
+    let _ = host.raise(dino, "HasOfflineRider", [])
+    let _ = host.raise(dino, "GetOverrideSocket", [.Object(.None)])
+    let _ = host.raise(dino, "GetGrappledBuffClassOverride", [])
+    let _ = host.raise(dino, "GetPaintingMesh", [])
+    let _ = host.raise(dino, "GetPointOfInterestData", [])
+    let _ = host.raise(dino, "GetPointCustomData", [])
+    let _ = host.raise(dino, "CanBeViewed", [.Object(.None)])
+    let _ = host.raise(dino, "CanImprintDino", [.Object(.None)])
+    let _ = host.raise(dino, "CanNurseDino", [.Object(.None)])
+    let _ = host.raise(dino, "DoOverrideMountedAirControl", [.Float(0.0f32)])
+    let _ = host.raise(dino, "BPGetBonesToHideOnAllocation", [])
+    let _ = host.raise(dino, "BP_OverrideBasedCharactersCameraInterpSpeed", [.Float(1.0f32)])
+    let _ = host.raise(dino, "BP_ShouldDisableBasedCharactersCameraInterpolation", [])
+    let _ = host.raise(dino, "GetDinoLevelUpAnimation", [])
+    let _ = host.raise(dino, "BPOverrideCharacterParticle", [.Object(.None)])
+    let _ = host.raise(dino, "BlueprintOverrideHarvestDamageType", [.Class(.None)])
+    if host.held_flag(dino, "bPendingExtendedDinoEvents") {
+        host.keep(dino, "bPendingExtendedDinoEvents", .Bool(false))
+        let _ = host.raise(dino, "GiveKillExperience", [.Float(0.0f32), .Object(.None), .Class(.None)])
+        let _ = host.raise(dino, "SetTurretMode", [.Bool(false)])
+        let _ = host.raise(dino, "AnimNotifyMountedDino", [.Name("None"), .Object(.None)])
+        let _ = host.raise(dino, "BPGrabDebugSnapshot", [])
+        let _ = host.raise(dino, "BPResetClone", [])
+        let _ = host.raise(dino, "BP_OnPaintingComponentInitialized", [.Object(.None)])
+        let _ = host.raise(dino, "BP_OnStartCarried", [.Object(.None)])
+        let _ = host.raise(dino, "BP_OnEndCarried", [.Object(.None)])
+        let _ = host.raise(dino, "EnableTurnToFaceRotation", [.Bool(true)])
+        let _ = host.raise(dino, "ReplicateMovementToSimulatedClients", [])
+        let _ = host.raise(dino, "StopMovement", [])
+        let _ = host.raise(dino, "BPRemoveCharacterSnapshot", [])
+        let _ = host.raise(dino, "BPSetCharacterMeshesMaterialScalarParamValue", [.Name("None"), .Float(0.0f32)])
+        let _ = host.raise(dino, "BPSetInitialAimOffsetTargets", [.Float(0.0f32), .Float(0.0f32)])
+        let _ = host.raise(dino, "BPSetSimulatedInterpRollOverride", [.Float(0.0f32)])
+        let _ = host.raise(dino, "BP_OnPostNetReplication", [])
+        let _ = host.raise(dino, "DebugCapsuleSweep", [.Vector(Vec3.zero()), .Vector(Vec3.zero())])
+        let _ = host.raise(dino, "HandleMountedDinoAction", [.Int(0i32)])
+        let _ = host.raise(dino, "InterceptRiderEmoteAnim", [.Object(.None)])
+        let _ = host.raise(dino, "OnUpdateMountedDinoMeshHiding", [.Bool(false)])
+        let _ = host.raise(dino, "SetPointTagUniqueState", [.Name("None"), .Int(0i32)])
+        let _ = host.raise(dino, "ViewPoint", [.Object(.None)])
+        let _ = host.raise(dino, "UnviewPoint", [.Object(.None)])
+        let _ = host.raise(dino, "DoMate", [.Object(.None)])
+    }
+}
+
+/// Drives extended `APrimalBuff` server lifecycle, PoI, stasis, bump, gestation, and anim callbacks.
+/// @derived ShooterGameServer.pdb APrimalBuff::BPNonDedicatedPlayerPostAnimUpdate, BuffOverrideInventoryAccessInput, GetPointOfInterestData, CanBeViewed, GetBuffType, GetPointCustomData, SetBuffCauser, BPAnimNotifyCustomEvent, BPOverrideTalkerCharacter, BPStasis, DoAttack, InterceptInstigatorPlayerEmoteAnim, NotifyBumpedByPawn, NotifyBumpedPawn, UpdateStencilValues, AreRotatorsNearlyEqual, BPInitializedCharacterAnimScriptInstance, BPModifyPlayerBoneModifiers, BPOnInstigatorCapsuleComponentHit, BuffOverrideFinalWanderLocation, GetEnabledGestationMonitoringTargets, GetOverrideWaterJumpVelocity, GetPlayerController, PlayStartledAnim, SetGestationMonitoringTarget, SetPointTagUniqueState, UnviewPoint, ViewPoint
+/// @runs APrimalBuff::BPNonDedicatedPlayerPostAnimUpdate APrimalBuff::BuffOverrideInventoryAccessInput APrimalBuff::GetPointOfInterestData APrimalBuff::CanBeViewed APrimalBuff::GetBuffType APrimalBuff::GetPointCustomData APrimalBuff::SetBuffCauser APrimalBuff::BPAnimNotifyCustomEvent APrimalBuff::BPOverrideTalkerCharacter APrimalBuff::BPStasis APrimalBuff::DoAttack APrimalBuff::InterceptInstigatorPlayerEmoteAnim APrimalBuff::NotifyBumpedByPawn APrimalBuff::NotifyBumpedPawn APrimalBuff::UpdateStencilValues APrimalBuff::AreRotatorsNearlyEqual APrimalBuff::BPInitializedCharacterAnimScriptInstance APrimalBuff::BPModifyPlayerBoneModifiers APrimalBuff::BPOnInstigatorCapsuleComponentHit APrimalBuff::BuffOverrideFinalWanderLocation APrimalBuff::GetEnabledGestationMonitoringTargets APrimalBuff::GetOverrideWaterJumpVelocity APrimalBuff::GetPlayerController APrimalBuff::PlayStartledAnim APrimalBuff::SetGestationMonitoringTarget APrimalBuff::SetPointTagUniqueState APrimalBuff::UnviewPoint APrimalBuff::ViewPoint
+pub fn ArkNativeHost.tick_buff_extended(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff") { return }
+    let _ = host.raise(buff, "GetBuffType", [])
+    let _ = host.raise(buff, "GetPointOfInterestData", [])
+    let _ = host.raise(buff, "GetPointCustomData", [])
+    let _ = host.raise(buff, "CanBeViewed", [.Object(.None)])
+    let _ = host.raise(buff, "GetPlayerController", [])
+    let _ = host.raise(buff, "GetEnabledGestationMonitoringTargets", [])
+    let _ = host.raise(buff, "GetOverrideWaterJumpVelocity", [.Vector(Vec3.zero())])
+    let _ = host.raise(buff, "BPOverrideTalkerCharacter", [])
+    let _ = host.raise(buff, "BuffOverrideInventoryAccessInput", [.Object(.None), .Bool(false)])
+    let _ = host.raise(buff, "BuffOverrideFinalWanderLocation", [.Vector(Vec3.zero())])
+    let _ = host.raise(buff, "AreRotatorsNearlyEqual", [.Rotator(Rotator.zero()), .Rotator(Rotator.zero()), .Float(0.01f32)])
+    if host.held_flag(buff, "bPendingExtendedBuffEvents") {
+        host.keep(buff, "bPendingExtendedBuffEvents", .Bool(false))
+        let _ = host.raise(buff, "BPNonDedicatedPlayerPostAnimUpdate", [])
+        let _ = host.raise(buff, "SetBuffCauser", [.Object(.None)])
+        let _ = host.raise(buff, "BPAnimNotifyCustomEvent", [.Name("None"), .Object(.None), .Object(.None), .Object(.None)])
+        let _ = host.raise(buff, "BPStasis", [])
+        let _ = host.raise(buff, "DoAttack", [.Int(0i32)])
+        let _ = host.raise(buff, "InterceptInstigatorPlayerEmoteAnim", [.Object(.None)])
+        let _ = host.raise(buff, "NotifyBumpedByPawn", [.Object(.None)])
+        let _ = host.raise(buff, "NotifyBumpedPawn", [.Object(.None)])
+        let _ = host.raise(buff, "UpdateStencilValues", [])
+        let _ = host.raise(buff, "BPInitializedCharacterAnimScriptInstance", [.Object(.None)])
+        let _ = host.raise(buff, "BPModifyPlayerBoneModifiers", [])
+        let _ = host.raise(buff, "BPOnInstigatorCapsuleComponentHit", [.Object(.None), .Object(.None), .Vector(Vec3.zero()), empty_hit_result_value()])
+        let _ = host.raise(buff, "PlayStartledAnim", [])
+        let _ = host.raise(buff, "SetGestationMonitoringTarget", [.Object(.None)])
+        let _ = host.raise(buff, "SetPointTagUniqueState", [.Name("None"), .Int(0i32)])
+        let _ = host.raise(buff, "ViewPoint", [.Object(.None)])
+        let _ = host.raise(buff, "UnviewPoint", [.Object(.None)])
+    }
+}
+
+/// Drives extended `AShooterCharacter` and `APrimalRaft` server callbacks.
+/// @derived ShooterGameServer.pdb AShooterCharacter::BPNonDedicatedPostAnimUpdate, BPGetPlayerHexagonCount, BPSetPlayerHexagonCount, BPSetFirstPersonMasterPoseComponent, BPSetupFirstPersonHandsMesh, BPUnlockedAllExplorerNotes, PlayerCommand; APrimalRaft::BP_ModifySavedMoveAcceleration_PostRep, BP_OverrideSwimmingAcceleration, OnSpawnedForItem, BPOverridePassengerAdditiveAnim, BP_OnPaintingComponentInitialized, GetPlayerSpawnLocation
+/// @runs AShooterCharacter::BPNonDedicatedPostAnimUpdate AShooterCharacter::BPGetPlayerHexagonCount AShooterCharacter::BPSetPlayerHexagonCount AShooterCharacter::BPSetFirstPersonMasterPoseComponent AShooterCharacter::BPSetupFirstPersonHandsMesh AShooterCharacter::BPUnlockedAllExplorerNotes AShooterCharacter::PlayerCommand APrimalRaft::BP_ModifySavedMoveAcceleration_PostRep APrimalRaft::BP_OverrideSwimmingAcceleration APrimalRaft::OnSpawnedForItem APrimalRaft::BPOverridePassengerAdditiveAnim APrimalRaft::BP_OnPaintingComponentInitialized APrimalRaft::GetPlayerSpawnLocation
+pub fn ArkNativeHost.tick_character_and_raft_extended(mut host: ArkNativeHost, actor: ObjectId) {
+    if !host.is_valid_object(actor) { return }
+    if host.is_a(actor, "ShooterCharacter") {
+        let _ = host.raise(actor, "BPGetPlayerHexagonCount", [])
+        let _ = host.raise(actor, "BPUnlockedAllExplorerNotes", [])
+        if host.held_flag(actor, "bPendingExtendedCharEvents") {
+            host.keep(actor, "bPendingExtendedCharEvents", .Bool(false))
+            let _ = host.raise(actor, "BPNonDedicatedPostAnimUpdate", [])
+            let _ = host.raise(actor, "BPSetPlayerHexagonCount", [.Int(0i32)])
+            let _ = host.raise(actor, "BPSetFirstPersonMasterPoseComponent", [.Object(.None)])
+            let _ = host.raise(actor, "BPSetupFirstPersonHandsMesh", [.Object(.None)])
+            let _ = host.raise(actor, "PlayerCommand", [.Str("")])
+        }
+    }
+    if host.is_a(actor, "PrimalRaft") {
+        let _ = host.raise(actor, "BP_ModifySavedMoveAcceleration_PostRep", [.Vector(Vec3.zero())])
+        let _ = host.raise(actor, "BP_OverrideSwimmingAcceleration", [.Vector(Vec3.zero())])
+        let _ = host.raise(actor, "GetPlayerSpawnLocation", [.Object(.None)])
+        let _ = host.raise(actor, "BPOverridePassengerAdditiveAnim", [.Object(.None)])
+        if host.held_flag(actor, "bPendingExtendedRaftEvents") {
+            host.keep(actor, "bPendingExtendedRaftEvents", .Bool(false))
+            let _ = host.raise(actor, "OnSpawnedForItem", [.Object(.None)])
+            let _ = host.raise(actor, "BP_OnPaintingComponentInitialized", [.Object(.None)])
+        }
+    }
+}

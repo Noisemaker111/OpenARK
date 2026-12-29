@@ -1,0 +1,50 @@
+/// Extinction Horde Crate (Orbital Supply Drop / Element Vein) and Horde Crate Manager lifecycle
+/// as ARK's dedicated server constructs, begins, ticks, force-starts, and destroys them.
+/// @derived ShooterGameServer.pdb AHordeCrateManager::BeginPlay, BPForceStartHorde; APrimalStructureItemContainer_HordeCrate::BeginPlay, Tick, Destroyed, OverrideDestroyedMeshTextures
+namespace blood_ark_bpvm
+
+/// Starts a Horde Crate Manager (`AHordeCrateManager`): construction, begin play, and optional force-start.
+/// @derived ShooterGameServer.pdb AHordeCrateManager::UserConstructionScript, BeginPlay, BPForceStartHorde
+/// @runs AHordeCrateManager::UserConstructionScript AHordeCrateManager::ReceiveBeginPlay AHordeCrateManager::BPForceStartHorde
+pub fn ArkNativeHost.begin_horde_manager(mut host: ArkNativeHost, manager: ObjectId, force_start: bool) -> bool {
+    if !host.is_valid_object(manager) || !host.is_a(manager, "HordeCrateManager") { return false }
+    if host.lists_nobody { return true }
+    let _ = host.raise(manager, "UserConstructionScript", [])
+    let _ = host.raise(manager, "ReceiveBeginPlay", [])
+    if force_start {
+        let _ = host.raise(manager, "BPForceStartHorde", [.Int(0i32)])
+    }
+    host.is_valid_object(manager)
+}
+
+/// Starts a Horde Crate container (`APrimalStructureItemContainer_HordeCrate`): construction, post-init, and begin play.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate::UserConstructionScript, PostInitializeComponents, BeginPlay
+/// @runs APrimalStructureItemContainer_HordeCrate::UserConstructionScript APrimalStructureItemContainer_HordeCrate::BPPostInitializeComponents APrimalStructureItemContainer_HordeCrate::ReceiveBeginPlay
+pub fn ArkNativeHost.begin_horde_crate(mut host: ArkNativeHost, crate_id: ObjectId) -> bool {
+    if !host.is_valid_object(crate_id) || !host.is_a(crate_id, "PrimalStructureItemContainer_HordeCrate") { return false }
+    if host.lists_nobody { return true }
+    let _ = host.raise(crate_id, "UserConstructionScript", [])
+    let _ = host.raise_if(crate_id, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+    let _ = host.raise(crate_id, "ReceiveBeginPlay", [])
+    host.is_valid_object(crate_id)
+}
+
+/// Ticks an active Horde Crate container.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate::Tick
+/// @runs APrimalStructureItemContainer_HordeCrate::ReceiveTick
+pub fn ArkNativeHost.tick_horde_crate(mut host: ArkNativeHost, crate_id: ObjectId, dt: f32) {
+    if !host.is_valid_object(crate_id) || !host.is_a(crate_id, "PrimalStructureItemContainer_HordeCrate") { return }
+    if host.held_flag(crate_id, "bAllowReceiveTickEventOnDedicatedServer") || !host.is_dedicated_server {
+        let _ = host.raise(crate_id, "ReceiveTick", [.Float(dt)])
+    }
+}
+
+/// Destroys a Horde Crate container, running its destroyed mesh override and destruction event.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_HordeCrate::Destroyed, OverrideDestroyedMeshTextures
+/// @runs APrimalStructureItemContainer_HordeCrate::ReceiveDestroyed APrimalStructureItemContainer_HordeCrate::OverrideDestroyedMeshTextures
+pub fn ArkNativeHost.destroy_horde_crate(mut host: ArkNativeHost, crate_id: ObjectId) {
+    if !host.is_valid_object(crate_id) || !host.is_a(crate_id, "PrimalStructureItemContainer_HordeCrate") { return }
+    let _ = host.raise(crate_id, "OverrideDestroyedMeshTextures", [])
+    let _ = host.raise(crate_id, "ReceiveDestroyed", [])
+    host.destroy_actor(crate_id)
+}

@@ -40,8 +40,8 @@ pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool 
 }
 
 /// Tells an actor's own script, and whoever listens to it, of a blow it takes, before its health falls.
-/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, BPModifyArmorValue (0x013939a0), BPOnDinoDealDamage (0x01393d20), APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), BPCanNotifyTeamAggroAI (0x0139cc90), BPIsBlockedByShield (0x0139d3d0), BPModifyViewHitDir (0x0139d810), APrimalStructure::BPGetAggroDinoOnDamageSettings (0x01386380), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0), UShooterDamageType::BPAdjustAggro (0x013bebf0), ACharacter::BPOverrideCharacterSound (0x024b14d0)
-/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalBuff::BPModifyArmorValue APrimalBuff::BPOnDinoDealDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalCharacter::BPCanNotifyTeamAggroAI APrimalCharacter::BPIsBlockedByShield APrimalCharacter::BPModifyViewHitDir APrimalStructure::BPGetAggroDinoOnDamageSettings APrimalTargetableActor::BPSupressImpactEffects UShooterDamageType::BPAdjustAggro ACharacter::BPOverrideCharacterSound
+/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, BPModifyArmorValue (0x013939a0), BPOnDinoDealDamage (0x01393d20), APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), BPCanNotifyTeamAggroAI (0x0139cc90), BPIsBlockedByShield (0x0139d3d0), BPModifyViewHitDir (0x0139d810), BPGetArmorDurabilityDecreaseMultiplier (0x0139cef0), BPAdjustTorpidityDamage (0x0139c910), BPApplyCharacterSnapshot (0x0139c9a0), APrimalStructure::BPGetAggroDinoOnDamageSettings (0x01386380), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0), UShooterDamageType::BPAdjustAggro (0x013bebf0), ACharacter::BPOverrideCharacterSound (0x024b14d0)
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalBuff::BPModifyArmorValue APrimalBuff::BPOnDinoDealDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalCharacter::BPCanNotifyTeamAggroAI APrimalCharacter::BPIsBlockedByShield APrimalCharacter::BPModifyViewHitDir APrimalCharacter::BPGetArmorDurabilityDecreaseMultiplier APrimalCharacter::BPAdjustTorpidityDamage APrimalCharacter::BPApplyCharacterSnapshot APrimalStructure::BPGetAggroDinoOnDamageSettings APrimalTargetableActor::BPSupressImpactEffects UShooterDamageType::BPAdjustAggro ACharacter::BPOverrideCharacterSound
 pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
     if !host.held_flag(victim, "bCanBeDamaged") { return }
     let dmg_cdo = host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })
@@ -61,6 +61,9 @@ pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId,
         let _ = host.raise(victim, "BPCanNotifyTeamAggroAI", [.Object(.None)])
         let _ = host.raise(victim, "BPIsBlockedByShield", [hit.clone(), .Vector(way), .Bool(false)])
         let _ = host.raise(victim, "BPModifyViewHitDir", [.Object(blow.causer), .Float(0.0f32)])
+        let _ = host.raise(victim, "BPGetArmorDurabilityDecreaseMultiplier", [])
+        let _ = host.raise(victim, "BPAdjustTorpidityDamage", [.Float(damage), .Float(0.0f32), .Class(if blow.kind.is_empty() { .None } else { .Some(blow.kind.clone()) })])
+        let _ = host.raise(victim, "BPApplyCharacterSnapshot", [.Object(.None), .Object(blow.causer), .Vector(way), .Float(0.0f32), .Int(0i32), .Bool(false)])
         let vbuffs = host.active_buff_actors(victim)
         for i in 0..vbuffs.len() {
             let _ = host.raise(vbuffs[i], "BPModifyArmorValue", [.Object(.None), .Float(0.0f32)])
@@ -195,16 +198,20 @@ pub fn ArkNativeHost.creature_possessed(mut host: ArkNativeHost, who: ObjectId, 
 }
 
 /// It is a baby from now on, or one no longer.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge
-/// @runs APrimalDinoCharacter::BPBecomeBaby APrimalDinoCharacter::BPBecomeAdult
-pub fn ArkNativeHost.creature_comes_of_age(mut host: ArkNativeHost, who: ObjectId, baby: bool) { let _ = host.raise(who, if baby { "BPBecomeBaby" } else { "BPBecomeAdult" }, []) }
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBabyAge, BPBecameNewBaby (0x013a3890)
+/// @runs APrimalDinoCharacter::BPBecomeBaby APrimalDinoCharacter::BPBecameNewBaby APrimalDinoCharacter::BPBecomeAdult
+pub fn ArkNativeHost.creature_comes_of_age(mut host: ArkNativeHost, who: ObjectId, baby: bool) {
+    let _ = host.raise(who, if baby { "BPBecomeBaby" } else { "BPBecomeAdult" }, [])
+    if baby { let _ = host.raise_if(who, "bUseBPBecameNewBaby", "BPBecameNewBaby", [.Object(.None)]) }
+}
 
 /// It has grown by at least one whole hundredth.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge BabyAge * 100, BPNotifyCarriedDinoBabyAgeIncrement (0x013a5870), APrimalBuff::BPGetBabyImprintingSpeedMultiplier (0x01392f50)
-/// @runs APrimalDinoCharacter::BPNotifyBabyAgeIncrement APrimalDinoCharacter::BPNotifyCarriedDinoBabyAgeIncrement APrimalBuff::BPGetBabyImprintingSpeedMultiplier
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge BabyAge * 100, BPNotifyCarriedDinoBabyAgeIncrement (0x013a5870), BPCarriedDinoBabyRescaled (0x013a3e00), APrimalBuff::BPGetBabyImprintingSpeedMultiplier (0x01392f50)
+/// @runs APrimalDinoCharacter::BPNotifyBabyAgeIncrement APrimalDinoCharacter::BPNotifyCarriedDinoBabyAgeIncrement APrimalDinoCharacter::BPCarriedDinoBabyRescaled APrimalBuff::BPGetBabyImprintingSpeedMultiplier
 pub fn ArkNativeHost.creature_grows(mut host: ArkNativeHost, who: ObjectId, was: f32, now: f32) {
     let _ = host.raise(who, "BPNotifyBabyAgeIncrement", [.Float(was), .Float(now)])
     let _ = host.raise(who, "BPNotifyCarriedDinoBabyAgeIncrement", [.Object(.Some(who)), .Float(was), .Float(now)])
+    let _ = host.raise_if(who, "bUseBPCarriedDinoBabyRescaled", "BPCarriedDinoBabyRescaled", [.Object(.Some(who)), .Float(now)])
     let buffs = host.active_buff_actors(who)
     for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPGetBabyImprintingSpeedMultiplier", []) }
 }
@@ -218,11 +225,12 @@ pub fn ArkNativeHost.creature_runs(mut host: ArkNativeHost, who: ObjectId, runs:
 pub fn ArkNativeHost.creature_sets_flight(mut host: ArkNativeHost, who: ObjectId, flies: bool) { let _ = host.raise(who, "BPOnSetFlight", [.Bool(flies)]) }
 
 /// It came down from a fall onto the ground under it.
-/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0), APrimalDinoCharacter::BPCanLand (0x013a3bb0), BP_AllowWalkableSlopeOverride (0x013a29e0), APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange (0x0135a260), APrimalBuff::BPPreventCharacterLanding (0x01394830)
-/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage APrimalDinoCharacter::BPCanLand APrimalDinoCharacter::BP_AllowWalkableSlopeOverride APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange APrimalBuff::BPPreventCharacterLanding
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0), BPCheckJumpInput (0x0139cdb0), APrimalDinoCharacter::BPCanLand (0x013a3bb0), BP_AllowWalkableSlopeOverride (0x013a29e0), APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange (0x0135a260), APrimalBuff::BPPreventCharacterLanding (0x01394830)
+/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage APrimalCharacter::BPCheckJumpInput APrimalDinoCharacter::BPCanLand APrimalDinoCharacter::BP_AllowWalkableSlopeOverride APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange APrimalBuff::BPPreventCharacterLanding
 pub fn ArkNativeHost.creature_lands(mut host: ArkNativeHost, who: ObjectId) {
     let at = host.get_actor_location(who)
     let up = Vec3.new(0.0f32, 0.0f32, 1.0f32)
+    let _ = host.raise(who, "BPCheckJumpInput", [.Bool(true), .Str("")])
     if host.is_a(who, "PrimalDinoCharacter") {
         let _ = host.raise(who, "BP_AllowWalkableSlopeOverride", [.Object(.None)])
         if host.raise(who, "BPCanLand", [.Bool(false)]) is .Some(ok) && !ok.as_bool() { return }

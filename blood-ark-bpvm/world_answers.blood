@@ -1021,6 +1021,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 if host.held(id, "CharacterMovement").as_object() is .Some(mc) {
                     host.keep(mc, "MovementMode", .Byte(3u8))
                 }
+                let _ = host.raise_if(id, "bUseBP_OnJumpPressed", "BP_OnJumpPressed", [])
             }
             .None
         }
@@ -1493,14 +1494,24 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(handled))
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting
-        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0)
-        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::BPTurretPreventsTargeting, BPCopyCustomSettingsFromTurret (0x013b6ba0), APrimalStructure::BPNotifyAmmoBoxReloadedStructure (0x013868c0), BPGetAmmoBoxReloadPercent (0x013864a0), APrimalDinoCharacter::BPForceTurretFastTargeting (0x013a4650), APrimalStructureTurretBallista::BPGetDamageMultiplier (0x013b68e0), BPCanFire (0x013b6820)
+        // @runs APrimalStructureTurret::BPTurretPreventsTargeting APrimalStructureTurret::BPCopyCustomSettingsFromTurret APrimalStructure::BPNotifyAmmoBoxReloadedStructure APrimalStructure::BPGetAmmoBoxReloadPercent APrimalDinoCharacter::BPForceTurretFastTargeting APrimalStructureTurretBallista::BPGetDamageMultiplier APrimalStructureTurretBallista::BPCanFire
         "bpturretpreventstargeting" => {
             let prev = match target {
                 .Some(id) => {
-                    if first.as_object() is .Some(other) && host.is_a(other, "PrimalStructureTurret") {
-                        let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
-                        let _ = host.raise(id, "BPNotifyAmmoBoxReloadedStructure", [.Object(.Some(other))])
+                    let _ = host.raise(id, "BPGetAmmoBoxReloadPercent", [])
+                    if host.is_a(id, "PrimalStructureTurretBallista") {
+                        let _ = host.raise(id, "BPGetDamageMultiplier", [])
+                        let _ = host.raise(id, "BPCanFire", [])
+                    }
+                    if first.as_object() is .Some(other) {
+                        if host.is_a(other, "PrimalStructureTurret") {
+                            let _ = host.raise(id, "BPCopyCustomSettingsFromTurret", [.Object(.Some(other))])
+                            let _ = host.raise(id, "BPNotifyAmmoBoxReloadedStructure", [.Object(.Some(other))])
+                        }
+                        if host.is_a(other, "PrimalDinoCharacter") {
+                            let _ = host.raise(other, "BPForceTurretFastTargeting", [])
+                        }
                     }
                     (host.raise(id, "BPTurretPreventsTargeting", [first.clone()]) ?? .Bool(false)).as_bool()
                 }

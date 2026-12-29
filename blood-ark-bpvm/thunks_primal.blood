@@ -1486,11 +1486,12 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080)
-        // @runs APrimalBuff_Companion::CanPlayCompanionReaction
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080), OnCompanionReactionPlayed (0x01397310)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::OnCompanionReactionPlayed
         "addcompanionreaction" => {
             if target is .Some(id) && host.is_a(id, "PrimalBuff_Companion") {
                 let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
+                let _ = host.raise(id, "OnCompanionReactionPlayed", [arg_at(args, 0), .Int(0i32)])
             }
             .None
         }
