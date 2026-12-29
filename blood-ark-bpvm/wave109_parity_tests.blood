@@ -1,0 +1,13 @@
+namespace blood_ark_bpvm
+
+// Wave 109 parity test: UStructuresPlus::SP_GetAllConnectedStructuresOfTypes (0x00feeb70)
+// is a static Blueprint function taking (StartStructure, Types), not self=StartStructure.
+
+test "wave109 sp_get_all_connected_structures_of_types_static_args" {
+    let host = ArkNativeHost.new()
+    let lib = host.default_object("StructuresPlus")
+    let box_s = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    let args: Vec<Value> = [.Object(.Some(box_s)), .Array([.Class(.Some("PrimalStructure"))])]
+    let out = host.call_native(.Some(lib), .Some("StructuresPlus"), "SP_GetAllConnectedStructuresOfTypes", mut args) catch { _ => .None }
+    assert out == .Some(.Array([.Object(.Some(box_s))]))
+}

@@ -1148,17 +1148,22 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Bool(allow))
         }
-        // @derived ShooterGameServer.pdb APrimalStructure::SP_GetAllConnectedStructuresOfTypes (includes self if matching requested types)
+        // @derived ShooterGameServer.pdb UStructuresPlus::SP_GetAllConnectedStructuresOfTypes (0x00feeb70): static (StartStructure, Types)
         "sp_getallconnectedstructuresoftypes" => {
             let out: Vec<Value> = []
+            let (root_opt, types_val): (Option<ObjectId>, Value) = match arg_at(args, 0) {
+                .Object(o) => (o, arg_at(args, 1))
+                .Array(a) => (target, .Array(a))
+                _ => (target, arg_at(args, 1))
+            }
             let types: Vec<str> = []
-            if arg_at(args, 0) is .Array(arr) {
+            if types_val is .Array(arr) {
                 for i in 0..arr.len() {
                     let cn = class_arg_name(arr[i])
                     if !cn.is_empty() { types.push(cn) }
                 }
             }
-            if target is .Some(id) {
+            if root_opt is .Some(id) {
                 let self_ok = types.is_empty()
                 if !self_ok {
                     for i in 0..types.len() {
