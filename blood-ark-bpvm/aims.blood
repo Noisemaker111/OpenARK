@@ -27,6 +27,7 @@ priv fn ArkNativeHost.faces_now(mut host: ArkNativeHost, who: ObjectId, facing: 
 
 /// The way from `who`'s head to what it is after.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAimOffsets LookOffsetSocket, BPGetLookOffsetSocketName, BPModifyAimOffsetTargetLocation
+/// @runs APrimalDinoCharacter::BPModifyAimOffsetTargetLocation APrimalDinoCharacter::BPGetLookOffsetSocketName
 priv fn ArkNativeHost.looks_at(mut host: ArkNativeHost, who: ObjectId, target: ObjectId, facing: Rotator) -> Rotator {
     let goal = host.get_actor_location(target)
     if host.raise_if(who, "bBPModifyAimOffsetTargetLocation", "BPModifyAimOffsetTargetLocation", [.Vector(goal)]) is .Some(v) { goal = v.as_vector() }
@@ -36,6 +37,7 @@ priv fn ArkNativeHost.looks_at(mut host: ArkNativeHost, who: ObjectId, target: O
 }
 
 /// What is left of `offset` once the creature's script, its mount and its rider had their say. The server turns it there at once.
+/// @runs APrimalDinoCharacter::BPModifyAimOffsetNoTarget
 priv fn ArkNativeHost.settles_look(mut host: ArkNativeHost, who: ObjectId, move offset: Rotator) -> Rotator {
     if host.raise_if(who, "bBPModifyAimOffsetNoTarget", "BPModifyAimOffsetNoTarget", [.Rotator(offset)]) is .Some(v) { offset = v.as_rotator() }
     if host.held_flag(who, "bIsMounted") { offset = Rotator.zero() }

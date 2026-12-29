@@ -28,7 +28,7 @@ fn has_world_answer(lower: str) -> bool {
         | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether"
         | "bpcreatedropiteminventoryempty" | "allowtoggleactivation" | "setrider"
         | "bpencompassespoint" | "unclaimdino" | "consumefuel" | "setharvestingactive"
-        | "bpwatersurfacejump" | "unequipweapon" => true
+        | "bpwatersurfacejump" | "unequipweapon" | "getdinolevelupanimation" | "staticspawnimpacteffects" => true
         _ => false
     }
 }
@@ -1021,6 +1021,29 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 }
             }
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation (0x6d9270)
+        "getdinolevelupanimation" => {
+            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
+            let ov = host.held(id, "DinoLevelUpAnimationOverride")
+            if !(ov is .None) && ov.as_object().is_some() { return .Some(.Some(ov)) }
+            let swim = host.held(id, "BabySwimmingCuddledAnimation")
+            if !(swim is .None) && swim.as_object().is_some() {
+                if host.try_native(id, "IsSubmerged", []) is .Some(v) {
+                    if v.as_bool() { return .Some(.Some(swim)) }
+                }
+            }
+            let cuddle = host.held(id, "BabyCuddledAnimation")
+            .Some(if cuddle is .None { .Object(.None) } else { cuddle })
+        }
+        // @derived ShooterGameServer.pdb AShooterImpactEffect::StaticSpawnImpactEffects (0xdf8930)
+        "staticspawnimpacteffects" => {
+            if host.is_dedicated_server { return .Some(.Some(.Object(.None))) }
+            let cls = class_arg_name(arg_at(args, 1))
+            if first.as_object().is_none() || cls.is_empty() || !host.class_is_child_of(cls, "ShooterImpactEffect") {
+                return .Some(.Some(.Object(.None)))
+            }
+            .Some(.Object(.None))
         }
         _ => return .None
     }
