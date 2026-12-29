@@ -1,0 +1,39 @@
+/// Wave 147 parity tests:
+/// - `UKismetArrayLibrary::execArray_Add` (`0x29aae30`) coerces `EX_IntZero` (`0`) / `None` to empty string when appending to string arrays.
+/// - `UPrimalItem::StaticGetColorForItemColorID` (`0x7f26f0`) reads `DyeColor` from `MasterItemList[id - 1]` CDO.
+namespace blood_ark_bpvm
+
+test "wave147_array_add_coerces_zero_for_string_array" {
+    let mem = MemoryHost.new()
+    let args: Vec<Value> = [
+        .Array([.Str(""), .Str("Movement Speed: +5%")]),
+        .Int(0i32),
+    ]
+    let res = dispatch_builtin_native(mut mem, "Array_Add", mut args)
+    assert(res is .Some(.Some(.Int(2i32))))
+    let .Array(items) = args[0] else { assert(false); return }
+    assert(items.len() == 3u64)
+    assert(items[2] == .Str(""))
+
+    let args2: Vec<Value> = [
+        .Array([.Int(10i32), .Int(20i32)]),
+        .Int(0i32),
+    ]
+    let _ = dispatch_builtin_native(mut mem, "Array_Add", mut args2)
+    let .Array(ints) = args2[0] else { assert(false); return }
+    assert(ints[2] == .Int(0i32))
+}
+
+test "wave147_static_get_color_for_positive_dye_id" {
+    let host = ArkNativeHost.new()
+    let cdo = host.default_object("PrimalItemDye_Cyan_C")
+    host_set_prop_quiet(mut host, cdo, "DyeColor", make_linear_color(0.0f32, 1.0f32, 1.0f32, 0.0f32))
+    host_set_prop_quiet(mut host, host.singleton_game_data, "MasterItemList", .Array([.Class(.Some("PrimalItemDye_Cyan_C"))]))
+    let args: Vec<Value> = [.Int(1i32)]
+    let got = host.call_native(.None, .None, "StaticGetColorForItemColorID", mut args) catch { _ => .None }
+    let .Some(color) = got else { assert(false); return }
+    assert(color.get_struct_field("R").as_f32() == 0.0f32)
+    assert(color.get_struct_field("G").as_f32() == 1.0f32)
+    assert(color.get_struct_field("B").as_f32() == 1.0f32)
+    assert(color.get_struct_field("A").as_f32() == 0.0f32)
+}
