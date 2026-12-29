@@ -100,7 +100,7 @@ pub fn ACustomGameState.on_draw_hud(this: ACustomGameState, arg0: u64, program: 
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000262u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 129))},${heard.name(0x80000262u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 130))},${heard.name(0x80000262u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACustomGameState;,@stack65640;,nOnDrawHUD;)")
     heard.call(">folded-low32(nOnDrawHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACustomGameState+56;)")
@@ -1213,7 +1213,7 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, this_cu
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 130))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 131))})")
     }
     if !v3 {
         heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v2 { this.current_radial_selector } else { 0u64 }) }))})")
@@ -1502,7 +1502,7 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 130))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 131))})")
     }
     !(v1 || (!heard.is_a(this_current_radial_selector.class, "URadialSelectorHUD_PlayerAction") || v1))
 }
@@ -1604,7 +1604,7 @@ pub fn AShooterHUD.move_chat_box_to_bottom_of_screen(this: AShooterHUD, this_cha
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 113))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 114))})")
                         }
                         if v9 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v13)},${"@stack65816;"})")
@@ -1743,7 +1743,7 @@ pub fn AShooterHUD.return_chat_box_to_intial_location(this: AShooterHUD, this_ch
                         heard.call(">Cast<UCanvasPanel%3e(${heard.thing(this_chat_box_ui_panel_container_slot.parent)})")
                         if this_chat_box_ui_panel_container_slot.parent != 0u64 {
                             heard.call(">folded%5bUCanvasPanel::StaticClass/+3%5d(${"~"})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 113))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_chat_box_ui_panel_container_slot.parent)},${heard.thing(ark_place(5, 114))})")
                         }
                         if v7 {
                             heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::operator%3d/+237%5d(${heard.thing(v11)},${"@stack65816;"})")
@@ -2286,6 +2286,269 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this: TShader
     v7
 }
 
+/// @derived ShooterGame.exe UCanvas::CanvasStringSize
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UCanvas.canvas_string_size(mut arg0: FTextSizingParameters, arg1: u64, arg0_draw_font: UFont, arg1_at: u16, arg1_each: Vec<u16>, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let round2: u64 = 0
+    let draw_xl1: f32 = 0.0
+    let draw_yl1: f32 = 0.0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let x6: u32 = 0
+    let way6: u8 = 0
+    let way7: u8 = 0
+    let v1 = arg0.draw_font == 0u64
+    let v2 = arg1_at == 0u16
+    let v3 = arg0_draw_font.font_cache_type == 0u8
+    let v4 = arg0_draw_font.is_remapped == 0i32
+    let v5 = arg0_draw_font.char_remap_pairs_hash_size == 0i32
+    let v6 = arg0_draw_font.char_remap_pairs_hash_secondary_data_data == 0u64
+    let v7 = arg0_draw_font.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v8 = arg0_draw_font.font_cache_type == 1u8
+    let v9 = if (48i32 < arg0_draw_font.num_characters) { (if (48i32 < arg0_draw_font.characters_count) { (if (ark_row_FFontCharacter(arg0_draw_font.characters_, 48u64).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
+    let v10 = if v6 { arg0_draw_font.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_draw_font.char_remap_pairs_hash_secondary_data_data__, (((v7 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)).index.to_u32() }
+    let v11 = v10 == 0xffffffffu32
+    let v12 = if (65i32 < arg0_draw_font.num_characters) { (if (65i32 < arg0_draw_font.characters_count) { (if (ark_row_FFontCharacter(arg0_draw_font.characters_, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
+    let v13 = if v6 { arg0_draw_font.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_draw_font.char_remap_pairs_hash_secondary_data_data__, ((if ((v7 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v7 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
+    let v14 = v13 == 0xffffffffu32
+    round1 = 0u64
+    loop {
+        if ark_row_u16(arg1_each, round1) == 0u16 { break }
+        round1 = round1.wrapping_add(1u64)
+    }
+    if arg0.draw_font != 0u64 {
+        heard.call(">UCanvas::MeasureStringInternal(${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${"${round1.to_u32().to_i32()}"},${"${0i32}"},${"${2u32}"},${"@stack65528;"})")
+        heard.call(">UFont::GetCharSize(${heard.thing(arg0.draw_font)},${"${48u16}"},${"@stack65592;"},${"@stack65584;"})")
+        if v3 {
+            if arg0_draw_font.is_remapped != 0i32 {
+                if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                    if v10 != 0xffffffffu32 {
+                        x1 = v10
+                        loop {
+                            let v15 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key == 48u16
+                            let v16 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                            way1 = if v15 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key != 48u16) && (v16.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x1 = v16.to_u32()
+                        }
+                    }
+                }
+            }
+        } else {
+            if v8 {
+                if arg0_draw_font.is_remapped != 0i32 {
+                    if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                        if v10 != 0xffffffffu32 {
+                            x2 = v10
+                            loop {
+                                let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key == 48u16
+                                let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way2 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                x2 = v18.to_u32()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v19 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v20 = if v4 { v9 } else { (if v5 { 127u16 } else { (if v11 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v19 == 0u64) { 127u16 } else { (if (v19 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v21 = v20.to_u32().to_i32() < arg0_draw_font.characters_count
+        let v22 = ark_row_FFontCharacter(arg0_draw_font.characters_, v20.to_u64()).texture_index
+        let v23 = v22.to_u32().to_i32() < arg0_draw_font.textures_count
+        let v24 = ark_row_u64(arg0_draw_font.textures___, v22.to_u64()) == 0u64
+        let v25 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v26 = if v4 { v9 } else { (if v5 { 127u16 } else { (if v11 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v25 == 0u64) { 127u16 } else { (if (v25 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v27 = v26.to_u32().to_i32() < arg0_draw_font.characters_count
+        let v28 = if v3 { (if v21 { (if v23 { (if v24 { 0.0f32 } else { ark_row_FFontCharacter(arg0_draw_font.characters_, v20.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v27 { ark_row_FFontCharacter(arg0_draw_font.characters_, v26.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+        let v29 = (v28 == 0.0f32) || std.f32.is_nan(v28)
+        if v29 {
+            heard.call(">UFont::GetCharSize(${heard.thing(arg0.draw_font)},${"${65u16}"},${"@stack65592;"},${"@stack65584;"})")
+            if v3 {
+                if arg0_draw_font.is_remapped != 0i32 {
+                    if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                        if v13 != 0xffffffffu32 {
+                            x3 = v13
+                            loop {
+                                let v30 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key == 65u16
+                                let v31 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way3 = if v30 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key != 65u16) && (v31.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                if way3 != 0u8 { break }
+                                x3 = v31.to_u32()
+                            }
+                        }
+                    }
+                }
+            } else {
+                if v8 {
+                    if arg0_draw_font.is_remapped != 0i32 {
+                        if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                            if v13 != 0xffffffffu32 {
+                                x4 = v13
+                                loop {
+                                    let v32 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key == 65u16
+                                    let v33 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).hash_next_id_index
+                                    way4 = if v32 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    if way4 != 0u8 { break }
+                                    x4 = v33.to_u32()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v34 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        let v35 = if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v34 == 0u64) { 127u16 } else { (if (v34 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v36 = ark_row_FFontCharacter(arg0_draw_font.characters_, v35.to_u64()).texture_index
+        let v37 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+        if arg1_at != 0u16 {
+            round2 = 0u64
+            draw_xl1 = 0.0f32
+            draw_yl1 = 0.0f32
+            loop {
+                let v38 = round2.wrapping_add(1u64)
+                let v39 = ark_row_u16(arg1_each, v38)
+                let v40 = (((((v39 == 32u16) || (v39 == 9u16)) || (v39 == 10u16)) || (v39 == 11u16)) || (v39 == 12u16)) || (v39 == 13u16)
+                let v41 = ark_row_u16(arg1_each, round2)
+                let v42 = if (v41.to_u32().to_i32() < arg0_draw_font.num_characters) { (if (v41.to_u32().to_i32() < arg0_draw_font.characters_count) { (if (ark_row_FFontCharacter(arg0_draw_font.characters_, v41.to_u64()).v_size.to_u32() == 0u32) { (if (v41 < 32u16) { v41 } else { 127u16 }) } else { v41 }) } else { 127u16 }) } else { 127u16 }
+                let v43 = if v6 { arg0_draw_font.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_draw_font.char_remap_pairs_hash_secondary_data_data__, (v7.to_u16() & v41).to_u64()).index.to_u32() }
+                let v44 = v43 == 0xffffffffu32
+                let v45 = arg1.wrapping_add(((round2 & 0x7fffffffffffffffu64) << 1u64)) < arg1.wrapping_add((round1.to_u32().to_i32().to_i64().to_u64() << 1u64))
+                if v45 {
+                    heard.call(">UFont::GetCharSize(${heard.thing(arg0.draw_font)},${"${v41}"},${"@stack65592;"},${"@stack65584;"})")
+                    if v3 {
+                        if arg0_draw_font.is_remapped != 0i32 {
+                            if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                                if v43 != 0xffffffffu32 {
+                                    x5 = v43
+                                    loop {
+                                        let v46 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x5.to_i32().to_i64().to_u64()).value_key == v41
+                                        let v47 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x5.to_i32().to_i64().to_u64()).hash_next_id_index
+                                        way5 = if v46 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x5.to_i32().to_i64().to_u64()).value_key != v41) && (v47.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                        if way5 != 0u8 { break }
+                                        x5 = v47.to_u32()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if v8 {
+                            if arg0_draw_font.is_remapped != 0i32 {
+                                if arg0_draw_font.char_remap_pairs_hash_size != 0i32 {
+                                    if v43 != 0xffffffffu32 {
+                                        x6 = v43
+                                        loop {
+                                            let v48 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x6.to_i32().to_i64().to_u64()).value_key == v41
+                                            let v49 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x6.to_i32().to_i64().to_u64()).hash_next_id_index
+                                            way6 = if v48 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x6.to_i32().to_i64().to_u64()).value_key != v41) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                            if way6 != 0u8 { break }
+                                            x6 = v49.to_u32()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    heard.call(">MSVCR120%21iswspace(${"${v39}"})")
+                }
+                let v50 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x5.to_i32().to_i64().to_u64().wrapping_add((x5.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v51 = if v4 { v42 } else { (if v5 { 127u16 } else { (if v44 { 127u16 } else { (if (way5 == 1u8) { (if (x5 == 0xffffffffu32) { 127u16 } else { (if (v50 == 0u64) { 127u16 } else { (if (v50 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x5.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v52 = v51.to_u32().to_i32() < arg0_draw_font.characters_count
+                let v53 = ark_row_FFontCharacter(arg0_draw_font.characters_, v51.to_u64()).texture_index
+                let v54 = v53.to_u32().to_i32() < arg0_draw_font.textures_count
+                let v55 = ark_row_u64(arg0_draw_font.textures___, v53.to_u64()) == 0u64
+                let v56 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x6.to_i32().to_i64().to_u64().wrapping_add((x6.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+                let v57 = if v4 { v42 } else { (if v5 { 127u16 } else { (if v44 { 127u16 } else { (if (way6 == 1u8) { (if (x6 == 0xffffffffu32) { 127u16 } else { (if (v56 == 0u64) { 127u16 } else { (if (v56 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x6.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v58 = v57.to_u32().to_i32() < arg0_draw_font.characters_count
+                let v59 = (if v3 { (if v52 { (if v54 { (if v55 { 0.0f32 } else { ark_row_FFontCharacter(arg0_draw_font.characters_, v51.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v58 { ark_row_FFontCharacter(arg0_draw_font.characters_, v57.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg0.scaling_x
+                let v60 = (if v40 { v59 } else { (if (!(v40 != ((v39 & 0x1u16) != 0u16)) && ((v39 >> 1u16) == 0u16)) { v59 } else { (v59 + ((arg0_draw_font.kerning.to_f32() + arg0.spacing_adjust_x) * arg0.scaling_x)) }) }) + draw_xl1
+                let v61 = if v3 { (if v52 { (if v54 { (if v55 { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v51.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v58 { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v57.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+                let v62 = (v61 == 0.0f32) || std.f32.is_nan(v61)
+                let v63 = (arg0.scaling_y * arg0.spacing_adjust_y) + ((if v62 { (if (v41 == 10u16) { (if v29 { (if v3 { (if (v35.to_u32().to_i32() < arg0_draw_font.characters_count) { (if (v36.to_u32().to_i32() < arg0_draw_font.textures_count) { (if (ark_row_u64(arg0_draw_font.textures___, v36.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v35.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v37 == 0u64) { 127u16 } else { (if (v37 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_draw_font.characters_count) { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide((if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v37 == 0u64) { 127u16 } else { (if (v37 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v3 { (if v21 { (if v23 { (if v24 { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v20.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v27 { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v26.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v61 }) } else { v61 }) * arg0.scaling_y)
+                let v64 = if (v63 <= draw_yl1) { draw_yl1 } else { v63 }
+                way7 = if !v45 { 1u8 } else if v45 && (v39 == 0u16) { 2u8 } else { 0u8 }
+                if way7 != 0u8 { break }
+                let next_round2 = v38
+                let next_draw_xl1 = v60
+                let next_draw_yl1 = v64
+                round2 = next_round2
+                draw_xl1 = next_draw_xl1
+                draw_yl1 = next_draw_yl1
+            }
+        }
+    }
+    let v65 = way7 == 1u8
+    let v66 = round2.wrapping_add(1u64)
+    let v67 = ark_row_u16(arg1_each, v66)
+    let v68 = (((((v67 == 32u16) || (v67 == 9u16)) || (v67 == 10u16)) || (v67 == 11u16)) || (v67 == 12u16)) || (v67 == 13u16)
+    let v69 = ark_row_u16(arg1_each, round2)
+    let v70 = if (v69.to_u32().to_i32() < arg0_draw_font.num_characters) { (if (v69.to_u32().to_i32() < arg0_draw_font.characters_count) { (if (ark_row_FFontCharacter(arg0_draw_font.characters_, v69.to_u64()).v_size.to_u32() == 0u32) { (if (v69 < 32u16) { v69 } else { 127u16 }) } else { v69 }) } else { 127u16 }) } else { 127u16 }
+    let v71 = if v6 { arg0_draw_font.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_draw_font.char_remap_pairs_hash_secondary_data_data__, (v7.to_u16() & v69).to_u64()).index.to_u32() }
+    let v72 = v71 == 0xffffffffu32
+    let v73 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x5.to_i32().to_i64().to_u64().wrapping_add((x5.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v74 = if v4 { v70 } else { (if v5 { 127u16 } else { (if v72 { 127u16 } else { (if (way5 == 1u8) { (if (x5 == 0xffffffffu32) { 127u16 } else { (if (v73 == 0u64) { 127u16 } else { (if (v73 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x5.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v75 = v74.to_u32().to_i32() < arg0_draw_font.characters_count
+    let v76 = ark_row_FFontCharacter(arg0_draw_font.characters_, v74.to_u64()).texture_index
+    let v77 = v76.to_u32().to_i32() < arg0_draw_font.textures_count
+    let v78 = ark_row_u64(arg0_draw_font.textures___, v76.to_u64()) == 0u64
+    let v79 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x6.to_i32().to_i64().to_u64().wrapping_add((x6.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v80 = if v4 { v70 } else { (if v5 { 127u16 } else { (if v72 { 127u16 } else { (if (way6 == 1u8) { (if (x6 == 0xffffffffu32) { 127u16 } else { (if (v79 == 0u64) { 127u16 } else { (if (v79 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x6.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v81 = v80.to_u32().to_i32() < arg0_draw_font.characters_count
+    let v82 = (if v3 { (if v75 { (if v77 { (if v78 { 0.0f32 } else { ark_row_FFontCharacter(arg0_draw_font.characters_, v74.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v81 { ark_row_FFontCharacter(arg0_draw_font.characters_, v80.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg0.scaling_x
+    let v83 = (if v68 { v82 } else { (if (!(v68 != ((v67 & 0x1u16) != 0u16)) && ((v67 >> 1u16) == 0u16)) { v82 } else { (v82 + ((arg0_draw_font.kerning.to_f32() + arg0.spacing_adjust_x) * arg0.scaling_x)) }) }) + draw_xl1
+    let v84 = if v3 { (if v75 { (if v77 { (if v78 { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v74.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v81 { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v80.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v85 = (v84 == 0.0f32) || std.f32.is_nan(v84)
+    let v86 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v87 = if v4 { v9 } else { (if v5 { 127u16 } else { (if v11 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v86 == 0u64) { 127u16 } else { (if (v86 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v88 = v87.to_u32().to_i32() < arg0_draw_font.characters_count
+    let v89 = ark_row_FFontCharacter(arg0_draw_font.characters_, v87.to_u64()).texture_index
+    let v90 = v89.to_u32().to_i32() < arg0_draw_font.textures_count
+    let v91 = ark_row_u64(arg0_draw_font.textures___, v89.to_u64()) == 0u64
+    let v92 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v93 = if v4 { v9 } else { (if v5 { 127u16 } else { (if v11 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v92 == 0u64) { 127u16 } else { (if (v92 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v94 = v93.to_u32().to_i32() < arg0_draw_font.characters_count
+    let v95 = if v3 { (if v88 { (if v90 { (if v91 { 0.0f32 } else { ark_row_FFontCharacter(arg0_draw_font.characters_, v87.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v94 { ark_row_FFontCharacter(arg0_draw_font.characters_, v93.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v96 = (v95 == 0.0f32) || std.f32.is_nan(v95)
+    let v97 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v98 = if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v97 == 0u64) { 127u16 } else { (if (v97 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v99 = ark_row_FFontCharacter(arg0_draw_font.characters_, v98.to_u64()).texture_index
+    let v100 = arg0_draw_font.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
+    let v101 = (arg0.scaling_y * arg0.spacing_adjust_y) + ((if v85 { (if (v69 == 10u16) { (if v96 { (if v3 { (if (v98.to_u32().to_i32() < arg0_draw_font.characters_count) { (if (v99.to_u32().to_i32() < arg0_draw_font.textures_count) { (if (ark_row_u64(arg0_draw_font.textures___, v99.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v98.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if ((if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v100 == 0u64) { 127u16 } else { (if (v100 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_draw_font.characters_count) { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide((if v4 { v12 } else { (if v5 { 127u16 } else { (if v14 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v100 == 0u64) { 127u16 } else { (if (v100 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_draw_font.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v3 { (if v88 { (if v90 { (if v91 { 0.0f32 } else { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v87.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v94 { ark_row_i32(arg0_draw_font.max_char_height_, ark_signed_divide(v93.to_u32().to_i32().to_i64(), arg0_draw_font.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v84 }) } else { v84 }) * arg0.scaling_y)
+    let v102 = if (v101 <= draw_yl1) { draw_yl1 } else { v101 }
+    if v1 {
+        arg0.draw_xl = 0.0f32
+        arg0.draw_yl = 0.0f32
+    } else {
+        if v2 {
+            arg0.draw_xl = 0.0f32
+            arg0.draw_yl = 0.0f32
+        } else {
+            if v65 {
+                arg0.draw_xl = draw_xl1
+                arg0.draw_yl = draw_yl1
+            } else {
+                arg0.draw_xl = v83
+                if v101 <= draw_yl1 {
+                    arg0.draw_yl = draw_yl1
+                } else {
+                    arg0.draw_yl = v101
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UCanvas::Deproject
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn UCanvas.deproject(this: UCanvas, arg0: FVector2D, mut arg1: FVector, mut arg2: FVector, this_scene_view: FSceneView, mut heard: Heard) {
@@ -2618,11 +2881,11 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
     let v7 = arg0_at.char_remap_pairs_hash_secondary_data_data == 0u64
     let v8 = arg0_at.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v9 = arg0_at.font_cache_type == 1u8
-    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, 48u64).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
-    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)).index.to_u32() }
+    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 48u64).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
+    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)).index.to_u32() }
     let v12 = v11 == 0xffffffffu32
-    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
-    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
+    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
+    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
     let v15 = v14 == 0xffffffffu32
     let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
     if arg0 != 0u64 {
@@ -2639,9 +2902,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                     if v11 != 0xffffffffu32 {
                         x1 = v11
                         loop {
-                            let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key == 48u16
-                            let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                            way1 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key == 48u16
+                            let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                            way1 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x1 = v18.to_u32()
                         }
@@ -2655,9 +2918,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                         if v11 != 0xffffffffu32 {
                             x2 = v11
                             loop {
-                                let v19 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key == 48u16
-                                let v20 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).hash_next_id_index
-                                way2 = if v19 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v19 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_key == 48u16
+                                let v20 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way2 = if v19 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x2 = v20.to_u32()
                             }
@@ -2667,15 +2930,15 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
             }
         }
         let v21 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
         let v23 = v22.to_u32().to_i32() < arg0_at.characters_count
-        let v24 = ark_row_FFontCharacter(arg0_at.characters_, v22.to_u64()).texture_index
+        let v24 = ark_row_FFontCharacter(arg0_at.characters__, v22.to_u64()).texture_index
         let v25 = v24.to_u32().to_i32() < arg0_at.textures_count
-        let v26 = ark_row_u64(arg0_at.textures___, v24.to_u64()) == 0u64
+        let v26 = ark_row_u64(arg0_at.textures____, v24.to_u64()) == 0u64
         let v27 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
         let v29 = v28.to_u32().to_i32() < arg0_at.characters_count
-        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v22.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_FFontCharacter(arg0_at.characters_, v28.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v22.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_FFontCharacter(arg0_at.characters__, v28.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
         let v31 = (v30 == 0.0f32) || std.f32.is_nan(v30)
         if v31 {
             heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${65u16}"},${"@stack65640;"},${"@stack65632;"})")
@@ -2685,9 +2948,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                         if v14 != 0xffffffffu32 {
                             x3 = v14
                             loop {
-                                let v32 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key == 65u16
-                                let v33 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).hash_next_id_index
-                                way3 = if v32 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v32 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_key == 65u16
+                                let v33 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way3 = if v32 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x3 = v33.to_u32()
                             }
@@ -2701,9 +2964,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                             if v14 != 0xffffffffu32 {
                                 x4 = v14
                                 loop {
-                                    let v34 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key == 65u16
-                                    let v35 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).hash_next_id_index
-                                    way4 = if v34 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    let v34 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_key == 65u16
+                                    let v35 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).hash_next_id_index
+                                    way4 = if v34 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way4 != 0u8 { break }
                                     x4 = v35.to_u32()
                                 }
@@ -2714,8 +2977,8 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
             }
         }
         let v36 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
-        let v38 = ark_row_FFontCharacter(arg0_at.characters_, v37.to_u64()).texture_index
+        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v38 = ark_row_FFontCharacter(arg0_at.characters__, v37.to_u64()).texture_index
         let v39 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
         if !v3 {
             round2 = 0u64
@@ -2726,8 +2989,8 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                 let v41 = ark_row_u16(arg1.items___, v40)
                 let v42 = (((((v41 == 32u16) || (v41 == 9u16)) || (v41 == 10u16)) || (v41 == 11u16)) || (v41 == 12u16)) || (v41 == 13u16)
                 let v43 = ark_row_u16(arg1.items___, round2)
-                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, v43.to_u64()).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
-                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (v8.to_u16() & v43).to_u64()).index.to_u32() }
+                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, v43.to_u64()).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
+                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (v8.to_u16() & v43).to_u64()).index.to_u32() }
                 let v46 = v45 == 0xffffffffu32
                 let v47 = v16.wrapping_add(((round2 & 0x7fffffffffffffffu64) << 1u64)) < v16.wrapping_add((round1.to_u32().to_i32().to_i64().to_u64() << 1u64))
                 if v47 {
@@ -2738,9 +3001,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                                 if v45 != 0xffffffffu32 {
                                     x7 = v45
                                     loop {
-                                        let v48 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_key == v43
-                                        let v49 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).hash_next_id_index
-                                        way5 = if v48 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                        let v48 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_key == v43
+                                        let v49 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).hash_next_id_index
+                                        way5 = if v48 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                         if way5 != 0u8 { break }
                                         x7 = v49.to_u32()
                                     }
@@ -2754,9 +3017,9 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                                     if v45 != 0xffffffffu32 {
                                         x8 = v45
                                         loop {
-                                            let v50 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_key == v43
-                                            let v51 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).hash_next_id_index
-                                            way6 = if v50 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                            let v50 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_key == v43
+                                            let v51 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).hash_next_id_index
+                                            way6 = if v50 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                             if way6 != 0u8 { break }
                                             x8 = v51.to_u32()
                                         }
@@ -2768,19 +3031,19 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
                     heard.call(">MSVCR120%21iswspace(${"${v41}"})")
                 }
                 let v52 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
                 let v54 = v53.to_u32().to_i32() < arg0_at.characters_count
-                let v55 = ark_row_FFontCharacter(arg0_at.characters_, v53.to_u64()).texture_index
+                let v55 = ark_row_FFontCharacter(arg0_at.characters__, v53.to_u64()).texture_index
                 let v56 = v55.to_u32().to_i32() < arg0_at.textures_count
-                let v57 = ark_row_u64(arg0_at.textures___, v55.to_u64()) == 0u64
+                let v57 = ark_row_u64(arg0_at.textures____, v55.to_u64()) == 0u64
                 let v58 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
                 let v60 = v59.to_u32().to_i32() < arg0_at.characters_count
-                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v53.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_FFontCharacter(arg0_at.characters_, v59.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
+                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v53.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_FFontCharacter(arg0_at.characters__, v59.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
                 let v62 = (if v42 { v61 } else { (if (!(v42 != ((v41 & 0x1u16) != 0u16)) && ((v41 >> 1u16) == 0u16)) { v61 } else { (v61 + ((arg0_at.kerning.to_f32() + 0.0f32) * 1.0f32)) }) }) + x5
-                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
                 let v64 = (v63 == 0.0f32) || std.f32.is_nan(v63)
-                let v65 = (1.0f32 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures___, v38.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * 1.0f32)
+                let v65 = (1.0f32 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures____, v38.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * 1.0f32)
                 let v66 = if (v65 <= x6) { x6 } else { v65 }
                 way7 = if !v47 { 1u8 } else if v47 && (v41 == 0u16) { 2u8 } else { 0u8 }
                 if way7 != 0u8 { break }
@@ -2798,38 +3061,38 @@ pub fn UCanvas.str_len(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32, m
     let v69 = ark_row_u16(arg1.items___, v68)
     let v70 = (((((v69 == 32u16) || (v69 == 9u16)) || (v69 == 10u16)) || (v69 == 11u16)) || (v69 == 12u16)) || (v69 == 13u16)
     let v71 = ark_row_u16(arg1.items___, round2)
-    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, v71.to_u64()).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
-    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (v8.to_u16() & v71).to_u64()).index.to_u32() }
+    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, v71.to_u64()).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
+    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (v8.to_u16() & v71).to_u64()).index.to_u32() }
     let v74 = v73 == 0xffffffffu32
     let v75 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v77 = v76.to_u32().to_i32() < arg0_at.characters_count
-    let v78 = ark_row_FFontCharacter(arg0_at.characters_, v76.to_u64()).texture_index
+    let v78 = ark_row_FFontCharacter(arg0_at.characters__, v76.to_u64()).texture_index
     let v79 = v78.to_u32().to_i32() < arg0_at.textures_count
-    let v80 = ark_row_u64(arg0_at.textures___, v78.to_u64()) == 0u64
+    let v80 = ark_row_u64(arg0_at.textures____, v78.to_u64()) == 0u64
     let v81 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v83 = v82.to_u32().to_i32() < arg0_at.characters_count
-    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v76.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_FFontCharacter(arg0_at.characters_, v82.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
+    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v76.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_FFontCharacter(arg0_at.characters__, v82.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * 1.0f32
     let v85 = (if v70 { v84 } else { (if (!(v70 != ((v69 & 0x1u16) != 0u16)) && ((v69 >> 1u16) == 0u16)) { v84 } else { (v84 + ((arg0_at.kerning.to_f32() + 0.0f32) * 1.0f32)) }) }) + x5
-    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
     let v87 = (v86 == 0.0f32) || std.f32.is_nan(v86)
     let v88 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v90 = v89.to_u32().to_i32() < arg0_at.characters_count
-    let v91 = ark_row_FFontCharacter(arg0_at.characters_, v89.to_u64()).texture_index
+    let v91 = ark_row_FFontCharacter(arg0_at.characters__, v89.to_u64()).texture_index
     let v92 = v91.to_u32().to_i32() < arg0_at.textures_count
-    let v93 = ark_row_u64(arg0_at.textures___, v91.to_u64()) == 0u64
+    let v93 = ark_row_u64(arg0_at.textures____, v91.to_u64()) == 0u64
     let v94 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v96 = v95.to_u32().to_i32() < arg0_at.characters_count
-    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v89.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_FFontCharacter(arg0_at.characters_, v95.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v89.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_FFontCharacter(arg0_at.characters__, v95.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
     let v98 = (v97 == 0.0f32) || std.f32.is_nan(v97)
     let v99 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
-    let v101 = ark_row_FFontCharacter(arg0_at.characters_, v100.to_u64()).texture_index
+    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v101 = ark_row_FFontCharacter(arg0_at.characters__, v100.to_u64()).texture_index
     let v102 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v103 = (1.0f32 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures___, v101.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * 1.0f32)
+    let v103 = (1.0f32 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures____, v101.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * 1.0f32)
     let v104 = if (v103 <= x6) { x6 } else { v103 }
     if arg0 != 0u64 {
         if v3 {
@@ -2880,11 +3143,11 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
     let v7 = arg0_at.char_remap_pairs_hash_secondary_data_data == 0u64
     let v8 = arg0_at.char_remap_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v9 = arg0_at.font_cache_type == 1u8
-    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, 48u64).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
-    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)).index.to_u32() }
+    let v10 = if (48i32 < arg0_at.num_characters) { (if (48i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 48u64).v_size.to_u32() == 0u32) { 127u16 } else { 48u16 }) } else { 127u16 }) } else { 127u16 }
+    let v11 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (((v8 >> 4u32).to_u8() & 0x3u8).to_u64() << 4u64)).index.to_u32() }
     let v12 = v11 == 0xffffffffu32
-    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
-    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
+    let v13 = if (65i32 < arg0_at.num_characters) { (if (65i32 < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, 65u64).v_size.to_u32() == 0u32) { 127u16 } else { 65u16 }) } else { 127u16 }) } else { 127u16 }
+    let v14 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, ((if ((v8 & 0x1u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() | ((if ((v8 & 0x40u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 6u64))).index.to_u32() }
     let v15 = v14 == 0xffffffffu32
     let v16 = if v2 { ark_place(3, 0) } else { arg1.data }
     if arg0 != 0u64 {
@@ -2901,9 +3164,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                     if v11 != 0xffffffffu32 {
                         x1 = v11
                         loop {
-                            let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key == 48u16
-                            let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                            way1 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            let v17 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key == 48u16
+                            let v18 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                            way1 = if v17 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key != 48u16) && (v18.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x1 = v18.to_u32()
                         }
@@ -2917,9 +3180,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                         if v11 != 0xffffffffu32 {
                             x2 = v11
                             loop {
-                                let v19 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key == 48u16
-                                let v20 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).hash_next_id_index
-                                way2 = if v19 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v19 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_key == 48u16
+                                let v20 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way2 = if v19 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_key != 48u16) && (v20.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x2 = v20.to_u32()
                             }
@@ -2929,15 +3192,15 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
             }
         }
         let v21 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v22 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v21 == 0u64) { 127u16 } else { (if (v21 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
         let v23 = v22.to_u32().to_i32() < arg0_at.characters_count
-        let v24 = ark_row_FFontCharacter(arg0_at.characters_, v22.to_u64()).texture_index
+        let v24 = ark_row_FFontCharacter(arg0_at.characters__, v22.to_u64()).texture_index
         let v25 = v24.to_u32().to_i32() < arg0_at.textures_count
-        let v26 = ark_row_u64(arg0_at.textures___, v24.to_u64()) == 0u64
+        let v26 = ark_row_u64(arg0_at.textures____, v24.to_u64()) == 0u64
         let v27 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v28 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v27 == 0u64) { 127u16 } else { (if (v27 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
         let v29 = v28.to_u32().to_i32() < arg0_at.characters_count
-        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v22.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_FFontCharacter(arg0_at.characters_, v28.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+        let v30 = if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v22.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_FFontCharacter(arg0_at.characters__, v28.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
         let v31 = (v30 == 0.0f32) || std.f32.is_nan(v30)
         if v31 {
             heard.call(">UFont::GetCharSize(${heard.thing(arg0)},${"${65u16}"},${"@stack65672;"},${"@stack65664;"})")
@@ -2947,9 +3210,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                         if v14 != 0xffffffffu32 {
                             x3 = v14
                             loop {
-                                let v32 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key == 65u16
-                                let v33 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).hash_next_id_index
-                                way3 = if v32 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                let v32 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_key == 65u16
+                                let v33 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).hash_next_id_index
+                                way3 = if v32 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_key != 65u16) && (v33.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x3 = v33.to_u32()
                             }
@@ -2963,9 +3226,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                             if v14 != 0xffffffffu32 {
                                 x4 = v14
                                 loop {
-                                    let v34 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key == 65u16
-                                    let v35 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).hash_next_id_index
-                                    way4 = if v34 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                    let v34 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_key == 65u16
+                                    let v35 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).hash_next_id_index
+                                    way4 = if v34 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_key != 65u16) && (v35.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way4 != 0u8 { break }
                                     x4 = v35.to_u32()
                                 }
@@ -2976,8 +3239,8 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
             }
         }
         let v36 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
-        let v38 = ark_row_FFontCharacter(arg0_at.characters_, v37.to_u64()).texture_index
+        let v37 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v36 == 0u64) { 127u16 } else { (if (v36 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+        let v38 = ark_row_FFontCharacter(arg0_at.characters__, v37.to_u64()).texture_index
         let v39 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
         if !v3 {
             round2 = 0u64
@@ -2988,8 +3251,8 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                 let v41 = ark_row_u16(arg1.items___, v40)
                 let v42 = (((((v41 == 32u16) || (v41 == 9u16)) || (v41 == 10u16)) || (v41 == 11u16)) || (v41 == 12u16)) || (v41 == 13u16)
                 let v43 = ark_row_u16(arg1.items___, round2)
-                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, v43.to_u64()).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
-                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (v8.to_u16() & v43).to_u64()).index.to_u32() }
+                let v44 = if (v43.to_u32().to_i32() < arg0_at.num_characters) { (if (v43.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, v43.to_u64()).v_size.to_u32() == 0u32) { (if (v43 < 32u16) { v43 } else { 127u16 }) } else { v43 }) } else { 127u16 }) } else { 127u16 }
+                let v45 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (v8.to_u16() & v43).to_u64()).index.to_u32() }
                 let v46 = v45 == 0xffffffffu32
                 let v47 = v16.wrapping_add(((round2 & 0x7fffffffffffffffu64) << 1u64)) < v16.wrapping_add((round1.to_u32().to_i32().to_i64().to_u64() << 1u64))
                 if v47 {
@@ -3000,9 +3263,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                                 if v45 != 0xffffffffu32 {
                                     x7 = v45
                                     loop {
-                                        let v48 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_key == v43
-                                        let v49 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).hash_next_id_index
-                                        way5 = if v48 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                        let v48 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_key == v43
+                                        let v49 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).hash_next_id_index
+                                        way5 = if v48 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_key != v43) && (v49.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                         if way5 != 0u8 { break }
                                         x7 = v49.to_u32()
                                     }
@@ -3016,9 +3279,9 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                                     if v45 != 0xffffffffu32 {
                                         x8 = v45
                                         loop {
-                                            let v50 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_key == v43
-                                            let v51 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).hash_next_id_index
-                                            way6 = if v50 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                                            let v50 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_key == v43
+                                            let v51 = ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).hash_next_id_index
+                                            way6 = if v50 { 1u8 } else if (ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_key != v43) && (v51.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                             if way6 != 0u8 { break }
                                             x8 = v51.to_u32()
                                         }
@@ -3030,19 +3293,19 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
                     heard.call(">MSVCR120%21iswspace(${"${v41}"})")
                 }
                 let v52 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v53 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v52 == 0u64) { 127u16 } else { (if (v52 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
                 let v54 = v53.to_u32().to_i32() < arg0_at.characters_count
-                let v55 = ark_row_FFontCharacter(arg0_at.characters_, v53.to_u64()).texture_index
+                let v55 = ark_row_FFontCharacter(arg0_at.characters__, v53.to_u64()).texture_index
                 let v56 = v55.to_u32().to_i32() < arg0_at.textures_count
-                let v57 = ark_row_u64(arg0_at.textures___, v55.to_u64()) == 0u64
+                let v57 = ark_row_u64(arg0_at.textures____, v55.to_u64()) == 0u64
                 let v58 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+                let v59 = if v5 { v44 } else { (if v6 { 127u16 } else { (if v46 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v58 == 0u64) { 127u16 } else { (if (v58 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
                 let v60 = v59.to_u32().to_i32() < arg0_at.characters_count
-                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v53.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_FFontCharacter(arg0_at.characters_, v59.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
+                let v61 = (if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v53.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_FFontCharacter(arg0_at.characters__, v59.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
                 let v62 = (if v42 { v61 } else { (if (!(v42 != ((v41 & 0x1u16) != 0u16)) && ((v41 >> 1u16) == 0u16)) { v61 } else { (v61 + ((arg0_at.kerning.to_f32() + 0.0f32) * arg4)) }) }) + x5
-                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+                let v63 = if v4 { (if v54 { (if v56 { (if v57 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v53.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v60 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v59.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
                 let v64 = (v63 == 0.0f32) || std.f32.is_nan(v63)
-                let v65 = (arg5 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures___, v38.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * arg5)
+                let v65 = (arg5 * 0.0f32) + ((if v64 { (if (v43 == 10u16) { (if v31 { (if v4 { (if (v37.to_u32().to_i32() < arg0_at.characters_count) { (if (v38.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures____, v38.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v37.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v39 == 0u64) { 127u16 } else { (if (v39 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v23 { (if v25 { (if v26 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v22.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v29 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v28.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v63 }) } else { v63 }) * arg5)
                 let v66 = if (v65 <= x6) { x6 } else { v65 }
                 way7 = if !v47 { 1u8 } else if v47 && (v41 == 0u16) { 2u8 } else { 0u8 }
                 if way7 != 0u8 { break }
@@ -3060,38 +3323,38 @@ pub fn UCanvas.text_size(this: UCanvas, arg0: u64, arg1: FString, mut arg2: f32,
     let v69 = ark_row_u16(arg1.items___, v68)
     let v70 = (((((v69 == 32u16) || (v69 == 9u16)) || (v69 == 10u16)) || (v69 == 11u16)) || (v69 == 12u16)) || (v69 == 13u16)
     let v71 = ark_row_u16(arg1.items___, round2)
-    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters_, v71.to_u64()).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
-    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data__, (v8.to_u16() & v71).to_u64()).index.to_u32() }
+    let v72 = if (v71.to_u32().to_i32() < arg0_at.num_characters) { (if (v71.to_u32().to_i32() < arg0_at.characters_count) { (if (ark_row_FFontCharacter(arg0_at.characters__, v71.to_u64()).v_size.to_u32() == 0u32) { (if (v71 < 32u16) { v71 } else { 127u16 }) } else { v71 }) } else { 127u16 }) } else { 127u16 }
+    let v73 = if v7 { arg0_at.char_remap_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(arg0_at.char_remap_pairs_hash_secondary_data_data___, (v8.to_u16() & v71).to_u64()).index.to_u32() }
     let v74 = v73 == 0xffffffffu32
     let v75 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v76 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way5 == 1u8) { (if (x7 == 0xffffffffu32) { 127u16 } else { (if (v75 == 0u64) { 127u16 } else { (if (v75 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x7.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v77 = v76.to_u32().to_i32() < arg0_at.characters_count
-    let v78 = ark_row_FFontCharacter(arg0_at.characters_, v76.to_u64()).texture_index
+    let v78 = ark_row_FFontCharacter(arg0_at.characters__, v76.to_u64()).texture_index
     let v79 = v78.to_u32().to_i32() < arg0_at.textures_count
-    let v80 = ark_row_u64(arg0_at.textures___, v78.to_u64()) == 0u64
+    let v80 = ark_row_u64(arg0_at.textures____, v78.to_u64()) == 0u64
     let v81 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v82 = if v5 { v72 } else { (if v6 { 127u16 } else { (if v74 { 127u16 } else { (if (way6 == 1u8) { (if (x8 == 0xffffffffu32) { 127u16 } else { (if (v81 == 0u64) { 127u16 } else { (if (v81 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x8.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v83 = v82.to_u32().to_i32() < arg0_at.characters_count
-    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v76.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_FFontCharacter(arg0_at.characters_, v82.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
+    let v84 = (if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v76.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_FFontCharacter(arg0_at.characters__, v82.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) * arg4
     let v85 = (if v70 { v84 } else { (if (!(v70 != ((v69 & 0x1u16) != 0u16)) && ((v69 >> 1u16) == 0u16)) { v84 } else { (v84 + ((arg0_at.kerning.to_f32() + 0.0f32) * arg4)) }) }) + x5
-    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v86 = if v4 { (if v77 { (if v79 { (if v80 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v76.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v83 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v82.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
     let v87 = (v86 == 0.0f32) || std.f32.is_nan(v86)
     let v88 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v89 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way1 == 1u8) { (if (x1 == 0xffffffffu32) { 127u16 } else { (if (v88 == 0u64) { 127u16 } else { (if (v88 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v90 = v89.to_u32().to_i32() < arg0_at.characters_count
-    let v91 = ark_row_FFontCharacter(arg0_at.characters_, v89.to_u64()).texture_index
+    let v91 = ark_row_FFontCharacter(arg0_at.characters__, v89.to_u64()).texture_index
     let v92 = v91.to_u32().to_i32() < arg0_at.textures_count
-    let v93 = ark_row_u64(arg0_at.textures___, v91.to_u64()) == 0u64
+    let v93 = ark_row_u64(arg0_at.textures____, v91.to_u64()) == 0u64
     let v94 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v95 = if v5 { v10 } else { (if v6 { 127u16 } else { (if v12 { 127u16 } else { (if (way2 == 1u8) { (if (x2 == 0xffffffffu32) { 127u16 } else { (if (v94 == 0u64) { 127u16 } else { (if (v94 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x2.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
     let v96 = v95.to_u32().to_i32() < arg0_at.characters_count
-    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters_, v89.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_FFontCharacter(arg0_at.characters_, v95.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
+    let v97 = if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_FFontCharacter(arg0_at.characters__, v89.to_u64()).u_size.to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_FFontCharacter(arg0_at.characters__, v95.to_u64()).u_size.to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }
     let v98 = (v97 == 0.0f32) || std.f32.is_nan(v97)
     let v99 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
-    let v101 = ark_row_FFontCharacter(arg0_at.characters_, v100.to_u64()).texture_index
+    let v100 = if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way3 == 1u8) { (if (x3 == 0xffffffffu32) { 127u16 } else { (if (v99 == 0u64) { 127u16 } else { (if (v99 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x3.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }
+    let v101 = ark_row_FFontCharacter(arg0_at.characters__, v100.to_u64()).texture_index
     let v102 = arg0_at.char_remap_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 2u64))
-    let v103 = (arg5 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures___, v101.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data_, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_i32(arg0_at.max_char_height_, ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * arg5)
+    let v103 = (arg5 * 0.0f32) + ((if v87 { (if (v71 == 10u16) { (if v98 { (if v4 { (if (v100.to_u32().to_i32() < arg0_at.characters_count) { (if (v101.to_u32().to_i32() < arg0_at.textures_count) { (if (ark_row_u64(arg0_at.textures____, v101.to_u64()) == 0u64) { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v100.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if ((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32() < arg0_at.characters_count) { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide((if v5 { v13 } else { (if v6 { 127u16 } else { (if v15 { 127u16 } else { (if (way4 == 1u8) { (if (x4 == 0xffffffffu32) { 127u16 } else { (if (v102 == 0u64) { 127u16 } else { (if (v102 == 0xfffffffffffffffeu64) { 127u16 } else { ark_row_TSetElement_TPair_unsigned_short_unsigned_short(arg0_at.char_remap_pairs_elements_data__, x4.to_i32().to_i64().to_u64()).value_value }) }) }) } else { 127u16 }) }) }) }).to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v90 { (if v92 { (if v93 { 0.0f32 } else { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v89.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() }) } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v9 { (if v96 { ark_row_i32(arg0_at.max_char_height__, ark_signed_divide(v95.to_u32().to_i32().to_i64(), arg0_at.num_characters.to_i64()).to_i32().to_i64().to_u64()).to_f32() } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { v86 }) } else { v86 }) * arg5)
     let v104 = if (v103 <= x6) { x6 } else { v103 }
     if arg0 != 0u64 {
         arg2 = ark_whole_32_32((if v3 { 0.0f32 } else { (if v67 { x5 } else { v85 }) })).to_f32()
@@ -3115,7 +3378,7 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, arg0_at: APl
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 131))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 132))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
@@ -3465,7 +3728,7 @@ pub fn UHUDActiveMissionWidget.set_mission_ui_visible(mut this: UHUDActiveMissio
         if v19 != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 131))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 132))})")
         }
     }
     heard.call(">UWidget::SetVisibility(${heard.thing(ark_place(1, 0))},${"205"})")
@@ -3626,7 +3889,7 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, arg0_at: AP
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 131))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 132))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
@@ -3887,7 +4150,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
     round2 = 0u64
@@ -3910,7 +4173,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v11 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
     round3 = 0u64
@@ -3929,7 +4192,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v21 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
     round4 = 0u64
@@ -3948,7 +4211,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v27 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
     round5 = 0u64
@@ -3967,7 +4230,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v33 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
     round6 = 0u64
@@ -3986,7 +4249,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 132))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 133))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
     round7 = 0u64
@@ -4008,7 +4271,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
         heard.call(">folded%5bTClassCompiledInDefer<UImage%3e::Register/UImage::StaticClass%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 133))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 134))})")
     }
     if !v48 {
         if !v14 {
@@ -4177,7 +4440,7 @@ pub fn UHUDElementBarWidget.set_bar_position(this: UHUDElementBarWidget, arg0: u
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000273u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 134))},${heard.name(0x80000273u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 135))},${heard.name(0x80000273u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")

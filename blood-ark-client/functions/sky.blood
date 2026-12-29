@@ -1134,6 +1134,401 @@ pub fn FShader.get_type_size(this: FShader) -> u32 {
     176u32
 }
 
+/// @derived ShooterGame.exe FShaderParameterMap::ContainsParameterAllocation
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where the allocator is initialized.
+pub fn FShaderParameterMap.contains_parameter_allocation(this: FShaderParameterMap, arg0: u64, arg0_at: u16, arg0_each: Vec<u16>, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u16 = 0
+    let x2: u8 = 0
+    let round2: u64 = 0
+    let x3: u8 = 0
+    let x4: u8 = 0
+    let x5: u8 = 0
+    let x6: u32 = 0
+    let round3: u64 = 0
+    let way1: u8 = 0
+    let way2: u8 = 0
+    let v1 = this.parameter_map_pairs_hash_size == 0i32
+    let v2 = arg0 == 0u64
+    let v3 = arg0_at == 0u16
+    if arg0 != 0u64 {
+        if arg0_at != 0u16 {
+            round1 = 0u64
+            loop {
+                if ark_row_u16(arg0_each, round1) == 0u16 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v4 = round1.to_u32() == 0xffffffffu32
+            let v5 = round1.to_u32().wrapping_add(1u32)
+            let v6 = 0u32.wrapping_sub(v5)
+            let v7 = (v6.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+            let v8 = v5.wrapping_add(((v5 & 0x7fffffffu32) << 1u32))
+            let v9 = ((v5 & 0x80000000u32) != 0u32) || v4
+            let v10 = 4i32 < v5.to_i32()
+            let v11 = 64i32 < v6.to_i32()
+            let v12 = if v11 { (v5.to_u8() & 0x3u8) } else { (if v4 { (v5.to_u8() & 0x3u8) } else { 0u8 }) }
+            let v13 = (((v8.wrapping_add((if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v5)
+            let v14 = v13.to_i32() < v5.to_i32()
+            let v15 = if v11 { ((v5 & 0x4u32) != 0u32) } else { (v4 && ((v5 & 0x4u32) != 0u32)) }
+            let v16 = ((v8 & 0x80000000u32) != 0u32) && v15
+            let v17 = v14 || ((v13 & 0x4u32) != 0u32)
+            let v18 = if v11 { ((v5 >> 3u32) & 0xfffffffu32) } else { (if v4 { ((v5 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+            let v19 = if v11 { ((v5 & 0x80000000u32) != 0u32) } else { (v4 && ((v5 & 0x80000000u32) != 0u32)) }
+            let v20 = !v11 || ((v5.to_u8() & 0x3u8) == 0u8)
+            let v21 = !v11 || (((v5 >> 3u32) & 0xfffffffu32) == 0u32)
+            let v22 = if ((v5 & 0x80000000u32) != 0u32) { (if v7 { ((((!((v8 & 0x80000000u32) != 0u32) || v20) && !v16) && (!((v8 & 0x80000000u32) != 0u32) || v21)) && !(((v8 & 0x80000000u32) != 0u32) && v11)) } else { (((v20 && !(v11 && ((v5 & 0x4u32) != 0u32))) && v21) && !v11) }) } else { ((((!v10 || (!v14 && ((v13.to_u8() & 0x3u8) == 0u8))) && (v10 && !v17)) && (((v13 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v13 & 0x80000000u32) != 0u32)) }
+            let v23 = ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65560;"},${"${v5.to_i32()}"})")
+            if round1.to_u32() != 0xffffffffu32 {
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v5.to_i32()}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65560;"},${"${((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (v8.to_u8() & 0x7u8) } else { 0u8 }) } else { (if v9 { 0u8 } else { (if v10 { (if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { 0u8 }) }) }).to_u32() | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (v8 >> 3u32) } else { 0u32 }) } else { 0u32 }) << 3u32)).to_i32()}"},${"${((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${2u64}"})")
+                if !v22 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+                }
+            }
+            heard.call(">MSVCR120%21memcpy(${(if v4 { heard.thing(0u64) } else { (if v22 { heard.thing(0u64) } else { (if v23 { heard.thing(0u64) } else { "@heap;" }) }) })},${heard.thing(arg0)},${"${v5.to_i32().to_i64().to_u64().wrapping_add(v5.to_i32().to_i64().to_u64())}"})")
+        }
+    }
+    let v24 = round1.to_u32() == 0xffffffffu32
+    let v25 = v2 || (v3 || v24)
+    let v26 = v25 || v3
+    let v27 = round1.to_u32().wrapping_add(1u32)
+    let v28 = 0u32.wrapping_sub(v27)
+    let v29 = (v28.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+    let v30 = v27.wrapping_add(((v27 & 0x7fffffffu32) << 1u32))
+    let v31 = ((v27 & 0x80000000u32) != 0u32) || v24
+    let v32 = 4i32 < v27.to_i32()
+    let v33 = 64i32 < v28.to_i32()
+    let v34 = if v33 { (v27.to_u8() & 0x3u8) } else { (if v24 { (v27.to_u8() & 0x3u8) } else { 0u8 }) }
+    let v35 = (((v30.wrapping_add((if ((v30 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v27)
+    let v36 = v35.to_i32() < v27.to_i32()
+    let v37 = if v33 { ((v27 & 0x4u32) != 0u32) } else { (v24 && ((v27 & 0x4u32) != 0u32)) }
+    let v38 = ((v30 & 0x80000000u32) != 0u32) && v37
+    let v39 = v36 || ((v35 & 0x4u32) != 0u32)
+    let v40 = if v33 { ((v27 >> 3u32) & 0xfffffffu32) } else { (if v24 { ((v27 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+    let v41 = if v33 { ((v27 & 0x80000000u32) != 0u32) } else { (v24 && ((v27 & 0x80000000u32) != 0u32)) }
+    let v42 = !v33 || ((v27.to_u8() & 0x3u8) == 0u8)
+    let v43 = !v33 || (((v27 >> 3u32) & 0xfffffffu32) == 0u32)
+    let v44 = if ((v27 & 0x80000000u32) != 0u32) { (if v29 { ((((!((v30 & 0x80000000u32) != 0u32) || v42) && !v38) && (!((v30 & 0x80000000u32) != 0u32) || v43)) && !(((v30 & 0x80000000u32) != 0u32) && v33)) } else { (((v42 && !(v33 && ((v27 & 0x4u32) != 0u32))) && v43) && !v33) }) } else { ((((!v32 || (!v36 && ((v35.to_u8() & 0x3u8) == 0u8))) && (v32 && !v39)) && (((v35 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v35 & 0x80000000u32) != 0u32)) }
+    let v45 = ((if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (if ((v30 & 0x80000000u32) != 0u32) { v34 } else { 0u8 }) } else { v34 }) } else { (if v31 { 0u8 } else { (if v32 { (if v36 { 3u8 } else { (v35.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v27 & 0x80000000u32) != 0u32) { (if v29 { v38 } else { v37 }) } else { (!v31 && (!v32 || v39)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (if ((v30 & 0x80000000u32) != 0u32) { v40 } else { 0u32 }) } else { v40 }) } else { (if v31 { 0u32 } else { (if v32 { (if v36 { 0xfffffffu32 } else { ((v35 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (((v30 & 0x80000000u32) != 0u32) && v41) } else { v41 }) } else { (!v31 && (v32 && (!v36 && ((v35 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+    let v46 = v24 || (v44 || v45)
+    heard.call(">TSet<TPair<FString%2cFShaderParameterMap::FParameterAllocation%3e%2cTDefaultMapKeyFuncs<FString%2cFShaderParameterMap::FParameterAllocation%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${"@stack65560;"})")
+    if this.parameter_map_pairs_hash_size != 0i32 {
+        heard.call(">FCrc::Strihash_DEPRECATED<wchar_t%3e(${(if v25 { heard.thing(ark_place(3, 0)) } else { (if v2 { heard.thing(0u64) } else { (if v3 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { (if v45 { heard.thing(0u64) } else { "@heap;" }) }) }) }) }) })})")
+        if !v26 {
+            x1 = if v25 { 0u16 } else { arg0_at }
+            x2 = 0u8
+            round2 = 0u64
+            x3 = 0u8
+            x4 = 0u8
+            x5 = 0u8
+            loop {
+                let v47 = !(x1 < 97u16) && !(122u16 < x1)
+                let v48 = x1.wrapping_add(65504u16)
+                let v49 = ark_table_42c43f0_4_256_32((x3 ^ (if v47 { v48.to_u8() } else { x1.to_u8() })).to_u64())
+                let v50 = ark_table_42c43f0_4_256_32(((if v47 { (v48 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v49.to_u8())).to_u64())
+                let v51 = (x5 ^ (v49 >> 8u32).to_u8()) ^ v50.to_u8()
+                let v52 = (x2 ^ (v49 >> 16u32).to_u8()) ^ (v50 >> 8u32).to_u8()
+                let v53 = (v49 >> 24u32).to_u8() ^ (v50 >> 16u32).to_u8()
+                let v54 = round2.wrapping_add(1u64)
+                let v55 = ark_row_u16(arg0_each, v54)
+                heard.call(">MSVCR120%21towupper(${"${x1}"})")
+                if v55 == 0u16 { break }
+                let next_x1 = v55
+                let next_x2 = (v50 >> 24u32).to_u8()
+                let next_round2 = v54
+                let next_x3 = v51
+                let next_x4 = v52
+                let next_x5 = v53
+                x1 = next_x1
+                x2 = next_x2
+                round2 = next_round2
+                x3 = next_x3
+                x4 = next_x4
+                x5 = next_x5
+            }
+        }
+        let v56 = !(x1 < 97u16) && !(122u16 < x1)
+        let v57 = x1.wrapping_add(65504u16)
+        let v58 = ark_table_42c43f0_4_256_32((x3 ^ (if v56 { v57.to_u8() } else { x1.to_u8() })).to_u64())
+        let v59 = ark_table_42c43f0_4_256_32(((if v56 { (v57 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v58.to_u8())).to_u64())
+        let v60 = (x5 ^ (v58 >> 8u32).to_u8()) ^ v59.to_u8()
+        let v61 = (x2 ^ (v58 >> 16u32).to_u8()) ^ (v59 >> 8u32).to_u8()
+        let v62 = (v58 >> 24u32).to_u8() ^ (v59 >> 16u32).to_u8()
+        let v63 = if (this.parameter_map_pairs_hash_secondary_data_data == 0u64) { this.parameter_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.parameter_map_pairs_hash_secondary_data_data_, (((if v26 { 0u8 } else { v60 }).to_u32() | ((if v26 { 0u8 } else { v61 }).to_u32() << 8u32) | ((if v26 { 0u8 } else { v62 }).to_u32() << 16u32) | ((if v26 { 0u8 } else { (v59 >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32().to_i64().to_u64() & this.parameter_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())).index.to_u32() }
+        let v64 = v63 == 0xffffffffu32
+        if v63 != 0xffffffffu32 {
+            x6 = v63
+            loop {
+                let v65 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key_count.to_u32() == 0u32
+                let v66 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).hash_next_id_index
+                round3 = 0u64
+                loop {
+                    let v67 = ark_row_u16(ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round3)
+                    let v68 = if v65 { 0u16 } else { v67 }
+                    let v69 = if v25 { 0u16 } else { ark_row_u16(arg0_each, round3) }
+                    let v70 = (if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) == (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 })
+                    let v71 = v65 || (v67 == 0u16)
+                    let v72 = v69 == v68
+                    let v73 = if v71 { ((v69 != v68) && ((if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) != (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 }))) } else { ((if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) != (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 })) }
+                    let v74 = v71 && v72
+                    if v73 {
+                        if !v71 {
+                            heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                        } else {
+                            heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                        }
+                    } else {
+                        if !v74 {
+                            if !v71 {
+                                heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                            } else {
+                                heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                            }
+                        }
+                    }
+                    way1 = if v73 { 1u8 } else if v74 { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    round3 = round3.wrapping_add(1u64)
+                }
+                let v75 = way1 == 1u8
+                let v76 = ark_row_u16(ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round3)
+                let v77 = if v65 { 0u16 } else { v76 }
+                let v78 = if v25 { 0u16 } else { ark_row_u16(arg0_each, round3) }
+                let v79 = (if (!(v77 < 65u16) && !(90u16 < v77)) { v77.wrapping_add(32u16) } else { v77 }) == (if (!(v78 < 65u16) && !(90u16 < v78)) { v78.wrapping_add(32u16) } else { v78 })
+                way2 = if (way1 != 1u8) || v79 { 1u8 } else if v75 && (((if (!(v77 < 65u16) && !(90u16 < v77)) { v77.wrapping_add(32u16) } else { v77 }) != (if (!(v78 < 65u16) && !(90u16 < v78)) { v78.wrapping_add(32u16) } else { v78 })) && (v66.to_u32() == 0xffffffffu32)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x6 = v66.to_u32()
+            }
+        }
+    }
+    let v80 = !(x1 < 97u16) && !(122u16 < x1)
+    let v81 = x1.wrapping_add(65504u16)
+    let v82 = ark_table_42c43f0_4_256_32((x3 ^ (if v80 { v81.to_u8() } else { x1.to_u8() })).to_u64())
+    let v83 = ark_table_42c43f0_4_256_32(((if v80 { (v81 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v82.to_u8())).to_u64())
+    let v84 = (x5 ^ (v82 >> 8u32).to_u8()) ^ v83.to_u8()
+    let v85 = (x2 ^ (v82 >> 16u32).to_u8()) ^ (v83 >> 8u32).to_u8()
+    let v86 = (v82 >> 24u32).to_u8() ^ (v83 >> 16u32).to_u8()
+    let v87 = if (this.parameter_map_pairs_hash_secondary_data_data == 0u64) { this.parameter_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.parameter_map_pairs_hash_secondary_data_data_, (((if v26 { 0u8 } else { v84 }).to_u32() | ((if v26 { 0u8 } else { v85 }).to_u32() << 8u32) | ((if v26 { 0u8 } else { v86 }).to_u32() << 16u32) | ((if v26 { 0u8 } else { (v83 >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32().to_i64().to_u64() & this.parameter_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())).index.to_u32() }
+    let v88 = v87 == 0xffffffffu32
+    let v89 = way2 == 1u8
+    let v90 = ((if v1 { (-1i32) } else { (if v88 { (-1i32) } else { (if v89 { x6.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 5u64).wrapping_add(this.parameter_map_pairs_elements_data_data)
+    let v91 = (v90 == 0u64) || (v90 == 0xfffffffffffffff0u64)
+    let v92 = (v1 || (v88 || ((way2 != 1u8) || (x6 == 0xffffffffu32)))) || v91
+    if !(v2 || (v3 || v46)) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v2 { heard.thing(0u64) } else { (if v3 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { (if v45 { heard.thing(0u64) } else { "@heap;" }) }) }) }) })})")
+    }
+    !v92
+}
+
+/// @derived ShooterGame.exe FShaderParameterMap::FindParameterAllocation
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where the allocator is initialized.
+pub fn FShaderParameterMap.find_parameter_allocation(mut this: FShaderParameterMap, arg0: u64, mut arg1: u16, mut arg2: u16, mut arg3: u16, arg0_at: u16, arg0_each: Vec<u16>, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u16 = 0
+    let x2: u8 = 0
+    let round2: u64 = 0
+    let x3: u8 = 0
+    let x4: u8 = 0
+    let x5: u8 = 0
+    let x6: u32 = 0
+    let round3: u64 = 0
+    let way1: u8 = 0
+    let way2: u8 = 0
+    let v1 = this.parameter_map_pairs_hash_size == 0i32
+    let v2 = arg0 == 0u64
+    let v3 = arg0_at == 0u16
+    if arg0 != 0u64 {
+        if arg0_at != 0u16 {
+            round1 = 0u64
+            loop {
+                if ark_row_u16(arg0_each, round1) == 0u16 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v4 = round1.to_u32() == 0xffffffffu32
+            let v5 = round1.to_u32().wrapping_add(1u32)
+            let v6 = 0u32.wrapping_sub(v5)
+            let v7 = (v6.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+            let v8 = v5.wrapping_add(((v5 & 0x7fffffffu32) << 1u32))
+            let v9 = ((v5 & 0x80000000u32) != 0u32) || v4
+            let v10 = 4i32 < v5.to_i32()
+            let v11 = 64i32 < v6.to_i32()
+            let v12 = if v11 { (v5.to_u8() & 0x3u8) } else { (if v4 { (v5.to_u8() & 0x3u8) } else { 0u8 }) }
+            let v13 = (((v8.wrapping_add((if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v5)
+            let v14 = v13.to_i32() < v5.to_i32()
+            let v15 = if v11 { ((v5 & 0x4u32) != 0u32) } else { (v4 && ((v5 & 0x4u32) != 0u32)) }
+            let v16 = ((v8 & 0x80000000u32) != 0u32) && v15
+            let v17 = v14 || ((v13 & 0x4u32) != 0u32)
+            let v18 = if v11 { ((v5 >> 3u32) & 0xfffffffu32) } else { (if v4 { ((v5 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+            let v19 = if v11 { ((v5 & 0x80000000u32) != 0u32) } else { (v4 && ((v5 & 0x80000000u32) != 0u32)) }
+            let v20 = !v11 || ((v5.to_u8() & 0x3u8) == 0u8)
+            let v21 = !v11 || (((v5 >> 3u32) & 0xfffffffu32) == 0u32)
+            let v22 = if ((v5 & 0x80000000u32) != 0u32) { (if v7 { ((((!((v8 & 0x80000000u32) != 0u32) || v20) && !v16) && (!((v8 & 0x80000000u32) != 0u32) || v21)) && !(((v8 & 0x80000000u32) != 0u32) && v11)) } else { (((v20 && !(v11 && ((v5 & 0x4u32) != 0u32))) && v21) && !v11) }) } else { ((((!v10 || (!v14 && ((v13.to_u8() & 0x3u8) == 0u8))) && (v10 && !v17)) && (((v13 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v13 & 0x80000000u32) != 0u32)) }
+            let v23 = ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+            heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65576;"},${"${v5.to_i32()}"})")
+            if round1.to_u32() != 0xffffffffu32 {
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v5.to_i32()}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (v8.to_u8() & 0x7u8) } else { 0u8 }) } else { (if v9 { 0u8 } else { (if v10 { (if ((v8 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() } else { 0u8 }) }) }).to_u32() | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (v8 >> 3u32) } else { 0u32 }) } else { 0u32 }) << 3u32)).to_i32()}"},${"${((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${2u64}"})")
+                if !v22 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${(((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v12 } else { 0u8 }) } else { v12 }) } else { (if v9 { 0u8 } else { (if v10 { (if v14 { 3u8 } else { (v13.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { v16 } else { v15 }) } else { (!v9 && (!v10 || v17)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (if ((v8 & 0x80000000u32) != 0u32) { v18 } else { 0u32 }) } else { v18 }) } else { (if v9 { 0u32 } else { (if v10 { (if v14 { 0xfffffffu32 } else { ((v13 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v5 & 0x80000000u32) != 0u32) { (if v7 { (((v8 & 0x80000000u32) != 0u32) && v19) } else { v19 }) } else { (!v9 && (v10 && (!v14 && ((v13 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 1u64)}"},${"${0u32}"})")
+                }
+            }
+            heard.call(">MSVCR120%21memcpy(${(if v4 { heard.thing(0u64) } else { (if v22 { heard.thing(0u64) } else { (if v23 { heard.thing(0u64) } else { "@heap;" }) }) })},${heard.thing(arg0)},${"${v5.to_i32().to_i64().to_u64().wrapping_add(v5.to_i32().to_i64().to_u64())}"})")
+        }
+    }
+    let v24 = round1.to_u32() == 0xffffffffu32
+    let v25 = v2 || (v3 || v24)
+    let v26 = v25 || v3
+    let v27 = round1.to_u32().wrapping_add(1u32)
+    let v28 = 0u32.wrapping_sub(v27)
+    let v29 = (v28.to_i32().to_i64().to_u64() << 1u64) < 16384u64
+    let v30 = v27.wrapping_add(((v27 & 0x7fffffffu32) << 1u32))
+    let v31 = ((v27 & 0x80000000u32) != 0u32) || v24
+    let v32 = 4i32 < v27.to_i32()
+    let v33 = 64i32 < v28.to_i32()
+    let v34 = if v33 { (v27.to_u8() & 0x3u8) } else { (if v24 { (v27.to_u8() & 0x3u8) } else { 0u8 }) }
+    let v35 = (((v30.wrapping_add((if ((v30 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v27)
+    let v36 = v35.to_i32() < v27.to_i32()
+    let v37 = if v33 { ((v27 & 0x4u32) != 0u32) } else { (v24 && ((v27 & 0x4u32) != 0u32)) }
+    let v38 = ((v30 & 0x80000000u32) != 0u32) && v37
+    let v39 = v36 || ((v35 & 0x4u32) != 0u32)
+    let v40 = if v33 { ((v27 >> 3u32) & 0xfffffffu32) } else { (if v24 { ((v27 >> 3u32) & 0xfffffffu32) } else { 0u32 }) }
+    let v41 = if v33 { ((v27 & 0x80000000u32) != 0u32) } else { (v24 && ((v27 & 0x80000000u32) != 0u32)) }
+    let v42 = !v33 || ((v27.to_u8() & 0x3u8) == 0u8)
+    let v43 = !v33 || (((v27 >> 3u32) & 0xfffffffu32) == 0u32)
+    let v44 = if ((v27 & 0x80000000u32) != 0u32) { (if v29 { ((((!((v30 & 0x80000000u32) != 0u32) || v42) && !v38) && (!((v30 & 0x80000000u32) != 0u32) || v43)) && !(((v30 & 0x80000000u32) != 0u32) && v33)) } else { (((v42 && !(v33 && ((v27 & 0x4u32) != 0u32))) && v43) && !v33) }) } else { ((((!v32 || (!v36 && ((v35.to_u8() & 0x3u8) == 0u8))) && (v32 && !v39)) && (((v35 >> 3u32) & 0xfffffffu32) == 0u32)) && !((v35 & 0x80000000u32) != 0u32)) }
+    let v45 = ((if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (if ((v30 & 0x80000000u32) != 0u32) { v34 } else { 0u8 }) } else { v34 }) } else { (if v31 { 0u8 } else { (if v32 { (if v36 { 3u8 } else { (v35.to_u8() & 0x3u8) }) } else { 0u8 }) }) }).to_u32() | ((if (if ((v27 & 0x80000000u32) != 0u32) { (if v29 { v38 } else { v37 }) } else { (!v31 && (!v32 || v39)) }) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (if ((v30 & 0x80000000u32) != 0u32) { v40 } else { 0u32 }) } else { v40 }) } else { (if v31 { 0u32 } else { (if v32 { (if v36 { 0xfffffffu32 } else { ((v35 >> 3u32) & 0xfffffffu32) }) } else { 0u32 }) }) }) << 3u32) | ((if (if ((v27 & 0x80000000u32) != 0u32) { (if v29 { (((v30 & 0x80000000u32) != 0u32) && v41) } else { v41 }) } else { (!v31 && (v32 && (!v36 && ((v35 & 0x80000000u32) != 0u32)))) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
+    let v46 = v24 || (v44 || v45)
+    heard.call(">TSet<TPair<FString%2cFShaderParameterMap::FParameterAllocation%3e%2cTDefaultMapKeyFuncs<FString%2cFShaderParameterMap::FParameterAllocation%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${"@stack65576;"})")
+    if this.parameter_map_pairs_hash_size != 0i32 {
+        heard.call(">FCrc::Strihash_DEPRECATED<wchar_t%3e(${(if v25 { heard.thing(ark_place(3, 0)) } else { (if v2 { heard.thing(0u64) } else { (if v3 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { (if v45 { heard.thing(0u64) } else { "@heap;" }) }) }) }) }) })})")
+        if !v26 {
+            x1 = if v25 { 0u16 } else { arg0_at }
+            x2 = 0u8
+            round2 = 0u64
+            x3 = 0u8
+            x4 = 0u8
+            x5 = 0u8
+            loop {
+                let v47 = !(x1 < 97u16) && !(122u16 < x1)
+                let v48 = x1.wrapping_add(65504u16)
+                let v49 = ark_table_42c43f0_4_256_32((x3 ^ (if v47 { v48.to_u8() } else { x1.to_u8() })).to_u64())
+                let v50 = ark_table_42c43f0_4_256_32(((if v47 { (v48 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v49.to_u8())).to_u64())
+                let v51 = (x5 ^ (v49 >> 8u32).to_u8()) ^ v50.to_u8()
+                let v52 = (x2 ^ (v49 >> 16u32).to_u8()) ^ (v50 >> 8u32).to_u8()
+                let v53 = (v49 >> 24u32).to_u8() ^ (v50 >> 16u32).to_u8()
+                let v54 = round2.wrapping_add(1u64)
+                let v55 = ark_row_u16(arg0_each, v54)
+                heard.call(">MSVCR120%21towupper(${"${x1}"})")
+                if v55 == 0u16 { break }
+                let next_x1 = v55
+                let next_x2 = (v50 >> 24u32).to_u8()
+                let next_round2 = v54
+                let next_x3 = v51
+                let next_x4 = v52
+                let next_x5 = v53
+                x1 = next_x1
+                x2 = next_x2
+                round2 = next_round2
+                x3 = next_x3
+                x4 = next_x4
+                x5 = next_x5
+            }
+        }
+        let v56 = !(x1 < 97u16) && !(122u16 < x1)
+        let v57 = x1.wrapping_add(65504u16)
+        let v58 = ark_table_42c43f0_4_256_32((x3 ^ (if v56 { v57.to_u8() } else { x1.to_u8() })).to_u64())
+        let v59 = ark_table_42c43f0_4_256_32(((if v56 { (v57 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v58.to_u8())).to_u64())
+        let v60 = (x5 ^ (v58 >> 8u32).to_u8()) ^ v59.to_u8()
+        let v61 = (x2 ^ (v58 >> 16u32).to_u8()) ^ (v59 >> 8u32).to_u8()
+        let v62 = (v58 >> 24u32).to_u8() ^ (v59 >> 16u32).to_u8()
+        let v63 = if (this.parameter_map_pairs_hash_secondary_data_data == 0u64) { this.parameter_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.parameter_map_pairs_hash_secondary_data_data_, (((if v26 { 0u8 } else { v60 }).to_u32() | ((if v26 { 0u8 } else { v61 }).to_u32() << 8u32) | ((if v26 { 0u8 } else { v62 }).to_u32() << 16u32) | ((if v26 { 0u8 } else { (v59 >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32().to_i64().to_u64() & this.parameter_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())).index.to_u32() }
+        let v64 = v63 == 0xffffffffu32
+        if v63 != 0xffffffffu32 {
+            x6 = v63
+            loop {
+                let v65 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key_count.to_u32() == 0u32
+                let v66 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).hash_next_id_index
+                round3 = 0u64
+                loop {
+                    let v67 = ark_row_u16(ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round3)
+                    let v68 = if v65 { 0u16 } else { v67 }
+                    let v69 = if v25 { 0u16 } else { ark_row_u16(arg0_each, round3) }
+                    let v70 = (if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) == (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 })
+                    let v71 = v65 || (v67 == 0u16)
+                    let v72 = v69 == v68
+                    let v73 = if v71 { ((v69 != v68) && ((if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) != (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 }))) } else { ((if (!(v68 < 65u16) && !(90u16 < v68)) { v68.wrapping_add(32u16) } else { v68 }) != (if (!(v69 < 65u16) && !(90u16 < v69)) { v69.wrapping_add(32u16) } else { v69 })) }
+                    let v74 = v71 && v72
+                    if v73 {
+                        if !v71 {
+                            heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                        } else {
+                            heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                            heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                        }
+                    } else {
+                        if !v74 {
+                            if !v71 {
+                                heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                            } else {
+                                heard.call(">MSVCR120%21towlower(${"${v68}"})")
+                                heard.call(">MSVCR120%21towlower(${"${v69}"})")
+                            }
+                        }
+                    }
+                    way1 = if v73 { 1u8 } else if v74 { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    round3 = round3.wrapping_add(1u64)
+                }
+                let v75 = way1 == 1u8
+                let v76 = ark_row_u16(ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, x6.to_i32().to_i64().to_u64()).value_key, round3)
+                let v77 = if v65 { 0u16 } else { v76 }
+                let v78 = if v25 { 0u16 } else { ark_row_u16(arg0_each, round3) }
+                let v79 = (if (!(v77 < 65u16) && !(90u16 < v77)) { v77.wrapping_add(32u16) } else { v77 }) == (if (!(v78 < 65u16) && !(90u16 < v78)) { v78.wrapping_add(32u16) } else { v78 })
+                way2 = if (way1 != 1u8) || v79 { 1u8 } else if v75 && (((if (!(v77 < 65u16) && !(90u16 < v77)) { v77.wrapping_add(32u16) } else { v77 }) != (if (!(v78 < 65u16) && !(90u16 < v78)) { v78.wrapping_add(32u16) } else { v78 })) && (v66.to_u32() == 0xffffffffu32)) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x6 = v66.to_u32()
+            }
+        }
+    }
+    let v80 = !(x1 < 97u16) && !(122u16 < x1)
+    let v81 = x1.wrapping_add(65504u16)
+    let v82 = ark_table_42c43f0_4_256_32((x3 ^ (if v80 { v81.to_u8() } else { x1.to_u8() })).to_u64())
+    let v83 = ark_table_42c43f0_4_256_32(((if v80 { (v81 >> 8u16).to_u8() } else { (x1 >> 8u16).to_u8() }) ^ (x4 ^ v82.to_u8())).to_u64())
+    let v84 = (x5 ^ (v82 >> 8u32).to_u8()) ^ v83.to_u8()
+    let v85 = (x2 ^ (v82 >> 16u32).to_u8()) ^ (v83 >> 8u32).to_u8()
+    let v86 = (v82 >> 24u32).to_u8() ^ (v83 >> 16u32).to_u8()
+    let v87 = if (this.parameter_map_pairs_hash_secondary_data_data == 0u64) { this.parameter_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.parameter_map_pairs_hash_secondary_data_data_, (((if v26 { 0u8 } else { v84 }).to_u32() | ((if v26 { 0u8 } else { v85 }).to_u32() << 8u32) | ((if v26 { 0u8 } else { v86 }).to_u32() << 16u32) | ((if v26 { 0u8 } else { (v83 >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32().to_i64().to_u64() & this.parameter_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())).index.to_u32() }
+    let v88 = v87 == 0xffffffffu32
+    let v89 = way2 == 1u8
+    let v90 = if v1 { 0xffffffffu32 } else { (if v88 { 0xffffffffu32 } else { (if v89 { x6 } else { 0xffffffffu32 }) }) }
+    let v91 = (v90.to_i32().to_i64().to_u64() << 5u64).wrapping_add(this.parameter_map_pairs_elements_data_data)
+    let v92 = (v91 == 0u64) || (v91 == 0xfffffffffffffff0u64)
+    let v93 = (v1 || (v88 || ((way2 != 1u8) || (x6 == 0xffffffffu32)))) || v92
+    let v94 = !v93 || ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, v90.to_i32().to_i64().to_u64()).value_value_b_bound
+    if !(v2 || (v3 || v46)) {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${(if v2 { heard.thing(0u64) } else { (if v3 { heard.thing(0u64) } else { (if v24 { heard.thing(0u64) } else { (if v44 { heard.thing(0u64) } else { (if v45 { heard.thing(0u64) } else { "@heap;" }) }) }) }) })})")
+    }
+    let which1 = v90.to_i32().to_i64().to_u64()
+    let left1 = v94
+    if !v93 {
+        arg1 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, v90.to_i32().to_i64().to_u64()).value_value_buffer_index
+        arg2 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, v90.to_i32().to_i64().to_u64()).value_value_base_index
+        arg3 = ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(this.parameter_map_pairs_elements_data, v90.to_i32().to_i64().to_u64()).value_value_size
+    }
+    let given = !v93
+    if which1 < this.parameter_map_pairs_elements_data.len() { this.parameter_map_pairs_elements_data[which1].value_value_b_bound = left1 }
+    given
+}
+
 /// @derived ShooterGame.exe FTrueSkyPlugin::GetActiveSequence
 pub fn FTrueSkyPlugin.get_active_sequence(this: FTrueSkyPlugin) -> u64 {
     ark_place(3, 46)

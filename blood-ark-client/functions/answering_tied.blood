@@ -2690,6 +2690,47 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.PreventOfflinePvPLiveTeams#max"], "${this.prevent_offline_pv_p_live_teams_room}")
             f.give("-")
         }
+        "AShooterGameState::OnRep_SupportedSpawnRegions" => {
+            let this = AShooterGameState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let every_s_widget: Map<u64, SWidget> = Map.new()
+            for who in f.holders() {
+                every_s_widget.insert(f.holder(who), SWidget { user_data: f.thing(["$who.UserData"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]) })
+            }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                row1.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
+            }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row1, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine_game_viewport = UShooterGameViewportClient { viewport_content_stack_count: f.number(["program.GEngine.GameViewport.ViewportContentStack#num"]).to_i32() }
+            let program_g_engine_game_viewport_viewport_content_stack_each_object_at: Vec<SWidget> = []
+            for i in 0..f.count("program.GEngine.GameViewport.ViewportContentStack") {
+                program_g_engine_game_viewport_viewport_content_stack_each_object_at.push(SWidget { user_data: f.thing(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData"]) })
+            }
+            let program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at: Vec<UObject> = []
+            for i in 0..f.count("program.GEngine.GameViewport.ViewportContentStack") {
+                program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at.push(UObject { class: f.thing(["program.GEngine.GameViewport.ViewportContentStack.$i.Object*.UserData*.Class"]) })
+            }
+            let program_g_engine_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                program_g_engine_world_list_array_each_at.push(FWorldContext { game_viewport: f.thing(["program.GEngine.WorldList.Array.$i*.GameViewport"]), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+            }
+            let program_g_engine_world_list_array_each_at_game_viewport_at: Vec<UShooterGameViewportClient> = []
+            for i in 0..f.count("program.GEngine.WorldList.Array") {
+                let row2: Vec<TSharedRef_SWidget_0> = []
+                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack") {
+                    row2.push(TSharedRef_SWidget_0 { object: f.thing(["program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack.$i2.Object"]) })
+                }
+                program_g_engine_world_list_array_each_at_game_viewport_at.push(UShooterGameViewportClient { viewport_content_stack: row2, viewport_content_stack_count: f.number(["program.GEngine.WorldList.Array.$i*.GameViewport*.ViewportContentStack#num"]).to_i32() })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            AShooterGameState.on_rep_supported_spawn_regions(this, every_s_widget, every_u_object, program, program_g_engine, program_g_engine_game_viewport, program_g_engine_game_viewport_viewport_content_stack_each_object_at, program_g_engine_game_viewport_viewport_content_stack_each_object_at_user_data_at, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_game_viewport_at, this_outer, mut f.heard)
+            f.give("-")
+        }
         "AShooterGameState::UpdateFunctionExpense" => {
             let row1: Vec<TWeakObjectPtr_UObject_FWeakObjectPtr_FIndexToObject> = []
             for i in 0..f.count("this.ExpensiveFunctions.0.ExpensiveFunctionRequestors") {
@@ -3295,13 +3336,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FAvoidanceArea.is_point_inside(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "FAvoidanceArea::IsPointNear" => {
-            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let arg1 = f.f32(["arg1"])
-            let given = FAvoidanceArea.is_point_near(this, arg0, arg1)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -3309,6 +3343,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "FAvoidanceArea::IsPointNear" => {
+            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let given = FAvoidanceArea.is_point_near(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
         "FAvoidanceArea::MakeRelative" => {
             let this = FAvoidanceArea { rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -4039,6 +4080,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             }
             f.give("${f.heard.thing(given.object)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPaintingStreamingComponent::ServerRequestPaintingStream" => {
             let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
             for i in 0..f.count("this.ServerPendingJobs") {
@@ -4083,13 +4131,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPartyBeaconState::DoesReservationFit" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
             let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }

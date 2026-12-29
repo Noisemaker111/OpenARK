@@ -57267,6 +57267,110 @@ pub fn UScriptStruct_TCppStructOps_FClimbingTransitionParams.construct(this: USc
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FClimbingTransitionParams>::Copy
+pub fn UScriptStruct_TCppStructOps_FClimbingTransitionParams.copy_(this: UScriptStruct_TCppStructOps_FClimbingTransitionParams, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FClimbingTransitionParams, mut arg0_each: Vec<FClimbingTransitionParams>, arg1_each: Vec<FClimbingTransitionParams>) -> bool {
+    let location_interp_speed1: f32 = 0.0
+    let rotation_interp_speed1: f32 = 0.0
+    let overshoot_duration1: f32 = 0.0
+    let overshoot_curve_exp1: f32 = 0.0
+    let overshoot_curve_start_offset1: f32 = 0.0
+    let overshoot_curve_direction_bias1: f32 = 0.0
+    let overshoot_curve_start_bias1: f32 = 0.0
+    let overshoot_curve_end_offset1: f32 = 0.0
+    let overshoot_curve_end_bias1: f32 = 0.0
+    let camera_location_interp_speed1: f32 = 0.0
+    let camera_rotation_interp_speed1: f32 = 0.0
+    let b_camera_switch1: bool = false
+    let camera_transition_duration1: f32 = 0.0
+    let camera_switch_strength_x1: f32 = 0.0
+    let camera_switch_strength_y1: f32 = 0.0
+    let camera_switch_strength_z1: f32 = 0.0
+    let camera_switch_location_interp_speed1: f32 = 0.0
+    let camera_switch_rotation_interp_speed1: f32 = 0.0
+    let camera_switch_offset_pitch1: f32 = 0.0
+    let camera_switch_offset_yaw1: f32 = 0.0
+    let camera_switch_offset_roll1: f32 = 0.0
+    let x1: u32 = 0
+    let round1: u64 = 0
+    location_interp_speed1 = arg0_at.location_interp_speed
+    rotation_interp_speed1 = arg0_at.rotation_interp_speed
+    overshoot_duration1 = arg0_at.overshoot_duration
+    overshoot_curve_exp1 = arg0_at.overshoot_curve_exp
+    overshoot_curve_start_offset1 = arg0_at.overshoot_curve_start_offset
+    overshoot_curve_direction_bias1 = arg0_at.overshoot_curve_direction_bias
+    overshoot_curve_start_bias1 = arg0_at.overshoot_curve_start_bias
+    overshoot_curve_end_offset1 = arg0_at.overshoot_curve_end_offset
+    overshoot_curve_end_bias1 = arg0_at.overshoot_curve_end_bias
+    camera_location_interp_speed1 = arg0_at.camera_location_interp_speed
+    camera_rotation_interp_speed1 = arg0_at.camera_rotation_interp_speed
+    b_camera_switch1 = arg0_at.b_camera_switch
+    camera_transition_duration1 = arg0_at.camera_transition_duration
+    camera_switch_strength_x1 = arg0_at.camera_switch_strength_x
+    camera_switch_strength_y1 = arg0_at.camera_switch_strength_y
+    camera_switch_strength_z1 = arg0_at.camera_switch_strength_z
+    camera_switch_location_interp_speed1 = arg0_at.camera_switch_location_interp_speed
+    camera_switch_rotation_interp_speed1 = arg0_at.camera_switch_rotation_interp_speed
+    camera_switch_offset_pitch1 = arg0_at.camera_switch_offset_pitch
+    camera_switch_offset_yaw1 = arg0_at.camera_switch_offset_yaw
+    camera_switch_offset_roll1 = arg0_at.camera_switch_offset_roll
+    x1 = arg2.to_u32()
+    round1 = 0u64
+    loop {
+        let v1 = x1 == 0u32
+        let v2 = arg1.wrapping_add(round1.wrapping_mul(84u64)) == arg0
+        if x1 != 0u32 {
+            if round1 < arg0_each.len() { arg0_each[round1].location_interp_speed = if v2 { location_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).location_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].rotation_interp_speed = if v2 { rotation_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).rotation_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_duration = if v2 { overshoot_duration1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_duration } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_exp = if v2 { overshoot_curve_exp1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_exp } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_start_offset = if v2 { overshoot_curve_start_offset1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_start_offset } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_direction_bias = if v2 { overshoot_curve_direction_bias1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_direction_bias } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_start_bias = if v2 { overshoot_curve_start_bias1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_start_bias } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_end_offset = if v2 { overshoot_curve_end_offset1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_end_offset } }
+            if round1 < arg0_each.len() { arg0_each[round1].overshoot_curve_end_bias = if v2 { overshoot_curve_end_bias1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).overshoot_curve_end_bias } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_location_interp_speed = if v2 { camera_location_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_location_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_rotation_interp_speed = if v2 { camera_rotation_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_rotation_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].b_camera_switch = if v2 { b_camera_switch1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).b_camera_switch } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_transition_duration = if v2 { camera_transition_duration1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_transition_duration } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_strength_x = if v2 { camera_switch_strength_x1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_strength_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_strength_y = if v2 { camera_switch_strength_y1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_strength_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_strength_z = if v2 { camera_switch_strength_z1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_strength_z } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_location_interp_speed = if v2 { camera_switch_location_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_location_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_rotation_interp_speed = if v2 { camera_switch_rotation_interp_speed1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_rotation_interp_speed } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_offset_pitch = if v2 { camera_switch_offset_pitch1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_offset_pitch } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_offset_yaw = if v2 { camera_switch_offset_yaw1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_offset_yaw } }
+            if round1 < arg0_each.len() { arg0_each[round1].camera_switch_offset_roll = if v2 { camera_switch_offset_roll1 } else { (arg1_each.get_cloned(round1) ?? FClimbingTransitionParams {}).camera_switch_offset_roll } }
+        }
+        if v1 { break }
+        let next_x1 = x1.wrapping_add(0xffffffffu32)
+        let next_round1 = round1.wrapping_add(1u64)
+        x1 = next_x1
+        round1 = next_round1
+    }
+    arg0_at.location_interp_speed = location_interp_speed1
+    arg0_at.rotation_interp_speed = rotation_interp_speed1
+    arg0_at.overshoot_duration = overshoot_duration1
+    arg0_at.overshoot_curve_exp = overshoot_curve_exp1
+    arg0_at.overshoot_curve_start_offset = overshoot_curve_start_offset1
+    arg0_at.overshoot_curve_direction_bias = overshoot_curve_direction_bias1
+    arg0_at.overshoot_curve_start_bias = overshoot_curve_start_bias1
+    arg0_at.overshoot_curve_end_offset = overshoot_curve_end_offset1
+    arg0_at.overshoot_curve_end_bias = overshoot_curve_end_bias1
+    arg0_at.camera_location_interp_speed = camera_location_interp_speed1
+    arg0_at.camera_rotation_interp_speed = camera_rotation_interp_speed1
+    arg0_at.b_camera_switch = b_camera_switch1
+    arg0_at.camera_transition_duration = camera_transition_duration1
+    arg0_at.camera_switch_strength_x = camera_switch_strength_x1
+    arg0_at.camera_switch_strength_y = camera_switch_strength_y1
+    arg0_at.camera_switch_strength_z = camera_switch_strength_z1
+    arg0_at.camera_switch_location_interp_speed = camera_switch_location_interp_speed1
+    arg0_at.camera_switch_rotation_interp_speed = camera_switch_rotation_interp_speed1
+    arg0_at.camera_switch_offset_pitch = camera_switch_offset_pitch1
+    arg0_at.camera_switch_offset_yaw = camera_switch_offset_yaw1
+    arg0_at.camera_switch_offset_roll = camera_switch_offset_roll1
+    true
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FClimbingTypeSettings>::Construct
 pub fn UScriptStruct_TCppStructOps_FClimbingTypeSettings.construct(this: UScriptStruct_TCppStructOps_FClimbingTypeSettings, arg0: u64, mut arg0_at: FClimbingTypeSettings, mut heard: Heard) {
     let v1 = arg0 == 0u64
@@ -57411,6 +57515,40 @@ pub fn UScriptStruct_TCppStructOps_FTickPrerequisite.construct(this: UScriptStru
         arg0_at.prerequisite_object_object_serial_number = 0i32
         arg0_at.prerequisite_tick_function = 0u64
     }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FTickPrerequisite>::Copy
+pub fn UScriptStruct_TCppStructOps_FTickPrerequisite.copy_(this: UScriptStruct_TCppStructOps_FTickPrerequisite, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FTickPrerequisite, mut arg0_each: Vec<FTickPrerequisite>, arg1_each: Vec<FTickPrerequisite>) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let prerequisite_object_object_index1: u32 = 0
+    let prerequisite_object_object_serial_number1: u32 = 0
+    let prerequisite_tick_function1: u64 = 0
+    let v1 = arg2 == 0i32
+    if arg2 != 0i32 {
+        round1 = 0u64
+        x1 = arg2.to_u32()
+        prerequisite_object_object_index1 = arg0_at.prerequisite_object_object_index.to_u32()
+        prerequisite_object_object_serial_number1 = arg0_at.prerequisite_object_object_serial_number.to_u32()
+        prerequisite_tick_function1 = arg0_at.prerequisite_tick_function
+        loop {
+            let v2 = arg1.wrapping_add(((round1 & 0xfffffffffffffffu64) << 4u64)) == arg0
+            if round1 < arg0_each.len() { arg0_each[round1].prerequisite_object_object_index = if v2 { prerequisite_object_object_index1.to_i32() } else { (arg1_each.get_cloned(round1) ?? FTickPrerequisite {}).prerequisite_object_object_index } }
+            if round1 < arg0_each.len() { arg0_each[round1].prerequisite_object_object_serial_number = if v2 { prerequisite_object_object_serial_number1.to_i32() } else { (arg1_each.get_cloned(round1) ?? FTickPrerequisite {}).prerequisite_object_object_serial_number } }
+            if round1 < arg0_each.len() { arg0_each[round1].prerequisite_tick_function = if v2 { prerequisite_tick_function1 } else { (arg1_each.get_cloned(round1) ?? FTickPrerequisite {}).prerequisite_tick_function } }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg2 != 0i32 {
+        arg0_at.prerequisite_object_object_index = prerequisite_object_object_index1.to_i32()
+        arg0_at.prerequisite_object_object_serial_number = prerequisite_object_object_serial_number1.to_i32()
+        arg0_at.prerequisite_tick_function = prerequisite_tick_function1
+    }
+    true
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FURL>::Destruct

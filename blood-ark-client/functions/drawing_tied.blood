@@ -12400,6 +12400,111 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.EndOffset.Y"], f.heard.f32(arg0_at.end_offset_y))
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FSplineMeshParams>::Copy" => {
+            let this = UScriptStruct_TCppStructOps_FSplineMeshParams {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FSplineMeshParams { start_pos_x: f.f32(["arg0*.StartPos.X"]), start_pos_y: f.f32(["arg0*.StartPos.Y"]), start_pos_z: f.f32(["arg0*.StartPos.Z"]), start_tangent_x: f.f32(["arg0*.StartTangent.X"]), start_tangent_y: f.f32(["arg0*.StartTangent.Y"]), start_tangent_z: f.f32(["arg0*.StartTangent.Z"]), start_scale_x: f.f32(["arg0*.StartScale.X"]), start_scale_y: f.f32(["arg0*.StartScale.Y"]), start_roll: f.f32(["arg0*.StartRoll"]), start_offset_x: f.f32(["arg0*.StartOffset.X"]), start_offset_y: f.f32(["arg0*.StartOffset.Y"]), end_pos_x: f.f32(["arg0*.EndPos.X"]), end_pos_y: f.f32(["arg0*.EndPos.Y"]), end_pos_z: f.f32(["arg0*.EndPos.Z"]), end_tangent_x: f.f32(["arg0*.EndTangent.X"]), end_tangent_y: f.f32(["arg0*.EndTangent.Y"]), end_tangent_z: f.f32(["arg0*.EndTangent.Z"]), end_scale_x: f.f32(["arg0*.EndScale.X"]), end_scale_y: f.f32(["arg0*.EndScale.Y"]), end_roll: f.f32(["arg0*.EndRoll"]), end_offset_x: f.f32(["arg0*.EndOffset.X"]), end_offset_y: f.f32(["arg0*.EndOffset.Y"]) }
+            let arg0_each: Vec<FSplineMeshParams> = []
+            for i in 0..f.count("arg0") {
+                arg0_each.push(FSplineMeshParams { start_pos_x: f.f32(["arg0.$i.StartPos.X"]), start_pos_y: f.f32(["arg0.$i.StartPos.Y"]), start_pos_z: f.f32(["arg0.$i.StartPos.Z"]), start_tangent_x: f.f32(["arg0.$i.StartTangent.X"]), start_tangent_y: f.f32(["arg0.$i.StartTangent.Y"]), start_tangent_z: f.f32(["arg0.$i.StartTangent.Z"]), start_scale_x: f.f32(["arg0.$i.StartScale.X"]), start_scale_y: f.f32(["arg0.$i.StartScale.Y"]), start_roll: f.f32(["arg0.$i.StartRoll"]), start_offset_x: f.f32(["arg0.$i.StartOffset.X"]), start_offset_y: f.f32(["arg0.$i.StartOffset.Y"]), end_pos_x: f.f32(["arg0.$i.EndPos.X"]), end_pos_y: f.f32(["arg0.$i.EndPos.Y"]), end_pos_z: f.f32(["arg0.$i.EndPos.Z"]), end_tangent_x: f.f32(["arg0.$i.EndTangent.X"]), end_tangent_y: f.f32(["arg0.$i.EndTangent.Y"]), end_tangent_z: f.f32(["arg0.$i.EndTangent.Z"]), end_scale_x: f.f32(["arg0.$i.EndScale.X"]), end_scale_y: f.f32(["arg0.$i.EndScale.Y"]), end_roll: f.f32(["arg0.$i.EndRoll"]), end_offset_x: f.f32(["arg0.$i.EndOffset.X"]), end_offset_y: f.f32(["arg0.$i.EndOffset.Y"]) })
+            }
+            let arg1_each: Vec<FSplineMeshParams> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(FSplineMeshParams { start_pos_x: f.f32(["arg1.$i.StartPos.X"]), start_pos_y: f.f32(["arg1.$i.StartPos.Y"]), start_pos_z: f.f32(["arg1.$i.StartPos.Z"]), start_tangent_x: f.f32(["arg1.$i.StartTangent.X"]), start_tangent_y: f.f32(["arg1.$i.StartTangent.Y"]), start_tangent_z: f.f32(["arg1.$i.StartTangent.Z"]), start_scale_x: f.f32(["arg1.$i.StartScale.X"]), start_scale_y: f.f32(["arg1.$i.StartScale.Y"]), start_roll: f.f32(["arg1.$i.StartRoll"]), start_offset_x: f.f32(["arg1.$i.StartOffset.X"]), start_offset_y: f.f32(["arg1.$i.StartOffset.Y"]), end_pos_x: f.f32(["arg1.$i.EndPos.X"]), end_pos_y: f.f32(["arg1.$i.EndPos.Y"]), end_pos_z: f.f32(["arg1.$i.EndPos.Z"]), end_tangent_x: f.f32(["arg1.$i.EndTangent.X"]), end_tangent_y: f.f32(["arg1.$i.EndTangent.Y"]), end_tangent_z: f.f32(["arg1.$i.EndTangent.Z"]), end_scale_x: f.f32(["arg1.$i.EndScale.X"]), end_scale_y: f.f32(["arg1.$i.EndScale.Y"]), end_roll: f.f32(["arg1.$i.EndRoll"]), end_offset_x: f.f32(["arg1.$i.EndOffset.X"]), end_offset_y: f.f32(["arg1.$i.EndOffset.Y"]) })
+            }
+            let given = UScriptStruct_TCppStructOps_FSplineMeshParams.copy_(this, arg0, arg1, arg2, mut arg0_at, mut arg0_each, arg1_each)
+            f.put(["arg0*.StartPos.X"], f.heard.f32(arg0_at.start_pos_x))
+            f.put(["arg0*.StartPos.Y"], f.heard.f32(arg0_at.start_pos_y))
+            f.put(["arg0*.StartPos.Z"], f.heard.f32(arg0_at.start_pos_z))
+            f.put(["arg0*.StartTangent.X"], f.heard.f32(arg0_at.start_tangent_x))
+            f.put(["arg0*.StartTangent.Y"], f.heard.f32(arg0_at.start_tangent_y))
+            f.put(["arg0*.StartTangent.Z"], f.heard.f32(arg0_at.start_tangent_z))
+            f.put(["arg0*.StartScale.X"], f.heard.f32(arg0_at.start_scale_x))
+            f.put(["arg0*.StartScale.Y"], f.heard.f32(arg0_at.start_scale_y))
+            f.put(["arg0*.StartRoll"], f.heard.f32(arg0_at.start_roll))
+            f.put(["arg0*.StartOffset.X"], f.heard.f32(arg0_at.start_offset_x))
+            f.put(["arg0*.StartOffset.Y"], f.heard.f32(arg0_at.start_offset_y))
+            f.put(["arg0*.EndPos.X"], f.heard.f32(arg0_at.end_pos_x))
+            f.put(["arg0*.EndPos.Y"], f.heard.f32(arg0_at.end_pos_y))
+            f.put(["arg0*.EndPos.Z"], f.heard.f32(arg0_at.end_pos_z))
+            f.put(["arg0*.EndTangent.X"], f.heard.f32(arg0_at.end_tangent_x))
+            f.put(["arg0*.EndTangent.Y"], f.heard.f32(arg0_at.end_tangent_y))
+            f.put(["arg0*.EndTangent.Z"], f.heard.f32(arg0_at.end_tangent_z))
+            f.put(["arg0*.EndScale.X"], f.heard.f32(arg0_at.end_scale_x))
+            f.put(["arg0*.EndScale.Y"], f.heard.f32(arg0_at.end_scale_y))
+            f.put(["arg0*.EndRoll"], f.heard.f32(arg0_at.end_roll))
+            f.put(["arg0*.EndOffset.X"], f.heard.f32(arg0_at.end_offset_x))
+            f.put(["arg0*.EndOffset.Y"], f.heard.f32(arg0_at.end_offset_y))
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartPos.X"], f.heard.f32(arg0_each[i].start_pos_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartPos.Y"], f.heard.f32(arg0_each[i].start_pos_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartPos.Z"], f.heard.f32(arg0_each[i].start_pos_z))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartTangent.X"], f.heard.f32(arg0_each[i].start_tangent_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartTangent.Y"], f.heard.f32(arg0_each[i].start_tangent_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartTangent.Z"], f.heard.f32(arg0_each[i].start_tangent_z))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartScale.X"], f.heard.f32(arg0_each[i].start_scale_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartScale.Y"], f.heard.f32(arg0_each[i].start_scale_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartRoll"], f.heard.f32(arg0_each[i].start_roll))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartOffset.X"], f.heard.f32(arg0_each[i].start_offset_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.StartOffset.Y"], f.heard.f32(arg0_each[i].start_offset_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndPos.X"], f.heard.f32(arg0_each[i].end_pos_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndPos.Y"], f.heard.f32(arg0_each[i].end_pos_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndPos.Z"], f.heard.f32(arg0_each[i].end_pos_z))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndTangent.X"], f.heard.f32(arg0_each[i].end_tangent_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndTangent.Y"], f.heard.f32(arg0_each[i].end_tangent_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndTangent.Z"], f.heard.f32(arg0_each[i].end_tangent_z))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndScale.X"], f.heard.f32(arg0_each[i].end_scale_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndScale.Y"], f.heard.f32(arg0_each[i].end_scale_y))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndRoll"], f.heard.f32(arg0_each[i].end_roll))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndOffset.X"], f.heard.f32(arg0_each[i].end_offset_x))
+            }
+            for i in 0..arg0_each.len() {
+                f.put(["arg0.$i.EndOffset.Y"], f.heard.f32(arg0_each[i].end_offset_y))
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "USkeletalMeshComponent::AllocateTransformData" => {
             let this = USkeletalMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), space_bases_data: f.thing(["this.SpaceBases#data"]), space_bases_count: f.number(["this.SpaceBases#num"]).to_i32(), space_bases_room: f.number(["this.SpaceBases#max"]).to_i32(), master_pose_component_object_index: f.number(["this.MasterPoseComponent.ObjectIndex"]).to_i32(), master_pose_component_object_serial_number: f.number(["this.MasterPoseComponent.ObjectSerialNumber"]).to_i32(), bone_visibility_states_data: f.thing(["this.BoneVisibilityStates#data"]), bone_visibility_states_count: f.number(["this.BoneVisibilityStates#num"]).to_i32(), bone_visibility_states_room: f.number(["this.BoneVisibilityStates#max"]).to_i32(), local_atoms_data: f.thing(["this.LocalAtoms#data"]), local_atoms_count: f.number(["this.LocalAtoms#num"]).to_i32(), local_atoms_room: f.number(["this.LocalAtoms#max"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -12643,13 +12748,6 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
             let given = USkeletalMeshComponent.get_override_walkable_z(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "USkeletalMeshComponent::HandleExistingParallelEvaluationTask" => {
-            let this = USkeletalMeshComponent { parallel_animation_evaluation_task_reference: f.thing(["this.ParallelAnimationEvaluationTask.Reference"]) }
-            let arg0 = f.bool(["arg0"])
-            let arg1 = f.bool(["arg1"])
-            let given = USkeletalMeshComponent.handle_existing_parallel_evaluation_task(this, arg0, arg1, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -12657,6 +12755,13 @@ priv fn drawing_tied_17(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
     match function {
+        "USkeletalMeshComponent::HandleExistingParallelEvaluationTask" => {
+            let this = USkeletalMeshComponent { parallel_animation_evaluation_task_reference: f.thing(["this.ParallelAnimationEvaluationTask.Reference"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = USkeletalMeshComponent.handle_existing_parallel_evaluation_task(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "USkeletalMeshComponent::HasIKFinishedInterpolation" => {
             let row1: Vec<FIKLegInfo> = []
             for i in 0..f.count("this.IkLegs") {
@@ -13852,6 +13957,13 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
+    match function {
         "UStaticMeshComponent::GetLocalBounds" => {
             let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -13873,13 +13985,6 @@ priv fn drawing_tied_18(function: str, mut f: Frame) -> bool {
             if arg1.z.to_bits() != was_5.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn drawing_tied_19(function: str, mut f: Frame) -> bool {
-    match function {
         "UStaticMeshComponent::GetMaterial" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Materials") {

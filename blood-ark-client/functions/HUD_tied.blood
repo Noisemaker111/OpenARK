@@ -871,6 +871,40 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UCanvas::CanvasStringSize" => {
+            let arg0 = FTextSizingParameters { draw_xl: f.f32(["arg0.DrawXL"]), draw_yl: f.f32(["arg0.DrawYL"]), scaling_x: f.f32(["arg0.Scaling.X"]), scaling_y: f.f32(["arg0.Scaling.Y"]), draw_font: f.thing(["arg0.DrawFont"]), spacing_adjust_x: f.f32(["arg0.SpacingAdjust.X"]), spacing_adjust_y: f.f32(["arg0.SpacingAdjust.Y"]) }
+            let arg1 = f.thing(["arg1"])
+            let row1: Vec<FFontCharacter> = []
+            for i in 0..f.count("arg0.DrawFont.Characters") {
+                row1.push(FFontCharacter { u_size: f.number(["arg0.DrawFont.Characters.$i.USize"]).to_i32(), v_size: f.number(["arg0.DrawFont.Characters.$i.VSize"]).to_i32(), texture_index: f.number(["arg0.DrawFont.Characters.$i.TextureIndex"]).to_u8() })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0.DrawFont.Textures") {
+                row2.push(f.thing(["arg0.DrawFont.Textures.$i"]))
+            }
+            let row3: Vec<i32> = []
+            for i in 0..f.count("arg0.DrawFont.MaxCharHeight") {
+                row3.push(f.number(["arg0.DrawFont.MaxCharHeight.$i"]).to_i32())
+            }
+            let row4: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
+            for i in 0..f.count("arg0.DrawFont.CharRemap.Pairs.Elements.Data") {
+                row4.push(TSetElement_TPair_unsigned_short_unsigned_short { value_key: f.number(["arg0.DrawFont.CharRemap.Pairs.Elements.Data.$i.Value.Key"]).to_u16(), value_value: f.number(["arg0.DrawFont.CharRemap.Pairs.Elements.Data.$i.Value.Value"]).to_u16(), hash_next_id_index: f.number(["arg0.DrawFont.CharRemap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row5: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0.DrawFont.CharRemap.Pairs.Hash.SecondaryData.Data") {
+                row5.push(FSetElementId { index: f.number(["arg0.DrawFont.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_draw_font = UFont { font_cache_type: f.number(["arg0.DrawFont.FontCacheType"]).to_u8(), characters_: row1, characters_count: f.number(["arg0.DrawFont.Characters#num"]).to_i32(), textures___: row2, textures_count: f.number(["arg0.DrawFont.Textures#num"]).to_i32(), is_remapped: f.number(["arg0.DrawFont.IsRemapped"]).to_i32(), kerning: f.number(["arg0.DrawFont.Kerning"]).to_i32(), num_characters: f.number(["arg0.DrawFont.NumCharacters"]).to_i32(), max_char_height_: row3, char_remap_pairs_elements_data_: row4, char_remap_pairs_elements_data_data: f.thing(["arg0.DrawFont.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0.DrawFont.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data__: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0.DrawFont.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0.DrawFont.CharRemap.Pairs.HashSize"]).to_i32() }
+            let arg1_at = f.number(["arg1*"]).to_u16()
+            let arg1_each: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                arg1_each.push(f.number(["arg1.$i"]).to_u16())
+            }
+            UCanvas.canvas_string_size(mut arg0, arg1, arg0_draw_font, arg1_at, arg1_each, mut f.heard)
+            f.put(["arg0.DrawXL"], f.heard.f32(arg0.draw_xl))
+            f.put(["arg0.DrawYL"], f.heard.f32(arg0.draw_yl))
+            f.give("-")
+        }
         "UCanvas::Deproject" => {
             let this = UCanvas { scene_view: f.thing(["this.SceneView"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -1004,7 +1038,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.CharRemap.Pairs.Hash.SecondaryData.Data") {
                 row6.push(FSetElementId { index: f.number(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters_: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures___: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height_: row4, char_remap_pairs_elements_data_: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data__: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
+            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters__: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures____: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height__: row4, char_remap_pairs_elements_data__: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data___: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
             let was_0 = arg2
             let was_1 = arg3
             UCanvas.str_len(this, arg0, arg1, mut arg2, mut arg3, arg0_at, mut f.heard)
@@ -1044,7 +1078,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.CharRemap.Pairs.Hash.SecondaryData.Data") {
                 row6.push(FSetElementId { index: f.number(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters_: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures___: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height_: row4, char_remap_pairs_elements_data_: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data__: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
+            let arg0_at = UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters__: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures____: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height__: row4, char_remap_pairs_elements_data__: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data___: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
             let was_0 = arg2
             let was_1 = arg3
             UCanvas.text_size(this, arg0, arg1, mut arg2, mut arg3, arg4, arg5, arg0_at, mut f.heard)
@@ -1443,6 +1477,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPlayerHUDUI::ShowExtraProgressBar" => {
             let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
             let arg0 = f.thing(["arg0"])
@@ -1478,13 +1519,6 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ExtraProgressBar.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_extra_progress_bar_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPlayerHUDUI::UpdateExtraProgressBar" => {
             let this = UPlayerHUDUI { extra_progress_bar: f.thing(["this.ExtraProgressBar"]) }
             let arg0 = f.f32(["arg0"])
