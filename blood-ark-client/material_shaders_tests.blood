@@ -55,3 +55,30 @@ test "cooked ARK material shaders deserialize, translate to WGSL, and compile on
         if has_gpu { assert(total_gpu > 0u64) }
     }
 }
+
+@tag("game-files")
+test "global SM5 shaders extract from GlobalShaderCache-PCD3D_SM5.bin, translate to WGSL, and compile on wgpu" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let path = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+        let has = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+        if !has { return }
+        let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return }
+        let (found, translated, shaders) = global_shader_translate_catalog(data.view_of())
+        let has_gpu = WgpuFfi.init() == 0i32
+        let gpu_ok = 0u64
+        if has_gpu {
+            for i in 0u64..shaders.len() {
+                let m = wgpu_create_shader_str(shaders[i].wgsl)
+                if m != 0u64 {
+                    gpu_ok += 1u64
+                    let _ = WgpuFfi.release(m)
+                }
+            }
+        }
+        dbg("GLOBAL SHADERS: found=$found/${GLOBAL_SHADER_CATALOG.len()}, translated=$translated, rtx3070_ok=$gpu_ok")
+        assert(found >= 100u64)
+        assert(translated >= 100u64)
+        if has_gpu { assert(gpu_ok >= 100u64) }
+    }
+}
