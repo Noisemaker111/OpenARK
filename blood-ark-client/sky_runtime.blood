@@ -1,0 +1,246 @@
+/// Pure-Blood UE 4.5 / ARK Sky, Fog, TrueSky Sequence Actor, SkyLight, and DayCycleManager client runtime.
+/// Implements the client-side sky/atmosphere/fog/day-cycle state & queries derived from `ShooterGame.pdb`:
+/// - `ADayCycleManager` (daytime window, day number formatting, water line / deep water Z, water pressure,
+///   wind speed, rain, temperature adjustment, structure insulation, weapon/structure gating, Greater Rift state)
+/// - `ATrueSkySequenceActor` (time advance, sun rotation & irradiance color, modifiable sky/cloud keyframes, point light)
+/// - `USkyLightComponent` (SM4/SM5 brightness, intensity, min occlusion, occlusion tint, cubemap, capture dirty state)
+/// - `UAtmosphericFogComponent` & `UExponentialHeightFogComponent` (fog registration, render state, time indices)
+/// @derived ShooterGame.pdb ADayCycleManager, ATrueSkySequenceActor, USkyLightComponent, UAtmosphericFogComponent, UExponentialHeightFogComponent
+namespace blood_ark_client
+
+// ---------------------------------------------------------------------------
+// ADayCycleManager
+// ---------------------------------------------------------------------------
+
+/// Client-side `ADayCycleManager` runtime state (`ShooterGame.pdb`).
+/// @derived ADayCycleManager::IsDaytime, ADayCycleManager::GetDayNumberString, ADayCycleManager::GetDayNumberString_Implementation,
+/// ADayCycleManager::GetWaterLineStartZ_Implementation, ADayCycleManager::GetDeepWaterStartZ_Implementation,
+/// ADayCycleManager::GetWaterPressureAtLocation, ADayCycleManager::GetWaterPressureDisplayString,
+/// ADayCycleManager::GetWindAtLocation, ADayCycleManager::IsRainingAtLocation_Implementation,
+/// ADayCycleManager::BPAdjustTemperature, ADayCycleManager::BPAdjustTemperature_Implementation,
+/// ADayCycleManager::AdjustStructureItemInsulation, ADayCycleManager::AdjustStructureItemInsulation_Implementation,
+/// ADayCycleManager::AllowStructureActivation, ADayCycleManager::AllowWeaponFiring, ADayCycleManager::AttemptWeaponFiring,
+/// ADayCycleManager::BPAllowSpawningCrate, ADayCycleManager::BPAllowSpawningRift, ADayCycleManager::BPAllowSpawningRift_Implementation,
+/// ADayCycleManager::BPGetAdditionalMapMarkers, ADayCycleManager::BPOnDCMCheat, ADayCycleManager::OnDCMCheat,
+/// ADayCycleManager::BPOverrideGameStateMatineePlayRate, ADayCycleManager::BPOverrideGameStateMatineePlayRate_Implementation,
+/// ADayCycleManager::BPPostDrawSpawnMap, ADayCycleManager::DrawHUD, ADayCycleManager::Destroyed,
+/// ADayCycleManager::GetPreventBuffClassesInDayCycleLevel, ADayCycleManager::GreaterRiftActivated,
+/// ADayCycleManager::GreaterRiftDeactivated, ADayCycleManager::GreaterRiftStartedCharging,
+/// ADayCycleManager::IsGreaterRiftActive, ADayCycleManager::MatineeUpdated,
+/// ADayCycleManager::OverrideItemAutoDecreaseDurability, ADayCycleManager::PostInitializeComponents,
+/// ADayCycleManager::ShooterCharacterSpawned
+pub struct DayCycleRuntime {
+    pub current_time: f32 = 12.0f32
+    pub day_number: i32 = 1i32
+    pub day_time_start: f32 = 5.5f32
+    pub day_time_end: f32 = 21.5f32
+    pub day_time_length_mult: f32 = 1.0f32
+    pub water_line_z: f32 = -14200.0f32
+    pub deep_water_z: f32 = -28000.0f32
+    pub base_wind: f32 = 0.25f32
+    pub is_raining: bool = false
+    pub matinee_play_rate: f32 = 1.0f32
+    pub greater_rift_active: bool = false
+    pub greater_rift_charging: bool = false
+    pub allow_weapons: bool = true
+    pub allow_structures: bool = true
+    pub initialized: bool = false
+    pub destroyed: bool = false
+}
+
+/// Exact `ADayCycleManager::IsDaytime` (`0x1401f3b50`):
+/// `(CurrentTime > DayTimeStart / DayTimeLengthMultiplier) && (CurrentTime < DayTimeEnd * DayTimeLengthMultiplier)`.
+pub fn DayCycleRuntime.is_daytime(dcm: DayCycleRuntime) -> bool {
+    let mult = if dcm.day_time_length_mult > 0.0f32 { dcm.day_time_length_mult } else { 1.0f32 }
+    dcm.current_time > (dcm.day_time_start / mult) && dcm.current_time < (dcm.day_time_end * mult)
+}
+
+/// `ADayCycleManager::GetDayNumberString_Implementation`.
+pub fn DayCycleRuntime.day_number_string(dcm: DayCycleRuntime) -> str {
+    "Day ${dcm.day_number}"
+}
+
+/// `ADayCycleManager::GetWaterLineStartZ_Implementation` / `GetDeepWaterStartZ_Implementation`.
+pub fn DayCycleRuntime.water_line_z(dcm: DayCycleRuntime) -> f32 { dcm.water_line_z }
+pub fn DayCycleRuntime.deep_water_z(dcm: DayCycleRuntime) -> f32 { dcm.deep_water_z }
+
+/// `ADayCycleManager::GetWaterPressureAtLocation` (`0x1401f41c0`):
+/// computes hydrostatic pressure tier (0 above waterline, 1+ per 1000uu depth below waterline).
+pub fn DayCycleRuntime.water_pressure_at(dcm: DayCycleRuntime, z: f32) -> (i32, bool) {
+    if z >= dcm.water_line_z { return (0i32, true) }
+    let depth = dcm.water_line_z - z
+    let tier = (depth / 1000.0f32).to_i32() + 1i32
+    (tier, false)
+}
+
+/// `ADayCycleManager::GetWaterPressureDisplayString`.
+pub fn DayCycleRuntime.water_pressure_display(dcm: DayCycleRuntime, z: f32) -> str {
+    let (p, in_air) = dcm.water_pressure_at(z)
+    if in_air { "1 ATM" } else { "${p + 1i32} ATM" }
+}
+
+/// `ADayCycleManager::GetWindAtLocation` (`0x1401f3560`).
+pub fn DayCycleRuntime.wind_at(dcm: DayCycleRuntime, _x: f32, _y: f32, _z: f32) -> f32 {
+    std.f32.max(0.0f32, std.f32.min(1.0f32, dcm.base_wind))
+}
+
+/// `ADayCycleManager::IsRainingAtLocation_Implementation`.
+pub fn DayCycleRuntime.is_raining_at(dcm: DayCycleRuntime, _x: f32, _y: f32, _z: f32) -> bool {
+    dcm.is_raining
+}
+
+/// `ADayCycleManager::BPAdjustTemperature_Implementation` & `AdjustStructureItemInsulation_Implementation`.
+pub fn DayCycleRuntime.adjust_temperature(dcm: DayCycleRuntime, base_temp: f32) -> f32 {
+    if dcm.is_raining { base_temp - 4.0f32 } else { base_temp }
+}
+
+pub fn DayCycleRuntime.adjust_structure_insulation(_dcm: DayCycleRuntime, base_insulation: f32) -> f32 {
+    base_insulation
+}
+
+/// `ADayCycleManager::GreaterRiftActivated`, `GreaterRiftDeactivated`, `GreaterRiftStartedCharging`, `IsGreaterRiftActive`.
+pub fn DayCycleRuntime.greater_rift_start_charging(mut dcm: DayCycleRuntime) { dcm.greater_rift_charging = true }
+pub fn DayCycleRuntime.greater_rift_activate(mut dcm: DayCycleRuntime) { dcm.greater_rift_charging = false; dcm.greater_rift_active = true }
+pub fn DayCycleRuntime.greater_rift_deactivate(mut dcm: DayCycleRuntime) { dcm.greater_rift_charging = false; dcm.greater_rift_active = false }
+pub fn DayCycleRuntime.is_greater_rift_active(dcm: DayCycleRuntime) -> bool { dcm.greater_rift_active }
+
+/// `ADayCycleManager::AllowWeaponFiring`, `AllowStructureActivation`, `BPOverrideGameStateMatineePlayRate_Implementation`.
+pub fn DayCycleRuntime.allow_weapon_firing(dcm: DayCycleRuntime) -> bool { dcm.allow_weapons }
+pub fn DayCycleRuntime.allow_structure_activation(dcm: DayCycleRuntime) -> bool { dcm.allow_structures }
+pub fn DayCycleRuntime.override_matinee_play_rate(dcm: DayCycleRuntime) -> f32 { dcm.matinee_play_rate }
+pub fn DayCycleRuntime.post_init_components(mut dcm: DayCycleRuntime) { dcm.initialized = true }
+pub fn DayCycleRuntime.on_destroyed(mut dcm: DayCycleRuntime) { dcm.destroyed = true }
+pub fn DayCycleRuntime.matinee_updated(mut dcm: DayCycleRuntime, new_time: f32) { dcm.current_time = new_time }
+
+// ---------------------------------------------------------------------------
+// ATrueSkySequenceActor
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `ATrueSkySequenceActor` client runtime state.
+/// @derived ATrueSkySequenceActor::SetTime, ATrueSkySequenceActor::GetSunRotation, ATrueSkySequenceActor::GetSunColor,
+/// ATrueSkySequenceActor::GetNextModifiableCloudKeyframe, ATrueSkySequenceActor::GetNextModifiableSkyKeyframe,
+/// ATrueSkySequenceActor::SetPointLight, ATrueSkySequenceActor::ForceUpdate, ATrueSkySequenceActor::TickActor,
+/// ATrueSkySequenceActor::TransferProperties, ATrueSkySequenceActor::PostInitProperties,
+/// ATrueSkySequenceActor::PostInitializeComponents, ATrueSkySequenceActor::Destroyed
+pub struct TrueSkyActorRuntime {
+    pub time_days: f32 = 0.5f32
+    pub sun_azimuth_deg: f32 = 180.0f32
+    pub sun_elevation_deg: f32 = 45.0f32
+    pub sun_irradiance_r: f32 = 1.0f32
+    pub sun_irradiance_g: f32 = 0.96f32
+    pub sun_irradiance_b: f32 = 0.90f32
+    pub brightness: f32 = 1.0f32
+    pub point_light_x: f32 = 0.0f32
+    pub point_light_y: f32 = 0.0f32
+    pub point_light_z: f32 = 0.0f32
+    pub point_light_intensity: f32 = 0.0f32
+    pub needs_update: bool = false
+    pub destroyed: bool = false
+}
+
+pub fn TrueSkyActorRuntime.set_time(mut a: TrueSkyActorRuntime, t: f32) {
+    a.time_days = t
+    a.needs_update = true
+}
+
+/// Exact `ATrueSkySequenceActor::GetSunRotation` (`0x143bca070`): `(Pitch, Yaw, Roll)` from elevation/azimuth.
+pub fn TrueSkyActorRuntime.get_sun_rotation(a: TrueSkyActorRuntime) -> (f32, f32, f32) {
+    (-a.sun_elevation_deg, a.sun_azimuth_deg, 0.0f32)
+}
+
+/// Exact `ATrueSkySequenceActor::GetSunColor` (`0x143bca1e0`): `(R, G, B, 1.0)` from `SunIrradiance*`.
+pub fn TrueSkyActorRuntime.get_sun_color(a: TrueSkyActorRuntime) -> (f32, f32, f32, f32) {
+    (a.sun_irradiance_r * a.brightness, a.sun_irradiance_g * a.brightness, a.sun_irradiance_b * a.brightness, 1.0f32)
+}
+
+pub fn TrueSkyActorRuntime.set_point_light(mut a: TrueSkyActorRuntime, x: f32, y: f32, z: f32, intensity: f32) {
+    a.point_light_x = x
+    a.point_light_y = y
+    a.point_light_z = z
+    a.point_light_intensity = intensity
+}
+
+pub fn TrueSkyActorRuntime.force_update(mut a: TrueSkyActorRuntime) { a.needs_update = true }
+pub fn TrueSkyActorRuntime.tick_actor(mut a: TrueSkyActorRuntime, dt_days: f32) { a.time_days += dt_days; a.needs_update = false }
+
+// ---------------------------------------------------------------------------
+// USkyLightComponent, UAtmosphericFogComponent, UExponentialHeightFogComponent
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `USkyLightComponent` runtime state.
+/// @derived USkyLightComponent::ComputeLightBrightness, USkyLightComponent::SetIntensity,
+/// USkyLightComponent::SetMinOcclusion, USkyLightComponent::SetOcclusionTint, USkyLightComponent::SetCubemap,
+/// USkyLightComponent::SetCaptureIsDirty, USkyLightComponent::UpdateSkyCaptureContents, USkyLightComponent::UpdateSkyResources,
+/// USkyLightComponent::PostInitProperties, USkyLightComponent::PostInterpChange,
+/// USkyLightComponent::CreateRenderState_Concurrent, USkyLightComponent::DestroyRenderState_Concurrent,
+/// USkyLightComponent::ApplyComponentInstanceData, USkyLightComponent::GetComponentInstanceData,
+/// USkyLightComponent::GetComponentInstanceDataType, USkyLightComponent::IsReadyForFinishDestroy,
+/// USkyLightComponent::BeginDestroy, USkyLightComponent::SetUncompressedGPUData
+pub struct SkyLightRuntime {
+    pub intensity: f32 = 1.0f32
+    pub sm4_mult: f32 = 1.0f32
+    pub min_occlusion: f32 = 0.0f32
+    pub occlusion_r: f32 = 0.0f32
+    pub occlusion_g: f32 = 0.0f32
+    pub occlusion_b: f32 = 0.0f32
+    pub occlusion_a: f32 = 1.0f32
+    pub cubemap_path: str = ""
+    pub affects_world: bool = true
+    pub capture_dirty: bool = true
+    pub render_state_created: bool = false
+    pub ready_for_destroy: bool = false
+}
+
+/// Exact `USkyLightComponent::ComputeLightBrightness` (`0x142cc08c0`).
+pub fn SkyLightRuntime.compute_light_brightness(sl: SkyLightRuntime, is_sm4: bool) -> f32 {
+    if !sl.affects_world { return 0.0f32 }
+    if is_sm4 { sl.intensity * sl.sm4_mult } else { sl.intensity }
+}
+
+pub fn SkyLightRuntime.set_intensity(mut sl: SkyLightRuntime, v: f32) { sl.intensity = v; sl.capture_dirty = true }
+pub fn SkyLightRuntime.set_min_occlusion(mut sl: SkyLightRuntime, v: f32) { sl.min_occlusion = std.f32.max(0.0f32, std.f32.min(1.0f32, v)) }
+pub fn SkyLightRuntime.set_occlusion_tint(mut sl: SkyLightRuntime, r: f32, g: f32, b: f32, a: f32) {
+    sl.occlusion_r = r; sl.occlusion_g = g; sl.occlusion_b = b; sl.occlusion_a = a
+}
+pub fn SkyLightRuntime.set_cubemap(mut sl: SkyLightRuntime, path: str) { sl.cubemap_path = path.clone(); sl.capture_dirty = true }
+pub fn SkyLightRuntime.set_capture_dirty(mut sl: SkyLightRuntime) { sl.capture_dirty = true }
+pub fn SkyLightRuntime.update_sky_resources(mut sl: SkyLightRuntime) { sl.capture_dirty = false; sl.render_state_created = true }
+pub fn SkyLightRuntime.begin_destroy(mut sl: SkyLightRuntime) { sl.render_state_created = false; sl.ready_for_destroy = true }
+
+/// Pure-Blood `UAtmosphericFogComponent` & `UExponentialHeightFogComponent` runtime state.
+/// @derived UAtmosphericFogComponent::AddFogIfNeeded, UAtmosphericFogComponent::ApplyComponentInstanceData,
+/// UAtmosphericFogComponent::BeginDestroy, UAtmosphericFogComponent::CreateRenderState_Concurrent,
+/// UAtmosphericFogComponent::DestroyRenderState_Concurrent, UAtmosphericFogComponent::GetComponentInstanceData,
+/// UAtmosphericFogComponent::GetComponentInstanceDataType, UAtmosphericFogComponent::InitResource,
+/// UAtmosphericFogComponent::ReleaseResource, UAtmosphericFogComponent::SendRenderTransform_Concurrent,
+/// UAtmosphericFogComponent::Serialize, UAtmosphericFogComponent::SetFogOverTimeIndices,
+/// UAtmosphericFogComponent::SetFogTexturesDirectly,
+/// UExponentialHeightFogComponent::AddFogIfNeeded, UExponentialHeightFogComponent::CreateRenderState_Concurrent,
+/// UExponentialHeightFogComponent::DestroyRenderState_Concurrent, UExponentialHeightFogComponent::PostInterpChange,
+/// UExponentialHeightFogComponent::SendRenderTransform_Concurrent
+pub struct FogComponentRuntime {
+    pub sun_multiplier: f32 = 1.0f32
+    pub fog_multiplier: f32 = 1.0f32
+    pub density_multiplier: f32 = 1.0f32
+    pub density_offset: f32 = 0.0f32
+    pub start_distance: f32 = 15000.0f32
+    pub fog_density: f32 = 0.02f32
+    pub fog_height_falloff: f32 = 0.2f32
+    pub time_idx_0: i32 = 0i32
+    pub time_idx_1: i32 = 0i32
+    pub time_alpha: f32 = 0.0f32
+    pub visible: bool = true
+    pub resource_initialized: bool = false
+    pub registered_in_scene: bool = false
+}
+
+pub fn FogComponentRuntime.init_resource(mut fg: FogComponentRuntime) { fg.resource_initialized = true }
+pub fn FogComponentRuntime.release_resource(mut fg: FogComponentRuntime) { fg.resource_initialized = false; fg.registered_in_scene = false }
+pub fn FogComponentRuntime.add_fog_if_needed(mut fg: FogComponentRuntime) -> bool {
+    if fg.visible && fg.resource_initialized { fg.registered_in_scene = true; true } else { false }
+}
+pub fn FogComponentRuntime.set_fog_over_time_indices(mut fg: FogComponentRuntime, i0: i32, i1: i32, alpha: f32) {
+    fg.time_idx_0 = i0
+    fg.time_idx_1 = i1
+    fg.time_alpha = std.f32.max(0.0f32, std.f32.min(1.0f32, alpha))
+}

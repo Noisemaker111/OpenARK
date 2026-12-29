@@ -1,0 +1,78 @@
+/// Unit tests for pure-Blood 3D sound attenuation (`sound_attenuation.blood`) and
+/// sky/fog/day-cycle runtime (`sky_runtime.blood`).
+namespace blood_ark_client
+
+test "FAttenuationSettings Box, Capsule, and Cone 3D attenuation evaluation" {
+    let box_s = SoundAttenuationSettings {
+        distance_model: .Linear,
+        shape: .Box,
+        extents_x: 100.0f32,
+        extents_y: 50.0f32,
+        extents_z: 25.0f32,
+        falloff_distance: 200.0f32,
+    }
+    // Inside box -> 1.0, 100uu outside +X face -> 0.5, 250uu outside -> 0.0
+    assert(box_s.eval_box(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 50.0f32, 0.0f32, 0.0f32) == 1.0f32)
+    let g_mid = box_s.eval_box(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 200.0f32, 0.0f32, 0.0f32)
+    assert(g_mid > 0.499f32 && g_mid < 0.501f32)
+    assert(box_s.eval_box(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 350.0f32, 0.0f32, 0.0f32) == 0.0f32)
+
+    // Capsule (half_height=150, radius=50 -> segment [-100..+100] along Z)
+    let cap_s = SoundAttenuationSettings {
+        distance_model: .Linear,
+        shape: .Capsule,
+        extents_x: 150.0f32,
+        extents_y: 50.0f32,
+        falloff_distance: 100.0f32,
+    }
+    assert(cap_s.eval_capsule(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 120.0f32) == 1.0f32)
+    let c_mid = cap_s.eval_capsule(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 100.0f32, 0.0f32, 50.0f32)
+    assert(c_mid > 0.499f32 && c_mid < 0.501f32)
+
+    // Cone (+X forward, inner radius=100, cone_rad=30 deg, cone_falloff=30 deg)
+    let cone_s = SoundAttenuationSettings {
+        distance_model: .Linear,
+        shape: .Cone,
+        extents_x: 100.0f32,
+        extents_y: 30.0f32,
+        extents_z: 30.0f32,
+        falloff_distance: 200.0f32,
+    }
+    // Straight ahead at 50uu -> 1.0; 90 deg off-axis -> 0.0
+    assert(cone_s.eval_cone(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 50.0f32, 0.0f32, 0.0f32) == 1.0f32)
+    assert(cone_s.eval_cone(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 50.0f32, 0.0f32) == 0.0f32)
+}
+
+test "ADayCycleManager, ATrueSkySequenceActor, USkyLightComponent, and FogComponentRuntime" {
+    let dcm = DayCycleRuntime { current_time: 12.0f32, day_number: 42i32 }
+    assert(dcm.is_daytime())
+    assert(dcm.day_number_string() == "Day 42")
+    dcm.matinee_updated(2.0f32)
+    assert(!dcm.is_daytime())
+    let (p_air, in_air) = dcm.water_pressure_at(0.0f32)
+    assert(p_air == 0i32 && in_air)
+    let (p_deep, in_air2) = dcm.water_pressure_at(-16500.0f32)
+    assert(p_deep == 3i32 && !in_air2 && dcm.water_pressure_display(-16500.0f32) == "4 ATM")
+    dcm.greater_rift_activate()
+    assert(dcm.is_greater_rift_active())
+    dcm.greater_rift_deactivate()
+    assert(!dcm.is_greater_rift_active())
+
+    let ts = TrueSkyActorRuntime { sun_azimuth_deg: 135.0f32, sun_elevation_deg: 60.0f32, brightness: 1.5f32 }
+    let (pitch, yaw, roll) = ts.get_sun_rotation()
+    assert(pitch == -60.0f32 && yaw == 135.0f32 && roll == 0.0f32)
+    let (sr, sg, sb, sa) = ts.get_sun_color()
+    assert(sr == 1.5f32 && sa == 1.0f32 && sg > 1.4f32 && sb > 1.3f32)
+
+    let sl = SkyLightRuntime { intensity: 2.0f32, sm4_mult: 0.75f32 }
+    assert(sl.compute_light_brightness(false) == 2.0f32)
+    assert(sl.compute_light_brightness(true) == 1.5f32)
+    sl.update_sky_resources()
+    assert(sl.render_state_created && !sl.capture_dirty)
+
+    let fg = FogComponentRuntime {}
+    fg.init_resource()
+    assert(fg.add_fog_if_needed())
+    fg.set_fog_over_time_indices(2i32, 3i32, 0.4f32)
+    assert(fg.time_idx_0 == 2i32 && fg.time_idx_1 == 3i32 && fg.time_alpha == 0.4f32)
+}
