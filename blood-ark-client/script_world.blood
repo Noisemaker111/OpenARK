@@ -928,17 +928,25 @@ fn ClientScripts.gravity_z_scale(mut s: ClientScripts, who: blood_ark_bpvm.Objec
     scale
 }
 
-/// Dispatch replicated actor team/UI/throttled-tick, structure enabled/health/seating, and targetable-actor death callbacks.
-/// @derived ShooterGame.pdb AActor::BPChangedActorTeam, BPOverrideUILocation, PerformanceThrottledTick, APrimalStructure::BPHandleStructureEnabled, BPUpdatedHealth, APrimalStructureSeating::BPAllowSeating, BPPreventReleaseSeatingStructure, APrimalTargetableActor::BPDied
-/// @runs AActor::BPChangedActorTeam AActor::BPOverrideUILocation AActor::PerformanceThrottledTick APrimalStructure::BPHandleStructureEnabled APrimalStructure::BPUpdatedHealth APrimalStructureSeating::BPAllowSeating APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalTargetableActor::BPDied
+/// Dispatch replicated actor team/UI/throttled-tick, structure enabled/health/seating/exosuit, component/notify, projectile, day-cycle, and targetable-actor callbacks.
+/// @derived ShooterGame.pdb AActor::BPChangedActorTeam, BPOverrideUILocation, PerformanceThrottledTick, ThrottledTick, BP_OverrideTargetingLocation, APrimalStructure::BPHandleStructureEnabled, BPUpdatedHealth, BPOnLinkedStructureDestroyed, CanBeStoredByExosuit, CanAttachToExosuit, BPHandleBedFastTravel, BPOverrideTargetLocation, BPApplyCustomDurabilityOnPickup, APrimalStructureSeating::BPAllowSeating, BPPreventReleaseSeatingStructure, APrimalTargetableActor::BPDied, OverrideDestroyedMeshTextures, AShooterProjectile::Reset, GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim, ADayCycleManager::BPOverrideItemAutoDecreaseDurability, AdjustStructureItemInsulation, UActorComponent::Activate, Deactivate, BPOnComponentCreated, UAnimNotifyState::Received_NotifyBegin, Received_NotifyEnd
+/// @runs AActor::BPChangedActorTeam AActor::BPOverrideUILocation AActor::PerformanceThrottledTick AActor::ThrottledTick AActor::BP_OverrideTargetingLocation APrimalStructure::BPHandleStructureEnabled APrimalStructure::BPUpdatedHealth APrimalStructure::BPOnLinkedStructureDestroyed APrimalStructure::CanBeStoredByExosuit APrimalStructure::CanAttachToExosuit APrimalStructure::BPHandleBedFastTravel APrimalStructure::BPOverrideTargetLocation APrimalStructure::BPApplyCustomDurabilityOnPickup APrimalStructureSeating::BPAllowSeating APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalTargetableActor::BPDied APrimalTargetableActor::OverrideDestroyedMeshTextures AShooterProjectile::Reset AShooterProjectile::GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim ADayCycleManager::BPOverrideItemAutoDecreaseDurability ADayCycleManager::AdjustStructureItemInsulation UActorComponent::Activate UActorComponent::Deactivate UActorComponent::BPOnComponentCreated UAnimNotifyState::Received_NotifyBegin UAnimNotifyState::Received_NotifyEnd
 fn ClientScripts.notify_actor_state(mut s: ClientScripts, actor: blood_ark_bpvm.ObjectId, player: Option<blood_ark_bpvm.ObjectId>) {
     if !s.host.is_valid_object(actor) { return }
     let _ = s.host.raise(actor, "BPChangedActorTeam", [])
     let _ = s.host.raise(actor, "BPOverrideUILocation", [.Vector(s.host.get_actor_location(actor))])
+    let _ = s.host.raise(actor, "BP_OverrideTargetingLocation", [.Object(player)])
     let _ = s.host.raise(actor, "PerformanceThrottledTick", [])
+    let _ = s.host.raise(actor, "ThrottledTick", [])
     if s.host.is_a(actor, "PrimalStructure") {
         let _ = s.host.raise(actor, "BPHandleStructureEnabled", [.Bool(true)])
         let _ = s.host.raise(actor, "BPUpdatedHealth", [.Bool(false)])
+        let _ = s.host.raise(actor, "BPOnLinkedStructureDestroyed", [.Object(.None)])
+        let _ = s.host.raise(actor, "CanBeStoredByExosuit", [.Object(player)])
+        let _ = s.host.raise(actor, "CanAttachToExosuit", [.Object(player)])
+        let _ = s.host.raise(actor, "BPHandleBedFastTravel", [.Object(player), .Object(.None)])
+        let _ = s.host.raise(actor, "BPOverrideTargetLocation", [.Object(player)])
+        let _ = s.host.raise(actor, "BPApplyCustomDurabilityOnPickup", [.Object(.None)])
     }
     if s.host.is_a(actor, "PrimalStructureSeating") {
         let _ = s.host.raise(actor, "BPAllowSeating", [.Object(player), .Int(0i32)])
@@ -946,5 +954,23 @@ fn ClientScripts.notify_actor_state(mut s: ClientScripts, actor: blood_ark_bpvm.
     }
     if s.host.is_a(actor, "PrimalTargetableActor") {
         let _ = s.host.raise(actor, "BPDied", [.Float(0.0f32), .Object(player), .Object(.None)])
+        let _ = s.host.raise(actor, "OverrideDestroyedMeshTextures", [.Object(.None)])
+    }
+    if s.host.is_a(actor, "ShooterProjectile") {
+        let _ = s.host.raise(actor, "Reset", [])
+        let _ = s.host.raise(actor, "GetSocketForFinalTraceCheckFromInstigatorToDirectDamageVictim", [.Object(player)])
+    }
+    if s.host.is_a(actor, "DayCycleManager") {
+        let _ = s.host.raise(actor, "BPOverrideItemAutoDecreaseDurability", [.Object(.None)])
+        let _ = s.host.raise(actor, "AdjustStructureItemInsulation", [.Object(.None), .Float(0.0f32)])
+    }
+    if s.host.is_a(actor, "ActorComponent") {
+        let _ = s.host.raise(actor, "BPOnComponentCreated", [])
+        let _ = s.host.raise(actor, "Activate", [.Bool(false)])
+        let _ = s.host.raise(actor, "Deactivate", [])
+    }
+    if s.host.is_a(actor, "AnimNotifyState") {
+        let _ = s.host.raise(actor, "Received_NotifyBegin", [.Object(.None), .Object(.None), .Float(0.0f32)])
+        let _ = s.host.raise(actor, "Received_NotifyEnd", [.Object(.None), .Object(.None)])
     }
 }
