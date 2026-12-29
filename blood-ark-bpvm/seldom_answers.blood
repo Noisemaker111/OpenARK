@@ -287,7 +287,36 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // No biome covers a world without volumes.
         // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetBiomeMissionTag, ABiomeZoneVolume::GetBiomeZoneVolume
         "getbiomemissiontag" => if alone { .Some(.Name("None")) } else { return .None }
-        "bpgetbiometemperature" => if who.is_none() { .Some(.Float(0.0f32)) } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPGetBiomeTemperature (0x12eb0f0), ABiomeZoneVolume::GetBiomeTemperature (0x201e10)
+        "bpgetbiometemperature" => {
+            let .Some(vol) = who else { return .Some(.Some(.Float(0.0f32))) }
+            let abs_ov = host.held_or(vol, "AbsoluteTemperatureOverride", -1_000_000.0f32)
+            if abs_ov != -1_000_000.0f32 { return .Some(.Some(.Float(abs_ov))) }
+            let base_temp = arg_at(args, 1).as_f32()
+            let max_m = host.held_or(vol, "MaxMultiplier", 1000.0f32)
+            let pre_m = f32_min_val(host.held_or(vol, "PreOffsetTemperatureMultiplier", 1.0f32), max_m)
+            let pre_e = host.held_or(vol, "PreOffsetTemperatureExponent", 1.0f32)
+            let pre_a = host.held_num(vol, "PreOffsetTemperatureAddition")
+            let t = pre_m * std.f32.pow(base_temp, pre_e) + pre_a
+            let above_th = host.held_num(vol, "AboveTemperatureOffsetThreshold")
+            let below_th = host.held_num(vol, "BelowTemperatureOffsetThreshold")
+            if t > above_th {
+                let am = f32_min_val(host.held_or(vol, "AboveTemperatureOffsetMultiplier", 1.0f32), max_m)
+                let ae = host.held_or(vol, "AboveTemperatureOffsetExponent", 1.0f32)
+                t = above_th + am * std.f32.pow(t - above_th, ae)
+            } else if t < below_th {
+                let bm = f32_min_val(host.held_or(vol, "BelowTemperatureOffsetMultiplier", 1.0f32), max_m)
+                let be = host.held_or(vol, "BelowTemperatureOffsetExponent", 1.0f32)
+                t = below_th - bm * std.f32.pow(below_th - t, be)
+            }
+            let fin_m = f32_min_val(host.held_or(vol, "FinalTemperatureMultiplier", 1.0f32), max_m)
+            let fin_e = host.held_or(vol, "FinalTemperatureExponent", 1.0f32)
+            let fin_a = host.held_num(vol, "FinalTemperatureAddition")
+            let raw = fin_m * std.f32.pow(t, fin_e) + fin_a
+            let lo = host.held_or(vol, "AbsoluteMinTemperature", -1000.0f32)
+            let hi = host.held_or(vol, "AbsoluteMaxTemperature", 1000.0f32)
+            .Some(.Float(if raw < lo { lo } else if raw < hi { raw } else { hi }))
+        }
         // @derived ShooterGameServer.pdb APrimalStructure::BPIsAllowedToBuildEx_Implementation (0x74d480): returns InAllowed (arg 1)
         "bpisallowedtobuildex" => .Some(.Int(arg_at(args, 1).as_i32()))
         // @derived ShooterGameServer.pdb AShooterGameMode::BPIsSpawnpointPreferred_Implementation (0xd3f280), BPIsSpawnpointAllowed_Implementation (0xd3f240)

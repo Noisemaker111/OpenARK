@@ -1331,25 +1331,34 @@ pub fn call_primal_thunk(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Vector(rotator_axes(rot).0))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetViewLocation (0xe650a0), AShooterWeapon_Climb::GetViewLocation (0xf91cd0), APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
         // @runs APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalStructure::BPOverrideTargetLocation AActor::BPOverrideUILocation
         "getviewlocation" => {
             let loc = match target {
                 .Some(id) => {
-                    let base = host.get_actor_location(id)
-                    if host.is_a(id, "PrimalCharacter") {
-                        if host.raise(id, "BPOverrideFPVViewLocation", [.Object(.Some(id))]) is .Some(yes) && yes.as_bool() {
-                            if host.raise(id, "BPGetFPVViewLocation", [.Object(.Some(id))]) is .Some(.Vector(v)) { base = v }
+                    if host.is_a(id, "ShooterPlayerController") {
+                        if host.lists_nobody { Vec3.new(400000.0f32, 400000.0f32, 400000.0f32) } else { host.eyes_of(id).0 }
+                    } else if host.is_a(id, "ShooterWeapon") {
+                        match host.held(id, "MyPawn").as_object() {
+                            .Some(p) => host.eyes_of(p).0
+                            .None => Vec3.zero()
                         }
+                    } else {
+                        let base = host.get_actor_location(id)
+                        if host.is_a(id, "PrimalCharacter") {
+                            if host.raise(id, "BPOverrideFPVViewLocation", [.Object(.Some(id))]) is .Some(yes) && yes.as_bool() {
+                                if host.raise(id, "BPGetFPVViewLocation", [.Object(.Some(id))]) is .Some(.Vector(v)) { base = v }
+                            }
+                        }
+                        if host.is_a(id, "PrimalDinoCharacter") {
+                            let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
+                        }
+                        if host.is_a(id, "PrimalStructure") {
+                            if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
+                        }
+                        let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
+                        base
                     }
-                    if host.is_a(id, "PrimalDinoCharacter") {
-                        let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
-                    }
-                    if host.is_a(id, "PrimalStructure") {
-                        if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
-                    }
-                    let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
-                    base
                 }
                 .None => Vec3.zero()
             }

@@ -1431,6 +1431,15 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     }
     let st = host.take_or_init_status(victim)
     let is_targetable = host.is_a(victim, "PrimalTargetableActor") && !host.is_a(victim, "PrimalCharacter")
+    if !is_targetable && dmg > 0.0f32 {
+        if host.held(victim, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+            if host.held_flag(sc, "bUseBPAdjustStatusValueModification") {
+                let kind_val: Value = if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) }
+                let adj = (host.raise(sc, "BPAdjustStatusValueModification", [.Byte(0u8), .Float(-dmg), kind_val, .Bool(false)]) ?? .Float(-dmg)).as_f32()
+                dmg = if adj < 0.0f32 { -adj } else { 0.0f32 }
+            }
+        }
+    }
     let cur_hp = if is_targetable {
         match host_get_prop_opt(host, victim, "Health") {
             .Some(v) => v.as_f32()
@@ -1490,8 +1499,8 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
                     StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
                 ] }
             }
-            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalTargetableActor::BPHitEffect (0x13843a0), BPDied (0x1384300)
-            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPDied
+            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0), PlayDying (0x4c5600), APrimalDinoCharacter::PlayDying, APrimalDinoCharacter::BPClampMaxHarvestHealth, APrimalTargetableActor::BPHitEffect (0x13843a0), BPDied (0x1384300)
+            // @runs APrimalCharacter::BPOnLethalDamage APrimalCharacter::BPPlayDying APrimalDinoCharacter::BlueprintPlayDying APrimalDinoCharacter::BPKilledSomethingEvent APrimalDinoCharacter::BPClampMaxHarvestHealth APrimalTargetableActor::BPHitEffect APrimalTargetableActor::BPDied
             if host.is_a(victim, "PrimalTargetableActor") && host.held_flag(victim, "bUseBPHitEffect") {
                 let _ = host.raise(victim, "BPHitEffect", [.Float(dmg), ev.clone(), .Object(.None), .Object(blow.causer), .Bool(false), .Object(.None), .Vector(host.get_actor_location(victim)), .Rotator(Rotator.zero())])
             }
@@ -1506,6 +1515,9 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             if blow.causer is .Some(killer) && killer != victim && host.is_a(killer, "PrimalDinoCharacter") && host.held_flag(killer, "bUseBPKilledSomethingEvent") {
                 let _ = host.raise(killer, "BPKilledSomethingEvent", [.Object(.Some(victim))])
             }
+            if host.is_a(victim, "PrimalDinoCharacter") && host.held_flag(victim, "bUseBPClampMaxHarvestHealth") {
+                let _ = host.raise(victim, "BPClampMaxHarvestHealth", [])
+            }
             host.creature_dies(victim)
             if host.is_a(victim, "PrimalTargetableActor") {
                 let _ = host.raise(victim, "BPDied", [.Float(dmg), ev.clone(), blow.controller(host), .Object(blow.causer)])
@@ -1514,6 +1526,14 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
             let _ = host.raise(victim, "BlueprintPlayDying", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer)])
             if host.is_a(victim, "PrimalDinoCharacter") { let _ = host.try_native(victim, "ClearCarriedCharacter", []) }
         }
+    } else if dmg > 0.0f32 && next_hp > 0.0f32 && host.is_a(victim, "PrimalCharacter") && host.held_flag(victim, "bUseBPAdjustImpulseFromDamage") {
+        let ev = Value.Struct { type_name: "DamageEvent", fields: [
+            StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } },
+            StructFieldEntry { name: "Impulse", val: .Float(0.0f32) },
+            StructFieldEntry { name: "OriginalDamage", val: .Float(base_damage) },
+            StructFieldEntry { name: "InstanceBodyIndex", val: .Int(-1i32) },
+        ] }
+        let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(Vec3.zero()), .Float(dmg), ev, .Object(blow.instigator), .Object(blow.causer), .Bool(blow.point), Value.Struct { type_name: "HitResult", fields: [] }])
     }
     dmg
 }
