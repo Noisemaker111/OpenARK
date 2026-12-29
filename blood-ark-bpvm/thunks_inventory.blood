@@ -246,23 +246,31 @@ pub fn call_inventory_thunk(
             }
             .Some(.Array(move out))
         }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObjectEx (0x796610): duplicates item via GetItemNetInfo into a new UPrimalItem and runs BPInitFromItemNetInfo
+        // @runs UPrimalItem::BPInitFromItemNetInfo
         "additemobjectex" => {
             let item_obj = arg_at(args, 0).as_object()
-            if target is .Some(inv_id) && item_obj is .Some(obj_id) {
-                host.set_owner(obj_id, inv_id)
-                if host.lookup_item(obj_id) is .Some(existing) {
-                    let cls = existing.class_name.clone()
-                    let inv = host.take_or_init_inventory(inv_id)
-                    let _ = inv.add_item(move existing)
-                    let stored_opt = find_last_item_id_by_class(inv, cls)
-                    host.inventories.insert(inv_id.id, move inv)
-                    if stored_opt is .Some(stored_id) {
-                        host.item_object_links.insert(obj_id.id, (inv_id, stored_id))
-                        host.item_id_to_vm.insert(item_link_key(inv_id, stored_id), obj_id)
-                    }
+            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            let .Some(obj_id) = item_obj else { return .Some(.Some(.Object(.None))) }
+            let item_cls = match host.memory.get_class_name(obj_id) {
+                .Some(c) => c
+                .None => "PrimalItem"
+            }
+            let new_obj = host.spawn_actor_at(item_cls, Vec3.zero(), .Some(inv_id))
+            host.set_owner(new_obj, inv_id)
+            if host.lookup_item(obj_id) is .Some(existing) {
+                let cls = existing.class_name.clone()
+                let inv = host.take_or_init_inventory(inv_id)
+                let _ = inv.add_item(move existing)
+                let stored_opt = find_last_item_id_by_class(inv, cls)
+                host.inventories.insert(inv_id.id, move inv)
+                if stored_opt is .Some(stored_id) {
+                    host.item_object_links.insert(new_obj.id, (inv_id, stored_id))
+                    host.item_id_to_vm.insert(item_link_key(inv_id, stored_id), new_obj)
                 }
             }
-            .Some(.Object(item_obj))
+            let _ = host.raise(new_obj, "BPInitFromItemNetInfo", [])
+            .Some(.Object(.Some(new_obj)))
         }
         "bpdropinventorydeposit" | "inventoryrefresh" => .None
         // @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem, UPrimalItem::InitializeItem bUseBPInitializeItem
