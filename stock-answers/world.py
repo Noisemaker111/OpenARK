@@ -5,7 +5,7 @@ import struct
 
 from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, apply, class_package, package_file, put
+from cooked import CONTENT, Cooked, apply, asset, class_package, package_file, put
 from engine_calls import class_of, construct, engine_settings, has_interfaces, register
 
 STATUS = "UPrimalCharacterStatusComponent"
@@ -73,6 +73,7 @@ class World:
         a.set(engine, "UEngine", "bUseSound", 0)
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
+        a.set(engine, "UEngine", "DefaultDiffuseTexture", asset(a, "Texture2D'/Engine/EngineResources/DefaultTexture.DefaultTexture'"))
         a.set_global("GEngine", struct.pack("<Q", engine))
         # What a player chose on their own screen: a server has what the constructor leaves.
         a.set(engine, "UEngine", "GameUserSettings", construct(a, "UShooterGameUserSettings"))

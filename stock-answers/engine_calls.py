@@ -285,6 +285,8 @@ def class_of(a, name, parent=None):
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
         if name[0] in "UA" and "/" not in name:
+            if a.layouts.known(name):
+                a.set(at, "UClass", "PropertiesSize", a.layouts.size(name))
             # C++ helpers between two classes are no classes of the engine's: a class is what the program keeps a `UClass` for.
             parent = name
             while parent := next((b for offset, b in a.layouts.of(parent)[2] if offset == 0), None):
