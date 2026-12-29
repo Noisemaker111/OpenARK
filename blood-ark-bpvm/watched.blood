@@ -230,7 +230,13 @@ fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
     frames[depth].most_recent_lvalue = move before
     if !host.watched.gifts.is_empty() && is_nothing(left ?? .None) {
         if host.watched.gifts.lookup(place_key(func.name, node.mem_offset)) is .Some(gift) {
-            hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, place, gift)
+            let compatible = match (left, gift) {
+                (.Some(.Bool(_)), .Object(_)) | (.Some(.Bool(_)), .Class(_)) => false
+                _ => true
+            }
+            if compatible {
+                hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, place, gift)
+            }
         }
     }
     host.watched.steps[step].left = move left

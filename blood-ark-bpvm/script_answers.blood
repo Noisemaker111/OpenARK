@@ -767,6 +767,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                         || eq_ignore_ascii_case(root, "UDamageType")
                         || root.starts_with("UShooterWeapon")
                         || root.starts_with("AShooterWeapon")
+                        || root.starts_with("UShooterProjectile")
+                        || root.starts_with("AShooterProjectile")
                         || c[1].contains("PrimalItemWeaponGeneric")
                         || line[0].contains("PrimalItem_Weapon")
                     {
