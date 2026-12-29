@@ -39,6 +39,10 @@ it cannot read whole is left out, never guessed. A check that ends ARK when it f
 A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
 addresses is still read as a choice. A function with no returning path is left out.
 
+The client and server generators sort the full binding names, including overload numbers, into a shared
+index format. Each frame looks up its group by binary search before decoding arguments. If a name appears
+in more than one family, the first family keeps it. An unknown name still has no answer.
+
 For wide formatting calls with a variable number of arguments, the reader uses the caller's argument slots and
 a literal format in read-only memory. It accounts for the receiver, hidden return pointer, widths and precisions
 passed as arguments, and C integer and floating-point promotions. A dynamic format, unsupported conversion or

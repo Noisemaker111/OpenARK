@@ -15,6 +15,14 @@ import native_blood as nb
 
 
 class TestNativeDiagnostics(unittest.TestCase):
+    def test_dispatch_keeps_the_first_family_and_distinguishes_overloads(self):
+        body = nb.tied_dispatch([("first", ["Z::f", "A::f#2"]), ("second", ["A::f#1", "Z::f"])])
+        self.assertIn('"A::f#1",\n    "A::f#2",\n    "Z::f",', body)
+        self.assertIn("1u64, 0u64, 0u64,", body)
+        self.assertIn("0u64 => first(function, mut f)", body)
+        self.assertIn("1u64 => second(function, mut f)", body)
+        self.assertNotIn("TIED_NAMES", nb.tied_dispatch([]))
+
     def test_emitted_names_skips_support_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -57,6 +65,19 @@ class TestNativeDiagnostics(unittest.TestCase):
             pdb.write_bytes(b"two")
             os.utime(pdb, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
             self.assertEqual(nb.Unread().known, {})
+
+    def test_previously_emitted_functions_still_run_in_the_ordered_pass(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(nb.image, "KEEP", Path(tmp)), \
+                mock.patch.object(nb.image, "PROGRAM", Path(tmp) / "ShooterGame.exe"):
+            names = [f"entry{i}" for i in range(80)]
+            previous = set(names[::2])
+            cache = nb.Unread()
+            made = mock.Mock(why={n: "now refused" for n in names})
+            with mock.patch.object(nb, "emitted_names", return_value=previous):
+                cache.find(made, names)
+            # The parent calls made.add unless there is a recorded refusal.
+            self.assertEqual([n for n in names if not cache.known.get(n)], names[::2])
+            self.assertEqual(set(cache.known), set(names[1::2]))
 
     def test_failed_function_undoes_only_its_own_fields_types_and_tables(self):
         reader = mock.MagicMock()

@@ -41,7 +41,6 @@ pub fn FBitReader.read_bit(mut this: FBitReader, mut heard: Heard) -> u8 {
 /// Holds where a `FBitReader` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FBitReader.read_int(mut this: FBitReader, arg0: u32, mut heard: Heard) -> u32 {
     let was_ar_is_error = this.ar_is_error
-    let was_pos = this.pos
     let x1: u64 = 0
     let x2: u32 = 0
     let x3: u32 = 0
@@ -50,7 +49,7 @@ pub fn FBitReader.read_int(mut this: FBitReader, arg0: u32, mut heard: Heard) ->
     heard.call(">FBitReader::SerializeInt(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${"${arg0}"})")
     if !was_ar_is_error {
         if v1 {
-            x1 = was_pos.to_u64()
+            x1 = this.pos.to_u64()
             x2 = 0u32
             x3 = 1u32
             loop {
@@ -95,12 +94,9 @@ pub fn FBitReader.read_int(mut this: FBitReader, arg0: u32, mut heard: Heard) ->
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceRequirement, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
-    let was_base_resource_requirement = this.base_resource_requirement
-    let was_resource_item_type_class = this.resource_item_type_class
-    let was_b_crafting_require_exact_resource_type = this.b_crafting_require_exact_resource_type
-    let v1 = (0.0f32 == was_base_resource_requirement) || std.f32.is_nan(was_base_resource_requirement)
-    let v2 = was_resource_item_type_class == 0u64
-    let v3 = heard.is_a(was_resource_item_type_class, "UPrimalItem")
+    let v1 = (0.0f32 == this.base_resource_requirement) || std.f32.is_nan(this.base_resource_requirement)
+    let v2 = this.resource_item_type_class == 0u64
+    let v3 = heard.is_a(this.resource_item_type_class, "UPrimalItem")
     let v4 = v2 || (!v3 || v2)
     heard.call(">DefaultPack<float%3e(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 0))},${heard.f32(0.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65639;"},${"${1i64}"})")
@@ -112,18 +108,18 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         }
     }
     heard.call(">ClassPack(${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(1, 8))})")
-    if was_resource_item_type_class != 0u64 {
+    if this.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 15))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     if !v4 {
-        if was_resource_item_type_class != 0u64 {
+        if this.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 15))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")
@@ -133,7 +129,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         heard.call(">FArchive::ByteSwap(${heard.thing(ark_place(16, 0))},${"@stack65572;"},${"${4i32}"})")
     }
     arg2 = true
-    this.base_resource_requirement = std.f32.from_bits(((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 24u32).to_u8() } else { std.f32.to_bits(was_base_resource_requirement).to_u8() }) }).to_u32() | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 16u32).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 8u32).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { std.f32.to_bits(was_base_resource_requirement).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 24u32).to_u8() }) }).to_u32() << 24u32)))
+    this.base_resource_requirement = std.f32.from_bits(((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.base_resource_requirement) >> 24u32).to_u8() } else { std.f32.to_bits(this.base_resource_requirement).to_u8() }) }).to_u32() | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.base_resource_requirement) >> 16u32).to_u8() } else { (std.f32.to_bits(this.base_resource_requirement) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.base_resource_requirement) >> 8u32).to_u8() } else { (std.f32.to_bits(this.base_resource_requirement) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { std.f32.to_bits(this.base_resource_requirement).to_u8() } else { (std.f32.to_bits(this.base_resource_requirement) >> 24u32).to_u8() }) }).to_u32() << 24u32)))
     if v4 {
         this.resource_item_type_class = 0u64
     } else {
@@ -145,7 +141,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
             }
         }
     }
-    if (arg0.ar_force_byte_swapping || !was_b_crafting_require_exact_resource_type) && (!arg0.ar_force_byte_swapping || !was_b_crafting_require_exact_resource_type) {
+    if (arg0.ar_force_byte_swapping || !this.b_crafting_require_exact_resource_type) && (!arg0.ar_force_byte_swapping || !this.b_crafting_require_exact_resource_type) {
         this.b_crafting_require_exact_resource_type = false
     } else {
         this.b_crafting_require_exact_resource_type = true
@@ -155,9 +151,8 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
 
 /// @derived ShooterGame.exe FDinoSetup::NetSerialize
 pub fn FDinoSetup.net_serialize(mut this: FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool) -> bool {
-    let was_b_net_info_from_client = this.b_net_info_from_client
     arg2 = true
-    this.b_net_info_from_client = (arg0.ar_is_loading || was_b_net_info_from_client)
+    this.b_net_info_from_client = (arg0.ar_is_loading || this.b_net_info_from_client)
     true
 }
 
@@ -202,8 +197,6 @@ pub fn FNetGUIDCache.is_net_guid_authority(this: FNetGUIDCache, this_driver: UNe
 
 /// @derived ShooterGame.exe FObjectReplicator::ForceRefreshUnreliableProperties
 pub fn FObjectReplicator.force_refresh_unreliable_properties(mut this: FObjectReplicator, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, program: ArkProgram, mut this_rep_state: FRepState, mut heard: Heard) {
-    let was_b_open_ack_called = this.b_open_ack_called
-    let was_open_acked_called = this_rep_state.open_acked_called
     let v1 = this.object_ptr_object_index < program.gu_object_array_obj_objects_num_elements
     let v2 = this.object_ptr_object_index.to_u32().wrapping_add((if (this.object_ptr_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
     let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
@@ -213,8 +206,8 @@ pub fn FObjectReplicator.force_refresh_unreliable_properties(mut this: FObjectRe
     let v7 = v6 == 0u64
     let v8 = (every_u_object.lookup(v6) ?? UObject {}).object_flags
     let v9 = ((this.object_ptr_object_serial_number == 0i32) || ((this.object_ptr_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.object_ptr_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))
-    let v10 = (v6 != 0u64) || was_open_acked_called
-    let v11 = (v6 != 0u64) || was_b_open_ack_called
+    let v10 = (v6 != 0u64) || this_rep_state.open_acked_called
+    let v11 = (v6 != 0u64) || this.b_open_ack_called
     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 12))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     if !v9 {
         if v1 {
@@ -317,39 +310,6 @@ pub fn FQuat.net_serialize(mut this: FQuat, arg0: FArchive, arg1: u64, mut arg2:
 /// @derived ShooterGame.exe FRepLayout::PostReceivedNak_Range
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32, arg2: i32, mut arg0_at: FRepState) {
-    let was_change_history_0_resend = arg0_at.change_history_0_resend
-    let was_change_history_1_resend = arg0_at.change_history_1_resend
-    let was_change_history_2_resend = arg0_at.change_history_2_resend
-    let was_change_history_3_resend = arg0_at.change_history_3_resend
-    let was_change_history_4_resend = arg0_at.change_history_4_resend
-    let was_change_history_5_resend = arg0_at.change_history_5_resend
-    let was_change_history_6_resend = arg0_at.change_history_6_resend
-    let was_change_history_7_resend = arg0_at.change_history_7_resend
-    let was_change_history_8_resend = arg0_at.change_history_8_resend
-    let was_change_history_9_resend = arg0_at.change_history_9_resend
-    let was_change_history_10_resend = arg0_at.change_history_10_resend
-    let was_change_history_11_resend = arg0_at.change_history_11_resend
-    let was_change_history_12_resend = arg0_at.change_history_12_resend
-    let was_change_history_13_resend = arg0_at.change_history_13_resend
-    let was_change_history_14_resend = arg0_at.change_history_14_resend
-    let was_change_history_15_resend = arg0_at.change_history_15_resend
-    let was_change_history_16_resend = arg0_at.change_history_16_resend
-    let was_change_history_17_resend = arg0_at.change_history_17_resend
-    let was_change_history_18_resend = arg0_at.change_history_18_resend
-    let was_change_history_19_resend = arg0_at.change_history_19_resend
-    let was_change_history_20_resend = arg0_at.change_history_20_resend
-    let was_change_history_21_resend = arg0_at.change_history_21_resend
-    let was_change_history_22_resend = arg0_at.change_history_22_resend
-    let was_change_history_23_resend = arg0_at.change_history_23_resend
-    let was_change_history_24_resend = arg0_at.change_history_24_resend
-    let was_change_history_25_resend = arg0_at.change_history_25_resend
-    let was_change_history_26_resend = arg0_at.change_history_26_resend
-    let was_change_history_27_resend = arg0_at.change_history_27_resend
-    let was_change_history_28_resend = arg0_at.change_history_28_resend
-    let was_change_history_29_resend = arg0_at.change_history_29_resend
-    let was_change_history_30_resend = arg0_at.change_history_30_resend
-    let was_change_history_31_resend = arg0_at.change_history_31_resend
-    let was_num_naks = arg0_at.num_naks
     let x1: u32 = 0
     let change_history_0_resend1: bool = false
     let change_history_1_resend1: bool = false
@@ -389,39 +349,39 @@ pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32
     if arg0 != 0u64 {
         if v2 {
             x1 = arg0_at.history_start.to_u32()
-            change_history_0_resend1 = was_change_history_0_resend
-            change_history_1_resend1 = was_change_history_1_resend
-            change_history_2_resend1 = was_change_history_2_resend
-            change_history_3_resend1 = was_change_history_3_resend
-            change_history_4_resend1 = was_change_history_4_resend
-            change_history_5_resend1 = was_change_history_5_resend
-            change_history_6_resend1 = was_change_history_6_resend
-            change_history_7_resend1 = was_change_history_7_resend
-            change_history_8_resend1 = was_change_history_8_resend
-            change_history_9_resend1 = was_change_history_9_resend
-            change_history_10_resend1 = was_change_history_10_resend
-            change_history_11_resend1 = was_change_history_11_resend
-            change_history_12_resend1 = was_change_history_12_resend
-            change_history_13_resend1 = was_change_history_13_resend
-            change_history_14_resend1 = was_change_history_14_resend
-            change_history_15_resend1 = was_change_history_15_resend
-            change_history_16_resend1 = was_change_history_16_resend
-            change_history_17_resend1 = was_change_history_17_resend
-            change_history_18_resend1 = was_change_history_18_resend
-            change_history_19_resend1 = was_change_history_19_resend
-            change_history_20_resend1 = was_change_history_20_resend
-            change_history_21_resend1 = was_change_history_21_resend
-            change_history_22_resend1 = was_change_history_22_resend
-            change_history_23_resend1 = was_change_history_23_resend
-            change_history_24_resend1 = was_change_history_24_resend
-            change_history_25_resend1 = was_change_history_25_resend
-            change_history_26_resend1 = was_change_history_26_resend
-            change_history_27_resend1 = was_change_history_27_resend
-            change_history_28_resend1 = was_change_history_28_resend
-            change_history_29_resend1 = was_change_history_29_resend
-            change_history_30_resend1 = was_change_history_30_resend
-            change_history_31_resend1 = was_change_history_31_resend
-            num_naks1 = was_num_naks.to_u32()
+            change_history_0_resend1 = arg0_at.change_history_0_resend
+            change_history_1_resend1 = arg0_at.change_history_1_resend
+            change_history_2_resend1 = arg0_at.change_history_2_resend
+            change_history_3_resend1 = arg0_at.change_history_3_resend
+            change_history_4_resend1 = arg0_at.change_history_4_resend
+            change_history_5_resend1 = arg0_at.change_history_5_resend
+            change_history_6_resend1 = arg0_at.change_history_6_resend
+            change_history_7_resend1 = arg0_at.change_history_7_resend
+            change_history_8_resend1 = arg0_at.change_history_8_resend
+            change_history_9_resend1 = arg0_at.change_history_9_resend
+            change_history_10_resend1 = arg0_at.change_history_10_resend
+            change_history_11_resend1 = arg0_at.change_history_11_resend
+            change_history_12_resend1 = arg0_at.change_history_12_resend
+            change_history_13_resend1 = arg0_at.change_history_13_resend
+            change_history_14_resend1 = arg0_at.change_history_14_resend
+            change_history_15_resend1 = arg0_at.change_history_15_resend
+            change_history_16_resend1 = arg0_at.change_history_16_resend
+            change_history_17_resend1 = arg0_at.change_history_17_resend
+            change_history_18_resend1 = arg0_at.change_history_18_resend
+            change_history_19_resend1 = arg0_at.change_history_19_resend
+            change_history_20_resend1 = arg0_at.change_history_20_resend
+            change_history_21_resend1 = arg0_at.change_history_21_resend
+            change_history_22_resend1 = arg0_at.change_history_22_resend
+            change_history_23_resend1 = arg0_at.change_history_23_resend
+            change_history_24_resend1 = arg0_at.change_history_24_resend
+            change_history_25_resend1 = arg0_at.change_history_25_resend
+            change_history_26_resend1 = arg0_at.change_history_26_resend
+            change_history_27_resend1 = arg0_at.change_history_27_resend
+            change_history_28_resend1 = arg0_at.change_history_28_resend
+            change_history_29_resend1 = arg0_at.change_history_29_resend
+            change_history_30_resend1 = arg0_at.change_history_30_resend
+            change_history_31_resend1 = arg0_at.change_history_31_resend
+            num_naks1 = arg0_at.num_naks.to_u32()
             loop {
                 let v3 = ((((x1 & 0x1fu32) | (x1 & 0x80000000u32)).wrapping_add(0xffffffffu32) & 0x1fu32) | (0x7ffffffu32 << 5u32)).wrapping_add(1u32)
                 let v4 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
@@ -914,39 +874,6 @@ pub fn FRepLayout.post_received_nak_range(this: FRepLayout, arg0: u64, arg1: i32
 /// @derived ShooterGame.exe FRepLayout::ReceivedNak
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FRepLayout.received_nak(this: FRepLayout, arg0: u64, arg1: i32, mut arg0_at: FRepState) {
-    let was_change_history_0_resend = arg0_at.change_history_0_resend
-    let was_change_history_1_resend = arg0_at.change_history_1_resend
-    let was_change_history_2_resend = arg0_at.change_history_2_resend
-    let was_change_history_3_resend = arg0_at.change_history_3_resend
-    let was_change_history_4_resend = arg0_at.change_history_4_resend
-    let was_change_history_5_resend = arg0_at.change_history_5_resend
-    let was_change_history_6_resend = arg0_at.change_history_6_resend
-    let was_change_history_7_resend = arg0_at.change_history_7_resend
-    let was_change_history_8_resend = arg0_at.change_history_8_resend
-    let was_change_history_9_resend = arg0_at.change_history_9_resend
-    let was_change_history_10_resend = arg0_at.change_history_10_resend
-    let was_change_history_11_resend = arg0_at.change_history_11_resend
-    let was_change_history_12_resend = arg0_at.change_history_12_resend
-    let was_change_history_13_resend = arg0_at.change_history_13_resend
-    let was_change_history_14_resend = arg0_at.change_history_14_resend
-    let was_change_history_15_resend = arg0_at.change_history_15_resend
-    let was_change_history_16_resend = arg0_at.change_history_16_resend
-    let was_change_history_17_resend = arg0_at.change_history_17_resend
-    let was_change_history_18_resend = arg0_at.change_history_18_resend
-    let was_change_history_19_resend = arg0_at.change_history_19_resend
-    let was_change_history_20_resend = arg0_at.change_history_20_resend
-    let was_change_history_21_resend = arg0_at.change_history_21_resend
-    let was_change_history_22_resend = arg0_at.change_history_22_resend
-    let was_change_history_23_resend = arg0_at.change_history_23_resend
-    let was_change_history_24_resend = arg0_at.change_history_24_resend
-    let was_change_history_25_resend = arg0_at.change_history_25_resend
-    let was_change_history_26_resend = arg0_at.change_history_26_resend
-    let was_change_history_27_resend = arg0_at.change_history_27_resend
-    let was_change_history_28_resend = arg0_at.change_history_28_resend
-    let was_change_history_29_resend = arg0_at.change_history_29_resend
-    let was_change_history_30_resend = arg0_at.change_history_30_resend
-    let was_change_history_31_resend = arg0_at.change_history_31_resend
-    let was_num_naks = arg0_at.num_naks
     let x1: u32 = 0
     let change_history_0_resend1: bool = false
     let change_history_1_resend1: bool = false
@@ -986,39 +913,39 @@ pub fn FRepLayout.received_nak(this: FRepLayout, arg0: u64, arg1: i32, mut arg0_
     if arg0 != 0u64 {
         if v2 {
             x1 = arg0_at.history_start.to_u32()
-            change_history_0_resend1 = was_change_history_0_resend
-            change_history_1_resend1 = was_change_history_1_resend
-            change_history_2_resend1 = was_change_history_2_resend
-            change_history_3_resend1 = was_change_history_3_resend
-            change_history_4_resend1 = was_change_history_4_resend
-            change_history_5_resend1 = was_change_history_5_resend
-            change_history_6_resend1 = was_change_history_6_resend
-            change_history_7_resend1 = was_change_history_7_resend
-            change_history_8_resend1 = was_change_history_8_resend
-            change_history_9_resend1 = was_change_history_9_resend
-            change_history_10_resend1 = was_change_history_10_resend
-            change_history_11_resend1 = was_change_history_11_resend
-            change_history_12_resend1 = was_change_history_12_resend
-            change_history_13_resend1 = was_change_history_13_resend
-            change_history_14_resend1 = was_change_history_14_resend
-            change_history_15_resend1 = was_change_history_15_resend
-            change_history_16_resend1 = was_change_history_16_resend
-            change_history_17_resend1 = was_change_history_17_resend
-            change_history_18_resend1 = was_change_history_18_resend
-            change_history_19_resend1 = was_change_history_19_resend
-            change_history_20_resend1 = was_change_history_20_resend
-            change_history_21_resend1 = was_change_history_21_resend
-            change_history_22_resend1 = was_change_history_22_resend
-            change_history_23_resend1 = was_change_history_23_resend
-            change_history_24_resend1 = was_change_history_24_resend
-            change_history_25_resend1 = was_change_history_25_resend
-            change_history_26_resend1 = was_change_history_26_resend
-            change_history_27_resend1 = was_change_history_27_resend
-            change_history_28_resend1 = was_change_history_28_resend
-            change_history_29_resend1 = was_change_history_29_resend
-            change_history_30_resend1 = was_change_history_30_resend
-            change_history_31_resend1 = was_change_history_31_resend
-            num_naks1 = was_num_naks.to_u32()
+            change_history_0_resend1 = arg0_at.change_history_0_resend
+            change_history_1_resend1 = arg0_at.change_history_1_resend
+            change_history_2_resend1 = arg0_at.change_history_2_resend
+            change_history_3_resend1 = arg0_at.change_history_3_resend
+            change_history_4_resend1 = arg0_at.change_history_4_resend
+            change_history_5_resend1 = arg0_at.change_history_5_resend
+            change_history_6_resend1 = arg0_at.change_history_6_resend
+            change_history_7_resend1 = arg0_at.change_history_7_resend
+            change_history_8_resend1 = arg0_at.change_history_8_resend
+            change_history_9_resend1 = arg0_at.change_history_9_resend
+            change_history_10_resend1 = arg0_at.change_history_10_resend
+            change_history_11_resend1 = arg0_at.change_history_11_resend
+            change_history_12_resend1 = arg0_at.change_history_12_resend
+            change_history_13_resend1 = arg0_at.change_history_13_resend
+            change_history_14_resend1 = arg0_at.change_history_14_resend
+            change_history_15_resend1 = arg0_at.change_history_15_resend
+            change_history_16_resend1 = arg0_at.change_history_16_resend
+            change_history_17_resend1 = arg0_at.change_history_17_resend
+            change_history_18_resend1 = arg0_at.change_history_18_resend
+            change_history_19_resend1 = arg0_at.change_history_19_resend
+            change_history_20_resend1 = arg0_at.change_history_20_resend
+            change_history_21_resend1 = arg0_at.change_history_21_resend
+            change_history_22_resend1 = arg0_at.change_history_22_resend
+            change_history_23_resend1 = arg0_at.change_history_23_resend
+            change_history_24_resend1 = arg0_at.change_history_24_resend
+            change_history_25_resend1 = arg0_at.change_history_25_resend
+            change_history_26_resend1 = arg0_at.change_history_26_resend
+            change_history_27_resend1 = arg0_at.change_history_27_resend
+            change_history_28_resend1 = arg0_at.change_history_28_resend
+            change_history_29_resend1 = arg0_at.change_history_29_resend
+            change_history_30_resend1 = arg0_at.change_history_30_resend
+            change_history_31_resend1 = arg0_at.change_history_31_resend
+            num_naks1 = arg0_at.num_naks.to_u32()
             loop {
                 let v3 = ((((x1 & 0x1fu32) | (x1 & 0x80000000u32)).wrapping_add(0xffffffffu32) & 0x1fu32) | (0x7ffffffu32 << 5u32)).wrapping_add(1u32)
                 let v4 = ((if ((x1 & 0x80000000u32) != 0u32) { (v3.to_u8() & 0x1fu8) } else { (x1.to_u8() & 0x1fu8) }).to_u32() | ((if ((x1 & 0x80000000u32) != 0u32) { ((v3 >> 5u32) & 0x3ffffffu32) } else { 0u32 }) << 5u32) | ((if (if ((x1 & 0x80000000u32) != 0u32) { ((v3 & 0x80000000u32) != 0u32) } else { ((x1 & 0x80000000u32) != 0u32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64
@@ -1562,14 +1489,11 @@ pub fn FRepMovement.copy_to(this: FRepMovement, mut arg0: FRigidBodyState, mut h
 /// @derived ShooterGame.exe FRotator::SerializeCompressedShort
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRotator.serialize_compressed_short(mut this: FRotator, arg0: FArchive, mut heard: Heard) {
-    let was_pitch = this.pitch
-    let was_yaw = this.yaw
-    let was_roll = this.roll
-    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((was_pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((this.pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v2 = (v1.to_u32() >> 1u32).to_u16() == 0u16
-    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((was_yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((this.yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v4 = (v3.to_u32() >> 1u32).to_u16() == 0u16
-    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((was_roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((this.roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v6 = (v5.to_u32() >> 1u32).to_u16() == 0u16
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
@@ -1596,22 +1520,19 @@ pub fn FRotator.serialize_compressed_short(mut this: FRotator, arg0: FArchive, m
 /// @derived ShooterGame.exe FRotator_NetQuantize::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRotator_NetQuantize.net_serialize(mut this: FRotator_NetQuantize, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
-    let was_pitch = this.pitch
-    let was_yaw = this.yaw
-    let was_roll = this.roll
-    let v1 = was_pitch % 360.0f32
+    let v1 = this.pitch % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = was_yaw % 360.0f32
+    let v3 = this.yaw % 360.0f32
     let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
-    let v5 = was_roll % 360.0f32
+    let v5 = this.roll % 360.0f32
     let v6 = if (0.0f32 <= v5) { v5 } else { (v5 + 360.0f32) }
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.pitch)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_roll)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.roll)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true
@@ -1624,16 +1545,14 @@ pub fn FRotator_NetQuantize.net_serialize(mut this: FRotator_NetQuantize, arg0: 
 /// @derived ShooterGame.exe FRotator_NetQuantizeNoRoll::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRotator_NetQuantizeNoRoll.net_serialize(mut this: FRotator_NetQuantizeNoRoll, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
-    let was_pitch = this.pitch
-    let was_yaw = this.yaw
-    let v1 = was_pitch % 360.0f32
+    let v1 = this.pitch % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = was_yaw % 360.0f32
+    let v3 = this.yaw % 360.0f32
     let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.pitch)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true
@@ -1646,20 +1565,18 @@ pub fn FRotator_NetQuantizeNoRoll.net_serialize(mut this: FRotator_NetQuantizeNo
 /// @derived ShooterGame.exe FRotator_NetQuantizeSmartPitch::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRotator_NetQuantizeSmartPitch.net_serialize(mut this: FRotator_NetQuantizeSmartPitch, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
-    let was_pitch = this.pitch
-    let was_yaw = this.yaw
-    let v1 = was_yaw % 360.0f32
+    let v1 = this.yaw % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = (0.0f32 == was_pitch) || std.f32.is_nan(was_pitch)
-    let v4 = was_pitch % 360.0f32
+    let v3 = (0.0f32 == this.pitch) || std.f32.is_nan(this.pitch)
+    let v4 = this.pitch % 360.0f32
     let v5 = if (0.0f32 <= v4) { v4 } else { (v4 + 360.0f32) }
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
     if !v3 {
-        heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(this.pitch)},${heard.f32(360.0f32)})")
         heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
         heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     }
@@ -1677,10 +1594,9 @@ pub fn FRotator_NetQuantizeSmartPitch.net_serialize(mut this: FRotator_NetQuanti
 /// @derived ShooterGame.exe FRotator_NetQuantizeYawOnly::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRotator_NetQuantizeYawOnly.net_serialize(mut this: FRotator_NetQuantizeYawOnly, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
-    let was_yaw = this.yaw
-    let v1 = was_yaw % 360.0f32
+    let v1 = this.yaw % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(this.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true
@@ -1693,28 +1609,490 @@ pub fn FRotator_NetQuantizeYawOnly.net_serialize(mut this: FRotator_NetQuantizeY
 /// @derived ShooterGame.exe FVector2D::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FVector2D.net_serialize(mut this: FVector2D, arg0: FArchive, arg1: u64, arg2: bool, mut heard: Heard) -> bool {
-    let was_x = this.x
-    let was_y = this.y
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 0))},${"${4i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 4))},${"${4i64}"})")
-    this.x = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 24u32).to_u8() } else { std.f32.to_bits(was_x).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 16u32).to_u8() } else { (std.f32.to_bits(was_x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 8u32).to_u8() } else { (std.f32.to_bits(was_x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(was_x).to_u8() } else { (std.f32.to_bits(was_x) >> 24u32).to_u8() }).to_u32() << 24u32)))
-    this.y = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 24u32).to_u8() } else { std.f32.to_bits(was_y).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 16u32).to_u8() } else { (std.f32.to_bits(was_y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 8u32).to_u8() } else { (std.f32.to_bits(was_y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(was_y).to_u8() } else { (std.f32.to_bits(was_y) >> 24u32).to_u8() }).to_u32() << 24u32)))
+    this.x = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 24u32).to_u8() } else { std.f32.to_bits(this.x).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 16u32).to_u8() } else { (std.f32.to_bits(this.x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 8u32).to_u8() } else { (std.f32.to_bits(this.x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(this.x).to_u8() } else { (std.f32.to_bits(this.x) >> 24u32).to_u8() }).to_u32() << 24u32)))
+    this.y = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 24u32).to_u8() } else { std.f32.to_bits(this.y).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 16u32).to_u8() } else { (std.f32.to_bits(this.y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 8u32).to_u8() } else { (std.f32.to_bits(this.y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(this.y).to_u8() } else { (std.f32.to_bits(this.y) >> 24u32).to_u8() }).to_u32() << 24u32)))
     true
 }
 
 /// @derived ShooterGame.exe FVector::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FVector.net_serialize(mut this: FVector, arg0: FArchive, arg1: u64, arg2: bool, mut heard: Heard) -> bool {
-    let was_x = this.x
-    let was_y = this.y
-    let was_z = this.z
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 0))},${"${4i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 4))},${"${4i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(1, 8))},${"${4i64}"})")
-    this.x = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 24u32).to_u8() } else { std.f32.to_bits(was_x).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 16u32).to_u8() } else { (std.f32.to_bits(was_x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_x) >> 8u32).to_u8() } else { (std.f32.to_bits(was_x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(was_x).to_u8() } else { (std.f32.to_bits(was_x) >> 24u32).to_u8() }).to_u32() << 24u32)))
-    this.y = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 24u32).to_u8() } else { std.f32.to_bits(was_y).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 16u32).to_u8() } else { (std.f32.to_bits(was_y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_y) >> 8u32).to_u8() } else { (std.f32.to_bits(was_y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(was_y).to_u8() } else { (std.f32.to_bits(was_y) >> 24u32).to_u8() }).to_u32() << 24u32)))
-    this.z = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_z) >> 24u32).to_u8() } else { std.f32.to_bits(was_z).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_z) >> 16u32).to_u8() } else { (std.f32.to_bits(was_z) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_z) >> 8u32).to_u8() } else { (std.f32.to_bits(was_z) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(was_z).to_u8() } else { (std.f32.to_bits(was_z) >> 24u32).to_u8() }).to_u32() << 24u32)))
+    this.x = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 24u32).to_u8() } else { std.f32.to_bits(this.x).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 16u32).to_u8() } else { (std.f32.to_bits(this.x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.x) >> 8u32).to_u8() } else { (std.f32.to_bits(this.x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(this.x).to_u8() } else { (std.f32.to_bits(this.x) >> 24u32).to_u8() }).to_u32() << 24u32)))
+    this.y = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 24u32).to_u8() } else { std.f32.to_bits(this.y).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 16u32).to_u8() } else { (std.f32.to_bits(this.y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.y) >> 8u32).to_u8() } else { (std.f32.to_bits(this.y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(this.y).to_u8() } else { (std.f32.to_bits(this.y) >> 24u32).to_u8() }).to_u32() << 24u32)))
+    this.z = std.f32.from_bits(((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.z) >> 24u32).to_u8() } else { std.f32.to_bits(this.z).to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.z) >> 16u32).to_u8() } else { (std.f32.to_bits(this.z) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (std.f32.to_bits(this.z) >> 8u32).to_u8() } else { (std.f32.to_bits(this.z) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { std.f32.to_bits(this.z).to_u8() } else { (std.f32.to_bits(this.z) >> 24u32).to_u8() }).to_u32() << 24u32)))
     true
+}
+
+/// @derived ShooterGame.exe UActorChannel::ReadContentBlockHeader
+/// Holds where a `FInBunch` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UActorChannel.read_content_block_header(this: UActorChannel, mut arg0: FInBunch, mut arg1: bool, mut arg2: bool, this_connection: UNetConnection, this_connection_driver: UNetDriver, mut heard: Heard) -> u64 {
+    let was_ar_is_error = arg0.ar_is_error
+    let was_pos = arg0.pos
+    let v1 = this_connection.connection_type == 1u32
+    let v2 = was_pos.to_u64().wrapping_add(1u64)
+    let v3 = arg0.num < v2.to_i64()
+    let v4 = if was_ar_is_error { was_ar_is_error } else { (v3 || was_ar_is_error) }
+    let v5 = if was_ar_is_error { was_pos.to_u64() } else { (if v3 { was_pos.to_u64() } else { v2 }) }
+    let v6 = v5.wrapping_add(1u64)
+    let v7 = arg0.num < v6.to_i64()
+    let v8 = if v4 { v4 } else { (v7 || v4) }
+    let v9 = if was_ar_is_error { (was_pos.to_u64() >> 3u64).to_u32() } else { (if v3 { (was_pos.to_u64() >> 3u64).to_u32() } else { (v2 >> 3u64).to_u32() }) }
+    let v10 = was_pos.to_u64().to_u32().wrapping_add(1u32)
+    let v11 = if was_ar_is_error { (was_pos.to_u64().to_u8() & 0x7u8) } else { (if v3 { (was_pos.to_u64().to_u8() & 0x7u8) } else { (v10.to_u8() & 0x7u8) }) }
+    let v12 = v4 || (v7 || (((arg0.buffer.get_cloned(v9.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v11.to_u64())) == 0u8))
+    let v13 = if v4 { v5 } else { (if v7 { v5 } else { v6 }) }
+    let v14 = v8 || !(v13.to_i64() < arg0.num)
+    let v15 = this_connection_driver.server_connection == 0u64
+    let v16 = v13.wrapping_add(1u64)
+    let v17 = arg0.num < v16.to_i64()
+    let v18 = if v4 { v9 } else { (if v7 { v9 } else { (v6 >> 3u64).to_u32() }) }
+    let v19 = if was_ar_is_error { was_pos.to_u64().to_u32() } else { (if v3 { was_pos.to_u64().to_u32() } else { v10 }) }
+    let v20 = v19.wrapping_add(1u32)
+    let v21 = if v4 { v11 } else { (if v7 { v11 } else { (v20.to_u8() & 0x7u8) }) }
+    let v22 = v8 || (v17 || (((arg0.buffer.get_cloned(v18.to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8(v21.to_u64())) == 0u8))
+    let v23 = was_ar_is_error || (v3 || (((arg0.buffer.get_cloned((was_pos.to_u64() >> 3u64).to_u32().to_i32().to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((was_pos.to_u64() & 0x7u64))) == 0u8))
+    let v24 = v4 || !(v5.to_i64() < arg0.num)
+    let v25 = if v8 { v8 } else { (v17 || v8) }
+    let v26 = if v8 { v13 } else { (if v17 { v13 } else { v16 }) }
+    let v27 = v26.wrapping_add(1u64)
+    let v28 = arg0.num < v27.to_i64()
+    let v29 = if v12 { (v8 || (v14 || (v15 || (if v22 { v25 } else { ((v25 || (v28 || (((arg0.buffer.get_cloned((if v8 { v18.to_i32() } else { (if v17 { v18.to_i32() } else { (v16 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v8 { v21 } else { (if v17 { v21 } else { ((if v4 { v19 } else { (if v7 { v19 } else { v20 }) }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8))) || (if v25 { v25 } else { (v28 || v25) })) })))) } else { v8 }
+    heard.call(">UNetDriver::IsServer(${heard.thing(this_connection.driver)})")
+    if this_connection.connection_type != 1u32 {
+        heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+        heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
+        if !v4 {
+            if v23 {
+                heard.call(">one of several functions with the same code()")
+                if !v4 {
+                    heard.call(">FBitReader::AtEnd(${heard.thing(ark_place(16, 0))})")
+                    if !v4 && (v5.to_i64() < arg0.num) {
+                        if this_connection_driver.server_connection != 0u64 {
+                            heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
+                            heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
+                            heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
+                            if v12 {
+                                heard.call(">folded%5bUObject::StaticClass/+3%5d(${"~"})")
+                                heard.call(">one of several functions with the same code()")
+                            } else {
+                                heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
+                                heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
+                                heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+        heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
+        if !v4 {
+            heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+            heard.call(">MSVCR120%21memset(${"@stack65528;"},${"${0i32}"},${"${1u64}"})")
+            if !v8 {
+                if v12 {
+                    heard.call(">one of several functions with the same code()")
+                    if !v8 {
+                        heard.call(">FBitReader::AtEnd(${heard.thing(ark_place(16, 0))})")
+                        if !v8 && (v13.to_i64() < arg0.num) {
+                            if this_connection_driver.server_connection != 0u64 {
+                                heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
+                                heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
+                                heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
+                                if v22 {
+                                    heard.call(">folded%5bUObject::StaticClass/+3%5d(${"~"})")
+                                    heard.call(">one of several functions with the same code()")
+                                } else {
+                                    heard.call(">FBitReader::ReadBit(${heard.thing(ark_place(16, 0))})")
+                                    heard.call(">FBitReader::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65672;"},${"${1i64}"})")
+                                    heard.call(">MSVCR120%21memset(${"@stack65672;"},${"${0i32}"},${"${1u64}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if v1 {
+        arg2 = !v23
+        if v4 {
+            arg1 = false
+            if !was_ar_is_error {
+                arg0.ar_is_error = (v3 || was_ar_is_error)
+                if !v3 {
+                    arg0.pos = v2.to_i64()
+                }
+            }
+        } else {
+            if v8 {
+                arg1 = false
+                if v4 {
+                    if !was_ar_is_error {
+                        arg0.ar_is_error = (v3 || was_ar_is_error)
+                        if !v3 {
+                            arg0.pos = v2.to_i64()
+                        }
+                    }
+                } else {
+                    arg0.ar_is_error = (v7 || v4)
+                    if v7 {
+                        if !was_ar_is_error {
+                            if !v3 {
+                                arg0.pos = v2.to_i64()
+                            }
+                        }
+                    } else {
+                        arg0.pos = v6.to_i64()
+                    }
+                }
+            } else {
+                if v12 {
+                    arg0.ar_is_error = (v8 || (v14 || (v15 || (if v22 { v25 } else { ((v25 || (v28 || (((arg0.buffer.get_cloned((if v8 { v18.to_i32() } else { (if v17 { v18.to_i32() } else { (v16 >> 3u64).to_u32().to_i32() }) }).to_i64().to_u64()) ?? 0u8) & ark_table_42c37c8_1_8_8((if v8 { v21 } else { (if v17 { v21 } else { ((if v4 { v19 } else { (if v7 { v19 } else { v20 }) }).wrapping_add(1u32).to_u8() & 0x7u8) }) }).to_u64())) == 0u8))) || (if v25 { v25 } else { (v28 || v25) })) }))))
+                    if v8 {
+                        arg1 = false
+                        if v4 {
+                            if !was_ar_is_error {
+                                if !v3 {
+                                    arg0.pos = v2.to_i64()
+                                }
+                            }
+                        } else {
+                            if v7 {
+                                if !was_ar_is_error {
+                                    if !v3 {
+                                        arg0.pos = v2.to_i64()
+                                    }
+                                }
+                            } else {
+                                arg0.pos = v6.to_i64()
+                            }
+                        }
+                    } else {
+                        if v14 {
+                            arg1 = false
+                            if v4 {
+                                if !was_ar_is_error {
+                                    if !v3 {
+                                        arg0.pos = v2.to_i64()
+                                    }
+                                }
+                            } else {
+                                if v7 {
+                                    if !was_ar_is_error {
+                                        if !v3 {
+                                            arg0.pos = v2.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    arg0.pos = v6.to_i64()
+                                }
+                            }
+                        } else {
+                            if v15 {
+                                arg1 = false
+                                if v4 {
+                                    if !was_ar_is_error {
+                                        if !v3 {
+                                            arg0.pos = v2.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    if v7 {
+                                        if !was_ar_is_error {
+                                            if !v3 {
+                                                arg0.pos = v2.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        arg0.pos = v6.to_i64()
+                                    }
+                                }
+                            } else {
+                                if v22 {
+                                    arg1 = true
+                                    if v8 {
+                                        if v4 {
+                                            if !was_ar_is_error {
+                                                if !v3 {
+                                                    arg0.pos = v2.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            if v7 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                arg0.pos = v6.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        if v17 {
+                                            if v4 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                if v7 {
+                                                    if !was_ar_is_error {
+                                                        if !v3 {
+                                                            arg0.pos = v2.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    arg0.pos = v6.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            arg0.pos = v16.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    arg1 = false
+                                    if v25 {
+                                        if v8 {
+                                            if v4 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                if v7 {
+                                                    if !was_ar_is_error {
+                                                        if !v3 {
+                                                            arg0.pos = v2.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    arg0.pos = v6.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            if v17 {
+                                                if v4 {
+                                                    if !was_ar_is_error {
+                                                        if !v3 {
+                                                            arg0.pos = v2.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    if v7 {
+                                                        if !was_ar_is_error {
+                                                            if !v3 {
+                                                                arg0.pos = v2.to_i64()
+                                                            }
+                                                        }
+                                                    } else {
+                                                        arg0.pos = v6.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                arg0.pos = v16.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        if v28 {
+                                            if v8 {
+                                                if v4 {
+                                                    if !was_ar_is_error {
+                                                        if !v3 {
+                                                            arg0.pos = v2.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    if v7 {
+                                                        if !was_ar_is_error {
+                                                            if !v3 {
+                                                                arg0.pos = v2.to_i64()
+                                                            }
+                                                        }
+                                                    } else {
+                                                        arg0.pos = v6.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                if v17 {
+                                                    if v4 {
+                                                        if !was_ar_is_error {
+                                                            if !v3 {
+                                                                arg0.pos = v2.to_i64()
+                                                            }
+                                                        }
+                                                    } else {
+                                                        if v7 {
+                                                            if !was_ar_is_error {
+                                                                if !v3 {
+                                                                    arg0.pos = v2.to_i64()
+                                                                }
+                                                            }
+                                                        } else {
+                                                            arg0.pos = v6.to_i64()
+                                                        }
+                                                    }
+                                                } else {
+                                                    arg0.pos = v16.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            arg0.pos = v27.to_i64()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    arg1 = false
+                    if v4 {
+                        if !was_ar_is_error {
+                            arg0.ar_is_error = (v3 || was_ar_is_error)
+                            if !v3 {
+                                arg0.pos = v2.to_i64()
+                            }
+                        }
+                    } else {
+                        arg0.ar_is_error = (v7 || v4)
+                        if v7 {
+                            if !was_ar_is_error {
+                                if !v3 {
+                                    arg0.pos = v2.to_i64()
+                                }
+                            }
+                        } else {
+                            arg0.pos = v6.to_i64()
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if v4 {
+            arg1 = false
+            if !was_ar_is_error {
+                arg0.ar_is_error = (v3 || was_ar_is_error)
+                if !v3 {
+                    arg0.pos = v2.to_i64()
+                }
+            }
+        } else {
+            if v23 {
+                arg0.ar_is_error = (v4 || (v24 || (v15 || (if v12 { v8 } else { (v22 || v25) }))))
+                if v4 {
+                    arg1 = false
+                    if !was_ar_is_error {
+                        if !v3 {
+                            arg0.pos = v2.to_i64()
+                        }
+                    }
+                } else {
+                    if v24 {
+                        arg1 = false
+                        if !was_ar_is_error {
+                            if !v3 {
+                                arg0.pos = v2.to_i64()
+                            }
+                        }
+                    } else {
+                        if v15 {
+                            arg1 = false
+                            if !was_ar_is_error {
+                                if !v3 {
+                                    arg0.pos = v2.to_i64()
+                                }
+                            }
+                        } else {
+                            if v12 {
+                                arg1 = true
+                                if v4 {
+                                    if !was_ar_is_error {
+                                        if !v3 {
+                                            arg0.pos = v2.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    if v7 {
+                                        if !was_ar_is_error {
+                                            if !v3 {
+                                                arg0.pos = v2.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        arg0.pos = v6.to_i64()
+                                    }
+                                }
+                            } else {
+                                arg1 = false
+                                if v8 {
+                                    if v4 {
+                                        if !was_ar_is_error {
+                                            if !v3 {
+                                                arg0.pos = v2.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        if v7 {
+                                            if !was_ar_is_error {
+                                                if !v3 {
+                                                    arg0.pos = v2.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            arg0.pos = v6.to_i64()
+                                        }
+                                    }
+                                } else {
+                                    if v17 {
+                                        if v4 {
+                                            if !was_ar_is_error {
+                                                if !v3 {
+                                                    arg0.pos = v2.to_i64()
+                                                }
+                                            }
+                                        } else {
+                                            if v7 {
+                                                if !was_ar_is_error {
+                                                    if !v3 {
+                                                        arg0.pos = v2.to_i64()
+                                                    }
+                                                }
+                                            } else {
+                                                arg0.pos = v6.to_i64()
+                                            }
+                                        }
+                                    } else {
+                                        arg0.pos = v16.to_i64()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                arg1 = false
+                if !was_ar_is_error {
+                    arg0.ar_is_error = (v3 || was_ar_is_error)
+                    if !v3 {
+                        arg0.pos = v2.to_i64()
+                    }
+                }
+            }
+        }
+    }
+    (if v1 { (if v4 { 0u64 } else { (if v8 { 0u64 } else { (if v12 { 0u64 } else { this.actor }) }) }) } else { (if v4 { 0u64 } else { (if v23 { 0u64 } else { this.actor }) }) })
 }
 
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
@@ -1765,7 +2143,6 @@ pub fn UChannel.tick(this: UChannel, mut heard: Heard) {
 /// @derived ShooterGame.exe UControlChannel::Init
 /// Holds where a `UNetConnection` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UControlChannel.init(mut this: UControlChannel, arg0: u64, arg1: i32, arg2: bool, arg0_at: UNetConnection, mut heard: Heard) {
-    let was_b_needs_endian_inspection = this.b_needs_endian_inspection
     heard.call(">UChannel::Init(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${(if arg2 { "T" } else { "F" })})")
     if arg0 == 0u64 {
         heard.call(">folded%5bOggClose/+1116%5d()")
@@ -1779,7 +2156,7 @@ pub fn UControlChannel.init(mut this: UControlChannel, arg0: u64, arg1: i32, arg
     this.open_packet_id_first = (-1i32)
     this.open_packet_id_last = (-1i32)
     this.negotiated_ver = arg0_at.negotiated_ver
-    this.b_needs_endian_inspection = (!arg2 || was_b_needs_endian_inspection)
+    this.b_needs_endian_inspection = (!arg2 || this.b_needs_endian_inspection)
 }
 
 /// @derived ShooterGame.exe UEngine::GetWorldContextFromPendingNetGame
@@ -1793,7 +2170,7 @@ pub fn UEngine.get_world_context_from_pending_net_game(this: UEngine, arg0: u64,
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
     }
-    (if (way1 == 1u8) { 0u64 } else { (this.world_list_array.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) })
+    (if (way1 == 1u8) { 0u64 } else { (this.world_list_array_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) })
 }
 
 /// @derived ShooterGame.exe UIpNetDriver::IsNetResourceValid
@@ -1917,7 +2294,6 @@ pub fn UNetDriver.is_server(this: UNetDriver) -> bool {
 /// Holds where a `AGameNetworkManager` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game_mode: Map<u64, AGameMode>, every_u_world: Map<u64, UWorld>, this_client_connections_each_at: Vec<UNetConnection>, this_client_connections_each_at_player_controller_at: Vec<APlayerController>, this_client_connections_each_at_player_controller_at_outer_at: Vec<ULevel>, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at: Vec<UWorld>, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at: Vec<AGameMode>, this_client_connections_each_at_player_controller_at_player_state_at: Vec<APlayerState>, mut heard: Heard) {
-    let was_b_has_standby_cheat_triggered = this.b_has_standby_cheat_triggered
     let round1: u64 = 0
     let x1: u64 = 0
     let x2: u8 = 0
@@ -1933,7 +2309,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
     if v1 {
         if this.client_connections_count != 0i32 {
             if this.b_is_standby_checking_enabled {
-                if !was_b_has_standby_cheat_triggered {
+                if !this.b_has_standby_cheat_triggered {
                     if v3 {
                         if !v4 {
                             round1 = 0u64
@@ -2018,7 +2394,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             let v50 = v49 == 0u64
                             let v51 = (every_a_game_mode.lookup(v48) ?? AGameMode {}).match_state
                             let v52 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x800001a4u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x800001a4u64 >> 32u64).to_u32())
+                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000025u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000025u64 >> 32u64).to_u32())
                             let v54 = if v25 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                             let v55 = this.percent_missing_for_tx_standby < (v54.to_i32().to_f32() / v5)
                             if v36 != 0u64 {
@@ -2027,7 +2403,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                         if !v47 {
                                             if v49 != 0u64 {
                                                 heard.call(">AGameMode::IsMatchInProgress(${heard.thing(v49)})")
-                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x800001a4u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x800001a4u64 >> 32u64).to_u32()) {
+                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000025u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000025u64 >> 32u64).to_u32()) {
                                                     if v55 {
                                                         heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${1u32}"})")
                                                     }
@@ -2075,19 +2451,19 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
     let v81 = v80 == 0u64
     let v82 = (every_a_game_mode.lookup(v79) ?? AGameMode {}).match_state
     let v83 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x800001a4u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x800001a4u64 >> 32u64).to_u32())
+    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x80000025u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x80000025u64 >> 32u64).to_u32())
     let v85 = if v56 { x4 } else { (if v58 { x4 } else { (if v63 { x4 } else { (if v64 { (if v65 { x4 } else { (if ((v59 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
     let v86 = this.percent_missing_for_tx_standby < (v85.to_i32().to_f32() / v5)
-    let v87 = if was_b_has_standby_cheat_triggered { was_b_has_standby_cheat_triggered } else { (if v3 { (if v4 { was_b_has_standby_cheat_triggered } else { (if v68 { was_b_has_standby_cheat_triggered } else { (if v71 { was_b_has_standby_cheat_triggered } else { (v76 || (v78 || (if v81 { was_b_has_standby_cheat_triggered } else { (if v84 { was_b_has_standby_cheat_triggered } else { (v86 || was_b_has_standby_cheat_triggered) }) }))) }) }) }) } else { was_b_has_standby_cheat_triggered }) }
+    let v87 = if this.b_has_standby_cheat_triggered { this.b_has_standby_cheat_triggered } else { (if v3 { (if v4 { this.b_has_standby_cheat_triggered } else { (if v68 { this.b_has_standby_cheat_triggered } else { (if v71 { this.b_has_standby_cheat_triggered } else { (v76 || (v78 || (if v81 { this.b_has_standby_cheat_triggered } else { (if v84 { this.b_has_standby_cheat_triggered } else { (v86 || this.b_has_standby_cheat_triggered) }) }))) }) }) }) } else { this.b_has_standby_cheat_triggered }) }
     if v1 {
         if this.client_connections_count != 0i32 {
             if this.b_is_standby_checking_enabled {
-                if !was_b_has_standby_cheat_triggered {
+                if !this.b_has_standby_cheat_triggered {
                     if v3 {
                         if !v4 {
                             if v67 != 0u64 {
                                 if v70 != 0u64 {
-                                    this.b_has_standby_cheat_triggered = (v76 || (v78 || (if v81 { was_b_has_standby_cheat_triggered } else { (if v84 { was_b_has_standby_cheat_triggered } else { (v86 || was_b_has_standby_cheat_triggered) }) })))
+                                    this.b_has_standby_cheat_triggered = (v76 || (v78 || (if v81 { this.b_has_standby_cheat_triggered } else { (if v84 { this.b_has_standby_cheat_triggered } else { (v86 || this.b_has_standby_cheat_triggered) }) })))
                                 }
                             }
                         }
@@ -2110,12 +2486,11 @@ pub fn UPackageMap.write_object(this: UPackageMap, arg0: FArchive, arg1: u64, ar
 /// @derived ShooterGame.exe UPackageMapClient::InternalLoadObject
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UPackageMapClient.internal_load_object(this: UPackageMapClient, mut arg0: FArchive, mut arg1: u64, arg2: i32, mut heard: Heard) -> FNetworkGUID {
-    let was_ar_is_error = arg0.ar_is_error
     let v1 = 16i32 < arg2
     if !v1 {
         heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65620;"},${"${4i64}"})")
     }
-    arg0.ar_is_error = (v1 || was_ar_is_error)
+    arg0.ar_is_error = (v1 || arg0.ar_is_error)
     arg1 = 0u64
     FNetworkGUID { value: 0u32 }
 }
@@ -2143,7 +2518,7 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
                         heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
                         if x1 != 0u64 {
                             heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 68))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 66))})")
                         }
                         way1 = if !v7 { 1u8 } else if v7 && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
@@ -2167,12 +2542,9 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(this: UScriptStruct_TCppStructOps_FCraftingResourceRequirement, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FCraftingResourceRequirement, mut heard: Heard) -> bool {
-    let was_base_resource_requirement = arg3_at.base_resource_requirement
-    let was_resource_item_type_class = arg3_at.resource_item_type_class
-    let was_b_crafting_require_exact_resource_type = arg3_at.b_crafting_require_exact_resource_type
-    let v1 = (0.0f32 == was_base_resource_requirement) || std.f32.is_nan(was_base_resource_requirement)
-    let v2 = was_resource_item_type_class == 0u64
-    let v3 = heard.is_a(was_resource_item_type_class, "UPrimalItem")
+    let v1 = (0.0f32 == arg3_at.base_resource_requirement) || std.f32.is_nan(arg3_at.base_resource_requirement)
+    let v2 = arg3_at.resource_item_type_class == 0u64
+    let v3 = heard.is_a(arg3_at.resource_item_type_class, "UPrimalItem")
     let v4 = v2 || (!v3 || v2)
     heard.call(">FCraftingResourceRequirement::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
     heard.call(">DefaultPack<float%3e(${heard.thing(ark_place(16, 0))},${heard.thing(arg3)},${heard.f32(0.0f32)})")
@@ -2185,18 +2557,18 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         }
     }
     heard.call(">ClassPack(${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(arg3.wrapping_add(8u64))})")
-    if was_resource_item_type_class != 0u64 {
+    if arg3_at.resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 15))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     if !v4 {
-        if was_resource_item_type_class != 0u64 {
+        if arg3_at.resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 15))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(arg3_at.resource_item_type_class)},${heard.thing(ark_place(5, 48))})")
         }
         heard.call(">folded%5bTClassCompiledInDefer<UClass%3e::Register/UClass::StaticClass%5d(${"~"})")
         heard.call(">one of several functions with the same code()")
@@ -2206,7 +2578,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         heard.call(">FArchive::ByteSwap(${heard.thing(ark_place(16, 0))},${"@stack65620;"},${"${4i32}"})")
     }
     arg2 = true
-    arg3_at.base_resource_requirement = std.f32.from_bits(((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 24u32).to_u8() } else { std.f32.to_bits(was_base_resource_requirement).to_u8() }) }).to_u32() | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 16u32).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(was_base_resource_requirement) >> 8u32).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { std.f32.to_bits(was_base_resource_requirement).to_u8() } else { (std.f32.to_bits(was_base_resource_requirement) >> 24u32).to_u8() }) }).to_u32() << 24u32)))
+    arg3_at.base_resource_requirement = std.f32.from_bits(((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 24u32).to_u8() } else { std.f32.to_bits(arg3_at.base_resource_requirement).to_u8() }) }).to_u32() | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 16u32).to_u8() } else { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 8u32).to_u8() } else { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (if arg0.ar_force_byte_swapping { std.f32.to_bits(arg3_at.base_resource_requirement).to_u8() } else { (std.f32.to_bits(arg3_at.base_resource_requirement) >> 24u32).to_u8() }) }).to_u32() << 24u32)))
     if v4 {
         arg3_at.resource_item_type_class = 0u64
     } else {
@@ -2218,7 +2590,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
             }
         }
     }
-    if (arg0.ar_force_byte_swapping || !was_b_crafting_require_exact_resource_type) && (!arg0.ar_force_byte_swapping || !was_b_crafting_require_exact_resource_type) {
+    if (arg0.ar_force_byte_swapping || !arg3_at.b_crafting_require_exact_resource_type) && (!arg0.ar_force_byte_swapping || !arg3_at.b_crafting_require_exact_resource_type) {
         arg3_at.b_crafting_require_exact_resource_type = false
     } else {
         arg3_at.b_crafting_require_exact_resource_type = true
@@ -2228,33 +2600,28 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize
 pub fn UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this: UScriptStruct_TCppStructOps_FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FDinoSetup, mut heard: Heard) -> bool {
-    let was_b_net_info_from_client = arg3_at.b_net_info_from_client
     heard.call(">FDinoSetup::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
     arg2 = true
-    arg3_at.b_net_info_from_client = (arg0.ar_is_loading || was_b_net_info_from_client)
+    arg3_at.b_net_info_from_client = (arg0.ar_is_loading || arg3_at.b_net_info_from_client)
     true
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FNetworkGUID>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FNetworkGUID.net_serialize(this: UScriptStruct_TCppStructOps_FNetworkGUID, arg0: FArchive, arg1: u64, arg2: bool, arg3: u64, mut arg3_at: FNetworkGUID, mut heard: Heard) -> bool {
-    let was_value = arg3_at.value
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(arg3)},${"${4i64}"})")
-    arg3_at.value = ((if arg0.ar_force_byte_swapping { (was_value >> 24u32).to_u8() } else { was_value.to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (was_value >> 16u32).to_u8() } else { (was_value >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (was_value >> 8u32).to_u8() } else { (was_value >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { was_value.to_u8() } else { (was_value >> 24u32).to_u8() }).to_u32() << 24u32))
+    arg3_at.value = ((if arg0.ar_force_byte_swapping { (arg3_at.value >> 24u32).to_u8() } else { arg3_at.value.to_u8() }).to_u32() | ((if arg0.ar_force_byte_swapping { (arg3_at.value >> 16u32).to_u8() } else { (arg3_at.value >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0.ar_force_byte_swapping { (arg3_at.value >> 8u32).to_u8() } else { (arg3_at.value >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0.ar_force_byte_swapping { arg3_at.value.to_u8() } else { (arg3_at.value >> 24u32).to_u8() }).to_u32() << 24u32))
     true
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FRotator.net_serialize(this: UScriptStruct_TCppStructOps_FRotator, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator, mut heard: Heard) -> bool {
-    let was_pitch = arg3_at.pitch
-    let was_yaw = arg3_at.yaw
-    let was_roll = arg3_at.roll
-    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((was_pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v1 = ark_whole_32_32(std.f32.round_ties_even(((((arg3_at.pitch * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v2 = (v1.to_u32() >> 1u32).to_u16() == 0u16
-    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((was_yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v3 = ark_whole_32_32(std.f32.round_ties_even(((((arg3_at.yaw * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v4 = (v3.to_u32() >> 1u32).to_u16() == 0u16
-    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((was_roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
+    let v5 = ark_whole_32_32(std.f32.round_ties_even(((((arg3_at.roll * 65536.0f32) * 0.0027777778f32) * 2.0f32) + 0.5f32)))
     let v6 = (v5.to_u32() >> 1u32).to_u16() == 0u16
     heard.call(">FRotator::SerializeCompressedShort(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65576;"},${"${1i64}"})")
@@ -2284,23 +2651,20 @@ pub fn UScriptStruct_TCppStructOps_FRotator.net_serialize(this: UScriptStruct_TC
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantize.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantize, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantize, mut heard: Heard) -> bool {
-    let was_pitch = arg3_at.pitch
-    let was_yaw = arg3_at.yaw
-    let was_roll = arg3_at.roll
-    let v1 = was_pitch % 360.0f32
+    let v1 = arg3_at.pitch % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = was_yaw % 360.0f32
+    let v3 = arg3_at.yaw % 360.0f32
     let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
-    let v5 = was_roll % 360.0f32
+    let v5 = arg3_at.roll % 360.0f32
     let v6 = if (0.0f32 <= v5) { v5 } else { (v5 + 360.0f32) }
     heard.call(">FRotator_NetQuantize::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.pitch)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_roll)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.roll)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true
@@ -2313,17 +2677,15 @@ pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantize.net_serialize(this: UScr
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeNoRoll>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeNoRoll, mut heard: Heard) -> bool {
-    let was_pitch = arg3_at.pitch
-    let was_yaw = arg3_at.yaw
-    let v1 = was_pitch % 360.0f32
+    let v1 = arg3_at.pitch % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = was_yaw % 360.0f32
+    let v3 = arg3_at.yaw % 360.0f32
     let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
     heard.call(">FRotator_NetQuantizeNoRoll::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.pitch)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true
@@ -2336,21 +2698,19 @@ pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll.net_serialize(this
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeSmartPitch, mut heard: Heard) -> bool {
-    let was_pitch = arg3_at.pitch
-    let was_yaw = arg3_at.yaw
-    let v1 = was_yaw % 360.0f32
+    let v1 = arg3_at.yaw % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
-    let v3 = (0.0f32 == was_pitch) || std.f32.is_nan(was_pitch)
-    let v4 = was_pitch % 360.0f32
+    let v3 = (0.0f32 == arg3_at.pitch) || std.f32.is_nan(arg3_at.pitch)
+    let v4 = arg3_at.pitch % 360.0f32
     let v5 = if (0.0f32 <= v4) { v4 } else { (v4 + 360.0f32) }
     heard.call(">FRotator_NetQuantizeSmartPitch::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
     if !v3 {
-        heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.pitch)},${heard.f32(360.0f32)})")
         heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
         heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     }
@@ -2368,11 +2728,10 @@ pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch.net_serialize(
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeYawOnly, mut heard: Heard) -> bool {
-    let was_yaw = arg3_at.yaw
-    let v1 = was_yaw % 360.0f32
+    let v1 = arg3_at.yaw % 360.0f32
     let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
     heard.call(">FRotator_NetQuantizeYawOnly::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
-    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(arg3_at.yaw)},${heard.f32(360.0f32)})")
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
     arg2 = true

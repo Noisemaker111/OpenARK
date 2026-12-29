@@ -394,6 +394,7 @@ pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str,
     let maths = Vec.new<str>()
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
+    let group = tied_group(name) ?? return .None
     let f = Frame { heard: Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
     // Every question is asked in one level, whose engine and world the program has at hand.
     f.values.insert("program.GEngine", "@engine;")
@@ -452,7 +453,7 @@ pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str,
             }
         }
     }
-    if f.odd || !tied(name, mut f) || f.odd { return .None }
+    if f.odd || !tied(group, name, mut f) || f.odd { return .None }
     if !maths.is_empty() {
         let called = Vec.new<str>()
         for k in 0..f.heard.said.len() {

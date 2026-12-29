@@ -51,7 +51,10 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "setstringarrayfield" | "getlinearcolorvalue" | "touobject"
         | "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
         | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"
-        | "bpremovehudrichtextoverlay" | "k2_drawtexture" => true
+        | "bpremovehudrichtextoverlay" | "k2_drawtexture"
+        | "getalllocalplayercameramanagers" | "setrider" | "setcharactermeshesmaterialscalarparamvalue"
+        | "getcurrentcompanionreactiondata" | "getredirectedclass" | "setendscale"
+        | "ispointinvacuumbase" | "breakgrappletether" => true
         _ => has_ark_ext3_thunk(lower_name)
     }
 }
@@ -700,6 +703,97 @@ priv fn call_ark_ext2_game_ai_ui(
             })
         }
         "touobject" => .Some(.Object(target))
+        // @derived ShooterGame.pdb UVictoryCore::GetAllLocalPlayerCameraManagers
+        "getalllocalplayercameramanagers" => {
+            let out: Vec<Value> = []
+            for raw in host.memory.objects.keys_view() {
+                let id = ObjectId { id: raw }
+                if host.is_valid_object(id) && host.is_a(id, "PlayerCameraManager") { out.push(.Object(.Some(id))) }
+            }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGame.pdb APrimalDinoCharacter::SetRider
+        "setrider" => {
+            if target is .Some(id) && host.is_valid_object(id) {
+                let prev = host.held(id, "Rider").as_object()
+                let next = arg_at(args, 0).as_object()
+                if prev != next {
+                    if prev is .Some(old) && host.is_valid_object(old) { host.creature_ridden(id, old, false) }
+                    host.keep(id, "Rider", .Object(next))
+                    host.keep(id, "bHasRider", .Bool(next.is_some()))
+                    if next is .Some(rider) && host.is_valid_object(rider) {
+                        host.keep(id, "PreviousRider", .Object(next))
+                        host.creature_ridden(id, rider, true)
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb APrimalCharacter::SetCharacterMeshesMaterialScalarParamValue
+        "setcharactermeshesmaterialscalarparamvalue" => {
+            if target is .Some(id) && host.is_valid_object(id) {
+                let param = arg_at(args, 0).as_str_value()
+                let val = arg_at(args, 1).as_f32()
+                if !param.is_empty() {
+                    let mesh = host.object_prop(id, "Mesh") ?? id
+                    host_set_prop_quiet(mut host, mesh, "ScalarParam:$param", .Float(val))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb APrimalBuff_Companion::GetCurrentCompanionReactionData
+        "getcurrentcompanionreactiondata" => {
+            let out = Value.Struct { type_name: "CompanionReactionData", fields: [] }
+            if target is .Some(id) && host.is_valid_object(id) {
+                let idx = host.held(id, "CurrentReactionIndex").as_i32()
+                if idx >= 0i32 && host.held(id, "ReactionDatas") is .Array(items) && idx.to_u64() < items.len() {
+                    out = items[idx.to_u64()].clone()
+                }
+            }
+            .Some(move out)
+        }
+        // @derived ShooterGame.pdb UPrimalGameData::GetRedirectedClass
+        "getredirectedclass" => {
+            let query = arg_at(args, 0).as_str_value()
+            if query.is_empty() { return .Some(.Some(.Class(.None))) }
+            let parts = query.split(".")
+            let short = parts[parts.len() - 1u64].clone()
+            if host.memory.classes.contains(ascii_lower(short)) { .Some(.Class(.Some(short))) } else { .Some(.Class(.None)) }
+        }
+        // @derived ShooterGame.pdb USplineMeshComponent::SetEndScale
+        "setendscale" => {
+            if target is .Some(id) && host.is_valid_object(id) {
+                host_set_prop_quiet(mut host, id, "EndScale", arg_at(args, 0))
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb ABiomeZoneVolume::IsPointInVacuumBase
+        "ispointinvacuumbase" => {
+            let pt = arg_at(args, 1).as_vector()
+            let inside = false
+            for raw in host.memory.objects.keys_view() {
+                let id = ObjectId { id: raw }
+                if !host.is_valid_object(id) || !host.is_a(id, "PrimalStructureUnderwaterBase") { continue }
+                if host.held_flag(id, "bIsFlooded") { continue }
+                let loc = host.get_actor_location(id)
+                let dx = pt.x - loc.x
+                let dy = pt.y - loc.y
+                let dz = pt.z - loc.z
+                if dx * dx + dy * dy + dz * dz <= 150.0f32 * 150.0f32 { inside = true; break }
+            }
+            .Some(.Bool(inside))
+        }
+        // @derived ShooterGame.pdb APrimalBuff_Grappled::BreakGrappleTether
+        "breakgrappletether" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let idx = arg_at(args, 0).as_i32()
+            let tethers: Vec<Value> = match host.held(id, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
+            if idx < 0i32 || idx.to_u64() >= tethers.len() { return .Some(.Some(.Bool(false))) }
+            let _ = tethers.remove(idx.to_u64()) catch { _ => return .Some(.Some(.Bool(false))) }
+            host.keep(id, "CurrentGrappleTethers", .Array(move tethers))
+            let _ = host.raise(id, "OnGrappleTethersChanged", [])
+            .Some(.Bool(true))
+        }
         "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
         | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"
         | "bpremovehudrichtextoverlay" | "k2_drawtexture" => .None

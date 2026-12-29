@@ -790,9 +790,34 @@ pub fn call_actor_thunk(
         }
 
         // --- Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas ---
-        // @derived ShooterGameServer.exe UKismetMaterialLibrary::execCreateDynamicMaterialInstance, UDecalComponent::CreateDynamicMaterialInstance, UPrimitiveComponent::CreateDynamicMaterialInstance
+        // @derived ShooterGameServer.exe UKismetMaterialLibrary::execCreateDynamicMaterialInstance, UDecalComponent::CreateDynamicMaterialInstance, UPrimitiveComponent::CreateDynamicMaterialInstance, UImage::GetDynamicMaterial
         "createdynamicmaterialinstance" | "getdynamicmaterial" => {
             let .Some(id) = target else { return .Some(.Some(Value.Object(.None))) }
+            if host.is_a(id, "Image") {
+                let brush = host.held(id, "Brush")
+                let .Some(res) = brush.get_struct_field("ResourceObject").as_object() else { return .Some(.Some(Value.Object(.None))) }
+                if host.memory.get_class_name(res) is .Some(class) {
+                    if eq_ignore_ascii_case(class, "MaterialInstanceDynamic") { return .Some(.Some(Value.Object(.Some(res)))) }
+                }
+                if !host.is_a(res, "MaterialInterface") && !host.is_a(res, "Material") && !host.is_a(res, "MaterialInstance") {
+                    return .Some(.Some(Value.Object(.None)))
+                }
+                let made = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), .Some(id))
+                host_set_prop_quiet(mut host, made, "Parent", .Object(.Some(res)))
+                if brush is .Struct { type_name, fields } {
+                    let next_fields = fields.clone()
+                    let updated = false
+                    for i in 0u64..next_fields.len() {
+                        if eq_ignore_ascii_case(next_fields[i].name, "ResourceObject") {
+                            next_fields[i].val = .Object(.Some(made))
+                            updated = true
+                        }
+                    }
+                    if !updated { next_fields.push(StructFieldEntry { name: "ResourceObject", val: .Object(.Some(made)) }) }
+                    host_set_prop_quiet(mut host, id, "Brush", .Struct { type_name: type_name.clone(), fields: move next_fields })
+                }
+                return .Some(.Some(.Object(.Some(made))))
+            }
             if host.is_a(id, "KismetMaterialLibrary") {
                 let .Some(parent) = arg_at(args, 1).as_object() else { return .Some(.Some(Value.Object(.None))) }
                 let made = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), arg_at(args, 0).as_object())
@@ -1094,11 +1119,22 @@ pub fn call_actor_thunk(
     .Some(move v)
 }
 
-/// The material a part shows at one of its places: its own, or nothing. What its mesh would show there is not known here.
+/// The material a part shows at one of its places: override, component slot, or mesh asset slot.
 /// @derived ShooterGameServer.exe UMeshComponent::GetMaterial, UMeshComponent::SetMaterial, UPrimitiveComponent::GetMaterial
 fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Option<ObjectId> {
     if at < 0i32 || (!host.is_a(part, "MeshComponent") && !host.is_a(part, "ParticleSystemComponent")) { return .None }
-    match host.held(part, "Materials") { .Array(all) => if at.to_u64() < all.len() { all[at.to_u64()].as_object() } else { .None }, _ => .None }
+    let idx = at.to_u64()
+    if host.held(part, "OverrideMaterials") is .Array(ov) && idx < ov.len() {
+        if ov[idx].as_object() is .Some(m) { return .Some(m) }
+    }
+    if host.held(part, "Materials") is .Array(all) && idx < all.len() {
+        if all[idx].as_object() is .Some(m) { return .Some(m) }
+    }
+    let mesh: Option<ObjectId> = if host.held(part, "StaticMesh").as_object() is .Some(sm) { .Some(sm) } else { host.held(part, "SkeletalMesh").as_object() }
+    if mesh is .Some(m_id) && host.held(m_id, "Materials") is .Array(m_all) && idx < m_all.len() {
+        if m_all[idx].as_object() is .Some(m) { return .Some(m) }
+    }
+    .None
 }
 
 fn ArkNativeHost.set_material(mut host: ArkNativeHost, part: ObjectId, at: i32, material: Option<ObjectId>) {

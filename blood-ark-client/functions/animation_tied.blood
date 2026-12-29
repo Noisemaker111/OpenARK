@@ -105,6 +105,22 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = FAnimMontageInstance.get_play_rate(this)
             f.give(f.heard.f32(given))
         }
+        "FAnimMontageInstance::JumpToSectionName" => {
+            let this = FAnimMontageInstance { montage: f.thing(["this.Montage"]), desired_weight: f.f32(["this.DesiredWeight"]), blend_time: f.f32(["this.BlendTime"]), default_blend_time_multiplier: f.f32(["this.DefaultBlendTimeMultiplier"]), b_playing: f.bool(["this.bPlaying"]), position: f.f32(["this.Position"]) }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.Montage.CompositeSections") {
+                row1.push(FCompositeSection { section_name: f.name(["this.Montage.CompositeSections.$i.SectionName"]), start_time: f.f32(["this.Montage.CompositeSections.$i.StartTime"]) })
+            }
+            let this_montage = UAnimMontage { sequence_length: f.f32(["this.Montage.SequenceLength"]), blend_in_time: f.f32(["this.Montage.BlendInTime"]), composite_sections: row1, composite_sections_count: f.number(["this.Montage.CompositeSections#num"]).to_i32() }
+            let given = FAnimMontageInstance.jump_to_section_name(mut this, arg0, arg1, this_montage, mut f.heard)
+            f.put(["this.DesiredWeight"], f.heard.f32(this.desired_weight))
+            f.put(["this.BlendTime"], f.heard.f32(this.blend_time))
+            f.put(["this.bPlaying"], if this.b_playing { "T" } else { "F" })
+            f.put(["this.Position"], f.heard.f32(this.position))
+            f.give(if given { "T" } else { "F" })
+        }
         "FAnimNode_ApplyAdditive::CacheBones" => {
             let this = FAnimNode_ApplyAdditive { base_linked_node: f.thing(["this.Base.LinkedNode"]), base_b_processed: f.bool(["this.Base.bProcessed"]), additive_linked_node: f.thing(["this.Additive.LinkedNode"]), additive_b_processed: f.bool(["this.Additive.bProcessed"]) }
             let arg0 = FAnimationCacheBonesContext {  }
@@ -228,6 +244,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this = FAnimTrack { anim_segments: row1, anim_segments_count: f.number(["this.AnimSegments#num"]).to_i32() }
             let given = FAnimTrack.is_rotation_offset_additive(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "FAnimationBaseContext::GetAnimBlueprintClass" => {
+            let this = FAnimationBaseContext {  }
+            let this_anim_instance = UAnimInstance { class: f.thing(["this.AnimInstance.Class"]) }
+            let this_anim_instance_class = UClass { class: f.thing(["this.AnimInstance.Class.Class"]) }
+            let given = FAnimationBaseContext.get_anim_blueprint_class(this, this_anim_instance, this_anim_instance_class, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "FAnimationRuntime::ConvertPoseToAdditive" => {
             let row1: Vec<FTransform> = []
@@ -445,7 +468,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MontageInstances") {
                 row1.push(f.thing(["this.MontageInstances.$i"]))
             }
-            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let this = UAnimInstance { montage_instances: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
@@ -486,7 +509,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MontageInstances") {
                 row1.push(f.thing(["this.MontageInstances.$i"]))
             }
-            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let this = UAnimInstance { montage_instances: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.name(["arg1"])
             let program = ArkProgram {}
@@ -522,7 +545,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data") {
                 row3.push(FSetElementId { index: f.number(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data_: row2, active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data__: row3, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
+            let this = UAnimInstance { montage_instances: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data: row2, active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data_: row3, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let this_active_montages_map_pairs_elements_data_each_value_value_at: Vec<FAnimMontageInstance> = []
             for i in 0..f.count("this.ActiveMontagesMap.Pairs.Elements.Data") {
@@ -560,7 +583,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data") {
                 row2.push(FSetElementId { index: f.number(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = UAnimInstance { active_montages_map_pairs_elements_data_: row1, active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data__: row2, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
+            let this = UAnimInstance { active_montages_map_pairs_elements_data: row1, active_montages_map_pairs_elements_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["this.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data_: row2, active_montages_map_pairs_hash_secondary_data_data: f.thing(["this.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["this.ActiveMontagesMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
@@ -583,7 +606,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MontageInstances") {
                 row1.push(f.thing(["this.MontageInstances.$i"]))
             }
-            let this = UAnimInstance { montage_instances_: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let this = UAnimInstance { montage_instances: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
             let arg0 = f.f32(["arg0"])
             let this_montage_instances_each_at: Vec<FAnimMontageInstance> = []
             for i in 0..f.count("this.MontageInstances") {
@@ -810,6 +833,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimSequence.get_approx_raw_size(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UAnimSequence::IsValidAdditive" => {
             let this = UAnimSequence { additive_anim_type: f.number(["this.AdditiveAnimType"]).to_u8(), ref_pose_type: f.number(["this.RefPoseType"]).to_u8(), ref_pose_seq: f.thing(["this.RefPoseSeq"]), ref_frame_index: f.number(["this.RefFrameIndex"]).to_i32() }
             let given = UAnimSequence.is_valid_additive(this)
@@ -820,13 +850,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = UAnimSequence.is_valid_to_play(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UBlendSpace1D::GetAxisToScale" => {
             let this = UBlendSpace1D { b_scale_animation: f.bool(["this.bScaleAnimation"]) }
             let given = UBlendSpace1D.get_axis_to_scale(this)

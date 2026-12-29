@@ -487,6 +487,11 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_screen_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UAtmosphericFogComponent::GetComponentInstanceDataType" => {
+            let this = UAtmosphericFogComponent {  }
+            let given = UAtmosphericFogComponent.get_component_instance_data_type(this)
+            f.give("${f.heard.name(given)}")
+        }
         "UExponentialHeightFogComponent::AddFogIfNeeded" => {
             let this = UExponentialHeightFogComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), detail_mode: f.number(["this.DetailMode"]).to_u8() }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -518,6 +523,11 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.InscatterMuSNum"], "${arg0_at.inscatter_mu_s_num}")
             f.put(["arg0*.InscatterNuNum"], "${arg0_at.inscatter_nu_num}")
             f.give("-")
+        }
+        "USkyLightComponent::GetComponentInstanceDataType" => {
+            let this = USkyLightComponent {  }
+            let given = USkyLightComponent.get_component_instance_data_type(this)
+            f.give("${f.heard.name(given)}")
         }
         "UTextureRenderTarget::GetRenderTargetResource" => {
             let this = UTextureRenderTarget { resource: f.thing(["this.Resource"]) }

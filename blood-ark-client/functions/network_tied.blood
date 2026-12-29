@@ -288,6 +288,24 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Z"], f.heard.f32(this.z))
             f.give(if given { "T" } else { "F" })
         }
+        "UActorChannel::ReadContentBlockHeader" => {
+            let this = UActorChannel { actor: f.thing(["this.Actor"]) }
+            let row1: Vec<u8> = []
+            for i in 0..f.count("arg0.Buffer") {
+                row1.push(f.number(["arg0.Buffer.$i"]).to_u8())
+            }
+            let arg0 = FInBunch { ar_is_error: f.bool(["arg0.ArIsError"]), buffer: row1, num: f.number(["arg0.Num"]).to_i64(), pos: f.number(["arg0.Pos"]).to_i64() }
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]), connection_type: f.number(["this.Connection.ConnectionType"]).to_u32() }
+            let this_connection_driver = UNetDriver { server_connection: f.thing(["this.Connection.Driver.ServerConnection"]) }
+            let given = UActorChannel.read_content_block_header(this, mut arg0, mut arg1, mut arg2, this_connection, this_connection_driver, mut f.heard)
+            f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
+            f.put(["arg0.Pos"], "${arg0.pos}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
         "UActorChannel::ReadyForDormancy" => {
             let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
             let arg0 = f.bool(["arg0"])
@@ -353,7 +371,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.WorldList.Array") {
                 row1.push(f.thing(["this.WorldList.Array.$i"]))
             }
-            let this = UEngine { world_list_array: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
+            let this = UEngine { world_list_array_: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let this_world_list_array_each_at: Vec<FWorldContext> = []
             for i in 0..f.count("this.WorldList.Array") {

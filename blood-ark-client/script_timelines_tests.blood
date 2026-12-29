@@ -1,0 +1,69 @@
+namespace blood_ark_client
+
+test "client timelines step playback, fire event tracks, update and finish cleanly" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TimelineActor", .Some("Actor")))
+        for ev in ["Fade__UpdateFunc", "Fade__Pulse__EventFunc", "Fade__FinishedFunc"] {
+            make_bp_event(mut s, "TimelineActor", ev)
+        }
+        let id = s.host.memory.spawn_object("TL0", "TimelineActor")
+        s.timelines.push(ActiveTimeline {
+            owner: id,
+            name: "Fade",
+            length: 1.0f32,
+            position: 0.0f32,
+            play_rate: 1.0f32,
+            playing: true,
+            looping: false,
+            reverse: false,
+            update_fn: "Fade__UpdateFunc",
+            finished_fn: "Fade__FinishedFunc",
+            events: [TimelineEventPoint { time: 0.5f32, func: "Fade__Pulse__EventFunc" }],
+        })
+
+        s.tick_timelines(0.25f32)
+        assert(s.host.has_run("TimelineActor", "Fade__UpdateFunc"))
+        assert(!s.host.has_run("TimelineActor", "Fade__Pulse__EventFunc"))
+        assert(!s.host.has_run("TimelineActor", "Fade__FinishedFunc"))
+        assert(s.timelines[0].playing && s.timelines[0].position == 0.25f32)
+
+        s.tick_timelines(0.5f32)
+        assert(s.host.has_run("TimelineActor", "Fade__Pulse__EventFunc"))
+        assert(!s.host.has_run("TimelineActor", "Fade__FinishedFunc"))
+
+        s.tick_timelines(0.5f32)
+        assert(s.host.has_run("TimelineActor", "Fade__FinishedFunc"))
+        assert(!s.timelines[0].playing && s.timelines[0].position == 1.0f32)
+    }
+}
+
+test "postprocess volume enter and leave dispatch level blueprint delegates on bounds transitions" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestLevelBP", .Some("LevelScriptActor")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("TestPPV", .Some("PostProcessVolume")))
+        make_bp_event(mut s, "TestLevelBP", "OnEnterCave")
+        make_bp_event(mut s, "TestLevelBP", "OnLeaveCave")
+
+        let lvl = s.host.memory.spawn_object("Level0", "TestLevelBP")
+        let ppv = s.host.spawn_actor_at("TestPPV", blood_ark_bpvm.Vec3.new(100.0f32, 0.0f32, 0.0f32), .None)
+        s.level_actor = .Some(lvl)
+        s.level_volume_bindings.push(LevelVolumeBinding { entered_fn: "OnEnterCave", left_fn: "OnLeaveCave" })
+        s.actors.insert(77u32, ppv)
+
+        // Outside volume -> nothing fires
+        s.sync_postprocess_volumes(blood_ark_bpvm.Vec3.new(500.0f32, 0.0f32, 0.0f32))
+        assert(!s.host.has_run("TestLevelBP", "OnEnterCave"))
+        assert(!s.host.has_run("TestLevelBP", "OnLeaveCave"))
+
+        // Enter volume -> OnEnterCave fires once
+        s.sync_postprocess_volumes(blood_ark_bpvm.Vec3.new(110.0f32, 0.0f32, 0.0f32))
+        assert(s.host.has_run("TestLevelBP", "OnEnterCave"))
+        assert(!s.host.has_run("TestLevelBP", "OnLeaveCave"))
+
+        // Leave volume -> OnLeaveCave fires
+        s.sync_postprocess_volumes(blood_ark_bpvm.Vec3.new(600.0f32, 0.0f32, 0.0f32))
+        assert(s.host.has_run("TestLevelBP", "OnLeaveCave"))
+    }
+}

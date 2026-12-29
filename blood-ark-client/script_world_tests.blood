@@ -349,3 +349,116 @@ test "weapon fire, secondary action, unequip, item net exec and seating release 
         assert(s.host.has_run("TestMount2", "BP_OnCryo"))
     }
 }
+
+test "flag-gated client HUD, alt-fire, charging, item and buff events respect CDO enable flags" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("FlagDino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("FlagBuff", .Some("PrimalBuff")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("FlagItem", .Some("PrimalItem")))
+        for ev in ["BPGetHUDElements", "BlueprintDrawFloatingHUD", "BPOverrideCameraViewTarget", "BP_OverrideDinoName", "BPModifyDesiredRotation"] {
+            make_bp_event(mut s, "FlagDino", ev)
+        }
+        for ev in ["BPGetHUDElements", "BPDrawBuffStatusHUD", "BPOverrideCameraViewTarget", "BPGetCrosshairColor", "BPPreventRunning", "BPPreventFirstPerson", "BPNotifyPreventDismounting", "BPHandleOnStartAltFire", "BPActivated"] {
+            make_bp_event(mut s, "FlagBuff", ev)
+        }
+        for ev in ["BPGetItemName", "BPGetItemDescription", "BPCanUse", "BPAllowCrafting"] {
+            make_bp_event(mut s, "FlagItem", ev)
+        }
+        let dino = s.host.memory.spawn_object("FDino", "FlagDino")
+        let buff = s.host.memory.spawn_object("FBuff", "FlagBuff")
+        let item = s.host.memory.spawn_object("FItem", "FlagItem")
+        s.host.keep(buff, "Instigator", .Object(.Some(dino)))
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        let _ = s.host.post_net_init(buff)
+        s.host.client_buff_wearer(buff, .None)
+
+        // Flags off -> none of the gated events run
+        s.sync_pawn_frame(dino)
+        let _ = item_widget_overlay(mut s.host, item)
+        assert(!s.host.has_run("FlagDino", "BPGetHUDElements"))
+        assert(!s.host.has_run("FlagBuff", "BPGetHUDElements"))
+        assert(!s.host.has_run("FlagItem", "BPCanUse"))
+
+        // Flags on -> gated events run
+        for f in ["bUseBPGetHUDElements", "bBlueprintDrawFloatingHUD", "bUseBPOverrideCameraViewTarget", "bUseBP_OverrideDinoName", "bUseBPModifyDesiredRotation"] {
+            s.host.keep(dino, f, .Bool(true))
+        }
+        for f in ["bUseBPGetHUDElements", "bBPDrawBuffStatusHUD", "bUseBPOverrideCameraViewTarget", "bUseBPGetCrosshairColor", "bUseBPPreventRunning", "bUseBPPreventFirstPerson", "bUseBPNotifyPreventDismounting", "bUseBPHandleOnStartAltFire", "bUseBPActivated"] {
+            s.host.keep(buff, f, .Bool(true))
+        }
+        for f in ["bUseBPGetItemName", "bUseBPGetItemDescription", "bBPCanUse", "bCheckBPAllowCrafting"] {
+            s.host.keep(item, f, .Bool(true))
+        }
+        s.sync_pawn_frame(dino)
+        let aim = AttackButton { keys: WIN_KEY_RMB }
+        aim.edge(mut s.host, dino, false, 0u32, WIN_KEY_RMB, 0u32)
+        let _ = item_widget_overlay(mut s.host, item)
+        assert(s.host.has_run("FlagDino", "BPGetHUDElements"))
+        assert(s.host.has_run("FlagDino", "BlueprintDrawFloatingHUD"))
+        assert(s.host.has_run("FlagBuff", "BPGetHUDElements"))
+        assert(s.host.has_run("FlagBuff", "BPDrawBuffStatusHUD"))
+        assert(s.host.has_run("FlagBuff", "BPHandleOnStartAltFire"))
+        assert(s.host.has_run("FlagItem", "BPGetItemName"))
+        assert(s.host.has_run("FlagItem", "BPGetItemDescription"))
+        assert(s.host.has_run("FlagItem", "BPCanUse"))
+        assert(s.host.has_run("FlagItem", "BPAllowCrafting"))
+    }
+}
+
+test "wave 12 client pawn, buff, landing, level-up, and mission indicator events" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let dino_cls = blood_ark_bpvm.ClassDef.new("W12Dino", .Some("PrimalDinoCharacter"))
+        s.host.memory.register_class(move dino_cls)
+        for ev in ["BPModifyFOV", "OnLanded", "BPIsHidden", "BPNotifyLevelUp", "GetSocketForMeleeTraceForHitBlockers"] {
+            make_bp_event(mut s, "W12Dino", ev)
+        }
+
+        let buff_cls = blood_ark_bpvm.ClassDef.new("W12Buff", .Some("PrimalBuff"))
+        s.host.memory.register_class(move buff_cls)
+        for ev in ["HideBuffFromHUD", "PreventActorTargeting", "PreventJump"] {
+            make_bp_event(mut s, "W12Buff", ev)
+        }
+
+        let mis_cls = blood_ark_bpvm.ClassDef.new("W12Mission", .Some("MissionType"))
+        s.host.memory.register_class(move mis_cls)
+        make_bp_event(mut s, "W12Mission", "GetPerPlayerWorldIndicators")
+
+        let mod_cls = blood_ark_bpvm.ClassDef.new("W12Mod", .Some("NewMissionModuleBase"))
+        s.host.memory.register_class(move mod_cls)
+        make_bp_event(mut s, "W12Mod", "HandleMissionGetPerPlayerIndicators")
+
+        let dino = s.host.spawn_actor_at("W12Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let buff = s.host.spawn_actor_at("W12Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
+        s.host.post_net_init(buff)
+        s.host.keep(buff, "bUsesInstigator", .Bool(true))
+        s.host.keep(buff, "Instigator", .Object(.Some(dino)))
+        s.host.client_buff_wearer(buff, .Some(dino))
+
+        let mis = s.host.spawn_actor_at("W12Mission", blood_ark_bpvm.Vec3.zero(), .None)
+        let mmod = s.host.spawn_actor_at("W12Mod", blood_ark_bpvm.Vec3.zero(), .Some(mis))
+        s.host.keep(mis, "MissionModules", .Array([.Object(.Some(mmod))]))
+        s.actors.insert(91u32, mis)
+
+        s.host.keep(dino, "bIsFalling", .Bool(true))
+        s.sync_pawn_frame(dino)
+        assert(!s.host.has_run("W12Dino", "OnLanded"))
+
+        s.host.keep(dino, "bIsFalling", .Bool(false))
+        s.host.keep(dino, "ExtraCharacterLevel", .Int(3i32))
+        s.sync_pawn_frame(dino)
+        s.tick_world_extras(0.05f32)
+
+        assert(s.host.has_run("W12Dino", "BPModifyFOV"))
+        assert(s.host.has_run("W12Dino", "OnLanded"))
+        assert(s.host.has_run("W12Dino", "BPIsHidden"))
+        assert(s.host.has_run("W12Dino", "BPNotifyLevelUp"))
+        assert(s.host.has_run("W12Dino", "GetSocketForMeleeTraceForHitBlockers"))
+        assert(s.host.has_run("W12Buff", "HideBuffFromHUD"))
+        assert(s.host.has_run("W12Buff", "PreventActorTargeting"))
+        assert(s.host.has_run("W12Buff", "PreventJump"))
+        assert(s.host.has_run("W12Mission", "GetPerPlayerWorldIndicators"))
+        assert(s.host.has_run("W12Mod", "HandleMissionGetPerPlayerIndicators"))
+    }
+}

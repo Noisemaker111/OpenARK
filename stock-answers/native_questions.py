@@ -78,8 +78,14 @@ def width(t):
 
 def words(text):
     """Two bytes per cell, exact in the existing numeric answer sheets and in Blood's f32."""
-    data = text.encode()
-    return [len(data)] + [int.from_bytes(data[i:i+2], "little") for i in range(0, len(data), 2)]
+    return frame_words(text.encode())
+
+
+def frame_words(data):
+    size = len(data)
+    if size % 2:
+        data += b"\0"
+    return [size, *struct.unpack(f"<{len(data)//2}H", data)]
 
 
 def scalar(t, v):
@@ -1433,14 +1439,16 @@ def ranked(p, wanted, family):
 
 
 def sheet(out, name, rows, total, covered):
-    data = [(words(given), words(answer)) for given, answer in rows.items()]
-    length = max(len(result) for _, result in data)
+    # Only the widest answer determines the columns. Expand one row at a time.
+    data = [(given, answer.encode()) for given, answer in rows.items()]
+    length = 1 + (max(len(result) for _, result in data) + 1)//2
     cols = " ".join(f"effect#{i+1}" for i in range(length))
     print(f"# {name}\tframe...\t{cols}", file=out)
     print(f"% {name}\t{covered}\t{total}", file=out)
-    for i, (args, result) in enumerate(data):
-        result.extend([0]*(length-len(result)))
-        print(name, i, " ".join(map(str, args)), " ".join(map(str, result)), sep="\t", file=out)
+    for i, (given, answer) in enumerate(data):
+        result = frame_words(answer)
+        padded = " ".join(map(str, result)) + " 0" * (length - len(result))
+        print(name, i, " ".join(map(str, words(given))), padded, sep="\t", file=out)
 
 
 def main(args, destination=None, fill=0):

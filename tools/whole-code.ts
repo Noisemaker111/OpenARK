@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Row, parseIndex } from "./decompile.ts";
-import { boxGateway, UNZSTD } from "./pdb-fast.ts";
+import { boxGateway, GATEWAY_CURL, UNZSTD } from "./pdb-fast.ts";
 import { engineRepo } from "./map.ts";
 
 type Target = "server" | "client";
@@ -21,7 +21,7 @@ export function wholeCode(target: Target): string | undefined {
   console.error(`fetching all of the ${target}'s code into this box (once)`);
   const part = join(home, `.${target}-${process.pid}`);
   mkdirSync(part, { recursive: true });
-  const got = Bun.spawnSync(["bash", "-c", 'set -o pipefail; curl -fsS --retry 5 --retry-all-errors "$1/files/noisemaker111/openark/decompiled-$2.tar.zst" | "$4" -e "$5" | tar -x -C "$3"', "_", gateway, target, part, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });
+  const got = Bun.spawnSync(["bash", "-c", `set -o pipefail; ${GATEWAY_CURL} "$1/files/noisemaker111/openark/decompiled-$2.tar.zst" | "$4" -e "$5" | tar -x -C "$3"`, "_", gateway, target, part, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });
   if (got.exitCode === 0) renameSync(join(part, target), dir);
   // The address carries this box's pass.
   else console.error(`could not fetch it: ${String(got.stderr).trim().replaceAll(gateway, "T3's gateway")}`);

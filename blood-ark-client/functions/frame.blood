@@ -359,6 +359,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     // `^2` picks the second of several functions of one name.
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
+    let group = tied_group(name) ?? return .None
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     // Every question is asked in one level, whose engine and world the program has at hand.
     f.values.insert("program.GEngine", "@engine;")
@@ -404,7 +405,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
             }
         }
     }
-    if f.odd || !tied(name, mut f) || f.odd { return .None }
+    if f.odd || !tied(group, name, mut f) || f.odd { return .None }
     let changed: Vec<str> = []
     for i in 0..f.parts.len() {
         let now = f.parts[i].written()
