@@ -912,3 +912,80 @@ test "client Wave 4 projectile, component, anim notify, day-cycle, and structure
         assert(s.host.has_run("W4Notify", "Received_NotifyEnd"))
     }
 }
+
+test "client AI, mission, damage, and multi-use/net-exec dispatches run" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Task", .Some("BTTask_BlueprintBase")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Dec", .Some("BTDecorator_BlueprintBase")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Svc", .Some("BTService_BlueprintBase")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5AI", .Some("PrimalDinoAIController")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Dino", .Some("PrimalDinoCharacter")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5State", .Some("PrimalAIStateBPBase")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Mod", .Some("NewMissionModuleBase")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Miss", .Some("MissionType")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Buff", .Some("PrimalBuff")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Dmg", .Some("ShooterDamageType")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Turret", .Some("PrimalStructureTurret")))
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("W5Item", .Some("PrimalItem")))
+
+        for ev in ["ReceiveExecute", "ReceiveTick", "ReceiveAbort"] { make_bp_event(mut s, "W5Task", ev) }
+        for ev in ["ReceiveConditionCheck", "ReceiveTick"] { make_bp_event(mut s, "W5Dec", ev) }
+        for ev in ["ReceiveActivation", "ReceiveTick"] { make_bp_event(mut s, "W5Svc", ev) }
+        for ev in ["UserConstructionScript", "ReceiveBeginPlay", "BPGetTargetingDesire", "BPNotifyTargetSet", "BPShouldNotifyNeighbor"] { make_bp_event(mut s, "W5AI", ev) }
+        for ev in ["BPTimerServer", "OverrideRandomWanderLocation", "BPSetupTamed", "BPShouldForceFlee", "BPAdjustDamage", "BlueprintAdjustOutputDamage", "ReceiveAnyDamage", "BPTryMultiUse"] { make_bp_event(mut s, "W5Dino", ev) }
+        for ev in ["OnBeginEvent", "OnTickEvent", "OnEndEvent", "BPOnAttackStart"] { make_bp_event(mut s, "W5State", ev) }
+        for ev in ["HandleMissionModuleBegin", "HandleMissionDinoDied"] { make_bp_event(mut s, "W5Mod", ev) }
+        for ev in ["BPOnMissionServerSetup", "OnThrottledServerTick", "BPIsPhaseComplete", "BPOnMissionComplete"] { make_bp_event(mut s, "W5Miss", ev) }
+        for ev in ["BuffTickServer", "BuffAdjustDamage", "BPAdjustDamage_Ex", "NotifyDamage", "BPExcludeAoEActor"] { make_bp_event(mut s, "W5Buff", ev) }
+        for ev in ["BPAdjustDamage", "OverrideBuffToGiveVictimCharacter"] { make_bp_event(mut s, "W5Dmg", ev) }
+        for ev in ["BPSetPlayerConstructor", "BPTurretPreventsTargeting", "BPAllowPickupGiveItem", "BPOnStructurePickup", "BPOnDemolish", "BPPostLoadedFromSaveGame", "BPServerHandleNetExecCommand"] { make_bp_event(mut s, "W5Turret", ev) }
+        make_bp_event(mut s, "W5Item", "BPServerHandleItemNetExecCommand")
+
+        let pc = s.host.spawn_actor_at("ShooterPlayerController", blood_ark_bpvm.Vec3.zero(), .None)
+        let ai = s.host.spawn_actor_at("W5AI", blood_ark_bpvm.Vec3.zero(), .None)
+        let dino = s.host.spawn_actor_at("W5Dino", blood_ark_bpvm.Vec3.zero(), .None)
+        let task = s.host.memory.spawn_object("T5", "W5Task")
+        let dec = s.host.memory.spawn_object("D5", "W5Dec")
+        let svc = s.host.memory.spawn_object("S5", "W5Svc")
+        let st = s.host.memory.spawn_object("St5", "W5State")
+        let mmod = s.host.memory.spawn_object("MMod5", "W5Mod")
+        let miss = s.host.spawn_actor_at("W5Miss", blood_ark_bpvm.Vec3.zero(), .None)
+        let buff = s.host.spawn_actor_at("W5Buff", blood_ark_bpvm.Vec3.zero(), .Some(dino))
+        s.host.buff_actors.insert(dino.id, [buff])
+        let dmg = s.host.memory.spawn_object("Dmg5", "W5Dmg")
+        let turret = s.host.spawn_actor_at("W5Turret", blood_ark_bpvm.Vec3.zero(), .None)
+        let item = s.host.memory.spawn_object("Item5", "W5Item")
+
+        let _ = s.step_behavior_tree_node(task, ai, .Some(dino), 0.016f32)
+        let _ = s.step_behavior_tree_node(dec, ai, .Some(dino), 0.016f32)
+        let _ = s.step_behavior_tree_node(svc, ai, .Some(dino), 0.016f32)
+        let _ = s.step_dino_ai(ai, .Some(dino))
+        s.step_dino_server_hooks(dino, .Some(pc))
+        s.step_ai_state(st, 0.016f32)
+        s.step_mission_object(mmod, .Some(pc), 0.016f32)
+        s.step_mission_object(miss, .Some(pc), 0.016f32)
+        let _ = s.apply_actor_damage(dino, 25.0f32, .Some(dmg), .Some(dino), .None, 0.016f32)
+        let _ = s.try_multi_use(dino, pc, 1i32)
+        let _ = s.handle_net_exec_command(turret, pc, "Cmd", .None)
+        let _ = s.handle_net_exec_command(item, pc, "ItemCmd", .None)
+        s.notify_structure_lifecycle(turret, .Some(pc), true, true, true)
+
+        assert(s.host.has_run("W5Task", "ReceiveExecute"))
+        assert(s.host.has_run("W5Dec", "ReceiveConditionCheck"))
+        assert(s.host.has_run("W5Svc", "ReceiveActivation"))
+        assert(s.host.has_run("W5AI", "BPGetTargetingDesire"))
+        assert(s.host.has_run("W5Dino", "BPTimerServer"))
+        assert(s.host.has_run("W5Dino", "BPAdjustDamage"))
+        assert(s.host.has_run("W5Dino", "BPTryMultiUse"))
+        assert(s.host.has_run("W5State", "OnBeginEvent"))
+        assert(s.host.has_run("W5Mod", "HandleMissionModuleBegin"))
+        assert(s.host.has_run("W5Miss", "OnThrottledServerTick"))
+        assert(s.host.has_run("W5Buff", "BuffTickServer"))
+        assert(s.host.has_run("W5Buff", "BPAdjustDamage_Ex"))
+        assert(s.host.has_run("W5Dmg", "OverrideBuffToGiveVictimCharacter"))
+        assert(s.host.has_run("W5Turret", "BPTurretPreventsTargeting"))
+        assert(s.host.has_run("W5Turret", "BPServerHandleNetExecCommand"))
+        assert(s.host.has_run("W5Item", "BPServerHandleItemNetExecCommand"))
+    }
+}

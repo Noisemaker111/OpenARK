@@ -144,3 +144,62 @@ fn mount_message(layout: WireClass, request: blood_ark_bpvm.AskedOfServer) -> Op
     body.write_numbered_call(call, field_limit(layout.fields), words) catch { ClientNetError { .. } => return .None }
     .Some(move body)
 }
+
+/// Dispatch damage adjustment, harvesting, AoE filtering, and buff server-tick/damage Blueprint callbacks.
+/// @derived ShooterGame.pdb AActor::ReceiveAnyDamage, ReceivePointDamage, ReceiveRadialDamage, APrimalDinoCharacter::BPAdjustDamage, BlueprintAdjustOutputDamage, APrimalStructure::BPAdjustDamage, APrimalBuff::BuffTickServer, BuffAdjustDamage, BPAdjustDamage_Ex, BuffPostAdjustDamage, BPAdjustImpulseFromDamage, BPOverrideTargetingDesire, NotifyDamage, BPExcludeAoEActor, UShooterDamageType::BPAdjustDamage, OverrideBuffToGiveVictimCharacter, BPAdjustHarvestingDamage, UPrimalHarvestingComponent::BPCustomHarvestResource, AShooterProjectile::BPIgnoreRadialDamageVictim
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalDinoCharacter::BPAdjustDamage APrimalDinoCharacter::BlueprintAdjustOutputDamage APrimalStructure::BPAdjustDamage APrimalBuff::BuffTickServer APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BuffPostAdjustDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalBuff::BPOverrideTargetingDesire APrimalBuff::NotifyDamage APrimalBuff::BPExcludeAoEActor UShooterDamageType::BPAdjustDamage UShooterDamageType::OverrideBuffToGiveVictimCharacter UShooterDamageType::BPAdjustHarvestingDamage UPrimalHarvestingComponent::BPCustomHarvestResource AShooterProjectile::BPIgnoreRadialDamageVictim
+fn ClientScripts.apply_actor_damage(mut s: ClientScripts, victim: blood_ark_bpvm.ObjectId,
+                                    damage: f32, dmg_type: Option<blood_ark_bpvm.ObjectId>,
+                                    instigator: Option<blood_ark_bpvm.ObjectId>,
+                                    causer: Option<blood_ark_bpvm.ObjectId>, dt: f32) -> f32 {
+    if !s.host.is_valid_object(victim) { return damage }
+    let amt = damage
+    if dmg_type is .Some(dt_obj) && s.host.is_valid_object(dt_obj) && s.host.is_a(dt_obj, "ShooterDamageType") {
+        if s.host.raise(dt_obj, "BPAdjustDamage", [.Object(.Some(victim)), .Float(amt), .Object(instigator), .Object(causer)]) is .Some(.Float(v)) {
+            amt = v
+        }
+        let _ = s.host.raise(dt_obj, "BPAdjustHarvestingDamage", [.Object(.Some(victim)), .Float(amt), .Object(instigator), .Object(causer)])
+        let _ = s.host.raise(dt_obj, "OverrideBuffToGiveVictimCharacter", [.Object(.Some(victim)), .Float(amt), .Object(instigator), .Object(causer)])
+    }
+    if causer is .Some(c_obj) && s.host.is_valid_object(c_obj) {
+        if s.host.is_a(c_obj, "ShooterProjectile") {
+            if s.host.raise(c_obj, "BPIgnoreRadialDamageVictim", [.Object(.Some(victim))]) is .Some(.Bool(ign)) && ign {
+                return 0.0f32
+            }
+        }
+        if s.host.is_a(c_obj, "PrimalHarvestingComponent") {
+            let _ = s.host.raise(c_obj, "BPCustomHarvestResource", [.Object(instigator), .Float(amt), .Object(dmg_type), .Object(.Some(victim))])
+        }
+    }
+    if instigator is .Some(inst) && s.host.is_valid_object(inst) && s.host.is_a(inst, "PrimalDinoCharacter") {
+        if s.host.raise(inst, "BlueprintAdjustOutputDamage", [.Int(0i32), .Float(amt), .Object(.Some(victim)), .Object(dmg_type)]) is .Some(.Float(v)) {
+            amt = v
+        }
+    }
+    for buff in s.host.active_buff_actors(victim) {
+        if !s.host.is_valid_object(buff) { continue }
+        let _ = s.host.raise(buff, "BuffTickServer", [.Float(dt)])
+        let _ = s.host.raise(buff, "BPExcludeAoEActor", [.Object(.Some(victim))])
+        let _ = s.host.raise(buff, "BPOverrideTargetingDesire", [.Object(instigator), .Float(0.0f32)])
+        if s.host.raise(buff, "BuffAdjustDamage", [.Float(amt), .Object(instigator), .Object(causer), .Object(dmg_type)]) is .Some(.Float(v)) {
+            amt = v
+        }
+        if s.host.raise(buff, "BPAdjustDamage_Ex", [.Float(amt), .Object(instigator), .Object(causer), .Object(dmg_type)]) is .Some(.Float(v)) {
+            amt = v
+        }
+        if s.host.raise(buff, "BuffPostAdjustDamage", [.Float(amt), .Object(instigator), .Object(causer), .Object(dmg_type)]) is .Some(.Float(v)) {
+            amt = v
+        }
+        let _ = s.host.raise(buff, "BPAdjustImpulseFromDamage", [.Vector(blood_ark_bpvm.Vec3.zero()), .Float(amt), .Object(dmg_type), .Object(instigator), .Object(causer)])
+        let _ = s.host.raise(buff, "NotifyDamage", [.Float(amt), .Object(dmg_type), .Object(instigator), .Object(causer)])
+    }
+    if s.host.is_a(victim, "PrimalDinoCharacter") || s.host.is_a(victim, "PrimalStructure") {
+        if s.host.raise(victim, "BPAdjustDamage", [.Float(amt), .Object(instigator), .Object(causer), .Object(dmg_type)]) is .Some(.Float(v)) {
+            amt = v
+        }
+    }
+    let _ = s.host.raise(victim, "ReceiveAnyDamage", [.Float(amt), .Object(dmg_type), .Object(instigator), .Object(causer)])
+    let _ = s.host.raise(victim, "ReceivePointDamage", [.Float(amt), .Object(dmg_type), .Vector(blood_ark_bpvm.Vec3.zero()), .Vector(blood_ark_bpvm.Vec3.zero()), .Object(.None), .Name(""), .Vector(blood_ark_bpvm.Vec3.zero()), .Object(instigator), .Object(causer)])
+    let _ = s.host.raise(victim, "ReceiveRadialDamage", [.Float(amt), .Object(dmg_type), .Vector(blood_ark_bpvm.Vec3.zero()), .Object(instigator), .Object(causer)])
+    amt
+}
