@@ -121,6 +121,22 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Position"], f.heard.f32(this.position))
             f.give(if given { "T" } else { "F" })
         }
+        "FAnimMontageInstance::RefreshNextPrevSections" => {
+            let this = FAnimMontageInstance { montage: f.thing(["this.Montage"]), next_sections_data: f.thing(["this.NextSections#data"]), next_sections_count: f.number(["this.NextSections#num"]).to_i32(), next_sections_room: f.number(["this.NextSections#max"]).to_i32(), prev_sections_data: f.thing(["this.PrevSections#data"]), prev_sections_count: f.number(["this.PrevSections#num"]).to_i32(), prev_sections_room: f.number(["this.PrevSections#max"]).to_i32() }
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.Montage.CompositeSections") {
+                row1.push(FCompositeSection { next_section_name: f.name(["this.Montage.CompositeSections.$i.NextSectionName"]) })
+            }
+            let this_montage = UAnimMontage { composite_sections: row1, composite_sections_count: f.number(["this.Montage.CompositeSections#num"]).to_i32() }
+            FAnimMontageInstance.refresh_next_prev_sections(mut this, this_montage, mut f.heard)
+            f.put(["this.NextSections#data"], f.heard.thing(this.next_sections_data))
+            f.put(["this.NextSections#num"], "${this.next_sections_count}")
+            f.put(["this.NextSections#max"], "${this.next_sections_room}")
+            f.put(["this.PrevSections#data"], f.heard.thing(this.prev_sections_data))
+            f.put(["this.PrevSections#num"], "${this.prev_sections_count}")
+            f.put(["this.PrevSections#max"], "${this.prev_sections_room}")
+            f.give("-")
+        }
         "FAnimNode_ApplyAdditive::CacheBones" => {
             let this = FAnimNode_ApplyAdditive { base_linked_node: f.thing(["this.Base.LinkedNode"]), base_b_processed: f.bool(["this.Base.bProcessed"]), additive_linked_node: f.thing(["this.Additive.LinkedNode"]), additive_b_processed: f.bool(["this.Additive.bProcessed"]) }
             let arg0 = FAnimationCacheBonesContext {  }
@@ -855,13 +871,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimNotifyState.notify_begin(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        "UAnimNotifyState::NotifyEnd" => {
-            let this = UAnimNotifyState {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            UAnimNotifyState.notify_end(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -869,6 +878,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UAnimNotifyState::NotifyEnd" => {
+            let this = UAnimNotifyState {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            UAnimNotifyState.notify_end(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
         "UAnimNotifyState::NotifyTick" => {
             let this = UAnimNotifyState {  }
             let arg0 = f.thing(["arg0"])

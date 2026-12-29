@@ -7967,6 +7967,119 @@ pub fn FSimpleElementCollector.set_hit_proxy(mut this: FSimpleElementCollector, 
     }
 }
 
+/// @derived ShooterGame.exe FSkeletalMeshObjectCPUSkin::EnableBlendWeightRendering
+/// Holds where the allocator is initialized.
+pub fn FSkeletalMeshObjectCPUSkin.enable_blend_weight_rendering(mut this: FSkeletalMeshObjectCPUSkin, arg0: bool, arg1: TArray_int_TSizedDefaultAllocator_32, mut heard: Heard) {
+    let was_bones_of_interest_room = this.bones_of_interest_room
+    let v1 = arg1.count == 0i32
+    let v2 = was_bones_of_interest_room == arg1.count
+    let v3 = if v2 { was_bones_of_interest_room.to_u32() } else { arg1.count.to_u32() }
+    let v4 = v3.to_i32() < arg1.count
+    let v5 = this.bones_of_interest_data == 0u64
+    let v6 = arg1.count.to_i64().to_u64() == 0u64
+    let v7 = if v6 { 0u64 } else { this.bones_of_interest_data }
+    let v8 = if v2 { this.bones_of_interest_data } else { (if v5 { (if v1 { this.bones_of_interest_data } else { v7 }) } else { v7 }) }
+    let v9 = if v2 { v5 } else { (v5 || v6) }
+    let v10 = if v4 { (if v9 { (if v1 { v8 } else { v7 }) } else { v7 }) } else { v8 }
+    heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 168))},${"${arg1.count}"})")
+    if was_bones_of_interest_room != arg1.count {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 168))},${"${0i32}"},${"${arg1.count}"},${"${4u64}"})")
+        if this.bones_of_interest_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bones_of_interest_data)},${"${(arg1.count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+        } else {
+            if arg1.count != 0i32 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bones_of_interest_data)},${"${(arg1.count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            }
+        }
+    }
+    if arg1.count != 0i32 {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Reserve(${heard.thing(ark_place(1, 168))},${"${arg1.count}"})")
+        if v4 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 168))},${"${0i32}"},${"${arg1.count}"},${"${4u64}"})")
+            if !v9 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v8)},${"${(arg1.count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+            } else {
+                if arg1.count != 0i32 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v8)},${"${(arg1.count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                }
+            }
+        }
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v10)},${heard.thing(arg1.data)},${"${(arg1.count.to_i64().to_u64() << 2u64)}"})")
+        let mm_dst_1 = 0u64
+        let mm_src_1 = 0u64
+        let mm_n_1 = arg1.count.to_i64().to_u64()
+        let mm_i_1 = 0u64
+        while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < arg1.items_.len() && mm_dst_1 + mm_i_1 < 65536u64 {
+            while this.bones_of_interest.len() <= mm_dst_1 + mm_i_1 { this.bones_of_interest.push(0i32) }
+            if mm_dst_1 + mm_i_1 < this.bones_of_interest.len() { this.bones_of_interest[mm_dst_1 + mm_i_1] = arg1.items_[mm_src_1 + mm_i_1] }
+            mm_i_1 += 1u64
+        }
+    }
+    this.b_render_bone_weight = arg0
+    if v1 {
+        this.bones_of_interest_count = 0i32
+        if was_bones_of_interest_room != arg1.count {
+            this.bones_of_interest_room = arg1.count
+            if v5 {
+                if arg1.count != 0i32 {
+                    if v6 {
+                        this.bones_of_interest_data = 0u64
+                    }
+                }
+            } else {
+                if v6 {
+                    this.bones_of_interest_data = 0u64
+                }
+            }
+        }
+    } else {
+        this.bones_of_interest_count = arg1.count
+        if v4 {
+            this.bones_of_interest_room = arg1.count
+            if v9 {
+                if v1 {
+                    if was_bones_of_interest_room != arg1.count {
+                        if v5 {
+                            if arg1.count != 0i32 {
+                                if v6 {
+                                    this.bones_of_interest_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v6 {
+                                this.bones_of_interest_data = 0u64
+                            }
+                        }
+                    }
+                } else {
+                    if v6 {
+                        this.bones_of_interest_data = 0u64
+                    }
+                }
+            } else {
+                if v6 {
+                    this.bones_of_interest_data = 0u64
+                }
+            }
+        } else {
+            if was_bones_of_interest_room != arg1.count {
+                this.bones_of_interest_room = arg1.count
+                if v5 {
+                    if arg1.count != 0i32 {
+                        if v6 {
+                            this.bones_of_interest_data = 0u64
+                        }
+                    }
+                } else {
+                    if v6 {
+                        this.bones_of_interest_data = 0u64
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FSkeletalMeshObjectCPUSkin::GetLOD
 pub fn FSkeletalMeshObjectCPUSkin.get_lod(this: FSkeletalMeshObjectCPUSkin, this_dynamic_data: FDynamicSkelMeshObjectDataCPUSkin) -> i32 {
     (if (this.dynamic_data == 0u64) { this.dynamic_data.to_u32().to_i32() } else { this_dynamic_data.lod_index })
@@ -23770,6 +23883,170 @@ pub fn UInterpGroupDirector.get_audio_master_track(this: UInterpGroupDirector, t
     (if v1 { (if (way1 == 1u8) { 0u64 } else { v8 }) } else { 0u64 })
 }
 
+/// @derived ShooterGame.exe UInterpTrackInstFloatMaterialParam::SaveActorState
+/// Holds where a `UMaterialInstanceDynamic` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it runs on the game's own thread.
+/// Holds where the allocator is initialized.
+pub fn UInterpTrackInstFloatMaterialParam.save_actor_state(mut this: UInterpTrackInstFloatMaterialParam, arg0: u64, arg0_at: UInterpTrackFloatMaterialParam, program: ArkProgram, mut this_material_instances_each_at: Vec<UMaterialInstanceDynamic>, mut heard: Heard) {
+    let was_reset_floats_room = this.reset_floats_room
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.class == 0u64
+    let v3 = heard.is_a(arg0_at.class, "UInterpTrackFloatMaterialParam")
+    let v4 = if (was_reset_floats_room < 0i32) { 0u32 } else { was_reset_floats_room.to_u32() }
+    let v5 = v4 < this.material_instances_count.to_u32()
+    let v6 = this.material_instances_count < v4.to_i32()
+    let v7 = v4.wrapping_sub(this.material_instances_count.to_u32())
+    let v8 = (v7.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v9 = this.material_instances_count.to_u32().wrapping_add(((this.material_instances_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v10 = v9.to_i32() < v4.to_i32().wrapping_add(v4.to_i32())
+    let v11 = 64i32 < v7.to_i32()
+    let v12 = this.material_instances_count == 0i32
+    let v13 = if (was_reset_floats_room < 0i32) { 0u32 } else { (was_reset_floats_room.to_u32() & 0x7fffffffu32) }
+    let v14 = if v11 { (this.material_instances_count.to_u32() & 0x7fffffffu32) } else { (if v12 { 0u32 } else { v13 }) }
+    let v15 = (this.material_instances_count < 0i32) || v12
+    let v16 = was_reset_floats_room == 0i32
+    let v17 = (was_reset_floats_room < 0i32) || v16
+    let v18 = 4i32 < this.material_instances_count
+    let v19 = (((v9.wrapping_add((if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this.material_instances_count.to_u32())
+    let v20 = v19.to_i32() < this.material_instances_count
+    let v21 = if v20 { 0x7fffffffu32 } else { (v19 & 0x7fffffffu32) }
+    let v22 = v4.wrapping_add(4u32)
+    let v23 = if v6 { (if v8 { (if v10 { v14 } else { v13 }) } else { v14 }) } else { (if v15 { 0u32 } else { (if v17 { (if v18 { v21 } else { (v22 & 0x7fffffffu32) }) } else { v21 }) }) }
+    let v24 = v11 && (this.material_instances_count < 0i32)
+    let v25 = if v8 { (v10 && v24) } else { v24 }
+    let v26 = !v20 && ((v19 & 0x80000000u32) != 0u32)
+    let v27 = if v17 { (if v18 { v26 } else { ((v22 & 0x80000000u32) != 0u32) }) } else { v26 }
+    let v28 = if v6 { v25 } else { (!v15 && v27) }
+    let v29 = this.reset_floats_data == 0u64
+    let v30 = if (was_reset_floats_room < 0i32) { ((was_reset_floats_room != 0i32) || v29) } else { v29 }
+    let v31 = (was_reset_floats_room < 0i32) || ((was_reset_floats_room.to_u32() & 0x7fffffffu32) == 0u32)
+    let v32 = if v11 { ((this.material_instances_count.to_u32() & 0x7fffffffu32) == 0u32) } else { (v12 || v31) }
+    let v33 = !v20 && ((v19 & 0x7fffffffu32) == 0u32)
+    let v34 = if v6 { ((if v8 { (if v10 { v32 } else { v31 }) } else { v32 }) && !v25) } else { ((v15 || (if v17 { (if v18 { v33 } else { ((v22 & 0x7fffffffu32) == 0u32) }) } else { v33 })) && (v15 || !v27)) }
+    let v35 = if (was_reset_floats_room < 0i32) { (if v16 { this.reset_floats_data } else { (if v29 { this.reset_floats_data } else { 0u64 }) }) } else { this.reset_floats_data }
+    let v36 = if ((v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.reset_floats_data }
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            if v3 {
+                heard.call(">TArray<float%2cTSizedDefaultAllocator<32%3e %3e::Reset(${heard.thing(ark_place(1, 56))},${"${0i32}"})")
+                if was_reset_floats_room < 0i32 {
+                    heard.call(">TArray<float%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 56))},${"${0i32}"})")
+                    if was_reset_floats_room != 0i32 {
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 56))},${"${0i32}"},${"${0i32}"},${"${4u64}"})")
+                        if this.reset_floats_data != 0u64 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.reset_floats_data)},${"${0u64}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<float%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 56))},${"${this.material_instances_count}"})")
+                if v5 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 56))},${"${this.material_instances_count}"},${"${v4.to_i32()}"},${"${4u64}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${this.material_instances_count}"},${"${v4.to_i32()}"},${"${4u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 56))},${"${0i32}"},${"${(v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${4u64}"})")
+                    if !v30 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${((v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                    } else {
+                        if !v34 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${((v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                if 0i32 < this.material_instances_count {
+                    round1 = 0u64
+                    loop {
+                        let v37 = ark_row_u64(this.material_instances, round1)
+                        let v38 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).reentrant_flag
+                        let v39 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).scalar_parameter_values_count
+                        let v40 = ((v39.to_u32() & 0x80000000u32) != 0u32) || (v39.to_u32() == 0u32)
+                        let v41 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).scalar_parameter_values_data
+                        let v42 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).parent
+                        let v43 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).b_has_static_permutation_resource
+                        let v44 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).b_override_subsurface_profile
+                        if v37 != 0u64 {
+                            heard.call(">UMaterialInstance::GetScalarParameterValue(${heard.thing(v37)},${heard.name(arg0_at.param_name)},${"@stack65520;"})")
+                            if !v38 {
+                                heard.call(">folded%5bGameThread_FindParameterByName<FScalarParameterValue%3e%5d(${heard.thing(v37.wrapping_add(152u64))},${heard.name(arg0_at.param_name)})")
+                                if !v40 {
+                                    round2 = 0u64
+                                    loop {
+                                        let v45 = ark_row_FScalarParameterValue(ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).scalar_parameter_values, round2).parameter_name
+                                        let v46 = v45.to_u32() == arg0_at.param_name.to_u32()
+                                        let v47 = (v45 >> 32u64).to_u32() == (arg0_at.param_name >> 32u64).to_u32()
+                                        way1 = if if v46 { (((v45 >> 32u64).to_u32() != (arg0_at.param_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v39)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < v39) } { 1u8 } else if v46 && v47 { 2u8 } else { 0u8 }
+                                        if way1 != 0u8 { break }
+                                        round2 = round2.wrapping_add(1u64)
+                                    }
+                                }
+                                if v40 || ((way1 == 1u8) || (v41.wrapping_add(round2.wrapping_mul(28u64)) == 0u64)) {
+                                    if v42 != 0u64 {
+                                        heard.call(">FMICReentranceGuard::FMICReentranceGuard(${"@stack65624;"},${heard.thing(v37)})")
+                                        if program.g_is_game_thread_id_initialized {
+                                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                                        }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_has_static_permutation_resource = v43 }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].reentrant_flag = true }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_override_subsurface_profile = v44 }
+                                        heard.call(">UMaterialInterface::GetScalarParameterValue(${heard.thing(v42)},${heard.name(arg0_at.param_name)},${"@stack65520;"})")
+                                        if program.g_is_game_thread_id_initialized {
+                                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                                        }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_has_static_permutation_resource = v43 }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].reentrant_flag = false }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_override_subsurface_profile = v44 }
+                                    }
+                                }
+                            }
+                        }
+                        if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.material_instances_count) { break }
+                        round1 = round1.wrapping_add(1u64)
+                    }
+                }
+            }
+        }
+    }
+    this.reset_floats_room = ((if v1 { (was_reset_floats_room.to_u32() & 0x7fffffffu32) } else { (if v2 { (was_reset_floats_room.to_u32() & 0x7fffffffu32) } else { (if v3 { (if v5 { v23 } else { v13 }) } else { (was_reset_floats_room.to_u32() & 0x7fffffffu32) }) }) }) | ((if (if v1 { (was_reset_floats_room < 0i32) } else { (if v2 { (was_reset_floats_room < 0i32) } else { (if v3 { (v5 && v28) } else { (was_reset_floats_room < 0i32) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            if v3 {
+                this.reset_floats_count = this.material_instances_count
+                if v5 {
+                    if v30 {
+                        if v34 {
+                            if was_reset_floats_room < 0i32 {
+                                if was_reset_floats_room != 0i32 {
+                                    if this.reset_floats_data != 0u64 {
+                                        this.reset_floats_data = 0u64
+                                    }
+                                }
+                            }
+                        } else {
+                            if (v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                this.reset_floats_data = 0u64
+                            }
+                        }
+                    } else {
+                        if (v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.reset_floats_data = 0u64
+                        }
+                    }
+                } else {
+                    if was_reset_floats_room < 0i32 {
+                        if was_reset_floats_room != 0i32 {
+                            if this.reset_floats_data != 0u64 {
+                                this.reset_floats_data = 0u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UInterpTrackInstFloatMaterialParam::TermTrackInst
 /// Holds where the allocator is initialized.
 pub fn UInterpTrackInstFloatMaterialParam.term_track_inst(mut this: UInterpTrackInstFloatMaterialParam, arg0: u64, mut heard: Heard) {
@@ -23829,6 +24106,170 @@ pub fn UInterpTrackInstFloatMaterialParam.term_track_inst(mut this: UInterpTrack
 pub fn UInterpTrackInstProperty.term_track_inst(mut this: UInterpTrackInstProperty, arg0: u64) {
     this.interp_property = 0u64
     this.property_outer_object_inst = 0u64
+}
+
+/// @derived ShooterGame.exe UInterpTrackInstVectorMaterialParam::SaveActorState
+/// Holds where a `UMaterialInstanceDynamic` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it runs on the game's own thread.
+/// Holds where the allocator is initialized.
+pub fn UInterpTrackInstVectorMaterialParam.save_actor_state(mut this: UInterpTrackInstVectorMaterialParam, arg0: u64, arg0_at: UInterpTrackVectorMaterialParam, program: ArkProgram, mut this_material_instances_each_at: Vec<UMaterialInstanceDynamic>, mut heard: Heard) {
+    let was_reset_vectors_room = this.reset_vectors_room
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.class == 0u64
+    let v3 = heard.is_a(arg0_at.class, "UInterpTrackVectorMaterialParam")
+    let v4 = if (was_reset_vectors_room < 0i32) { 0u32 } else { was_reset_vectors_room.to_u32() }
+    let v5 = v4 < this.material_instances_count.to_u32()
+    let v6 = this.material_instances_count < v4.to_i32()
+    let v7 = v4.wrapping_sub(this.material_instances_count.to_u32())
+    let v8 = v7.to_i32().to_i64().to_u64().wrapping_mul(12u64) < 16384u64
+    let v9 = this.material_instances_count.to_u32().wrapping_add(((this.material_instances_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v10 = v9.to_i32() < v4.to_i32().wrapping_add(v4.to_i32())
+    let v11 = 64i32 < v7.to_i32()
+    let v12 = this.material_instances_count == 0i32
+    let v13 = if (was_reset_vectors_room < 0i32) { 0u32 } else { (was_reset_vectors_room.to_u32() & 0x7fffffffu32) }
+    let v14 = if v11 { (this.material_instances_count.to_u32() & 0x7fffffffu32) } else { (if v12 { 0u32 } else { v13 }) }
+    let v15 = (this.material_instances_count < 0i32) || v12
+    let v16 = was_reset_vectors_room == 0i32
+    let v17 = (was_reset_vectors_room < 0i32) || v16
+    let v18 = 4i32 < this.material_instances_count
+    let v19 = (((v9.wrapping_add((if ((v9 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this.material_instances_count.to_u32())
+    let v20 = v19.to_i32() < this.material_instances_count
+    let v21 = if v20 { 0x7fffffffu32 } else { (v19 & 0x7fffffffu32) }
+    let v22 = v4.wrapping_add(4u32)
+    let v23 = if v6 { (if v8 { (if v10 { v14 } else { v13 }) } else { v14 }) } else { (if v15 { 0u32 } else { (if v17 { (if v18 { v21 } else { (v22 & 0x7fffffffu32) }) } else { v21 }) }) }
+    let v24 = v11 && (this.material_instances_count < 0i32)
+    let v25 = if v8 { (v10 && v24) } else { v24 }
+    let v26 = !v20 && ((v19 & 0x80000000u32) != 0u32)
+    let v27 = if v17 { (if v18 { v26 } else { ((v22 & 0x80000000u32) != 0u32) }) } else { v26 }
+    let v28 = if v6 { v25 } else { (!v15 && v27) }
+    let v29 = this.reset_vectors_data == 0u64
+    let v30 = if (was_reset_vectors_room < 0i32) { ((was_reset_vectors_room != 0i32) || v29) } else { v29 }
+    let v31 = (was_reset_vectors_room < 0i32) || ((was_reset_vectors_room.to_u32() & 0x7fffffffu32) == 0u32)
+    let v32 = if v11 { ((this.material_instances_count.to_u32() & 0x7fffffffu32) == 0u32) } else { (v12 || v31) }
+    let v33 = !v20 && ((v19 & 0x7fffffffu32) == 0u32)
+    let v34 = if v6 { ((if v8 { (if v10 { v32 } else { v31 }) } else { v32 }) && !v25) } else { ((v15 || (if v17 { (if v18 { v33 } else { ((v22 & 0x7fffffffu32) == 0u32) }) } else { v33 })) && (v15 || !v27)) }
+    let v35 = if (was_reset_vectors_room < 0i32) { (if v16 { this.reset_vectors_data } else { (if v29 { this.reset_vectors_data } else { 0u64 }) }) } else { this.reset_vectors_data }
+    let v36 = (v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(12u64)
+    let v37 = if (v36 == 0u64) { 0u64 } else { this.reset_vectors_data }
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            if v3 {
+                if was_reset_vectors_room < 0i32 {
+                    heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 56))},${"${0i32}"})")
+                    if was_reset_vectors_room != 0i32 {
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 56))},${"${0i32}"},${"${0i32}"},${"${12u64}"})")
+                        if this.reset_vectors_data != 0u64 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.reset_vectors_data)},${"${0u64}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 56))},${"${this.material_instances_count}"})")
+                if v5 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 56))},${"${this.material_instances_count}"},${"${v4.to_i32()}"},${"${12u64}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${this.material_instances_count}"},${"${v4.to_i32()}"},${"${12u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 56))},${"${0i32}"},${"${(v23 | ((if v28 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${12u64}"})")
+                    if !v30 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${v36}"},${"${0u32}"})")
+                    } else {
+                        if !v34 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${v36}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                if 0i32 < this.material_instances_count {
+                    round1 = 0u64
+                    loop {
+                        let v38 = ark_row_u64(this.material_instances, round1)
+                        let v39 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).reentrant_flag
+                        let v40 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).vector_parameter_values_count
+                        let v41 = ((v40.to_u32() & 0x80000000u32) != 0u32) || (v40.to_u32() == 0u32)
+                        let v42 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).vector_parameter_values_data
+                        let v43 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).parent
+                        let v44 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).b_has_static_permutation_resource
+                        let v45 = ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).b_override_subsurface_profile
+                        if v38 != 0u64 {
+                            heard.call(">UMaterialInstance::GetVectorParameterValue(${heard.thing(v38)},${heard.name(arg0_at.param_name)},${"@stack65576;"})")
+                            if !v39 {
+                                heard.call(">folded%5bGameThread_FindParameterByName<FFontParameterValue%3e/GameThread_FindParameterByName<FVectorParameterValue%3e%5d(${heard.thing(v38.wrapping_add(184u64))},${heard.name(arg0_at.param_name)})")
+                                if !v41 {
+                                    round2 = 0u64
+                                    loop {
+                                        let v46 = ark_row_FVectorParameterValue(ark_row_UMaterialInstanceDynamic(this_material_instances_each_at, round1).vector_parameter_values, round2).parameter_name
+                                        let v47 = v46.to_u32() == arg0_at.param_name.to_u32()
+                                        let v48 = (v46 >> 32u64).to_u32() == (arg0_at.param_name >> 32u64).to_u32()
+                                        way1 = if if v47 { (((v46 >> 32u64).to_u32() != (arg0_at.param_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < v40)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < v40) } { 1u8 } else if v47 && v48 { 2u8 } else { 0u8 }
+                                        if way1 != 0u8 { break }
+                                        round2 = round2.wrapping_add(1u64)
+                                    }
+                                }
+                                if v41 || ((way1 == 1u8) || (v42.wrapping_add(round2.wrapping_mul(40u64)) == 0u64)) {
+                                    if v43 != 0u64 {
+                                        heard.call(">FMICReentranceGuard::FMICReentranceGuard(${"@stack65640;"},${heard.thing(v38)})")
+                                        if program.g_is_game_thread_id_initialized {
+                                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                                        }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_has_static_permutation_resource = v44 }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].reentrant_flag = true }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_override_subsurface_profile = v45 }
+                                        heard.call(">UMaterialInterface::GetVectorParameterValue(${heard.thing(v43)},${heard.name(arg0_at.param_name)},${"@stack65576;"})")
+                                        if program.g_is_game_thread_id_initialized {
+                                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                                        }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_has_static_permutation_resource = v44 }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].reentrant_flag = false }
+                                        if round1 < this_material_instances_each_at.len() { this_material_instances_each_at[round1].b_override_subsurface_profile = v45 }
+                                    }
+                                }
+                            }
+                        }
+                        if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.material_instances_count) { break }
+                        round1 = round1.wrapping_add(1u64)
+                    }
+                }
+            }
+        }
+    }
+    this.reset_vectors_room = ((if v1 { (was_reset_vectors_room.to_u32() & 0x7fffffffu32) } else { (if v2 { (was_reset_vectors_room.to_u32() & 0x7fffffffu32) } else { (if v3 { (if v5 { v23 } else { v13 }) } else { (was_reset_vectors_room.to_u32() & 0x7fffffffu32) }) }) }) | ((if (if v1 { (was_reset_vectors_room < 0i32) } else { (if v2 { (was_reset_vectors_room < 0i32) } else { (if v3 { (v5 && v28) } else { (was_reset_vectors_room < 0i32) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            if v3 {
+                this.reset_vectors_count = this.material_instances_count
+                if v5 {
+                    if v30 {
+                        if v34 {
+                            if was_reset_vectors_room < 0i32 {
+                                if was_reset_vectors_room != 0i32 {
+                                    if this.reset_vectors_data != 0u64 {
+                                        this.reset_vectors_data = 0u64
+                                    }
+                                }
+                            }
+                        } else {
+                            if v36 == 0u64 {
+                                this.reset_vectors_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v36 == 0u64 {
+                            this.reset_vectors_data = 0u64
+                        }
+                    }
+                } else {
+                    if was_reset_vectors_room < 0i32 {
+                        if was_reset_vectors_room != 0i32 {
+                            if this.reset_vectors_data != 0u64 {
+                                this.reset_vectors_data = 0u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UInterpTrackInstVectorMaterialParam::TermTrackInst
@@ -27700,6 +28141,455 @@ pub fn UScriptStruct_TCppStructOps_FSplineMeshParams.construct(this: UScriptStru
     }
 }
 
+/// @derived ShooterGame.exe USkeletalMeshComponent::AllocateTransformData
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn USkeletalMeshComponent.allocate_transform_data(mut this: USkeletalMeshComponent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, every_u_skinned_mesh_component: Map<u64, USkinnedMeshComponent>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_outer_owning_world_persistent_level: ULevel, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) -> bool {
+    let was_space_bases_count = this.space_bases_count
+    let was_space_bases_room = this.space_bases_room
+    let was_bone_visibility_states_room = this.bone_visibility_states_room
+    let was_local_atoms_count = this.local_atoms_count
+    let was_local_atoms_room = this.local_atoms_room
+    let x1: u64 = 0
+    let v1 = this.skeletal_mesh == 0u64
+    let v2 = this.master_pose_component_object_serial_number == 0i32
+    let v3 = this.master_pose_component_object_index < program.gu_object_array_obj_objects_num_elements
+    let v4 = this.master_pose_component_object_index.to_u32().wrapping_add((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v5 = program.gu_object_array_obj_objects_objects.get_cloned((v4 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v6 = v5.wrapping_add(((v4 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v8 = (every_u_skinned_mesh_component.lookup(v7) ?? USkinnedMeshComponent {}).object_flags
+    let v9 = (v2 || ((this.master_pose_component_object_index < 0i32) || (!v3 || (((every_fu_object_item.lookup(v6) ?? FUObjectItem {}).serial_number != this.master_pose_component_object_serial_number) || (((v4 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v5) == 0u64))))) || ((v7 != 0u64) && (((v8 & 0x100u32) != 0u32) || ((v8 & 0x4000u32) != 0u32)))
+    let v10 = was_space_bases_count == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v11 = was_space_bases_room == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v12 = if v11 { was_space_bases_room.to_u32() } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v13 = v12 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v14 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v12.to_i32()
+    let v15 = v12.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v16 = v15.to_i32().to_i64().to_u64().wrapping_mul(48u64) < 16384u64
+    let v17 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32().wrapping_add(((this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v18 = v17.to_i32() < v12.to_i32().wrapping_add(v12.to_i32())
+    let v19 = 64i32 < v15.to_i32()
+    let v20 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count == 0i32
+    let v21 = if v11 { (was_space_bases_room.to_u32() & 0x7fffffffu32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v22 = if v19 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { (if v20 { 0u32 } else { v21 }) }
+    let v23 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) || v20
+    let v24 = v12 == 0u32
+    let v25 = 4i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v26 = (((v17.wrapping_add((if ((v17 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v27 = v26.to_i32() < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v28 = if v27 { 0x7fffffffu32 } else { (v26 & 0x7fffffffu32) }
+    let v29 = v12.wrapping_add(4u32)
+    let v30 = if v14 { (if v16 { (if v18 { v22 } else { v21 }) } else { v22 }) } else { (if v23 { 0u32 } else { (if v24 { (if v25 { v28 } else { (v29 & 0x7fffffffu32) }) } else { v28 }) }) }
+    let v31 = if v11 { (was_space_bases_room < 0i32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) }
+    let v32 = if v19 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { ((this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && v31) }
+    let v33 = !v27 && ((v26 & 0x80000000u32) != 0u32)
+    let v34 = if v24 { (if v25 { v33 } else { ((v29 & 0x80000000u32) != 0u32) }) } else { v33 }
+    let v35 = if v14 { (if v16 { (if v18 { v32 } else { v31 }) } else { v32 }) } else { (!v23 && v34) }
+    let v36 = was_space_bases_room == 0i32
+    let v37 = this.space_bases_data == 0u64
+    let v38 = if v36 { this.space_bases_data } else { (if v37 { this.space_bases_data } else { 0u64 }) }
+    let v39 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64().wrapping_mul(48u64)
+    let v40 = v39 == 0u64
+    let v41 = if v11 { v37 } else { (v37 || v40) }
+    let v42 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) == 0u32
+    let v43 = v21 == 0u32
+    let v44 = (if v19 { v42 } else { (v20 || v43) }) && !v32
+    let v45 = !v27 && ((v26 & 0x7fffffffu32) == 0u32)
+    let v46 = if v14 { (if v16 { (if v18 { v44 } else { (v43 && !v31) }) } else { v44 }) } else { ((v23 || (if v24 { (if v25 { v45 } else { ((v29 & 0x7fffffffu32) == 0u32) }) } else { v45 })) && (v23 || !v34)) }
+    let v47 = if v40 { 0u64 } else { this.space_bases_data }
+    let v48 = if v11 { this.space_bases_data } else { (if v37 { (if v20 { this.space_bases_data } else { v47 }) } else { v47 }) }
+    let v49 = (v30 | ((if v35 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(48u64)
+    let v50 = if (v49 == 0u64) { 0u64 } else { this.space_bases_data }
+    let v51 = was_bone_visibility_states_room == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v52 = if v51 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v53 = if v51 { was_bone_visibility_states_room.to_u32() } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v54 = v53 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v55 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v53.to_i32()
+    let v56 = v53.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v57 = v56.to_i32().to_i64().to_u64() < 16384u64
+    let v58 = v17.to_i32() < v53.to_i32().wrapping_add(v53.to_i32())
+    let v59 = 64i32 < v56.to_i32()
+    let v60 = if v59 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { (if v20 { 0u32 } else { v52 }) }
+    let v61 = v53 == 0u32
+    let v62 = v53.wrapping_add(4u32)
+    let v63 = if v55 { (if v57 { (if v58 { v60 } else { v52 }) } else { v60 }) } else { (if v23 { 0u32 } else { (if v61 { (if v25 { v28 } else { (v62 & 0x7fffffffu32) }) } else { v28 }) }) }
+    let v64 = if v51 { (was_bone_visibility_states_room < 0i32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) }
+    let v65 = if v59 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { ((this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && v64) }
+    let v66 = if v61 { (if v25 { v33 } else { ((v62 & 0x80000000u32) != 0u32) }) } else { v33 }
+    let v67 = if v55 { (if v57 { (if v58 { v65 } else { v64 }) } else { v65 }) } else { (!v23 && v66) }
+    let v68 = this.bone_visibility_states_data == 0u64
+    let v69 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64() == 0u64
+    let v70 = if v69 { 0u64 } else { this.bone_visibility_states_data }
+    let v71 = if v51 { this.bone_visibility_states_data } else { (if v68 { (if v20 { this.bone_visibility_states_data } else { v70 }) } else { v70 }) }
+    let v72 = if v51 { v68 } else { (v68 || v69) }
+    let v73 = v52 == 0u32
+    let v74 = (if v59 { v42 } else { (v20 || v73) }) && !v65
+    let v75 = if v55 { (if v57 { (if v58 { v74 } else { (v73 && !v64) }) } else { v74 }) } else { ((v23 || (if v61 { (if v25 { v45 } else { ((v62 & 0x7fffffffu32) == 0u32) }) } else { v45 })) && (v23 || !v66)) }
+    let v76 = if ((v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.bone_visibility_states_data }
+    let v77 = v1 || !v9
+    let v78 = was_local_atoms_count == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v79 = was_local_atoms_room == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v80 = if v79 { was_local_atoms_room.to_u32() } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v81 = v80 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v82 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v80.to_i32()
+    let v83 = v80.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v84 = v83.to_i32().to_i64().to_u64().wrapping_mul(48u64) < 16384u64
+    let v85 = v17.to_i32() < v80.to_i32().wrapping_add(v80.to_i32())
+    let v86 = 64i32 < v83.to_i32()
+    let v87 = if v79 { (was_local_atoms_room.to_u32() & 0x7fffffffu32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v88 = if v86 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { (if v20 { 0u32 } else { v87 }) }
+    let v89 = v80 == 0u32
+    let v90 = v80.wrapping_add(4u32)
+    let v91 = if v82 { (if v84 { (if v85 { v88 } else { v87 }) } else { v88 }) } else { (if v23 { 0u32 } else { (if v89 { (if v25 { v28 } else { (v90 & 0x7fffffffu32) }) } else { v28 }) }) }
+    let v92 = if v79 { (was_local_atoms_room < 0i32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) }
+    let v93 = if v86 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { ((this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && v92) }
+    let v94 = if v89 { (if v25 { v33 } else { ((v90 & 0x80000000u32) != 0u32) }) } else { v33 }
+    let v95 = if v82 { (if v84 { (if v85 { v93 } else { v92 }) } else { v93 }) } else { (!v23 && v94) }
+    let v96 = was_local_atoms_room == 0i32
+    let v97 = this.local_atoms_data == 0u64
+    let v98 = if v79 { v97 } else { (v97 || v40) }
+    let v99 = v87 == 0u32
+    let v100 = (if v86 { v42 } else { (v20 || v99) }) && !v93
+    let v101 = if v82 { (if v84 { (if v85 { v100 } else { (v99 && !v92) }) } else { v100 }) } else { ((v23 || (if v89 { (if v25 { v45 } else { ((v90 & 0x7fffffffu32) == 0u32) }) } else { v45 })) && (v23 || !v94)) }
+    let v102 = if v40 { 0u64 } else { this.local_atoms_data }
+    let v103 = if v79 { this.local_atoms_data } else { (if v97 { (if v20 { this.local_atoms_data } else { v102 }) } else { v102 }) }
+    let v104 = (v91 | ((if v95 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(48u64)
+    let v105 = if (v104 == 0u64) { 0u64 } else { this.local_atoms_data }
+    let v106 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    let v107 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v108 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v107 }
+    heard.call(">USkinnedMeshComponent::AllocateTransformData(${heard.thing(ark_place(1, 0))})")
+    if v1 {
+        if was_space_bases_room != 0i32 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"~"},${"${0i32}"},${"${48u64}"})")
+            if this.space_bases_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${0u64}"},${"${0u32}"})")
+            }
+        }
+    } else {
+        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d(${heard.thing(ark_place(1, 1728))},${"~"})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v9 {
+            if was_space_bases_room != 0i32 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${(if v2 { 0u16 } else { (if (this.master_pose_component_object_index < 0i32) { 0u16 } else { (if v3 { (if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16() } else { 0u16 }) }) }).to_u32().to_i32()}"},${"${0i32}"},${"${48u64}"})")
+                if this.space_bases_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${0u64}"},${"${0u32}"})")
+                }
+            }
+        } else {
+            if was_space_bases_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${(if v2 { 0u16 } else { (if (this.master_pose_component_object_index < 0i32) { 0u16 } else { (if v3 { (if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16() } else { 0u16 }) }) }).to_u32().to_i32()}"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${48u64}"})")
+                    if this.space_bases_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${v39}"},${"${0u32}"})")
+                    } else {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${v39}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1688))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if v13 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1688))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v12.to_i32()}"},${"${48u64}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v12.to_i32()}"},${"${48u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${0i32}"},${"${(v30 | ((if v35 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${48u64}"})")
+                    if !v41 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v48)},${"${v49}"},${"${0u32}"})")
+                    } else {
+                        if !v46 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v48)},${"${v49}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1856))},${"${0i32}"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${1u64}"})")
+                    if this.bone_visibility_states_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bone_visibility_states_data)},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64()}"},${"${0u32}"})")
+                    } else {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bone_visibility_states_data)},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64()}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                    heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                    if v54 {
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v53.to_i32()}"},${"${1u64}"})")
+                        heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v53.to_i32()}"},${"${1u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1856))},${"${0i32}"},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${1u64}"})")
+                        if !v72 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v71)},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                        } else {
+                            if !v75 {
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v71)},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                            }
+                        }
+                    }
+                }
+            }
+            if !this.b_has_cached_owner {
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                if !this.b_has_cached_owner {
+                    if this.outer != 0u64 {
+                        x1 = this.outer
+                        loop {
+                            let v109 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                            heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                            if v109 == 0u64 { break }
+                            x1 = v109
+                        }
+                    }
+                }
+            }
+            if this.b_has_cached_owner && (this.cached_owner != 0u64) {
+                if this_cached_owner.b_use_bp_get_bones_to_hide_on_allocation {
+                    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65624;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65624;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65624;"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800000a4u64)},${"~"})")
+                    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65672;,nBPGetBonesToHideOnAllocation;)")
+                    heard.call(">folded-low32(nBPGetBonesToHideOnAllocation;)")
+                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+                    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map AActor;,178)")
+                    heard.call(">AActor::ProcessEvent(${heard.thing(this.cached_owner)},${"@function AActor::BPGetBonesToHideOnAllocation;"},${"@stack65624;{}"})")
+                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                    if !v106 {
+                        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                    }
+                    if if v106 { v107 } else { (if (this_cached_owner_outer_owning_world.persistent_level == 0u64) { v108 } else { (if (this_cached_owner_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v108 } else { (if this_cached_owner_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v108 }) }) }) } {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(this.cached_owner)},${"@function AActor::BPGetBonesToHideOnAllocation;"},${"@stack65624;{}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${"@stack65640;"},${"@stack65624;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65640;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${"@stack65640;"},${"@stack65624;"},${"${0i32}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65640;"},${"${0i32}"},${"${0i32}"},${"${8u64}"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65624;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65624;"},${"${0i32}"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65640;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65640;"},${"${0i32}"})")
+                }
+            }
+        }
+    }
+    if v77 {
+        if was_local_atoms_room != 0i32 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2520))},${"~"},${"${0i32}"},${"${48u64}"})")
+            if this.local_atoms_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.local_atoms_data)},${"${0u64}"},${"${0u32}"})")
+            }
+        }
+    } else {
+        if was_local_atoms_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+            if was_local_atoms_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2520))},${"~"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${48u64}"})")
+                if this.local_atoms_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.local_atoms_data)},${"${v39}"},${"${0u32}"})")
+                } else {
+                    if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.local_atoms_data)},${"${v39}"},${"${0u32}"})")
+                    }
+                }
+            }
+            heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 2520))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+            if v81 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 2520))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v80.to_i32()}"},${"${48u64}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v80.to_i32()}"},${"${48u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2520))},${"${0i32}"},${"${(v91 | ((if v95 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${48u64}"})")
+                if !v98 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v103)},${"${v104}"},${"${0u32}"})")
+                } else {
+                    if !v101 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v103)},${"${v104}"},${"${0u32}"})")
+                    }
+                }
+            }
+        }
+    }
+    this.space_bases_room = ((if v1 { 0u32 } else { (if v9 { (if v10 { (was_space_bases_room.to_u32() & 0x7fffffffu32) } else { (if v13 { v30 } else { v21 }) }) } else { 0u32 }) }) | ((if ((this.skeletal_mesh != 0u64) && (v9 && (if v10 { (was_space_bases_room < 0i32) } else { (if v13 { v35 } else { v31 }) }))) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.bone_visibility_states_room = ((if v1 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (if v9 { (if v10 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (if v20 { v52 } else { (if v54 { v63 } else { v52 }) }) }) } else { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) }) }) | ((if (if v1 { (was_bone_visibility_states_room < 0i32) } else { (if v9 { (if v10 { (was_bone_visibility_states_room < 0i32) } else { (if v20 { v64 } else { (if v54 { v67 } else { v64 }) }) }) } else { (was_bone_visibility_states_room < 0i32) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.local_atoms_room = ((if v77 { 0u32 } else { (if v78 { (was_local_atoms_room.to_u32() & 0x7fffffffu32) } else { (if v81 { v91 } else { v87 }) }) }) | ((if (((this.skeletal_mesh != 0u64) && v9) && (if v78 { (was_local_atoms_room < 0i32) } else { (if v81 { v95 } else { v92 }) })) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v1 {
+        this.space_bases_count = 0i32
+        if was_space_bases_room != 0i32 {
+            if this.space_bases_data != 0u64 {
+                this.space_bases_data = 0u64
+            }
+        }
+    } else {
+        this.b_has_cached_owner = (v9 || this.b_has_cached_owner)
+        if v9 {
+            if was_space_bases_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                this.space_bases_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+                if v13 {
+                    if v41 {
+                        if v46 {
+                            if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                                if v37 {
+                                    if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                        if v40 {
+                                            this.space_bases_data = 0u64
+                                        }
+                                    }
+                                } else {
+                                    if v40 {
+                                        this.space_bases_data = 0u64
+                                    }
+                                }
+                            }
+                        } else {
+                            if v49 == 0u64 {
+                                this.space_bases_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v49 == 0u64 {
+                            this.space_bases_data = 0u64
+                        }
+                    }
+                } else {
+                    if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                        if v37 {
+                            if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                if v40 {
+                                    this.space_bases_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v40 {
+                                this.space_bases_data = 0u64
+                            }
+                        }
+                    }
+                }
+                if v20 {
+                    this.bone_visibility_states_count = 0i32
+                    if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                        if v68 {
+                            if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                if v69 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v69 {
+                                this.bone_visibility_states_data = 0u64
+                            }
+                        }
+                    }
+                } else {
+                    this.bone_visibility_states_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+                    if v54 {
+                        if v72 {
+                            if v75 {
+                                if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                                    if v68 {
+                                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                            if v69 {
+                                                this.bone_visibility_states_data = 0u64
+                                            }
+                                        }
+                                    } else {
+                                        if v69 {
+                                            this.bone_visibility_states_data = 0u64
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        } else {
+                            if (v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                this.bone_visibility_states_data = 0u64
+                            }
+                        }
+                    } else {
+                        if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                            if v68 {
+                                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                    if v69 {
+                                        this.bone_visibility_states_data = 0u64
+                                    }
+                                }
+                            } else {
+                                if v69 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            this.space_bases_count = 0i32
+            if was_space_bases_room != 0i32 {
+                if this.space_bases_data != 0u64 {
+                    this.space_bases_data = 0u64
+                }
+            }
+        }
+    }
+    if v77 {
+        this.local_atoms_count = 0i32
+        if was_local_atoms_room != 0i32 {
+            if this.local_atoms_data != 0u64 {
+                this.local_atoms_data = 0u64
+            }
+        }
+    } else {
+        if was_local_atoms_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+            this.local_atoms_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+            if v81 {
+                if v98 {
+                    if v101 {
+                        if was_local_atoms_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                            if v97 {
+                                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                    if v40 {
+                                        this.local_atoms_data = 0u64
+                                    }
+                                }
+                            } else {
+                                if v40 {
+                                    this.local_atoms_data = 0u64
+                                }
+                            }
+                        }
+                    } else {
+                        if v104 == 0u64 {
+                            this.local_atoms_data = 0u64
+                        }
+                    }
+                } else {
+                    if v104 == 0u64 {
+                        this.local_atoms_data = 0u64
+                    }
+                }
+            } else {
+                if was_local_atoms_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                    if v97 {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            if v40 {
+                                this.local_atoms_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v40 {
+                            this.local_atoms_data = 0u64
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ((this.skeletal_mesh != 0u64) && v9)
+}
+
 /// @derived ShooterGame.exe USkeletalMeshComponent::CalcNewComponentToWorld
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn USkeletalMeshComponent.calc_new_component_to_world(this: USkeletalMeshComponent, arg0: FTransform, arg1: u64, arg1_at: USceneComponent, this_attach_parent: USceneComponent, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) -> FTransform {
@@ -28855,6 +29745,335 @@ pub fn USkeletalMeshSocket.get_socket_local_transform(this: USkeletalMeshSocket,
 /// @derived ShooterGame.exe USkinnedMeshComponent::AdditionalStatObject
 pub fn USkinnedMeshComponent.additional_stat_object(this: USkinnedMeshComponent) -> u64 {
     this.skeletal_mesh
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::AllocateTransformData
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn USkinnedMeshComponent.allocate_transform_data(mut this: USkinnedMeshComponent, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, every_u_skinned_mesh_component: Map<u64, USkinnedMeshComponent>, program: ArkProgram, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_outer_owning_world_persistent_level: ULevel, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) -> bool {
+    let was_space_bases_count = this.space_bases_count
+    let was_space_bases_room = this.space_bases_room
+    let was_bone_visibility_states_room = this.bone_visibility_states_room
+    let x1: u64 = 0
+    let v1 = this.skeletal_mesh == 0u64
+    let v2 = this.master_pose_component_object_serial_number == 0i32
+    let v3 = this.master_pose_component_object_index < program.gu_object_array_obj_objects_num_elements
+    let v4 = this.master_pose_component_object_index.to_u32().wrapping_add((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v5 = program.gu_object_array_obj_objects_objects.get_cloned((v4 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v6 = v5.wrapping_add(((v4 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v8 = (every_u_skinned_mesh_component.lookup(v7) ?? USkinnedMeshComponent {}).object_flags
+    let v9 = (v2 || ((this.master_pose_component_object_index < 0i32) || (!v3 || (((every_fu_object_item.lookup(v6) ?? FUObjectItem {}).serial_number != this.master_pose_component_object_serial_number) || (((v4 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v5) == 0u64))))) || ((v7 != 0u64) && (((v8 & 0x100u32) != 0u32) || ((v8 & 0x4000u32) != 0u32)))
+    let v10 = was_space_bases_count == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v11 = was_space_bases_room == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v12 = if v11 { was_space_bases_room.to_u32() } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v13 = v12 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v14 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v12.to_i32()
+    let v15 = v12.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v16 = v15.to_i32().to_i64().to_u64().wrapping_mul(48u64) < 16384u64
+    let v17 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32().wrapping_add(((this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v18 = v17.to_i32() < v12.to_i32().wrapping_add(v12.to_i32())
+    let v19 = 64i32 < v15.to_i32()
+    let v20 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count == 0i32
+    let v21 = if v11 { (was_space_bases_room.to_u32() & 0x7fffffffu32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v22 = if v19 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { (if v20 { 0u32 } else { v21 }) }
+    let v23 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) || v20
+    let v24 = v12 == 0u32
+    let v25 = 4i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v26 = (((v17.wrapping_add((if ((v17 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v27 = v26.to_i32() < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v28 = if v27 { 0x7fffffffu32 } else { (v26 & 0x7fffffffu32) }
+    let v29 = v12.wrapping_add(4u32)
+    let v30 = if v14 { (if v16 { (if v18 { v22 } else { v21 }) } else { v22 }) } else { (if v23 { 0u32 } else { (if v24 { (if v25 { v28 } else { (v29 & 0x7fffffffu32) }) } else { v28 }) }) }
+    let v31 = if v11 { (was_space_bases_room < 0i32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) }
+    let v32 = if v19 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { ((this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && v31) }
+    let v33 = !v27 && ((v26 & 0x80000000u32) != 0u32)
+    let v34 = if v24 { (if v25 { v33 } else { ((v29 & 0x80000000u32) != 0u32) }) } else { v33 }
+    let v35 = if v14 { (if v16 { (if v18 { v32 } else { v31 }) } else { v32 }) } else { (!v23 && v34) }
+    let v36 = was_space_bases_room == 0i32
+    let v37 = this.space_bases_data == 0u64
+    let v38 = if v36 { this.space_bases_data } else { (if v37 { this.space_bases_data } else { 0u64 }) }
+    let v39 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64().wrapping_mul(48u64)
+    let v40 = v39 == 0u64
+    let v41 = if v11 { v37 } else { (v37 || v40) }
+    let v42 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) == 0u32
+    let v43 = v21 == 0u32
+    let v44 = (if v19 { v42 } else { (v20 || v43) }) && !v32
+    let v45 = !v27 && ((v26 & 0x7fffffffu32) == 0u32)
+    let v46 = if v14 { (if v16 { (if v18 { v44 } else { (v43 && !v31) }) } else { v44 }) } else { ((v23 || (if v24 { (if v25 { v45 } else { ((v29 & 0x7fffffffu32) == 0u32) }) } else { v45 })) && (v23 || !v34)) }
+    let v47 = if v40 { 0u64 } else { this.space_bases_data }
+    let v48 = if v11 { this.space_bases_data } else { (if v37 { (if v20 { this.space_bases_data } else { v47 }) } else { v47 }) }
+    let v49 = (v30 | ((if v35 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64().wrapping_mul(48u64)
+    let v50 = if (v49 == 0u64) { 0u64 } else { this.space_bases_data }
+    let v51 = was_bone_visibility_states_room == this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v52 = if v51 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v53 = if v51 { was_bone_visibility_states_room.to_u32() } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v54 = v53 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v55 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v53.to_i32()
+    let v56 = v53.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v57 = v56.to_i32().to_i64().to_u64() < 16384u64
+    let v58 = v17.to_i32() < v53.to_i32().wrapping_add(v53.to_i32())
+    let v59 = 64i32 < v56.to_i32()
+    let v60 = if v59 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { (if v20 { 0u32 } else { v52 }) }
+    let v61 = v53 == 0u32
+    let v62 = v53.wrapping_add(4u32)
+    let v63 = if v55 { (if v57 { (if v58 { v60 } else { v52 }) } else { v60 }) } else { (if v23 { 0u32 } else { (if v61 { (if v25 { v28 } else { (v62 & 0x7fffffffu32) }) } else { v28 }) }) }
+    let v64 = if v51 { (was_bone_visibility_states_room < 0i32) } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) }
+    let v65 = if v59 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { ((this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && v64) }
+    let v66 = if v61 { (if v25 { v33 } else { ((v62 & 0x80000000u32) != 0u32) }) } else { v33 }
+    let v67 = if v55 { (if v57 { (if v58 { v65 } else { v64 }) } else { v65 }) } else { (!v23 && v66) }
+    let v68 = this.bone_visibility_states_data == 0u64
+    let v69 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64() == 0u64
+    let v70 = if v69 { 0u64 } else { this.bone_visibility_states_data }
+    let v71 = if v51 { this.bone_visibility_states_data } else { (if v68 { (if v20 { this.bone_visibility_states_data } else { v70 }) } else { v70 }) }
+    let v72 = if v51 { v68 } else { (v68 || v69) }
+    let v73 = v52 == 0u32
+    let v74 = (if v59 { v42 } else { (v20 || v73) }) && !v65
+    let v75 = if v55 { (if v57 { (if v58 { v74 } else { (v73 && !v64) }) } else { v74 }) } else { ((v23 || (if v61 { (if v25 { v45 } else { ((v62 & 0x7fffffffu32) == 0u32) }) } else { v45 })) && (v23 || !v66)) }
+    let v76 = if ((v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.bone_visibility_states_data }
+    let v77 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || ((((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64))
+    let v78 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v79 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v78 }
+    if v1 {
+        if was_space_bases_room != 0i32 {
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"~"},${"${0i32}"},${"${48u64}"})")
+            if this.space_bases_data != 0u64 {
+                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${0u64}"},${"${0u32}"})")
+            }
+        }
+    } else {
+        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d(${heard.thing(ark_place(1, 1728))},${"~"})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v9 {
+            if was_space_bases_room != 0i32 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${(if v2 { 0u16 } else { (if (this.master_pose_component_object_index < 0i32) { 0u16 } else { (if v3 { (if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16() } else { 0u16 }) }) }).to_u32().to_i32()}"},${"${0i32}"},${"${48u64}"})")
+                if this.space_bases_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${0u64}"},${"${0u32}"})")
+                }
+            }
+        } else {
+            if was_space_bases_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${(if v2 { 0u16 } else { (if (this.master_pose_component_object_index < 0i32) { 0u16 } else { (if v3 { (if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16() } else { 0u16 }) }) }).to_u32().to_i32()}"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${48u64}"})")
+                    if this.space_bases_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${v39}"},${"${0u32}"})")
+                    } else {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.space_bases_data)},${"${v39}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1688))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if v13 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1688))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v12.to_i32()}"},${"${48u64}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v12.to_i32()}"},${"${48u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1688))},${"${0i32}"},${"${(v30 | ((if v35 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${48u64}"})")
+                    if !v41 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v48)},${"${v49}"},${"${0u32}"})")
+                    } else {
+                        if !v46 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v48)},${"${v49}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1856))},${"${0i32}"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${1u64}"})")
+                    if this.bone_visibility_states_data != 0u64 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bone_visibility_states_data)},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64()}"},${"${0u32}"})")
+                    } else {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.bone_visibility_states_data)},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64()}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                    heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                    if v54 {
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1856))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v53.to_i32()}"},${"${1u64}"})")
+                        heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v53.to_i32()}"},${"${1u64}"})")
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1856))},${"${0i32}"},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${1u64}"})")
+                        if !v72 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v71)},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                        } else {
+                            if !v75 {
+                                heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v71)},${"${(v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64()}"},${"${0u32}"})")
+                            }
+                        }
+                    }
+                }
+            }
+            if !this.b_has_cached_owner {
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                if !this.b_has_cached_owner {
+                    if this.outer != 0u64 {
+                        x1 = this.outer
+                        loop {
+                            let v80 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                            heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                            if v80 == 0u64 { break }
+                            x1 = v80
+                        }
+                    }
+                }
+            }
+            if this.b_has_cached_owner && (this.cached_owner != 0u64) {
+                if this_cached_owner.b_use_bp_get_bones_to_hide_on_allocation {
+                    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${"@stack65576;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65576;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65576;"})")
+                    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x800000a4u64)},${"~"})")
+                    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65624;,nBPGetBonesToHideOnAllocation;)")
+                    heard.call(">folded-low32(nBPGetBonesToHideOnAllocation;)")
+                    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+                    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map AActor;,178)")
+                    heard.call(">AActor::ProcessEvent(${heard.thing(this.cached_owner)},${"@function AActor::BPGetBonesToHideOnAllocation;"},${"@stack65576;{}"})")
+                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                    if !v77 {
+                        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+                    }
+                    if if v77 { v78 } else { (if (this_cached_owner_outer_owning_world.persistent_level == 0u64) { v79 } else { (if (this_cached_owner_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v79 } else { (if this_cached_owner_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v79 }) }) }) } {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(this.cached_owner)},${"@function AActor::BPGetBonesToHideOnAllocation;"},${"@stack65576;{}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${"@stack65592;"},${"@stack65576;"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${"@stack65592;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+45%5d(${"@stack65592;"},${"@stack65576;"},${"${0i32}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65592;"},${"${0i32}"},${"${0i32}"},${"${8u64}"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65576;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65576;"},${"${0i32}"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${"@stack65592;"})")
+                    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${"@stack65592;"},${"${0i32}"})")
+                }
+            }
+        }
+    }
+    this.space_bases_room = ((if v1 { 0u32 } else { (if v9 { (if v10 { (was_space_bases_room.to_u32() & 0x7fffffffu32) } else { (if v13 { v30 } else { v21 }) }) } else { 0u32 }) }) | ((if ((this.skeletal_mesh != 0u64) && (v9 && (if v10 { (was_space_bases_room < 0i32) } else { (if v13 { v35 } else { v31 }) }))) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    this.bone_visibility_states_room = ((if v1 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (if v9 { (if v10 { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) } else { (if v20 { v52 } else { (if v54 { v63 } else { v52 }) }) }) } else { (was_bone_visibility_states_room.to_u32() & 0x7fffffffu32) }) }) | ((if (if v1 { (was_bone_visibility_states_room < 0i32) } else { (if v9 { (if v10 { (was_bone_visibility_states_room < 0i32) } else { (if v20 { v64 } else { (if v54 { v67 } else { v64 }) }) }) } else { (was_bone_visibility_states_room < 0i32) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v1 {
+        this.space_bases_count = 0i32
+        if was_space_bases_room != 0i32 {
+            if this.space_bases_data != 0u64 {
+                this.space_bases_data = 0u64
+            }
+        }
+    } else {
+        this.b_has_cached_owner = (v9 || this.b_has_cached_owner)
+        if v9 {
+            if was_space_bases_count != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                this.space_bases_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+                if v13 {
+                    if v41 {
+                        if v46 {
+                            if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                                if v37 {
+                                    if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                        if v40 {
+                                            this.space_bases_data = 0u64
+                                        }
+                                    }
+                                } else {
+                                    if v40 {
+                                        this.space_bases_data = 0u64
+                                    }
+                                }
+                            }
+                        } else {
+                            if v49 == 0u64 {
+                                this.space_bases_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v49 == 0u64 {
+                            this.space_bases_data = 0u64
+                        }
+                    }
+                } else {
+                    if was_space_bases_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                        if v37 {
+                            if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                if v40 {
+                                    this.space_bases_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v40 {
+                                this.space_bases_data = 0u64
+                            }
+                        }
+                    }
+                }
+                if v20 {
+                    this.bone_visibility_states_count = 0i32
+                    if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                        if v68 {
+                            if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                if v69 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        } else {
+                            if v69 {
+                                this.bone_visibility_states_data = 0u64
+                            }
+                        }
+                    }
+                } else {
+                    this.bone_visibility_states_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+                    if v54 {
+                        if v72 {
+                            if v75 {
+                                if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                                    if v68 {
+                                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                            if v69 {
+                                                this.bone_visibility_states_data = 0u64
+                                            }
+                                        }
+                                    } else {
+                                        if v69 {
+                                            this.bone_visibility_states_data = 0u64
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        } else {
+                            if (v63 | ((if v67 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                this.bone_visibility_states_data = 0u64
+                            }
+                        }
+                    } else {
+                        if was_bone_visibility_states_room != this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                            if v68 {
+                                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                                    if v69 {
+                                        this.bone_visibility_states_data = 0u64
+                                    }
+                                }
+                            } else {
+                                if v69 {
+                                    this.bone_visibility_states_data = 0u64
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            this.space_bases_count = 0i32
+            if was_space_bases_room != 0i32 {
+                if this.space_bases_data != 0u64 {
+                    this.space_bases_data = 0u64
+                }
+            }
+        }
+    }
+    ((this.skeletal_mesh != 0u64) && v9)
 }
 
 /// @derived ShooterGame.exe USkinnedMeshComponent::AnimUpdateRateSetParams
@@ -33800,6 +35019,255 @@ pub fn USkinnedMeshComponent.update_lod_status(mut this: USkinnedMeshComponent, 
     (v14.to_i32() != was_old_predicted_lod_level)
 }
 
+/// @derived ShooterGame.exe USkinnedMeshComponent::UpdateMasterBoneMap
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+/// Holds where the allocator is initialized.
+pub fn USkinnedMeshComponent.update_master_bone_map(mut this: USkinnedMeshComponent, every_f_set_element_id: Map<u64, FSetElementId>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_skeletal_mesh: Map<u64, USkeletalMesh>, every_u_skinned_mesh_component: Map<u64, USkinnedMeshComponent>, program: ArkProgram, this_skeletal_mesh: USkeletalMesh, mut heard: Heard) {
+    let was_master_bone_map_room = this.master_bone_map_room
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let v1 = this.skeletal_mesh == 0u64
+    let v2 = this.master_pose_component_object_index.to_u32().wrapping_add((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_u_skinned_mesh_component.lookup(v5) ?? USkinnedMeshComponent {}).object_flags
+    let v7 = ((this.master_pose_component_object_serial_number == 0i32) || ((this.master_pose_component_object_index < 0i32) || (!(this.master_pose_component_object_index < program.gu_object_array_obj_objects_num_elements) || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.master_pose_component_object_serial_number) || (((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.master_pose_component_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = (every_u_skinned_mesh_component.lookup(v5) ?? USkinnedMeshComponent {}).skeletal_mesh
+    let v9 = v8 == 0u64
+    let v10 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count == 0i32
+    let v11 = if v10 { 0u32 } else { this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() }
+    let v12 = v11 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32()
+    let v13 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count < v11.to_i32()
+    let v14 = v11.wrapping_sub(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v15 = (v14.to_i32().to_i64().to_u64() << 2u64) < 16384u64
+    let v16 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32().wrapping_add(((this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) << 1u32))
+    let v17 = v16.to_i32() < v11.to_i32().wrapping_add(v11.to_i32())
+    let v18 = 64i32 < v14.to_i32()
+    let v19 = if v10 { 0u32 } else { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) }
+    let v20 = if v18 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) } else { v19 }
+    let v21 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) || v10
+    let v22 = 4i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v23 = (((v16.wrapping_add((if ((v16 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32())
+    let v24 = v23.to_i32() < this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+    let v25 = if v24 { 0x7fffffffu32 } else { (v23 & 0x7fffffffu32) }
+    let v26 = v11.wrapping_add(4u32)
+    let v27 = if v13 { (if v15 { (if v17 { v20 } else { v19 }) } else { v20 }) } else { (if v21 { 0u32 } else { (if v10 { (if v22 { v25 } else { (v26 & 0x7fffffffu32) }) } else { v25 }) }) }
+    let v28 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32) && (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32)
+    let v29 = if v18 { (this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32) } else { v28 }
+    let v30 = !v24 && ((v23 & 0x80000000u32) != 0u32)
+    let v31 = if v10 { (if v22 { v30 } else { ((v26 & 0x80000000u32) != 0u32) }) } else { v30 }
+    let v32 = if v13 { (if v15 { (if v17 { v29 } else { v28 }) } else { v29 }) } else { (!v21 && v31) }
+    let v33 = was_master_bone_map_room == 0i32
+    let v34 = this.master_bone_map_data == 0u64
+    let v35 = if v33 { this.master_bone_map_data } else { (if v34 { this.master_bone_map_data } else { 0u64 }) }
+    let v36 = v33 && (this.master_bone_map_data != 0u64)
+    let v37 = this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64() == 0u64
+    let v38 = if v10 { ((was_master_bone_map_room != 0i32) || v34) } else { (if v36 { v37 } else { (v37 || v34) }) }
+    let v39 = (this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_u32() & 0x7fffffffu32) == 0u32
+    let v40 = v10 || v39
+    let v41 = (if v18 { v39 } else { v40 }) && !v29
+    let v42 = !v24 && ((v23 & 0x7fffffffu32) == 0u32)
+    let v43 = if v13 { (if v15 { (if v17 { v41 } else { (v40 && (v10 || !(this_skeletal_mesh.ref_skeleton_ref_bone_info_count < 0i32))) }) } else { v41 }) } else { ((v21 || (if v10 { (if v22 { v42 } else { ((v26 & 0x7fffffffu32) == 0u32) }) } else { v42 })) && (v21 || !v31)) }
+    let v44 = if v37 { 0u64 } else { this.master_bone_map_data }
+    let v45 = if v10 { v35 } else { (if v36 { v44 } else { (if v10 { v35 } else { v44 }) }) }
+    let v46 = if ((v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.master_bone_map_data }
+    let v47 = v8.wrapping_add(344u64)
+    let v48 = (every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_hash_size
+    let v49 = v48.to_u32() == 0u32
+    let v50 = v8.wrapping_add(400u64)
+    let v51 = (every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data
+    heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 1752))},${"${0i32}"})")
+    if was_master_bone_map_room != 0i32 {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1752))},${"${0i32}"},${"${0i32}"},${"${4u64}"})")
+        if this.master_bone_map_data != 0u64 {
+            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.master_bone_map_data)},${"${0u64}"},${"${0u32}"})")
+        }
+    }
+    if this.skeletal_mesh != 0u64 {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v7 {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if v8 != 0u64 {
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 1752))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1752))},${"${0i32}"},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${4u64}"})")
+                    if v36 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                    } else {
+                        if this_skeletal_mesh.ref_skeleton_ref_bone_info_count != 0i32 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v35)},${"${(this_skeletal_mesh.ref_skeleton_ref_bone_info_count.to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1752))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"})")
+                if v12 {
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1752))},${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v11.to_i32()}"},${"${4u64}"})")
+                    heard.call(">DefaultCalculateSlack<int%3e(${"${this_skeletal_mesh.ref_skeleton_ref_bone_info_count}"},${"${v11.to_i32()}"},${"${4u64}"})")
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1752))},${"${0i32}"},${"${(v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${4u64}"})")
+                    if !v38 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v45)},${"${((v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                    } else {
+                        if !v43 {
+                            heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(v45)},${"${((v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 2u64)}"},${"${0u32}"})")
+                        }
+                    }
+                }
+                if this.skeletal_mesh != v8 {
+                    if 0i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count {
+                        round1 = 0u64
+                        loop {
+                            let v52 = (this_skeletal_mesh.ref_skeleton_ref_bone_info.get_cloned(round1) ?? FMeshBoneInfo {}).name
+                            let v53 = if (v51 == 0u64) { (every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_hash_inline_data_0.to_u32() } else { (every_f_set_element_id.lookup(v51.wrapping_add(((v48.to_u32().wrapping_add(0xffffffffu32) & v52.to_u32()).to_i32().to_i64().to_u64() << 2u64))) ?? FSetElementId {}).index.to_u32() }
+                            if v52.to_u32() != 0u32 {
+                                heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v47)},${"@stack65528;"},${heard.name(v52)})")
+                                if v48.to_u32() != 0u32 {
+                                    heard.call(">folded-low32(${heard.name(v52)})")
+                                    heard.call(">folded-pointer(${heard.thing(v50)})")
+                                    x1 = v53
+                                    loop {
+                                        let v54 = x1 == 0xffffffffu32
+                                        let v55 = ((every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                        way1 = if v54 { 1u8 } else if (x1 != 0xffffffffu32) && ((v55.to_u32() == v52.to_u32()) && ((v55 >> 32u64).to_u32() == (v52 >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                        if way1 != 0u8 { break }
+                                        x1 = ((every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                    }
+                                }
+                                let v56 = way1 == 1u8
+                                let v57 = x1 == 0xffffffffu32
+                                if !(v49 || (v56 || v57)) {
+                                    heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v47)},${"${(if v49 { (-1i32) } else { (if v56 { (-1i32) } else { x1.to_i32() }) })}"})")
+                                }
+                            } else {
+                                if (v52 >> 32u64).to_u32() != 0u32 {
+                                    heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v47)},${"@stack65528;"},${heard.name(v52)})")
+                                    if v48.to_u32() != 0u32 {
+                                        heard.call(">folded-low32(${heard.name(v52)})")
+                                        heard.call(">folded-pointer(${heard.thing(v50)})")
+                                        x2 = v53
+                                        loop {
+                                            let v58 = x2 == 0xffffffffu32
+                                            let v59 = ((every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                            way2 = if v58 { 1u8 } else if (x2 != 0xffffffffu32) && ((v59.to_u32() == v52.to_u32()) && ((v59 >> 32u64).to_u32() == (v52 >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                            if way2 != 0u8 { break }
+                                            x2 = ((every_u_skeletal_mesh.lookup(v8) ?? USkeletalMesh {}).ref_skeleton_name_to_index_map_pairs_elements_data_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                        }
+                                    }
+                                    let v60 = way2 == 1u8
+                                    let v61 = x2 == 0xffffffffu32
+                                    if !(v49 || (v60 || v61)) {
+                                        heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v47)},${"${(if v49 { (-1i32) } else { (if v60 { (-1i32) } else { x2.to_i32() }) })}"})")
+                                    }
+                                }
+                            }
+                            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_skeletal_mesh.ref_skeleton_ref_bone_info_count) { break }
+                            round1 = round1.wrapping_add(1u64)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    this.master_bone_map_room = ((if v1 { 0u32 } else { (if v7 { 0u32 } else { (if v9 { 0u32 } else { (if v12 { v27 } else { v19 }) }) }) }) | ((if ((this.skeletal_mesh != 0u64) && (!v7 && ((v8 != 0u64) && (if v12 { v32 } else { v28 })))) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if v1 {
+        this.master_bone_map_count = 0i32
+        if was_master_bone_map_room != 0i32 {
+            if this.master_bone_map_data != 0u64 {
+                this.master_bone_map_data = 0u64
+            }
+        }
+    } else {
+        if v7 {
+            this.master_bone_map_count = 0i32
+            if was_master_bone_map_room != 0i32 {
+                if this.master_bone_map_data != 0u64 {
+                    this.master_bone_map_data = 0u64
+                }
+            }
+        } else {
+            if v9 {
+                this.master_bone_map_count = 0i32
+                if was_master_bone_map_room != 0i32 {
+                    if this.master_bone_map_data != 0u64 {
+                        this.master_bone_map_data = 0u64
+                    }
+                }
+            } else {
+                this.master_bone_map_count = this_skeletal_mesh.ref_skeleton_ref_bone_info_count
+                if v12 {
+                    if v38 {
+                        if v43 {
+                            if v10 {
+                                if was_master_bone_map_room != 0i32 {
+                                    if this.master_bone_map_data != 0u64 {
+                                        this.master_bone_map_data = 0u64
+                                    }
+                                }
+                            } else {
+                                if v36 {
+                                    if v37 {
+                                        this.master_bone_map_data = 0u64
+                                    }
+                                } else {
+                                    if v10 {
+                                        if was_master_bone_map_room != 0i32 {
+                                            if this.master_bone_map_data != 0u64 {
+                                                this.master_bone_map_data = 0u64
+                                            }
+                                        }
+                                    } else {
+                                        if v37 {
+                                            this.master_bone_map_data = 0u64
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                                this.master_bone_map_data = 0u64
+                            }
+                        }
+                    } else {
+                        if (v27 | ((if v32 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.master_bone_map_data = 0u64
+                        }
+                    }
+                } else {
+                    if v10 {
+                        if was_master_bone_map_room != 0i32 {
+                            if this.master_bone_map_data != 0u64 {
+                                this.master_bone_map_data = 0u64
+                            }
+                        }
+                    } else {
+                        if v36 {
+                            if v37 {
+                                this.master_bone_map_data = 0u64
+                            }
+                        } else {
+                            if v10 {
+                                if was_master_bone_map_room != 0i32 {
+                                    if this.master_bone_map_data != 0u64 {
+                                        this.master_bone_map_data = 0u64
+                                    }
+                                }
+                            } else {
+                                if v37 {
+                                    this.master_bone_map_data = 0u64
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe USplineMeshComponent::GetBodySetup
 pub fn USplineMeshComponent.get_body_setup(this: USplineMeshComponent, this_body_setup: UBodySetup) -> u64 {
     let v1 = this_body_setup.agg_geom_convex_elems_count.to_u32().wrapping_add(this_body_setup.agg_geom_sphyl_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_box_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_sphere_elems_count.to_u32())
@@ -33870,7 +35338,7 @@ pub fn UStaticMeshComponent.get_body_setup(this: UStaticMeshComponent, this_stat
 /// @derived ShooterGame.exe UStaticMeshComponent::GetComponentInstanceDataType
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn UStaticMeshComponent.get_component_instance_data_type(this: UStaticMeshComponent) -> u64 {
-    0x800000a4u64
+    0x800000a5u64
 }
 
 /// @derived ShooterGame.exe UStaticMeshComponent::GetDiffuseBoost
