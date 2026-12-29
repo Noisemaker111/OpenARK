@@ -164,6 +164,9 @@ class Layouts:
     def __init__(self):
         self.text, self.places = cached("types", read_types)
         self.types = {}
+        # A failed aggregate lookup for "enum X" must not shadow the
+        # enumerators of X. Both lookups occur while tracing a single RPC.
+        self.enums = {}
 
     def _read(self, name):
         return [type_from(self.text[at:end]) for at, end in self.places.get(name, ())]
@@ -177,10 +180,9 @@ class Layouts:
         return self.types[name]
 
     def enum(self, name):
-        key = "enum " + name
-        if key not in self.types:
-            self.types[key] = next((t[4] for t in self._read(name) if t[0] == "enum"), {})
-        return self.types[key]
+        if name not in self.enums:
+            self.enums[name] = next((t[4] for t in self._read(name) if t[0] == "enum"), {})
+        return self.enums[name]
 
     def known(self, name):
         try:
