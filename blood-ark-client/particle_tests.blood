@@ -392,3 +392,46 @@ test "LocationEmitter rolls RNG when source is empty and EventGenerator emits De
     w2.tick(e2, 0.05f32, PARTICLE_ZERO)
     assert(w2.flows[0u64].active == 0u64 && w2.flows[1u64].active >= 4u64)
 }
+
+test "Beam2 spawn does not emit EPET_Spawn and SetupBeamModules keeps the first helper module" {
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(0.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let e = made_up_effect()
+    // Emitter 0: Beam2 with EventGenerator(EPET_Spawn, "Hit") and two BeamTarget modules (first = (10,0,0), second = (999,0,0))
+    let td = made_up_module(ParticleModuleKind.TypeDataBeam2, [1.0f32, 0.0f32, 0.0f32, 1.0f32, 3.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32], [made_up_value([100.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    let t1 = made_up_module(ParticleModuleKind.BeamTarget, [0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32], [made_up_value([10.0f32, 0.0f32, 0.0f32]), made_up_value([1.0f32, 0.0f32, 0.0f32]), made_up_value([1.0f32])])
+    let t2 = made_up_module(ParticleModuleKind.BeamTarget, [0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32], [made_up_value([999.0f32, 0.0f32, 0.0f32]), made_up_value([1.0f32, 0.0f32, 0.0f32]), made_up_value([1.0f32])])
+    let gen = made_up_module(ParticleModuleKind.EventGenerator, [], [])
+    gen.events = [ParticleEventKind { kind: 1u8, every: 1i32, every_particle: 0i32, first_only: false, last_only: false, reflected: false, orbit_offset: false, name: "Hit" }]
+    e.modules.push(td)
+    e.modules.push(t1)
+    e.modules.push(t2)
+    e.modules.push(gen)
+    e.emitters[0u64].lods[0u64].type_data = .Some(3u64)
+    e.emitters[0u64].lods[0u64].events = .Some(6u64)
+    e.emitters[0u64].lods[0u64].modules.push(4u64)
+    e.emitters[0u64].lods[0u64].modules.push(5u64)
+
+    // Emitter 1: Sprite receiver listening for EPET_Spawn "Hit"
+    let recv_em = made_up_effect().emitters[0u64].clone()
+    let recv_sp = made_up_module(ParticleModuleKind.Spawn, [0.0f32], [made_up_value([0.0f32]), made_up_value([1.0f32])])
+    let recv_life = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([1.0f32])])
+    recv_life.spawns = true
+    let rcv = made_up_module(ParticleModuleKind.EventReceiverSpawn, [1.0f32, 0.0f32, 0.0f32, 0.0f32], [made_up_value([5.0f32]), made_up_value([1.0f32, 1.0f32, 1.0f32])])
+    rcv.names = ["Hit"]
+    e.modules.push(recv_sp)
+    e.modules.push(recv_life)
+    e.modules.push(rcv)
+    recv_em.lods[0u64].spawn = 7u64
+    recv_em.lods[0u64].modules = [8u64, 9u64]
+    recv_em.lods[0u64].at_spawn = [0u64]
+    recv_em.lods[0u64].receivers = [1u64]
+    e.emitters.push(recv_em)
+
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active > 0u64)
+    assert(w.flows[1u64].active == 0u64)
+    let p = w.flows[0u64].nth(0u64)
+    let tgt = w.flows[0u64].vec(p + w.flows[0u64].type_data_at + 7u64)
+    assert(std.f32.abs(tgt.x - 10.0f32) < 0.01f32)
+}

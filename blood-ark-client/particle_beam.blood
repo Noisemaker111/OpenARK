@@ -51,15 +51,17 @@ pub fn BeamModules.setup(e: ParticleEffect, lod: ParticleLod, places: [u64]) -> 
         let m = e.modules[lod.modules[i]]
         if !m.on { continue }
         match m.kind {
-            .BeamSource => { bm.source = i }
-            .BeamTarget => { bm.target = i }
-            .BeamNoise => { bm.noise = i }
+            .BeamSource => { if bm.source == BEAM_NONE { bm.source = i } }
+            .BeamTarget => { if bm.target == BEAM_NONE { bm.target = i } }
+            .BeamNoise => { if bm.noise == BEAM_NONE { bm.noise = i } }
             .BeamModifier => {
                 if m.num[1u64] != 0.0f32 || m.num[4u64] != 0.0f32 || m.num[7u64] != 0.0f32 {
                     if m.num[0u64].to_u8() == 0u8 {
-                        bm.source_mod = i
-                        if i < places.len() { bm.source_mod_at = places[i] }
-                    } else {
+                        if bm.source_mod == BEAM_NONE {
+                            bm.source_mod = i
+                            if i < places.len() { bm.source_mod_at = places[i] }
+                        }
+                    } else if bm.target_mod == BEAM_NONE {
                         bm.target_mod = i
                         if i < places.len() { bm.target_mod_at = places[i] }
                     }
@@ -188,7 +190,7 @@ priv fn ParticleFlow.spawn_beam_particles(mut f: ParticleFlow, e: ParticleEffect
         f.widen((total + std.f32.sqrt(total.to_f32()).to_i32() + 1i32).to_u64())
         f.widened(mut s)
     }
-    f.bear_at(e, mut s, siblings, count, inv_rate * old_left + dt - inv_rate, inv_rate, f.to_stage.o, PARTICLE_ZERO, true, false)
+    f.bear_at(e, mut s, siblings, count, inv_rate * old_left + dt - inv_rate, inv_rate, f.to_stage.o, PARTICLE_ZERO, false, false)
     left
 }
 
