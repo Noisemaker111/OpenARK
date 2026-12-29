@@ -3447,6 +3447,10 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
         "UPrimalUI::RemoveWidget" => {
             let this = UPrimalUI {  }
             let arg0 = f.thing(["arg0"])
+            let every_u_panel_widget: Map<u64, UPanelWidget> = Map.new()
+            for who in f.holders() {
+                every_u_panel_widget.insert(f.holder(who), UPanelWidget { slots_data: f.thing(["$who.Slots#data"]), slots_count: f.number(["$who.Slots#num"]).to_i32(), slots_room: f.number(["$who.Slots#max"]).to_i32() })
+            }
             let arg0_at = UWidget { slot: f.thing(["arg0*.Slot"]) }
             let arg0_at_slot = UPanelSlot { parent: f.thing(["arg0*.Slot.Parent"]) }
             let row1: Vec<u64> = []
@@ -3462,14 +3466,26 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.Slot.Parent.Slots") {
                 arg0_at_slot_parent_slots_each_at_content_at.push(UWidget { slot: f.thing(["arg0*.Slot.Parent.Slots.$i*.Content*.Slot"]) })
             }
-            UPrimalUI.remove_widget(this, arg0, arg0_at, arg0_at_slot, mut arg0_at_slot_parent, mut arg0_at_slot_parent_slots_each_at, mut arg0_at_slot_parent_slots_each_at_content_at, mut f.heard)
+            UPrimalUI.remove_widget(this, arg0, mut every_u_panel_widget, arg0_at, arg0_at_slot, mut arg0_at_slot_parent, mut arg0_at_slot_parent_slots_each_at, mut arg0_at_slot_parent_slots_each_at_content_at, mut f.heard)
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#num"], "${left.slots_count}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#max"], "${left.slots_room}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_panel_widget.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.Slots#data"], f.heard.thing(left.slots_data))
+                }
+            }
             f.grow_list("arg0*.Slot.Parent.Slots", arg0_at_slot_parent.slots_.len())
             for i in 0..arg0_at_slot_parent.slots_.len() {
                 f.put(["arg0*.Slot.Parent.Slots.$i"], f.heard.thing(arg0_at_slot_parent.slots_[i]))
             }
-            f.put(["arg0*.Slot.Parent.Slots#data"], f.heard.thing(arg0_at_slot_parent.slots_data))
-            f.put(["arg0*.Slot.Parent.Slots#num"], "${arg0_at_slot_parent.slots_count}")
-            f.put(["arg0*.Slot.Parent.Slots#max"], "${arg0_at_slot_parent.slots_room}")
             for i in 0..arg0_at_slot_parent_slots_each_at.len() {
                 f.put(["arg0*.Slot.Parent.Slots.$i*.Parent"], f.heard.thing(arg0_at_slot_parent_slots_each_at[i].parent))
             }
@@ -3956,6 +3972,57 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let this = UStatsPanelWidget_Character { equipment_data_list_panel: f.thing(["this.EquipmentDataListPanel"]) }
             let given = UStatsPanelWidget_Character.get_equipment_data_list(this)
             f.give(f.heard.thing(given))
+        }
+        "UStatsPanelWidget_Character::OnEquipmentSlotDoubleClicked" => {
+            let this = UStatsPanelWidget_Character { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let arg0_at = UDataListEntryButton { my_data_list_entry_widget: f.thing(["arg0*.MyDataListEntryWidget"]) }
+            let arg0_at_my_data_list_entry_widget = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0*.MyDataListEntryWidget.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0*.MyDataListEntryWidget.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0*.MyDataListEntryWidget.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0*.MyDataListEntryWidget.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let this_inventory_ui = UUI_Inventory { player_context_local_player_object_index: f.number(["this.InventoryUI.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.InventoryUI.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.InventoryUI.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.InventoryUI.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            UStatsPanelWidget_Character.on_equipment_slot_double_clicked(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, arg0_at, arg0_at_my_data_list_entry_widget, program, this_inventory_ui, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
         }
         "UStatsPanelWidget_Character::SetupSpecialWidgetAdjacents" => {
             let this = UStatsPanelWidget_Character { stats_0: f.thing(["this.Stats.0"]), equipment_widgets_2: f.thing(["this.EquipmentWidgets.2"]) }
@@ -4822,6 +4889,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.get_selected_dye_region_button(this, this_dye_region_buttons_each_at, this_dye_region_buttons_each_at_button_at, this_dye_region_buttons_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_DyeItem::GetTargetCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4845,13 +4919,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             }
             f.give("${f.weak_ptr("TWeakObjectPtr<APrimalCharacter,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::GetTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -5985,6 +6052,54 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_Inventory.can_split_item(this, arg0, every_fu_object_item, every_u_object, every_u_primal_item, arg0_at, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UUI_Inventory::CanUnequipItem" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            let arg0 = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUI_Inventory.can_unequip_item(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "UUI_Inventory::EnableRefreshButton" => {
             let this = UUI_Inventory { stats_panel: f.thing(["this.StatsPanel"]) }
             let every_s_widget: Map<u64, SWidget> = Map.new()
@@ -6254,6 +6369,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_Inventory.is_tribute_inventory(this, every_fu_object_item, every_u_primal_inventory_component, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_Inventory::IsWeaponItemActive" => {
             let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
             let arg0 = UPrimalItem { item_id_item_id1: f.number(["arg0.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0.ItemID.ItemID2"]).to_u32() }
@@ -6299,13 +6421,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             UUI_Inventory.rename_folder(this, arg0)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_Inventory::SetLastSelectedDataList" => {
             let this = UUI_Inventory { parent_hub_ui: f.thing(["this.ParentHubUI"]), b_is_refreshing_data_lists: f.bool(["this.bIsRefreshingDataLists"]), last_selected_data_list_object_index: f.number(["this.LastSelectedDataList.ObjectIndex"]).to_i32(), last_selected_data_list_object_serial_number: f.number(["this.LastSelectedDataList.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -6478,6 +6593,54 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            f.give("-")
+        }
+        "UUI_Inventory::UnequipItem" => {
+            let this = UUI_Inventory { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), viewing_inventory_comp_object_index: f.number(["this.ViewingInventoryComp.ObjectIndex"]).to_i32(), viewing_inventory_comp_object_serial_number: f.number(["this.ViewingInventoryComp.ObjectSerialNumber"]).to_i32() }
+            let arg0 = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["arg0.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["arg0.MyDataListPanel.ObjectSerialNumber"]).to_i32(), my_data_list_entry_object_object_index: f.number(["arg0.MyDataListEntryObject.ObjectIndex"]).to_i32(), my_data_list_entry_object_object_serial_number: f.number(["arg0.MyDataListEntryObject.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), AShooterPlayerController { pawn: f.thing(["$who.Pawn"]), last_controlled_player_character_object_index: f.number(["$who.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["$who.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_data_list_panel: Map<u64, UDataListPanel> = Map.new()
+            for who in f.holders() {
+                every_u_data_list_panel.insert(f.holder(who), UDataListPanel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), my_data_list_type: f.number(["$who.MyDataListType"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_can_inventory_items: f.bool(["$who.bCanInventoryItems"]), b_remote_inventory_allow_add_items: f.bool(["$who.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["$who.bAllowRemoteInventory"]) })
+            }
+            let program = ArkProgram {}
+            UUI_Inventory.unequip_item(this, arg0, every_a_player_controller, every_a_shooter_character, every_a_shooter_player_controller, every_fu_object_item, every_u_data_list_panel, every_u_game_viewport_client, every_u_local_player, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
                 }
             }
             f.give("-")
@@ -7308,6 +7471,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             UUI_Subtitles.on_show_subtitles(this, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_SurvivorProfile::CategoryMatchesExplorerNote" => {
             let arg0 = f.number(["arg0"]).to_u8()
             let arg1 = FExplorerNoteEntry { b_is_island: f.bool(["arg1.bIsIsland"]), b_is_scorched_earth: f.bool(["arg1.bIsScorchedEarth"]), b_is_aberration: f.bool(["arg1.bIsAberration"]), b_is_extinction: f.bool(["arg1.bIsExtinction"]), b_is_genesis1: f.bool(["arg1.bIsGenesis1"]), b_is_genesis2: f.bool(["arg1.bIsGenesis2"]), b_is_aquatica: f.bool(["arg1.bIsAquatica"]) }
@@ -7341,13 +7511,6 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_num_panels(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_SurvivorProfile::GetProfileSettingsIndex#1" => {
             let arg0 = f.number(["arg0"]).to_u32()
             let given = UUI_SurvivorProfile.get_profile_settings_index_1(arg0)

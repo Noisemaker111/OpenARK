@@ -2013,15 +2013,20 @@ class State:
         return s
 
 
-def pointee(n, seen=None, resolve=None, kinds_map=None, above=None):
+def pointee(n, seen=None, resolve=None, kinds_map=None, above=None, receivers=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
     if n in seen:
         return None
     seen.add(n)
     if n.op == "ptr":
-        if kinds_map and n.a[1] == 0 and n.a[0] in kinds_map and n.a[0] != "program":
-            return kinds_map[n.a[0]]
+        if kinds_map and n.a[0] in kinds_map and n.a[0] != "program":
+            if n.a[1] == 0:
+                return kinds_map[n.a[0]]
+            if n.a[1] > 0 and receivers is not None:
+                rec = receivers(kinds_map[n.a[0]], n.a[1])
+                if len(rec) == 1:
+                    return next(iter(rec))
         return None
     if n.op in ("leaf", "elem"):
         leaf = n.a[-1]
@@ -2032,7 +2037,7 @@ def pointee(n, seen=None, resolve=None, kinds_map=None, above=None):
     if n.op == "class":
         return "UClass"
     some = n.a[1:] if n.op == "ite" else (n.a[0].first.get(n), n.a[0].next.get(n)) if n.op == "var" else ()
-    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve, kinds_map, above))}
+    kinds = {k for x in some if x is not None and (k := pointee(x, seen, resolve, kinds_map, above, receivers))}
     if len(kinds) == 1:
         return kinds.pop()
     if len(kinds) > 1 and above is not None:
@@ -2319,6 +2324,8 @@ class Reader:
             gives = ext(s.regs["xmm0" if result in ("float", "double") else "rax"], 0, 8 * n)
         writes, guards = {}, {}
         for (base, leaf), v in s.mem.items():
+            if v.hole and s.facts:
+                v = given_facts(v, s.facts)
             init = self.initial(base, leaf)
             if v is not init and v.op == "ite" and same_as(v, init):
                 v = init
@@ -4787,7 +4794,8 @@ class Reader:
         loop.calls = told
         loop.next = {v: self.held(back, place) for v, place in loop.vars.items()}
         for v, n in loop.next.items():
-            loop.next[v] = n if v.a[1] == "round" else ext(n, v.a[2], v.w)
+            nv = n if v.a[1] == "round" else ext(n, v.a[2], v.w)
+            loop.next[v] = given_facts(nv, back.facts) if nv.hole and back.facts else nv
         way, mark = node("var", 8, loop, "way", 0), (loop,)
         out = {}
         for k, (to, (e, after)) in enumerate(ends.items()):
@@ -5586,7 +5594,7 @@ class Reader:
                     return "program", off - BASE
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
-                if kind := self.to_level(p, pointee(p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)):
+                if kind := self.to_level(p, pointee(p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above, receivers=self.p.receivers)):
                     kind = self.really(p, kind, held, s)
                     return self.is_of(("*" + kind, p), kind, p), off
                 if p.op == "ite" and p is not whole:
@@ -5942,7 +5950,7 @@ class Reader:
                 if is_const(resolved_c, 0):
                     self.write_at(add(right, more), v, s, guard)
                     return
-                pt = pointee(base_p, resolve=self.to_level)
+                pt = pointee(base_p, resolve=self.to_level, kinds_map=self.kinds, above=self.p.above)
                 written_same = pt and any(not isinstance(b, tuple) and self.kinds.get(b) == pt for b, _ in s.mem)
                 if not pt or written_same:
                     s1, s2 = self.where(s, base_p.a[0]), self.where(s, no(base_p.a[0]))
