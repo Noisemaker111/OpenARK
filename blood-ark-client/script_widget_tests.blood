@@ -1,0 +1,46 @@
+namespace blood_ark_client
+
+@tag("game-files")
+test "widget scripts construct the actual Player HUD and release it with its controls" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let bank = UmgAssetBank.new()
+        let doc = decode_umg_blueprint_from_seekfree("$root/PrimalEarth/UI/PlayerHUDNew.uasset", "PlayerHUDNew_C", .None, mut bank)?
+        let s = ClientScripts.new("Test")
+        let tree = ScreenTree {}
+        tree.open(mut s, files, .None, doc, true)
+        assert(!tree.slots.is_empty() && !tree.members.is_empty())
+        assert(s.host.has_run("PlayerHUDNew_C", "Construct"))
+        let root_id = tree.members[0].id
+        let element = tree.slots[0].id
+        assert(s.host.get_owner(element) == .Some(root_id))
+        tree.close(mut s.host)
+        assert(!tree.opened && !s.host.is_valid_object(root_id) && !s.host.is_valid_object(element))
+    }
+}
+
+test "widget scripts deliver a click to the bound screen only on release inside the button" {
+    let s = ClientScripts.new("")
+    copy_on(mut s, "Clicked", "Seen")
+    let owner = s.host.memory.spawn_object("Dialog", "Parent")
+    let button = s.host.memory.spawn_object("PlayButton", "Button")
+    s.host.keep(owner, "Seen", .Bool(true))
+    s.host.keep(button, "bIsEnabled", .Bool(true))
+    let tree = ScreenTree {}
+    tree.slots.push(ScreenSlot { id: button, node: 1u64, owner })
+    tree.clicks.insert(1u64, "Clicked")
+    let hits = [UmgHitEntry { node_id: 1u64, name: "PlayButton", scope_path: "hub_c/dialog/playbutton", action_tag: "",
+        z_order: 0i32, seq: 0u64, rect: UmgRect.new(10.0f32, 20.0f32, 80.0f32, 40.0f32) }]
+    let input = input_frame(WIN_KEY_LMB)
+    input.mouse_x = 40i32
+    input.mouse_y = 30i32
+    tree.pointer(mut s.host, input, hits)
+    assert(!s.host.held(owner, "Clicked").as_bool())
+    tree.pointer(mut s.host, input_frame(0u32), hits)
+    assert(!s.host.held(owner, "Clicked").as_bool())
+    tree.pointer(mut s.host, input, hits)
+    input.key_mask = 0u32
+    tree.pointer(mut s.host, input, hits)
+    assert(s.host.held(owner, "Clicked").as_bool())
+}

@@ -15,6 +15,7 @@ from ark_image import BASE, Unanswered
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "client-answers"))
 from registry import Registry
+from lifetime_classes import variants
 
 NUMBERS = {"Byte": "B", "UInt16": "H", "UInt32": "I", "UInt64": "Q", "Int8": "b",
            "Int16": "h", "Int": "i", "Int64": "q", "Float": "f", "Double": "d"}
@@ -92,13 +93,14 @@ class References:
 
 
 class Replication:
-    def __init__(self, registry, name, refs):
+    def __init__(self, registry, name, refs, default=None):
         self.refs = refs
         self.r, a = registry, registry.a
         self.a = a
         self.cls = a.call("Z_Construct_UClass_" + name)
         a.classes[name] = self.cls
-        default = engine_calls.construct(a, name)
+        if default is None:
+            default = engine_calls.construct(a, name)
         a.set(self.cls, "UClass", "ClassDefaultObject", default)
         layout = self.layout = a.alloc(a.layouts.size("FRepLayout"), "FRepLayout")
         a.call("??0FRepLayout@@QEAA@XZ", layout)
@@ -277,6 +279,17 @@ def main():
                 print(name, owner + "::" + field, *data, sep="\t")
                 found.add(owner + "::" + field)
         print(name, len(found), file=sys.stderr, flush=True)
+
+    kind = "APrimalDinoCharacter"
+    for path, obj, lifetime in variants(registry.a, kind):
+        layout = Replication(registry, kind, refs, obj)
+        if lifetime != {(i, registry.a.get(layout.parents[i], "FRepParentCmd", "Condition")) for i in layout.eligible}:
+            raise Unanswered("layout disagrees with lifetime list " + path)
+        for base, field, *data in layout.ask():
+            owner = owners.get(base)
+            if owner and field in wanted[owner]:
+                print(path, owner + "::" + field, *data, sep="\t")
+        print(path, len(lifetime), file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

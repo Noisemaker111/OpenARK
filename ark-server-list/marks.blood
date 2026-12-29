@@ -103,21 +103,17 @@ fn Kept.has_natives(k: Kept) -> Vec<bool> {
     out
 }
 
-/// Marks as started, among one class's scripts from entry `first` on, every one that a started one calls.
-fn Kept.follow_calls(k: Kept, first: u64, mut started: Vec<bool>) {
-    let reached: Set<str> = Set.new()
-    for s in 0..started.len() { if started[s] { let ids = k.entries[first + s].names; for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) } } }
-    let grew = true
-    while grew {
-        grew = false
-        for s in 0..started.len() {
-            if started[s] || !reached.contains(k.entries[first + s].name()) { continue }
-            started[s] = true
-            grew = true
-            let ids = k.entries[first + s].names
-            for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) }
-        }
+/// Every kept server script reached from our `@runs` hooks through class- or interface-qualified cooked calls.
+fn Kept.reached_scripts(k: Kept, ours: OurCode, graph: ScriptGraph) -> (Set<str>, Set<str>) {
+    let allowed: Set<str> = Set.new()
+    let roots: Set<str> = Set.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if e.kind != "script" || !e.left_out.is_empty() { continue }
+        let _ = allowed.insert(e.key.clone())
+        if k.is_started(ours, e) { let _ = roots.insert(e.key.clone()) }
     }
+    (graph.reach(roots, allowed), allowed)
 }
 
 /// Whether script `s` has everything it calls.
@@ -134,9 +130,14 @@ fn Kept.lacks_nothing(k: Kept, s: u64, runs: Vec<bool>, own: Set<str>) -> bool {
 ///    whose every answer about the thing is ours too. A thing that sets none has nothing to prove.
 ///  - A behaviour or controller also needs each of its scripts present, and exact for the class to be exact: reading
 ///    the name another script looks it up by is not running it.
-///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
-///    function it calls. It is exact when that very script, by its own package and name, did all ARK's interpreter did.
+///  - A script is present when our code starts it (or a started server script reaches it through class- or interface-
+///    resolved cooked calls in `script-targets.tsv`) and has every native function it calls. It is exact when that very
+///    script, by its own package and name, did all ARK's interpreter did.
 pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven) -> Vec<State> {
+    k.marks_in(ours, scripts, proven, ScriptGraph.empty())
+}
+
+pub fn Kept.marks_in(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven, graph: ScriptGraph) -> Vec<State> {
     let read = Vec.with_capacity<bool>(k.names.len())
     let runs = k.has_natives()
     for i in 0..k.names.len() {
@@ -146,9 +147,9 @@ pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven) -> 
     }
     let own: Set<str> = Set.new()
     for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
-    let out = Vec.new<State>()
-    let i = 0u64
-    while i < k.entries.len() {
+    let (reached, _) = k.reached_scripts(ours, graph)
+    let out = Vec.with_capacity<State>(k.entries.len())
+    for i in 0..k.entries.len() {
         let e = k.entries[i]
         if e.kind != "script" {
             let have = 0u64
@@ -156,20 +157,10 @@ pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven) -> 
             let whole = have == e.names.len()
             let every = whole && for n in 0..e.names.len() { if !proven.has(e.key, k.names[e.names[n]]) { break false } } else { !e.names.is_empty() }
             out.push(if !whole { .Missing } else if every { .Exact } else { .Present })
-            i += 1u64
             continue
         }
-        // One class's scripts lie together.
-        let end = i
-        while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == e.package() { end += 1u64 }
-        let started = Vec.new<bool>()
-        for s in i..end { started.push(k.is_started(ours, k.entries[s])) }
-        k.follow_calls(i, mut started)
-        for s in i..end {
-            let whole = started[s - i] && k.lacks_nothing(s, runs, own)
-            out.push(if !whole { .Missing } else if scripts.contains(k.entries[s].key) { .Exact } else { .Present })
-        }
-        i = end
+        let whole = reached.contains(e.key) && k.lacks_nothing(i, runs, own)
+        out.push(if !whole { .Missing } else if scripts.contains(e.key) { .Exact } else { .Present })
     }
     let unrun = k.open_scripts(out, false)
     let behaviours = unrun.keys_view()

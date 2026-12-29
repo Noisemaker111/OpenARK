@@ -1125,6 +1125,10 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
     def header(what):
         return HEAD.format(side=side, what=what, namespace=namespace)
 
+    def literal(name):
+        # Compiler-generated names such as $S38+0x20 are data, not interpolation.
+        return json.dumps(name).replace("$", "$$")
+
     pdb = image.PROGRAM.with_suffix(".pdb").name
     out = {}
     blocks = []
@@ -1134,8 +1138,8 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         blocks.append(f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
                       f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{}}")
     out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
-    out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
-    out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
+    out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {literal(x)},\n" for x in made.symbols) + "    ]\n}\n"
+    out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
     events = made.reader.events
     above = {kind: chain[1] for kind in sorted(events.classes) if len(chain := list(events.parents(kind))) > 1}
     out["parents.blood"] = header("the class each class is made from") + "\npriv fn ark_parent(of: str) -> str {\n    match of {\n" + "".join(f'        "{k}" => "{v}"\n' for k, v in above.items()) + '        _ => ""\n    }\n}\n'
@@ -1166,7 +1170,7 @@ class Unread:
 
     def __init__(self):
         here = Path(__file__).resolve().parent
-        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_program", "native_codeview", "native_ranges", "ark_image"))))
+        code = hashlib.sha256(b"".join(f.read_bytes() for f in (here / f"{n}.py" for n in ("native_blood", "native_meaning", "native_program", "native_codeview", "native_ranges", "native_calls", "ark_image"))))
         stamp = image.PROGRAM.stat()
         code.update(f"{stamp.st_size} {int(stamp.st_mtime)}".encode())
         self.path = image.KEEP / f"unread-{code.hexdigest()[:16]}.tsv"

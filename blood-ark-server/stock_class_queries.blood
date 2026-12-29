@@ -30,7 +30,9 @@ priv fn query_result(s: ClassSettings, name: str, given: Vec<RepPropValue>) -> O
 }
 
 priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if args.len() < 5u64 || (args[4] != "1" && args[4] != "0") { return .None }
+    if args.len() < 5u64 { return .None }
+    let array = args[3].starts_with("Array<")
+    if args[4] != "0" && !(if array { args[4].starts_with("/Game/") } else { args[4] == "1" }) { return .None }
     // A missing package or part must never get credit through the native default alone.
     if args[0] == "-" {
         if read_cooked_class_value(roots, package, args[2]) is .None { return .None }
@@ -62,12 +64,21 @@ priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<st
         "BoolProperty" => .Flag { v: one }
         "FloatProperty" => .Number { v: if one { 1.0f32 } else { 0.0f32 } }
         "IntProperty" => .Whole { v: if one { 1i32 } else { 0i32 } }
-        _ => return .None
+        _ => {
+            if !array { return .None }
+            if args[4] == "0" { .List { items: [] } } else {
+                let source = read_class_settings(roots, args[4])
+                let items = source.list(args[2])
+                if items.is_empty() { return .None }
+                .List { items: move items }
+            }
+        }
     }
     let .Some(previous) = own.value(args[2]) else { return .None }
     if (args[3] == "BoolProperty" && !(previous is .Flag { .. })) ||
         (args[3] == "FloatProperty" && !(previous is .Number { .. })) ||
-        (args[3] == "IntProperty" && !(previous is .Whole { .. })) { return .None }
+        (args[3] == "IntProperty" && !(previous is .Whole { .. })) ||
+        (array && !(previous is .List { .. })) { return .None }
     if previous == change { return .None }
     own.values.insert(args[2].clone(), move change)
     let third = query_result(own, method, given) ?? return .None

@@ -13,12 +13,17 @@ struct ClientSpawn {
 enum ClientActorEvent {
     Opened(ClientSpawn, Vec<WireNews>)
     Changed(u32, Vec<WireNews>)
+    Call(u32, u64, Vec<u8>)
     Closed(u32)
 }
 
 struct ClientScripts {
     host: blood_ark_bpvm.ArkNativeHost
     actors: Map<u32, blood_ark_bpvm.ObjectId>
+    motion_calls: Map<str, WireClass> = Map.new()
+    meshes: Map<str, Vec<ClientMesh>> = Map.new()
+    attached: Map<u64, Vec<blood_ark_bpvm.ObjectId>> = Map.new()
+    animations: Set<str> = Set.new()
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
 }
@@ -155,6 +160,7 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     movement.rotation = actor.rotation
     movement.velocity = actor.velocity
     s.host.movement.insert(id.id, move movement)
+    s.attach_meshes(id, class)
     s.host.construct_actor(id)
     if !s.host.is_valid_object(id) { return }
     s.apply(id, said, news)
@@ -164,13 +170,17 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
 /// @derived ShooterGame.pdb UActorChannel::CleanUp, AActor::Destroyed, AActor::EndPlay
 /// @runs AActor::ReceiveDestroyed AActor::ReceiveEndPlay except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
-    if s.actors.remove(guid) is .Some(id) && s.host.is_valid_object(id) { s.host.leave_world(id) }
+    if s.actors.remove(guid) is .Some(id) {
+        if s.host.is_valid_object(id) { s.host.leave_world(id) }
+        if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes { s.host.drop_mesh_animation(mesh) } }
+    }
 }
 
 /// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
 /// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
     s.host.tick_actors(dt)
+    s.host.move_poses(dt)
     let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut s.host, dt) catch { e => {
         s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "world tick", detail: "$e" })
         return
@@ -190,15 +200,23 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) 
                 .Opened(actor, news) => {
                     let package = actor.archetype.split(".")[0].clone()
                     let class = s.load_class(files, package) ?? continue
+                    s.prepare_meshes(files, package, class)
                     s.open_actor(actor, class, sess.guid_cache.said, news)
                 }
                 .Changed(guid, news) => {
                     let id = s.actors.lookup(guid) ?? continue
                     if s.host.is_valid_object(id) { s.apply(id, sess.guid_cache.said, news) }
                 }
+                .Call(guid, bits, payload) => {
+                    let id = s.actors.lookup(guid) ?? continue
+                    if !s.host.is_valid_object(id) { continue }
+                    let local = sess.channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) == .Some(guid) || sess.player_status.mounted_dino_guid == guid
+                    s.motion_message(files, id, local, sess.guid_cache, bits, payload.view_of())
+                }
                 .Closed(guid) => { s.close_actor(guid) }
             }
         }
+        s.read_animations(files)
     }
     s.frame(dt)
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }

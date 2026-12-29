@@ -13,34 +13,47 @@ pub struct Start {
 
 /// Every event our code does not start, the one that brings most proven scripts first.
 pub fn Kept.starts(k: Kept, ours: OurCode, exact: Set<str>) -> Vec<Start> {
+    k.starts_in(ours, exact, ScriptGraph.empty())
+}
+
+pub fn Kept.starts_in(k: Kept, ours: OurCode, exact: Set<str>, graph: ScriptGraph) -> Vec<Start> {
     let runs = k.has_natives()
     let own: Set<str> = Set.new()
-    for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
-    let brings: Map<str, (u64, u64, u64)> = Map.new()
-    let i = 0u64
-    while i < k.entries.len() {
-        if k.entries[i].kind != "script" { i += 1u64; continue }
-        let end = i
-        while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == k.entries[i].package() { end += 1u64 }
-        let now = Vec.new<bool>()
-        for s in i..end { now.push(k.is_started(ours, k.entries[s])) }
-        k.follow_calls(i, mut now)
-        for s in i..end {
-            if now[s - i] || !k.entries[s].is_event { continue }
-            let then = now.clone()
-            then[s - i] = true
-            k.follow_calls(i, mut then)
-            let (more, right) = (0u64, 0u64)
-            for n in i..end { if then[n - i] && !now[n - i] && k.lacks_nothing(n, runs, own) { more += 1u64; if exact.contains(k.entries[n].key) { right += 1u64 } } }
-            let name = "${if k.entries[s].from == "ARK" { "" } else { "mods " }}${k.entries[s].native}::${k.entries[s].name()}"
-            let (scripts, classes, good) = brings.lookup(name) ?? (0u64, 0u64, 0u64)
-            brings.insert(name, (scripts + more, classes + 1u64, good + right))
+    let by_key: Map<str, u64> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if e.kind == "script" {
+            let _ = own.insert(e.name())
+            if e.left_out.is_empty() { by_key.insert(e.key.clone(), i) }
         }
-        i = end
+    }
+    let (now, allowed) = k.reached_scripts(ours, graph)
+    let groups: Map<str, Vec<str>> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if e.kind != "script" || !e.left_out.is_empty() || !e.is_event || now.contains(e.key) { continue }
+        let name = "${if e.from == "ARK" { "" } else { "mods " }}${e.native}::${e.name()}"
+        let seeds = groups.remove(name) ?? Vec.new<str>()
+        seeds.push(e.key.clone())
+        groups.insert(move name, move seeds)
     }
     let out = Vec.new<Start>()
-    let names = brings.keys_view()
-    for n in 0..names.len() { let (scripts, classes, good) = brings.lookup(names[n]) ?? (0u64, 0u64, 0u64); out.push(Start { event: names[n].clone(), brings: scripts, classes, exact: good }) }
+    let names = groups.keys_view()
+    for n in 0..names.len() {
+        let seeds = groups.get_view(names[n]) ?? continue
+        let extra = Vec.with_capacity<str>(seeds.len())
+        for j in 0..seeds.len() { extra.push(seeds[j].clone()) }
+        let added = graph.reach_new(extra, now, allowed)
+        let (more, right) = (0u64, 0u64)
+        for j in 0..added.len() {
+            let idx = by_key.lookup(added[j]) ?? continue
+            if k.lacks_nothing(idx, runs, own) {
+                more += 1u64
+                if exact.contains(added[j]) { right += 1u64 }
+            }
+        }
+        out.push(Start { event: names[n].clone(), brings: more, classes: seeds.len(), exact: right })
+    }
     out.sort_by { a, b => if a.exact != b.exact { if a.exact > b.exact { .Less } else { .Greater } } else if a.brings != b.brings { if a.brings > b.brings { .Less } else { .Greater } } else if a.event < b.event { .Less } else if a.event > b.event { .Greater } else { .Equal } }
     out
 }
