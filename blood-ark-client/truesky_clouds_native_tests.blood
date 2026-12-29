@@ -1,0 +1,31 @@
+/// Tests for pure-Blood TrueSky / Simul atmosphere & clouds native runtime (`truesky_clouds_native.blood`).
+namespace blood_ark_client
+
+test "clouds_native_answer property metadata, getters and setters" {
+    assert(clouds_native_answer("BaseCloudRenderer::GetOrdinalOfRaytrace", "static") == .Some("515"))
+    assert(clouds_native_answer("BaseGpuCloudGenerator::GetEnabled", "member|.Enabled=T") == .Some("T"))
+    assert(clouds_native_answer("BaseGpuCloudGenerator::SetEnabled", "member|F|.Enabled=T") == .Some("-|.Enabled=F"))
+    assert(clouds_native_answer("BaseGpuCloudGenerator::SetEnabled", "member|T|.Enabled=T") == .Some("-"))
+}
+
+test "clouds_native_answer clamped setters and sky state" {
+    assert(clouds_native_answer("BaseSky::SetSteps", "member|0|.ReceiverOffset=56|.Steps=0") == .Some("-|.Steps=1|>simul::sky::BaseSky::StepsChanged(@this;)"))
+    assert(clouds_native_answer("BaseSky::SetSteps", "member|101|.ReceiverOffset=56|.Steps=0") == .Some("-|.Steps=100|>simul::sky::BaseSky::StepsChanged(@this;)"))
+    assert(clouds_native_answer("Sky::SetLookupTableSize", "member|0|.LookupTableSize=16") == .Some("-"))
+    assert(clouds_native_answer("Sky::GetAtmosphericPropertiesChecksum", "member|.ReceiverOffset=56|.Emissivity=f00000000|.OzoneStrength=f3dcccccd|.Steps=16") == .Some("1036831965"))
+    assert(clouds_native_answer("CellularCloudGrid::GetMemoryUsage", "member|.gridsize=2") == .Some("152"))
+}
+
+test "clouds_native_answer SiderealSky calendar and GMST" {
+    assert(clouds_native_answer("SiderealSky::GetDayNumberFromDate", "static|^2|2000|1|1") == .Some("d0000000000000000"))
+    assert(clouds_native_answer("SiderealSky::GetDateFromDayNumber", "static|d0000000000000000|0|0|0") == .Some("-|arg1=2000|arg2=1|arg3=1"))
+    assert(clouds_native_answer("SiderealSky::GetDateFromDayNumber", "static|dbff0000000000000|0|0|0") == .Some("-|arg1=1999|arg2=12|arg3=31"))
+    assert(clouds_native_answer("SiderealSky::GetSiderealTimeAtGreenwichDegrees", "member|d0000000000000000") == .Some("d407167d44505be24|>PositiveAngleRangeLargeRangeDegrees(dc07b982bbafa41dc)|>PositiveAngleRangeDegrees(dc05460aeebe90770)"))
+}
+
+test "clouds_native_answer float4 and DaytimeToClockTime" {
+    assert(clouds_native_answer("float4::Max", "static|(simul::sky::float4 x=f3f800000,y=f00000000,z=fbf800000,w=f00000000)|(simul::sky::float4 x=f00000000,y=f3f800000,z=f00000000,w=f00000000)") == .Some("(simul::sky::float4 x=f3f800000,y=f3f800000,z=f00000000,w=f00000000)"))
+    assert(clouds_native_answer("SkyKeyframer::DaytimeToClockTime", "static|f3f7fffff|0|0|0|0|0") == .Some("-|arg2=23|arg3=59|arg4=59|arg5=993"))
+    assert(clouds_native_answer("KeyframeInterpolation::isValid", "member|.interpolation=f3f800000") == .Some("T"))
+    assert(clouds_native_answer("KeyframeInterpolation::isValid", "member|.interpolation=f3f800001") == .Some("F"))
+}
