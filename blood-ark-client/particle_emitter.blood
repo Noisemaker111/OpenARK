@@ -40,6 +40,9 @@ pub enum ParticleFlowKind {
     Mesh
     /// The graphics card moves its particles.
     Card
+    AnimTrail
+    Beam
+    Ribbon
     Other
 }
 
@@ -112,6 +115,10 @@ pub struct ParticleFlow {
     pub image_at: u64
     pub camera_at: u64
     pub mesh_at: u64
+    pub type_data_at: u64
+    pub trail_enabled: bool
+    pub beam: BeamModules
+    pub ribbon: RibbonState
     pub mesh_turns: bool
     pub mesh_seed: u32
     pub counter: u32
@@ -251,7 +258,7 @@ priv fn ParticleModule.dice(m: ParticleModule, mut s: ParticleStage) -> Particle
 pub fn ParticleFlow.none(emitter: u64) -> ParticleFlow {
     ParticleFlow {
         runs: false, kind: ParticleFlowKind.Sprite, emitter, level: 0u64, data: [], order: [], active: 0u64, room: 0u64, stride: 0u64, places: [], dice: []
-        travel: [], seq_index: [], spawn_track: 0i32, death_track: 0i32, burst_track: 0i32, image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
+        travel: [], seq_index: [], spawn_track: 0i32, death_track: 0i32, burst_track: 0i32, image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, type_data_at: 0u64, trail_enabled: false, beam: BeamModules.empty(), ribbon: RibbonState.empty(), mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
         time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, step: 0.0f32, place: PARTICLE_ZERO, old: PARTICLE_ZERO
         to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], card: ParticleCardFlow.none(), unplayed: []
     }
@@ -264,7 +271,14 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     let kind = ParticleFlowKind.Sprite
     let unplayed = Vec.new<str>()
     if high.type_data is .Some(t) {
-        kind = if e.modules[t].kind == ParticleModuleKind.TypeDataMesh { ParticleFlowKind.Mesh } else if e.modules[t].kind == ParticleModuleKind.TypeDataGpu { ParticleFlowKind.Card } else { ParticleFlowKind.Other }
+        kind = match e.modules[t].kind {
+            .TypeDataMesh => ParticleFlowKind.Mesh
+            .TypeDataGpu => ParticleFlowKind.Card
+            .TypeDataAnimTrail => ParticleFlowKind.AnimTrail
+            .TypeDataBeam2 => ParticleFlowKind.Beam
+            .TypeDataRibbon => ParticleFlowKind.Ribbon
+            _ => ParticleFlowKind.Other
+        }
         if kind == ParticleFlowKind.Other { unplayed.push(std.text.show(e.modules[t].kind)) }
     }
     let f = ParticleFlow.none(emitter)
@@ -278,9 +292,23 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     s.heard.step("FParticleEmitterInstance::SetupEmitterDuration", f)
     if kind == ParticleFlowKind.Card { f.set_duration(e, mut s) }
     let size = PARTICLE_OWN
+    if f.kind == ParticleFlowKind.AnimTrail {
+        f.type_data_at = size
+        size += 18u64
+    } else if f.kind == ParticleFlowKind.Beam {
+        f.beam = BeamModules.setup(e, high, [])
+        f.type_data_at = size
+        size += f.beam.payload_floats
+    } else if f.kind == ParticleFlowKind.Ribbon {
+        f.ribbon = RibbonState.setup(e, high)
+        f.type_data_at = size
+        size += 17u64
+    }
     for i in 0u64..high.modules.len() {
         let m = e.modules[high.modules[i]]
-        let keeps = m.kind.keeps()
+        let keeps = if kind == ParticleFlowKind.Beam && m.kind == ParticleModuleKind.BeamSource {
+            if high.type_data is .Some(td_i) { beam_source_keeps(m, e.modules[td_i]) } else { 0u64 }
+        } else { m.kind.keeps() }
         f.places.push(if keeps == 0u64 { 0u64 } else { size })
         if m.kind == ParticleModuleKind.CameraOffset && f.camera_at == 0u64 { f.camera_at = size }
         if m.kind.turns_meshes() { f.mesh_turns = true }
@@ -290,6 +318,9 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
         f.dice.push(m.dice(mut s))
         // One that waits for events answers them switched off too.
         if (m.on || m.kind == ParticleModuleKind.EventReceiverSpawn) && !m.kind.played() { f.unplayed.push(std.text.show(m.kind)) }
+    }
+    if f.kind == ParticleFlowKind.Beam {
+        f.beam = BeamModules.setup(e, high, f.places.view_of())
     }
     for lod in e.emitters[emitter].lods {
         if lod.required.images != 0u8 && f.image_at == 0u64 {
@@ -302,11 +333,16 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
     }
     if f.kind == ParticleFlowKind.Mesh {
         f.mesh_at = size
+        f.type_data_at = size
         size += 18u64
+    } else if f.kind == ParticleFlowKind.Beam {
+        size += 1u64
     }
     if f.kind != ParticleFlowKind.Mesh { f.mesh_turns = false }
     f.stride = (size + 3u64) / 4u64 * 4u64
-    f.turn_with(s, high.required)
+    let req_init = high.required
+    if f.kind == ParticleFlowKind.Beam { req_init.local = false }
+    f.turn_with(s, req_init)
     s.heard.step("FParticleEmitterInstance::UpdateTransforms", f)
     if kind == ParticleFlowKind.Card {
         f.deal(e, mut s)
@@ -326,7 +362,7 @@ pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage)
 
 /// Makes room for so many particles.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Resize
-priv fn ParticleFlow.widen(mut f: ParticleFlow, room: u64) {
+pub fn ParticleFlow.widen(mut f: ParticleFlow, room: u64) {
     if room <= f.room { return }
     while f.data.len() < room * f.stride { f.data.push(0.0f32) }
     while f.order.len() < room { f.order.push(f.order.len().to_u16()) }
@@ -360,8 +396,9 @@ priv fn ParticleFlow.set_duration(mut f: ParticleFlow, e: ParticleEffect, mut s:
 priv fn ParticleFlow.turn_with(mut f: ParticleFlow, s: ParticleStage, r: ParticleRequired) {
     let own = ParticleFrame.turned(r.turn.x, r.turn.y, r.turn.z, r.origin)
     let stand = s.stand.frame()
-    f.to_stage = if r.local { own } else { own.then(stand) }
-    f.to_world = if r.local { stand } else { ParticleFrame.same() }
+    let local = r.local && f.kind != ParticleFlowKind.Beam
+    f.to_stage = if local { own } else { own.then(stand) }
+    f.to_world = if local { stand } else { ParticleFrame.same() }
 }
 
 /// One tick of the emitter.
@@ -374,6 +411,9 @@ pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: Particle
 pub fn ParticleFlow.tick_with_siblings(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
     f.step = dt
     if f.kind == ParticleFlowKind.Card { return f.tick_card(e, mut s, dt) }
+    if f.kind == ParticleFlowKind.AnimTrail { return f.tick_anim_trail(e, mut s, siblings, dt) }
+    if f.kind == ParticleFlowKind.Beam { return f.tick_beam(e, mut s, siblings, dt) }
+    if f.kind == ParticleFlowKind.Ribbon { return f.tick_ribbon(e, mut s, siblings, dt) }
     let r = e.emitters[f.emitter].lods[f.level].required
     if f.kind == ParticleFlowKind.Mesh && f.mesh_turns { f.turn_meshes(e, r, dt) }
     let first = f.age <= 0.0f32
@@ -401,6 +441,23 @@ pub fn ParticleFlow.tick_with_siblings(mut f: ParticleFlow, e: ParticleEffect, m
     f.time = wait + f.time
     s.heard.step("FParticleEmitterInstance::Tick", f)
     if f.kind == ParticleFlowKind.Mesh { s.heard.step("FParticleMeshEmitterInstance::Tick", f) }
+}
+
+/// One tick of an anim-trail emitter (`FParticleTrailsEmitterInstance_Base::Tick` + `FParticleAnimTrailEmitterInstance::Spawn`).
+/// Without `BeginTrails` / an attached `UMeshComponent`, `bTrailEnabled` is false so no particles spawn.
+/// @derived ShooterGame.pdb FParticleTrailsEmitterInstance_Base::Tick (0x1430029d0), FParticleAnimTrailEmitterInstance::Spawn (0x14300c9f0)
+priv fn ParticleFlow.tick_anim_trail(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], dt: f32) {
+    let r = e.emitters[f.emitter].lods[f.level].required
+    let wait = f.go_on(e, mut s, r, dt)
+    f.end_old(e, mut s)
+    f.start_over(e, dt)
+    f.change(e, mut s, siblings, dt)
+    if f.active > 0u64 {
+        f.swing(e, dt)
+        f.move_on(dt)
+    }
+    f.change_last(e, mut s, dt)
+    f.time = wait + f.time
 }
 
 /// Moves the emitter's clock, and starts it over when its time is up. Answers how long it still waits.
@@ -443,7 +500,7 @@ fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleSta
 
 /// Lets go of every particle that has lived out its life.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::KillParticles
-priv fn ParticleFlow.end_old(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) {
+pub fn ParticleFlow.end_old(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) {
     let lod = e.emitters[f.emitter].lods[f.level]
     let i = f.active
     while i > 0u64 {
@@ -512,7 +569,7 @@ pub fn ParticleFlow.end(mut f: ParticleFlow, i: u64) {
 /// Every tick starts from what a particle was born with; the modules then change it anew.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::ResetParticleParameters
 @budget(max_heap_allocs: 0)
-priv fn ParticleFlow.start_over(mut f: ParticleFlow, e: ParticleEffect, dt: f32) {
+pub fn ParticleFlow.start_over(mut f: ParticleFlow, e: ParticleEffect, dt: f32) {
     let lod = e.emitters[f.emitter].lods[f.level]
     for i in 0u64..f.active {
         let p = f.nth(i)
@@ -656,7 +713,7 @@ fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut 
 
 /// Brings `count` particles into the world, the first `since` seconds ago and the others `every` seconds after one another.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::SpawnParticles, FParticleEmitterInstance::PreSpawn
-priv fn ParticleFlow.bear_at(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], count: i32, since: f32, every: f32, init_loc: ParticleVec, init_vel: ParticleVec, emit_spawn: bool, emit_burst: bool) {
+pub fn ParticleFlow.bear_at(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, siblings: [ParticleFlow], count: i32, since: f32, every: f32, init_loc: ParticleVec, init_vel: ParticleVec, emit_spawn: bool, emit_burst: bool) {
     let lod = e.emitters[f.emitter].lods[f.level]
     if emit_burst && count > 0i32 && lod.events is .Some(ev_idx) && e.modules[ev_idx].on {
         f.emit_burst_event(e.modules[ev_idx], mut s)
@@ -733,8 +790,9 @@ priv fn ParticleFlow.receive_spawn(mut f: ParticleFlow, e: ParticleEffect, rm: P
 
 /// The last a new particle is given: its place between where the emitter was and is, and the way it has gone since it was born.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::PostSpawn, FParticleMeshEmitterInstance::PostSpawn
-priv fn ParticleFlow.settle(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, p: u64, part: f32, since: f32) {
-    if !r.local && f.place.minus(f.old).square() > 1.0f32 { f.add(p + PARTICLE_PLACE, f.old.minus(f.place).times(part)) }
+fn ParticleFlow.settle(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, p: u64, part: f32, since: f32) {
+    if f.kind == ParticleFlowKind.Beam { f.beam_post_spawn(e, mut s, p, since) }
+    if (!r.local || f.kind == ParticleFlowKind.Beam) && f.place.minus(f.old).square() > 1.0f32 { f.add(p + PARTICLE_PLACE, f.old.minus(f.place).times(part)) }
     f.set(p + PARTICLE_OLD, f.vec(p + PARTICLE_PLACE))
     f.add(p + PARTICLE_PLACE, f.vec(p + PARTICLE_VELOCITY).times(since))
     f.data[p + PARTICLE_FLAGS] = std.f32.from_bits(f.flags(p) | (f.counter & PARTICLE_COUNTED))

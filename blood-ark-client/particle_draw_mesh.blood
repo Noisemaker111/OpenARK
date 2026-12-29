@@ -249,5 +249,5 @@ fn ParticleFlow.drawn_meshes(f: ParticleFlow, e: ParticleEffect, s: ParticleSour
         corners.push(0.0f32)
         if s.dynamic > 0u64 { for k in 0u64..4u64 { dynamics.push(f.data[p + s.dynamic + k]) } }
     }
-    ParticleBatch { kind: ParticleBatchKind.Meshes, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: [], sorted: false, offset: 0u32, spots: [] }
+    ParticleBatch { kind: ParticleBatchKind.Meshes, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: [], sorted: false, offset: 0u32, spots: [], primitives: 0u32 }
 }
