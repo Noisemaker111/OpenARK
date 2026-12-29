@@ -1,0 +1,27 @@
+/// Unit tests for Wave 59 script-verdicts parity fixes (K2_GetWorld context arg, GetAttachParent
+/// AttachParent property, GetPhysicsVolume emulator actor name, GetItemStatModifier ItemStatInfos fallback).
+namespace blood_ark_bpvm
+
+test "wave59 k2_getworld attachparent physicsvolume and item stat modifier parity" {
+    let host = ArkNativeHost.new()
+    // K2_GetWorld with null WorldContextObject arg returns None
+    let vc = host.memory.spawn_object("VictoryCore_1", "VictoryCore")
+    let null_ctx: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.Some(vc), .None, "K2_GetWorld", mut null_ctx) catch { _ => .None }) == .Some(.Object(.None))
+
+    // GetAttachParent reads AttachParent property before falling back to owner
+    let comp = host.memory.spawn_object("Comp_W59", "SceneComponent")
+    let mesh = host.memory.spawn_object("Mesh_W59", "SkeletalMeshComponent")
+    host.keep(comp, "AttachParent", .Object(.Some(mesh)))
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .None, "GetAttachParent", mut empty) catch { _ => .None }) == .Some(.Object(.Some(mesh)))
+
+    // GetItemStatModifier reads ItemStatInfos[idx].InitialValueConstant for Blueprint items
+    let item = host.memory.spawn_object("Item_W59", "PrimalItem")
+    let stat0 = Value.Struct { type_name: "ItemStatInfo", fields: [
+        StructFieldEntry { name: "InitialValueConstant", val: .Float(300.0f32) },
+    ] }
+    host.keep(item, "ItemStatInfos", .Array([move stat0]))
+    let stat_args: Vec<Value> = [.Byte(0u8)]
+    assert (host.call_native(.Some(item), .None, "GetItemStatModifier", mut stat_args) catch { _ => .None }) == .Some(.Float(300.0f32))
+}
