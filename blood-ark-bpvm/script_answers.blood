@@ -710,10 +710,12 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
     let asked = Vec.new<str>()
     let did = Vec.new<str>()
     let dirty = false
+    let item_lines = 0u64
     for i in 0..lines.len() {
         let c = cells(lines[i])
         match c[0] {
             "package" => {
+                item_lines = 0u64
                 if !script.is_empty() { out.push(v.line(k.package, script, unseen, k.hidden)); script = "" }
                 k.package = c[1].clone()
                 k.chain = c[3].split("|")
@@ -760,7 +762,10 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 let line = c[1].split("|")
                 if line.len() >= 2u64 {
                     let root = line[line.len() - 1u64]
+                    let is_item = eq_ignore_ascii_case(root, "UPrimalItem")
+                    if is_item { item_lines += 1u64 }
                     if eq_ignore_ascii_case(root, "UPrimalItem_Dye")
+                        || (is_item && item_lines <= 64u64)
                         || eq_ignore_ascii_case(root, "UPrimalBuff")
                         || eq_ignore_ascii_case(root, "APrimalBuff")
                         || eq_ignore_ascii_case(root, "UShooterDamageType")
