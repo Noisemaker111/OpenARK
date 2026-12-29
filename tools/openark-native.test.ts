@@ -402,67 +402,79 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
       const disabledEnv = { OPENARK_CLI_BIN: "" };
       const bunEnv = { OPENARK_CLI_RUNTIME: "bun" };
 
-      // symbols
-      const symNat = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], staleEnv);
+      // Always verify Bun fallback modes match each other (works with or without blood installed)
       const symBun = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], bunEnv);
       const symDisabled = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], disabledEnv);
-      expect(symNat.code).toBe(0);
-      expect(symNat.err).not.toContain("STALE_IMAGE_CLI");
-      expect(symBun.code).toBe(0);
-      expect(symDisabled.code).toBe(0);
-      expect(JSON.parse(symNat.out)).toEqual(JSON.parse(symBun.out));
-      expect(JSON.parse(symDisabled.out)).toEqual(JSON.parse(symBun.out));
-
-      // files
-      const filesNat = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], staleEnv);
       const filesBun = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], bunEnv);
       const filesDisabled = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], disabledEnv);
-      expect(filesNat.code).toBe(0);
-      expect(filesNat.err).not.toContain("STALE_IMAGE_CLI");
-      expect(filesBun.code).toBe(0);
-      expect(filesDisabled.code).toBe(0);
-      expect(JSON.parse(filesNat.out)).toEqual(JSON.parse(filesBun.out));
-      expect(JSON.parse(filesDisabled.out)).toEqual(JSON.parse(filesBun.out));
-
-      // search (hit -> exit 0, miss -> exit 1)
-      const hitNat = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], staleEnv);
       const hitBun = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], bunEnv);
       const hitDisabled = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], disabledEnv);
-      expect(hitNat.code).toBe(0);
-      expect(hitNat.err).not.toContain("STALE_IMAGE_CLI");
+      const missBun = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], bunEnv);
+      expect(symBun.code).toBe(0);
+      expect(symDisabled.code).toBe(0);
+      expect(JSON.parse(symDisabled.out)).toEqual(JSON.parse(symBun.out));
+      expect(filesBun.code).toBe(0);
+      expect(filesDisabled.code).toBe(0);
+      expect(JSON.parse(filesDisabled.out)).toEqual(JSON.parse(filesBun.out));
       expect(hitBun.code).toBe(0);
       expect(hitDisabled.code).toBe(0);
-      expect(JSON.parse(hitNat.out)).toEqual(JSON.parse(hitBun.out));
       expect(JSON.parse(hitDisabled.out)).toEqual(JSON.parse(hitBun.out));
-
-      const missNat = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], staleEnv);
-      const missBun = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], bunEnv);
-      expect(missNat.code).toBe(1);
       expect(missBun.code).toBe(1);
-      expect(JSON.parse(missNat.out)).toEqual(JSON.parse(missBun.out));
 
-      // mod-pack preserves native CLI args and exit codes (and bypasses stale image binary)
-      const modPackUsage = runOpenark(["mod-pack"], staleEnv);
-      expect(modPackUsage.code).toBe(2);
-      expect(modPackUsage.err).toContain("usage: openark-cli mod-pack");
-      expect(modPackUsage.err).not.toContain("STALE_IMAGE_CLI");
+      const hasBlood = Boolean(Bun.which("blood"));
+      if (hasBlood) {
+        // symbols, files, search match workspace-built Blood CLI and bypass stale PATH binary
+        const symNat = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], staleEnv);
+        expect(symNat.code).toBe(0);
+        expect(symNat.err).not.toContain("STALE_IMAGE_CLI");
+        expect(JSON.parse(symNat.out)).toEqual(JSON.parse(symBun.out));
 
-      const modIn = path.join(tmp, "mod-in");
-      const modOut = path.join(tmp, "mod-out.zip");
-      mkdirSync(modIn, { recursive: true });
-      writeFileSync(path.join(modIn, "mod.json"), '{"name":"smoke"}\n');
-      const modPackOk = runOpenark(["mod-pack", modIn, modOut], staleEnv);
-      expect(modPackOk.code).toBe(0);
-      expect(modPackOk.err).not.toContain("STALE_IMAGE_CLI");
-      expect(JSON.parse(modPackOk.out).output ?? JSON.parse(modPackOk.out)).toBeTruthy();
+        const filesNat = runOpenark(["files", "ark-render/crates/panel/src/api", "--json"], staleEnv);
+        expect(filesNat.code).toBe(0);
+        expect(filesNat.err).not.toContain("STALE_IMAGE_CLI");
+        expect(JSON.parse(filesNat.out)).toEqual(JSON.parse(filesBun.out));
 
-      // pdb reaches the fresh native CLI directly (verified via explicit stub) rather than TS fallback
+        const hitNat = runOpenark(["search", "wantsJson", "tools/openark-shared.ts", "--json"], staleEnv);
+        expect(hitNat.code).toBe(0);
+        expect(hitNat.err).not.toContain("STALE_IMAGE_CLI");
+        expect(JSON.parse(hitNat.out)).toEqual(JSON.parse(hitBun.out));
+
+        const missNat = runOpenark(["search", "ZZZ_NO_SUCH_SYMBOL_987654", "tools/openark-shared.ts", "--json"], staleEnv);
+        expect(missNat.code).toBe(1);
+        expect(JSON.parse(missNat.out)).toEqual(JSON.parse(missBun.out));
+
+        // mod-pack preserves native CLI args and exit codes (and bypasses stale image binary)
+        const modPackUsage = runOpenark(["mod-pack"], staleEnv);
+        expect(modPackUsage.code).toBe(2);
+        expect(modPackUsage.err).toContain("usage: openark-cli mod-pack");
+        expect(modPackUsage.err).not.toContain("STALE_IMAGE_CLI");
+
+        const modIn = path.join(tmp, "mod-in");
+        const modOut = path.join(tmp, "mod-out.zip");
+        mkdirSync(modIn, { recursive: true });
+        writeFileSync(path.join(modIn, "mod.json"), '{"name":"smoke"}\n');
+        const modPackOk = runOpenark(["mod-pack", modIn, modOut], staleEnv);
+        expect(modPackOk.code).toBe(0);
+        expect(modPackOk.err).not.toContain("STALE_IMAGE_CLI");
+        expect(JSON.parse(modPackOk.out).output ?? JSON.parse(modPackOk.out)).toBeTruthy();
+      } else {
+        // Without blood installed (e.g. TS-only CI runner), worker checkout must still bypass stale binary and fail loudly
+        const missingBlood = runOpenark(["symbols", "ark-render/crates/panel/src/main.rs", "--max=5", "--json"], staleEnv);
+        expect(missingBlood.code).toBe(1);
+        expect(missingBlood.err).not.toContain("STALE_IMAGE_CLI");
+        expect(missingBlood.err).toContain("blood compiler not found");
+      }
+
+      // pdb and mod-pack reach the explicit native CLI directly rather than TS fallback
       const pdbStub = path.join(fakeBinDir, "pdb-spy-cli");
       writeFileSync(pdbStub, '#!/usr/bin/env sh\necho "NATIVE_PDB:$*"\nexit 42\n');
       chmodSync(pdbStub, 0o755);
       const pdbSpy = runOpenark(["pdb", "server", "symbols", "SetOwner", "--limit", "3"], { OPENARK_CLI_BIN: pdbStub });
       expect(pdbSpy.code).toBe(42);
       expect(pdbSpy.out.trim()).toBe(`NATIVE_PDB:pdb --root ${REPO_ROOT} server symbols SetOwner --limit 3`);
+      const modPackSpy = runOpenark(["mod-pack", "in-dir", "out.zip"], { OPENARK_CLI_BIN: pdbStub });
+      expect(modPackSpy.code).toBe(42);
+      expect(modPackSpy.out.trim()).toBe("NATIVE_PDB:mod-pack in-dir out.zip");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
