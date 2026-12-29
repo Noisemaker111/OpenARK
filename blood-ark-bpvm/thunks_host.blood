@@ -1569,9 +1569,15 @@ pub fn ArkNativeHost.add_actor_tag(mut host: ArkNativeHost, actor: ObjectId, tag
 }
 
 pub fn ArkNativeHost.actor_has_tag(host: ArkNativeHost, actor: ObjectId, tag: str) -> bool {
-    let .Some(list) = host.actor_tags.get_view(actor.id) else { return false }
-    for i in 0..list.len() {
-        if eq_ignore_ascii_case(list[i], tag) { return true }
+    if host.actor_tags.get_view(actor.id) is .Some(list) {
+        for i in 0..list.len() {
+            if eq_ignore_ascii_case(list[i], tag) { return true }
+        }
+    }
+    if host.held(actor, "Tags") is .Array(arr) {
+        for i in 0..arr.len() {
+            if eq_ignore_ascii_case(arr[i].as_str_value(), tag) { return true }
+        }
     }
     false
 }

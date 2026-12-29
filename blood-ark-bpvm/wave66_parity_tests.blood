@@ -1,0 +1,30 @@
+// Tests for Wave 66 script-verdicts differs parity:
+// - AActor::ActorHasTag checks cooked Tags array property in addition to runtime actor_tags
+// - APrimalCharacter::GetDetailedDescription returns TArray<FString>
+// - UNavigationSystem::ProjectPointToNavigationEx returns projected FVector from args[1]
+namespace blood_ark_bpvm
+
+test "wave66_actor_has_tag_checks_tags_property" {
+    let host = ArkNativeHost.new()
+    let plot = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    host.keep(plot, "Tags", .Array([.Name("CropPlot"), .Name("Seamless")]))
+    assert(host.actor_has_tag(plot, "cropplot"))
+    assert(host.actor_has_tag(plot, "SEAMLESS"))
+    assert(!host.actor_has_tag(plot, "Other"))
+}
+
+test "wave66_get_detailed_description_and_project_point_to_nav" {
+    let host = ArkNativeHost.new()
+    let dodo = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dodo, "DescriptiveName", .Str("Dodo"))
+    let desc = host.try_native(dodo, "GetDetailedDescription", [.Str("")])
+    assert(desc is .Some(.Array(lines)) && lines.len() == 15u64)
+
+    let pt = Vec3.new(1500.0f32, -3000.0f32, 600.0f32)
+    let proj = host.try_native(host.singleton_world, "ProjectPointToNavigationEx", [.Object(.Some(host.singleton_world)), .Vector(pt)])
+    assert(proj is .Some(.Vector(v)) && v.x == 1500.0f32 && v.y == -3000.0f32 && v.z == 600.0f32)
+
+    let box_s = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
+    let conn = host.try_native(box_s, "SP_GetAllConnectedStructuresOfTypes", [.Array([.Class(.Some("PrimalStructure"))])])
+    assert(conn is .Some(.Array(arr)) && arr.len() == 1u64 && arr[0u64] == .Object(.Some(box_s)))
+}

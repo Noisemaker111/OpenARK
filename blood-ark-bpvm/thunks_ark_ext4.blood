@@ -847,16 +847,43 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Bool(ok))
         }
-        // @derived ShooterGameServer.pdb UPrimalItem::GetDetailedDescription, ServerRemoveItemSkinOnly, ServerVerifyStructurePlacementItemData
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetDetailedDescription (0x4f3f10), APrimalDinoCharacter::GetDetailedDescription (0x6900c0)
         "getdetaileddescription" => {
-            let s = match target {
-                .Some(id) => {
-                    let d = host.held(id, "ItemDescription").as_str_value()
-                    if !d.is_empty() { d } else { host.held(id, "DescriptiveNameBase").as_str_value() }
-                }
-                .None => ""
+            let .Some(id) = target else { return .Some(.Some(.Array([]))) }
+            let indent = arg_at(args, 0).as_str_value()
+            let lines: Vec<Value> = []
+            let dname = match host.try_native(id, "GetDescriptiveName", []) {
+                .Some(.Str(s)) => if !s.is_empty() { s } else { host.held(id, "DescriptiveName").as_str_value() }
+                _ => host.held(id, "DescriptiveName").as_str_value()
             }
-            .Some(.Str(move s))
+            if host.is_a(id, "PrimalDinoCharacter") {
+                let tamed = host.held(id, "TargetingTeam").as_i32() >= 50_000i32
+                let suffix = if tamed { " (Tamed)" } else { " (Wild)" }
+                lines.push(.Str("${indent}Name = a ${dname}${suffix}"))
+                let abs_lvl = host.held(id, "AbsoluteBaseLevel").as_i32()
+                lines.push(.Str("${indent}AbsoluteBaseLevel = ${abs_lvl}"))
+            } else {
+                lines.push(.Str("${indent}Name = ${dname}"))
+            }
+            lines.push(.Str("${indent}Calculated Stats:"))
+            let sc = host.held(id, "MyCharacterStatusComponent").as_object() ?? id
+            for i in 0i32..12i32 {
+                let nm = ark_status_name(i)
+                let cur_raw = host.held_at(sc, "CurrentStatusValues", i)
+                let max_raw = host.held_at(sc, "MaxStatusValues", i)
+                let cur = if !(cur_raw is .None) { cur_raw.as_f32() } else { match host.statuses.get_view(id.id) { .Some(st) => st.current_values[i.to_u64()], .None => 0.0f32 } }
+                let mx = if !(max_raw is .None) { max_raw.as_f32() } else { match host.statuses.get_view(id.id) { .Some(st) => st.max_values[i.to_u64()], .None => 0.0f32 } }
+                let row = if i == 8i32 || i == 9i32 || i == 11i32 {
+                    let pc = (1.0f32 + cur) * 100.0f32
+                    "${indent}  ${nm} = ${with_places(pc.to_f64(), 1u32)} %"
+                } else if i == 10i32 {
+                    "${indent}  ${nm} = ${with_places(cur.to_f64(), 1u32)}"
+                } else {
+                    "${indent}  ${nm} = ${with_places(cur.to_f64(), 1u32)} / ${with_places(mx.to_f64(), 1u32)}"
+                }
+                lines.push(.Str(move row))
+            }
+            .Some(.Array(move lines))
         }
         "serverremoveitemskinonly" => {
             if target is .Some(id) { host.keep(id, "CustomItemSkin", .Class(.None)) }
@@ -928,10 +955,10 @@ priv fn call_ark_ext4_world_math_ui(
             let p = match target { .Some(id) => host.held_num(id, "ExactPing"), .None => 0.0f32 }
             .Some(.Float(p))
         }
+        // @derived ShooterGameServer.pdb UNavigationSystem::ProjectPointToNavigationEx (0x2781a90)
         "projectpointtonavigationex" => {
-            let pt = arg_at(args, 0).as_vector()
-            if args.len() > 1u64 { args[1] = .Vector(pt) }
-            .Some(.Bool(true))
+            let pt = arg_at(args, 1).as_vector()
+            .Some(.Vector(pt))
         }
         "semaphore_trygrab" => {
             let ok = match target {
@@ -1042,8 +1069,38 @@ priv fn call_ark_ext4_world_math_ui(
             let r = match target { .Some(id) => host.held_num(id, "MoveAnimRate"), .None => 1.0f32 }
             .Some(.Float(r))
         }
+        // @derived ShooterGameServer.pdb APrimalStructure::SP_GetAllConnectedStructuresOfTypes (includes self if matching requested types)
         "sp_getallconnectedstructuresoftypes" => {
-            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "LinkedStructures") { .Array(a) => a, _ => [] }, .None => [] }
+            let out: Vec<Value> = []
+            let types: Vec<str> = []
+            if arg_at(args, 0) is .Array(arr) {
+                for i in 0..arr.len() {
+                    let cn = class_arg_name(arr[i])
+                    if !cn.is_empty() { types.push(cn) }
+                }
+            }
+            if target is .Some(id) {
+                let self_ok = types.is_empty()
+                if !self_ok {
+                    for i in 0..types.len() {
+                        if host.is_a(id, types[i]) { self_ok = true; break }
+                    }
+                }
+                if self_ok { out.push(.Object(.Some(id))) }
+                if host.held(id, "LinkedStructures") is .Array(linked) {
+                    for i in 0..linked.len() {
+                        if linked[i].as_object() is .Some(lid) && lid.id != id.id {
+                            let ok = types.is_empty()
+                            if !ok {
+                                for ti in 0..types.len() {
+                                    if host.is_a(lid, types[ti]) { ok = true; break }
+                                }
+                            }
+                            if ok { out.push(.Object(.Some(lid))) }
+                        }
+                    }
+                }
+            }
             .Some(.Array(move out))
         }
         "missionai_findpathtotarget" => {
