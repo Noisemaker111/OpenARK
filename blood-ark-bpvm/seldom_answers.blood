@@ -26,7 +26,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "onfoundpoi" | "drawfocusedactortooltip" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
         | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getmaxtetherlength" | "gettetherbreaklimit_ownerpastcurrentlengthdelta" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
         | "startfire" | "adjustmovementvectorifagainstsurface" | "updatetethersbystate" | "breakgrapple" | "bp_performmovement" | "setmouseposition" | "sendaimessage" | "sp_saferemovefrominventory" | "sp_getinventorycapacityforitem" => true
@@ -365,11 +365,27 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
         // @runs APrimalBuff::BPDeactivated
         "onplayerdeath" => {
-            if who.is_some() && who == host.held(id, "Instigator").as_object() || who == host.held(id, "MyOwner").as_object() {
-                let _ = host.raise(id, "BPDeactivated", [.Object(who)])
+            host.keep(id, "ReactionExplorerNotesToUnlock", .Array([]))
+            if who == host.held(id, "MyPlayer").as_object() {
+                let _ = host.raise(id, "BPDeactivated", [.Object(host.held(id, "Instigator").as_object())])
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnFoundPoI_Implementation (0x460bb0)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction
+        "onfoundpoi" => {
+            let pd = first.get_struct_field("PointData")
+            let valid = pd.get_struct_field("PointType").as_u8() != 0u8
+                || !pd.get_struct_field("PointTag").as_str_value().is_empty()
+                || pd.get_struct_field("PointLocation").as_vector().len_sq() > 0.0f32
+            if valid {
+                let react = first.get_struct_field("PointCompanionBehavior").get_struct_field("CompanionReaction_PointViewed")
+                let _ = host.try_native(id, "AddCompanionReaction", [react, .Bool(true), .Object(.None), .Int(-1i32)])
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::DrawFocusedActorToolTip (0x463670)
+        "drawfocusedactortooltip" => .None
         // @derived ShooterGameServer.pdb APrimalCharacter::StaticGetSnapshotPose (0x4e1630)
         "staticgetsnapshotpose" => {
             let pose: Value = .Struct { type_name: "PrimalSnapshotPose", fields: [
@@ -529,8 +545,6 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         "playercommand" => if host.is_a(id, "PrimalCharacter") { .Some(.Str("")) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::OrderedToLand ShouldLand
         "orderedtoland" => if host.held(id, "Pawn").as_object().is_none() || alone { .Some(.Bool(false)) } else { return .None }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnFoundPoI_Implementation, FPointOfInterestData::IsPointValid
-        "onfoundpoi" => if first.get_struct_field("PointData").get_struct_field("PointTag").as_str_value() == "None" { .None } else { return .None }
         // @derived ShooterGameServer.pdb UVictoryCore::NormalizeRotator, FRotator::NormalizeAxis
         "normalizerotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(short_way(r.pitch), short_way(r.yaw), short_way(r.roll)))) }
         // @derived ShooterGameServer.pdb AShooterHUD::IsUsingMultiUseRadialSelector CurrentRadialSelector, MultiUseRadialSelector

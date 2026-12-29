@@ -36,7 +36,7 @@ fn has_world_answer(lower: str) -> bool {
         | "isinfrustum" | "getdinoentry" | "setcharactermeshesmaterialscalarparamvalue"
         | "ispointinvacuumbase" | "addcontrolleryawinput" | "setouterconeangle"
         | "setitemcolors" | "unloadextrapaintingcomponent" | "addinstance" | "drawdebugcircle"
-        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onplayerdeath" | "onspawnedforplayer"
+        | "canstartcompanionevent" | "oncompanionreactionstopped" | "onspawnedforplayer"
         | "stopcompanionmontage" | "playcompanionmontage" | "tick_companionevents" | "tick_updatecompanionstate"
         | "stopcompanionreaction" | "stopcompanionevent" | "setcinematicmodeadvanced" | "allowmissioncreation"
         | "getscreenpercentlocation" | "getallavailablemissions" | "getallmissiondispatcherpoints"
@@ -1292,11 +1292,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             if target is .Some(id) {
                 host.fire_delegate(id, "OnReactionStopped_Delegate", [.Object(.Some(id)), arg_at(args, 0), arg_at(args, 1)])
             }
-            .None
-        }
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath_Implementation (0x444580)
-        "onplayerdeath" => {
-            if target is .Some(id) { host.keep(id, "ReactionExplorerNotesToUnlock", .Array([])) }
             .None
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer_Implementation

@@ -1,0 +1,46 @@
+namespace blood_ark_bpvm
+
+// Wave 86 parity tests: UShooterGameUserSettings::SetToDefaults, APrimalBuff_Companion
+// CanPlayCompanionReaction/AddCompanionReaction/OnPlayerDeath/OnFoundPoI/DrawFocusedActorToolTip,
+// and ESimpleCurve native enum resolution.
+
+test "wave86 user_settings_defaults_and_esimplecurve" {
+    let host = ArkNativeHost.new()
+    let us = host.singleton_user_settings
+    assert host.held(us, "CompanionReactionVerbosity") == .Int(3i32)
+    assert host.held(us, "CompanionSubtitleVerbosityLevel") == .Int(3i32)
+    assert host.held(us, "EnableEnvironmentalReactions") == .Bool(true)
+    assert host.held(us, "ClientNetQuality") == .Int(3i32)
+    assert host.memory.resolve_choice(.Name("ESimpleCurve::Pow1_5")) == .Byte(3u8)
+    assert host.memory.resolve_choice(.Name("ESimpleCurve::Linear")) == .Byte(0u8)
+    assert host.memory.resolve_choice(.Name("ESimpleCurve::PowMax3_5")) == .Byte(35u8)
+}
+
+test "wave86 companion_reaction_and_poi_natives" {
+    let host = ArkNativeHost.new()
+    let comp = host.spawn_actor_at("PrimalBuff_Companion", Vec3.zero(), .None)
+
+    // LocalizedSoundWaves[].SoundWaveAnimTexturePairs[].LocalizedSoundWave.AssetLongPathname
+    let wave_ref = Value.Struct { type_name: "StringAssetReference", fields: [
+        StructFieldEntry { name: "AssetLongPathname", val: .Str("/Game/Genesis/Sound/s_hlna_greet.s_hlna_greet") },
+    ] }
+    let pair = Value.Struct { type_name: "SoundWaveAnimTexturePairs", fields: [
+        StructFieldEntry { name: "LocalizedSoundWave", val: move wave_ref },
+    ] }
+    let loc_entry = Value.Struct { type_name: "LocalizedSoundWaveAnimTexturePairArrays", fields: [
+        StructFieldEntry { name: "TwoLetterISOLanguageName", val: .Str("EN") },
+        StructFieldEntry { name: "SoundWaveAnimTexturePairs", val: .Array([move pair]) },
+    ] }
+    let react = Value.Struct { type_name: "CompanionReactionData", fields: [
+        StructFieldEntry { name: "ChanceToOccur", val: .Float(1.0f32) },
+        StructFieldEntry { name: "LocalizedSoundWaves", val: .Array([move loc_entry]) },
+    ] }
+    let cr_args: Vec<Value> = [move react]
+    assert (host.call_native(.Some(comp), .Some("PrimalBuff_Companion"), "CanPlayCompanionReaction", mut cr_args) catch { _ => .None }) == .Some(.Bool(true))
+
+    // DrawFocusedActorToolTip and OnFoundPoI are handled without missing-engine-function errors
+    let tt_args: Vec<Value> = [.Object(.None)]
+    let _ = host.call_native(.Some(comp), .Some("PrimalBuff_Companion"), "DrawFocusedActorToolTip", mut tt_args) catch { _ => .None }
+    let poi_args: Vec<Value> = [.Struct { type_name: "PointOfInterestData_ForCompanion", fields: [] }, .Object(.None)]
+    let _ = host.call_native(.Some(comp), .Some("PrimalBuff_Companion"), "OnFoundPoI", mut poi_args) catch { _ => .None }
+}

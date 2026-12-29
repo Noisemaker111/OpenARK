@@ -1540,16 +1540,48 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080), OnCompanionReactionPlayed (0x01397310)
-        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::OnCompanionReactionPlayed
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction (0x45b970), AddCompanionReaction_Internal (0x45c080), PlayNextCompanionReaction (0x45f2c0) -> OnCompanionReactionPlayed (0x1397310)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::IsCompanionAbleToMonologue APrimalBuff_Companion::OnCompanionReactionPlayed
         "addcompanionreaction" => {
             if target is .Some(id) && host.is_a(id, "PrimalBuff_Companion") {
-                let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
-                let _ = host.raise(id, "OnCompanionReactionPlayed", [arg_at(args, 0), .Int(0i32)])
+                let reaction = arg_at(args, 0)
+                let can_1 = match host.raise(id, "CanPlayCompanionReaction", [reaction.clone()]) {
+                    .Some(v) => v.as_bool()
+                    .None => false
+                }
+                if can_1 {
+                    let can_2 = match host.raise(id, "CanPlayCompanionReaction", [reaction.clone()]) {
+                        .Some(v) => v.as_bool()
+                        .None => false
+                    }
+                    if can_2 {
+                        let played = reaction.with_struct_field("bIsReactionPlaying", .Bool(true))
+                        let is_mono = played.get_struct_field("bReactionIsMonologue").as_bool()
+                        let st = host.held(id, "CompanionState_Current").as_u8()
+                        let set_time = if !is_mono || st == 2u8 || st == 3u8 {
+                            true
+                        } else {
+                            let able = match host.raise(id, "IsCompanionAbleToMonologue", []) {
+                                .Some(v) => v.as_bool()
+                                .None => false
+                            }
+                            if able {
+                                let _ = host.try_native(id, "Net_SetCompanionState", [.Byte(3u8)])
+                                false
+                            } else { true }
+                        }
+                        let final_react = if set_time {
+                            played.with_struct_field("ReactionStartTime", .Double(host.world_time_seconds()))
+                        } else { move played }
+                        let rid = arg_at(args, 3).as_i32()
+                        let _ = host.raise(id, "OnCompanionReactionPlayed", [move final_react, .Int(rid)])
+                        host.keep(id, "LastPlayedReactionNetworkTime", .Double(host.world_time_seconds() + host.network_time_offset))
+                    }
+                }
             }
             .None
         }
-        // @derived ShooterGame.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x140451700), FCompanionReactionData::IsValidCompanionReaction (0x140461f20)
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::CanPlayCompanionReaction_Implementation (0x45b6f0), FCompanionReactionData::IsValidCompanionReaction (0x467120)
         "canplaycompanionreaction" => {
             let reaction = arg_at(args, 0)
             let has_anim = reaction.get_struct_field("ReactionAnim").as_object().is_some()
@@ -1569,15 +1601,18 @@ pub fn call_primal_thunk(
             if !has_sfx {
                 if reaction.get_struct_field("LocalizedSoundWaves") is .Array(arr) {
                     if !arr.is_empty() {
-                        if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) {
-                            if !paths.is_empty() {
-                                if paths[0].as_object().is_some() {
-                                    has_sfx = true
-                                } else {
-                                    let s0 = paths[0].as_str_value()
-                                    let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
-                                    if !p0.is_empty() { has_sfx = true }
-                                }
+                        if arr[0].get_struct_field("SoundWaveAnimTexturePairs") is .Array(pairs) && !pairs.is_empty() {
+                            let sw = pairs[0].get_struct_field("LocalizedSoundWave")
+                            let s0 = sw.as_str_value()
+                            let p0 = if s0.is_empty() { sw.get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                            if !p0.is_empty() { has_sfx = true }
+                        } else if arr[0].get_struct_field("SoundWavePaths") is .Array(paths) && !paths.is_empty() {
+                            if paths[0].as_object().is_some() {
+                                has_sfx = true
+                            } else {
+                                let s0 = paths[0].as_str_value()
+                                let p0 = if s0.is_empty() { paths[0].get_struct_field("AssetLongPathname").as_str_value() } else { s0 }
+                                if !p0.is_empty() { has_sfx = true }
                             }
                         }
                     }
