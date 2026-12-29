@@ -1,0 +1,25 @@
+namespace blood_ark_bpvm
+
+// Wave 106 parity test: APrimalTargetableActor::AdjustDamage (0x00a6aa10) applies
+// UShooterDamageType::TargetClassDamageScalers before victim BPAdjustDamage.
+
+test "wave106 target_class_damage_scalers" {
+    let host = ArkNativeHost.new()
+    let dt_cls = "ShooterDamageType"
+    host.memory.register_class(ClassDef.new(dt_cls, .None))
+    let dt_cdo = host.default_object(dt_cls)
+    let scaler = Value.Struct {
+        type_name: "TargetClassDamageScaler",
+        fields: [
+            StructFieldEntry { name: "TargetClass", val: .Class(.Some("PrimalStructure")) },
+            StructFieldEntry { name: "DamageScale", val: .Float(1.2f32) },
+        ],
+    }
+    host.keep(dt_cdo, "TargetClassDamageScalers", .Array([scaler]))
+
+    let wall = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    let blow = Blow.plain(.None)
+    blow.kind = dt_cls
+    let out = host.buffs_meet_blow(wall, 100.0f32, blow)
+    assert std.f32.abs(out - 120.0f32) < 0.01f32
+}

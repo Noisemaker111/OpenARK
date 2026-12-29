@@ -77,6 +77,15 @@ pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, 
     if !blow.kind.is_empty() && host.memory.classes.contains(ascii_lower(blow.kind)) {
         let own = host.default_object(blow.kind)
         if host.raise_if(own, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(host), .Object(blow.causer)]) is .Some(v) { left = v.as_f32() }
+        // @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) TargetClassDamageScalers
+        if host.held(own, "TargetClassDamageScalers") is .Array(scalers) {
+            for i in 0..scalers.len() {
+                let cls = class_arg_name(scalers[i].get_struct_field("TargetClass"))
+                if !cls.is_empty() && host.is_a(victim, cls) {
+                    left = left * scalers[i].get_struct_field("DamageScale").as_f32()
+                }
+            }
+        }
     }
     left = left * blow.after
     if left == 0.0f32 { return 0.0f32 }
