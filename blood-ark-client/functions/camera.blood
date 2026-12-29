@@ -138,8 +138,8 @@ pub fn AActor.get_components_u_camera_component(this: AActor, mut arg0: TArray_U
     max3 = if v1 { (if v2 { (arg0.room < 0i32) } else { (this.owned_components_count < 0i32) }) } else { (arg0.room < 0i32) }
     loop {
         let v6 = x1.to_i32() == this.owned_components_count
-        let v7 = (this.owned_components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) == 0u64
-        let v8 = (this_owned_components_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
+        let v7 = ark_row_u64(this.owned_components, x1.to_i32().to_i64().to_u64()) == 0u64
+        let v8 = ark_row_UActorComponent(this_owned_components_each_at, x1.to_i32().to_i64().to_u64()).class
         let v9 = v8 == 0u64
         let v10 = heard.is_a(v8, "UCameraComponent")
         let v11 = ((if max1 { 1u8 } else { 0u8 }).to_u32() | (max2 << 1u32) | ((if max3 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(num1) == 0u32
@@ -378,7 +378,7 @@ pub fn APrimalBuff.allow_post_process_effect(this: APrimalBuff, program: ArkProg
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c6u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x800000c6u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000c6u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nAllowPostProcessEffect;)")
     heard.call(">folded-low32(nAllowPostProcessEffect;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -436,7 +436,7 @@ pub fn APrimalBuff.bp_override_camera_view_target(this: APrimalBuff, arg0: u64, 
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c7u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x800000c7u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000c7u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65736;,nBPOverrideCameraViewTarget;)")
     heard.call(">folded-low32(nBPOverrideCameraViewTarget;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -465,7 +465,7 @@ pub fn APrimalBuff.get_buff_postprocess_intensity(this: APrimalBuff, program: Ar
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFPackedNormal::FPackedNormal/+42%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c8u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x800000c8u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000c8u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nGetBuffPostprocessIntensity;)")
     heard.call(">folded-low32(nGetBuffPostprocessIntensity;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -524,7 +524,7 @@ pub fn APrimalCharacter.bp_camera_base_orientation(this: APrimalCharacter, arg0:
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bPrimalCharacter_eventBPGetFPVViewLocation_Parms::PrimalCharacter_eventBPGetFPVViewLocation_Parms/+6%5d(${"@stack65584;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000c9u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000c9u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000c9u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65656;,nBPCameraBaseOrientation;)")
     heard.call(">folded-low32(nBPCameraBaseOrientation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -550,7 +550,7 @@ pub fn APrimalCharacter.bp_camera_rotation_final(this: APrimalCharacter, arg0: u
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bPrimalCharacter_eventBPCameraRotationFinal_Parms::PrimalCharacter_eventBPCameraRotationFinal_Parms/+2%5d(${"@stack65600;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cau64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000cau64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000cau64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65672;,nBPCameraRotationFinal;)")
     heard.call(">folded-low32(nBPCameraRotationFinal;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -583,7 +583,7 @@ pub fn APrimalCharacter.bp_modify_fov(this: APrimalCharacter, arg0: f32, program
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cbu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000cbu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000cbu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPModifyFOV;)")
     heard.call(">folded-low32(nBPModifyFOV;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -644,7 +644,7 @@ pub fn APrimalCharacter.bp_modify_fov(this: APrimalCharacter, arg0: f32, program
                 heard.call(">APrimalBuff::BP_ModifyCharacterFOV(${heard.thing(v8)},${heard.f32(arg0)})")
                 heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack66280;"})")
                 heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v8)},${heard.name(0x800000ccu64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x800000ccu64)},${"~"})")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000ccu64)},${"~"})")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack66344;,nBP_ModifyCharacterFOV;)")
                 heard.call(">folded-low32(nBP_ModifyCharacterFOV;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -678,7 +678,7 @@ pub fn APrimalCharacter.bp_modify_fov_interp_speed(this: APrimalCharacter, arg0:
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack65560;"})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cdu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000cdu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000cdu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPModifyFOVInterpSpeed;)")
     heard.call(">folded-low32(nBPModifyFOVInterpSpeed;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -811,7 +811,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
     let v37 = this_controller_net_connection.driver == 0u64
     let v38 = v15 && (v17 && (this.remote_role != 0u8))
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000ceu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x800000ceu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x800000ceu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack65624;,nServerSetBallistaNewRotation;)")
     heard.call(">folded-low32(nServerSetBallistaNewRotation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
@@ -933,7 +933,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                                 heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                 if this.controller != 0u64 {
                                                     heard.call(">folded%5bAPlayerController::StaticClass/+3%5d(${"~"})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 18))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 17))})")
                                                 }
                                             }
                                         }
@@ -1097,7 +1097,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                                     heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                     if this.controller != 0u64 {
                                                         heard.call(">folded%5bAPlayerController::StaticClass/+3%5d(${"~"})")
-                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 18))})")
+                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 17))})")
                                                     }
                                                 }
                                             }
@@ -1402,7 +1402,7 @@ pub fn FPostProcessSettings.set_base_values(mut this: FPostProcessSettings, mut 
     loop {
         let v5 = x1 == 0u32
         let v6 = this.override_clutter_layers_data.wrapping_add(round1.wrapping_mul(24u64)).wrapping_add(8u64)
-        let v7 = (this.override_clutter_layers.get_cloned(round1) ?? FOverrideClutterLayer {}).clutter_layers_data
+        let v7 = ark_row_FOverrideClutterLayer(this.override_clutter_layers, round1).clutter_layers_data
         if x1 != 0u32 {
             heard.call(">folded%5bTArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e/+8%5d(${heard.thing(v6)})")
             heard.call(">folded%5bTArray<FModInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+27%5d(${heard.thing(v6)},${"${0i32}"})")
@@ -1440,12 +1440,12 @@ pub fn FPostProcessSettings.set_base_values(mut this: FPostProcessSettings, mut 
         let v8 = x2 == 0u32
         let v9 = this.post_process_settings_material_adjusters_data.wrapping_add(round2.wrapping_mul(80u64))
         let v10 = v9.wrapping_add(64u64)
-        let v11 = (this.post_process_settings_material_adjusters.get_cloned(round2) ?? FPostProcessSettingsMaterialAdjuster {}).vector_parameter_values_data
+        let v11 = ark_row_FPostProcessSettingsMaterialAdjuster(this.post_process_settings_material_adjusters, round2).vector_parameter_values_data
         let v12 = v9.wrapping_add(48u64)
-        let v13 = (this.post_process_settings_material_adjusters.get_cloned(round2) ?? FPostProcessSettingsMaterialAdjuster {}).vector_parameter_names_data
-        let v14 = (this.post_process_settings_material_adjusters.get_cloned(round2) ?? FPostProcessSettingsMaterialAdjuster {}).scalar_parameter_values_data
+        let v13 = ark_row_FPostProcessSettingsMaterialAdjuster(this.post_process_settings_material_adjusters, round2).vector_parameter_names_data
+        let v14 = ark_row_FPostProcessSettingsMaterialAdjuster(this.post_process_settings_material_adjusters, round2).scalar_parameter_values_data
         let v15 = v9.wrapping_add(16u64)
-        let v16 = (this.post_process_settings_material_adjusters.get_cloned(round2) ?? FPostProcessSettingsMaterialAdjuster {}).scalar_parameter_names_data
+        let v16 = ark_row_FPostProcessSettingsMaterialAdjuster(this.post_process_settings_material_adjusters, round2).scalar_parameter_names_data
         if x2 != 0u32 {
             heard.call(">FPostProcessSettingsMaterialAdjuster::~FPostProcessSettingsMaterialAdjuster(${heard.thing(v9)})")
             heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v10)})")

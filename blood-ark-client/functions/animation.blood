@@ -85,51 +85,51 @@ pub fn AEFConstantKeyLerp_6.get_bone_atom_scale(this: AEFConstantKeyLerp_6, mut 
 /// @derived ShooterGame.exe FA2CSPose::ConvertBoneToLocalSpace
 pub fn FA2CSPose.convert_bone_to_local_space(mut this: FA2CSPose, arg0: i32, this_bone_container_ref_skeleton: FReferenceSkeleton, mut heard: Heard) {
     let v1 = (arg0 < 0i32) || (arg0 == 0i32)
-    let v2 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_x
-    let v3 = this.component_space_flags.get_cloned(arg0.to_i64().to_u64()) ?? 0u8
+    let v2 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).scale3_d_x
+    let v3 = ark_row_u8(this.component_space_flags, arg0.to_i64().to_u64())
     let v4 = v3 == 1u8
-    let v5 = (this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index
-    let v6 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).scale3_d_x
+    let v5 = ark_row_FMeshBoneInfo(this_bone_container_ref_skeleton.ref_bone_info, arg0.to_i64().to_u64()).parent_index
+    let v6 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).scale3_d_x
     let v7 = 1.0f32 / v6
     let v8 = (v7 + v7) - ((v7 * v7) * v6)
     let v9 = (v8 + v8) - ((v8 * v8) * v6)
     let v10 = std.f32.to_bits(v9) ^ (if (std.f32.from_bits(std.f32.to_bits(v6) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v9) } else { 0u32 })
-    let v11 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_y
-    let v12 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).scale3_d_y
+    let v11 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).scale3_d_y
+    let v12 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).scale3_d_y
     let v13 = 1.0f32 / v12
     let v14 = (v13 + v13) - ((v13 * v13) * v12)
     let v15 = (v14 + v14) - ((v14 * v14) * v12)
     let v16 = std.f32.to_bits(v15) ^ (if (std.f32.from_bits(std.f32.to_bits(v12) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v15) } else { 0u32 })
-    let v17 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_z
-    let v18 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).scale3_d_z
+    let v17 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).scale3_d_z
+    let v18 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).scale3_d_z
     let v19 = 1.0f32 / v18
     let v20 = (v19 + v19) - ((v19 * v19) * v18)
     let v21 = (v20 + v20) - ((v20 * v20) * v18)
     let v22 = std.f32.to_bits(v21) ^ (if (std.f32.from_bits(std.f32.to_bits(v18) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v21) } else { 0u32 })
-    let v23 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_w
-    let v24 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_x
-    let v25 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).rotation_w
-    let v26 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).rotation_x
+    let v23 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).scale3_d_w
+    let v24 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).translation_x
+    let v25 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).rotation_w
+    let v26 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).rotation_x
     let v27 = v26 * (-1.0f32)
     let v28 = v25 * 1.0f32
-    let v29 = v24 - (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).translation_x
-    let v30 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_z
-    let v31 = v30 - (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).translation_z
-    let v32 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).rotation_y
+    let v29 = v24 - ark_row_FTransform(this.bones, v5.to_i64().to_u64()).translation_x
+    let v30 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).translation_z
+    let v31 = v30 - ark_row_FTransform(this.bones, v5.to_i64().to_u64()).translation_z
+    let v32 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).rotation_y
     let v33 = v32 * (-1.0f32)
-    let v34 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_y
-    let v35 = v34 - (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).translation_y
-    let v36 = (this.bones.get_cloned(v5.to_i64().to_u64()) ?? FTransform {}).rotation_z
+    let v34 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).translation_y
+    let v35 = v34 - ark_row_FTransform(this.bones, v5.to_i64().to_u64()).translation_y
+    let v36 = ark_row_FTransform(this.bones, v5.to_i64().to_u64()).rotation_z
     let v37 = v36 * (-1.0f32)
     let v38 = ((((0.0f32 * v27) * 1.0f32) + (v28 * v29)) + ((v31 * v33) * 1.0f32)) + ((v35 * v37) * (-1.0f32))
     let v39 = ((((v29 * v27) * (-1.0f32)) + (v28 * 0.0f32)) + ((v35 * v33) * (-1.0f32))) + ((v31 * v37) * (-1.0f32))
     let v40 = ((((v31 * v27) * (-1.0f32)) + (v28 * v35)) + ((0.0f32 * v33) * 1.0f32)) + ((v29 * v37) * 1.0f32)
     let v41 = ((((v35 * v27) * 1.0f32) + (v28 * v31)) + ((v29 * v33) * (-1.0f32))) + ((0.0f32 * v37) * 1.0f32)
-    let v42 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_w
-    let v43 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x
-    let v44 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w
-    let v45 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z
-    let v46 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y
+    let v42 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).translation_w
+    let v43 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).rotation_x
+    let v44 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).rotation_w
+    let v45 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).rotation_z
+    let v46 = ark_row_FTransform(this.bones, arg0.to_i64().to_u64()).rotation_y
     if !v1 {
         if v4 {
             heard.call(">FTransform::SetToRelativeTransform(${heard.thing((arg0.to_i64().to_u64().wrapping_add((arg0.to_i64().to_u64() << 1u64)) << 4u64).wrapping_add(this.bones_data))},${heard.thing((v5.to_i64().to_u64().wrapping_add((v5.to_i64().to_u64() << 1u64)) << 4u64).wrapping_add(this.bones_data))})")
@@ -388,7 +388,7 @@ pub fn FAnimMontageInstance.refresh_next_prev_sections(mut this: FAnimMontageIns
         if 0i32 < this_montage.composite_sections_count {
             round1 = 0u64
             loop {
-                heard.call(">UAnimMontage::GetSectionIndex(${heard.thing(this.montage)},${heard.name((this_montage.composite_sections.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FCompositeSection {}).next_section_name)})")
+                heard.call(">UAnimMontage::GetSectionIndex(${heard.thing(this.montage)},${heard.name(ark_row_FCompositeSection(this_montage.composite_sections, round1.to_u32().to_i32().to_i64().to_u64()).next_section_name)})")
                 if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_montage.composite_sections_count) { break }
                 round1 = round1.wrapping_add(1u64)
             }
@@ -691,8 +691,8 @@ pub fn FAnimNode_StateMachine.cache_bones(mut this: FAnimNode_StateMachine, arg0
         if 0i32 < this_private_machine_description.states_count {
             round1 = 0u64
             loop {
-                let v2 = (this.state_pose_links.get_cloned(round1) ?? FPoseLink {}).b_processed
-                let v3 = (this.state_pose_links.get_cloned(round1) ?? FPoseLink {}).linked_node
+                let v2 = ark_row_FPoseLink(this.state_pose_links, round1).b_processed
+                let v3 = ark_row_FPoseLink(this.state_pose_links, round1).linked_node
                 let v4 = v3 == 0u64
                 heard.call(">FAnimNode_StateMachine::GetStateWeight(${heard.thing(ark_place(1, 0))},${"${round1.to_u32().to_i32()}"})")
                 if !v1 {
@@ -701,10 +701,10 @@ pub fn FAnimNode_StateMachine.cache_bones(mut this: FAnimNode_StateMachine, arg0
                         x1 = this.active_transition_array_count.to_i64().to_u64()
                         x2 = 0.0f32
                         loop {
-                            let v5 = (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha
+                            let v5 = ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).alpha
                             let v6 = 1.0f32 - v5
-                            let v7 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).previous_state.to_u32() == round1.to_u32()) { (x2 + v6) } else { x2 }) } else { (x2 * v6) }
-                            let v8 = if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).next_state.to_u32() == round1.to_u32()) { (v7 + v5) } else { v7 }
+                            let v7 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if (ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).previous_state.to_u32() == round1.to_u32()) { (x2 + v6) } else { x2 }) } else { (x2 * v6) }
+                            let v8 = if (ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).next_state.to_u32() == round1.to_u32()) { (v7 + v5) } else { v7 }
                             if x1 == 1u64 { break }
                             let next_round2 = round2.wrapping_add(1u64)
                             let next_x1 = x1.wrapping_add(0xffffffffffffffffu64)
@@ -715,10 +715,10 @@ pub fn FAnimNode_StateMachine.cache_bones(mut this: FAnimNode_StateMachine, arg0
                         }
                     }
                 }
-                let v9 = (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha
+                let v9 = ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).alpha
                 let v10 = 1.0f32 - v9
-                let v11 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).previous_state.to_u32() == round1.to_u32()) { (x2 + v10) } else { x2 }) } else { (x2 * v10) }
-                let v12 = if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).next_state.to_u32() == round1.to_u32()) { (v11 + v9) } else { v11 }
+                let v11 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if (ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).previous_state.to_u32() == round1.to_u32()) { (x2 + v10) } else { x2 }) } else { (x2 * v10) }
+                let v12 = if (ark_row_FAnimationActiveTransitionEntry(this.active_transition_array, round2).next_state.to_u32() == round1.to_u32()) { (v11 + v9) } else { v11 }
                 if 0.0f32 < (if v1 { (if (round1.to_u32().to_i32() == this.current_state) { 1.0f32 } else { 0.0f32 }) } else { (if (0.0f32 <= v12) { (if (1.0f32 <= v12) { 1.0f32 } else { v12 }) } else { 0.0f32 }) }) {
                     if !v2 {
                         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65592;"},${heard.thing(this.state_pose_links_data.wrapping_add(16u64).wrapping_add(round1.wrapping_mul(24u64)))},${"@stack65528;"})")
@@ -906,24 +906,24 @@ pub fn FAnimationRuntime.convert_pose_to_additive(mut arg0: TArray_FTransform_TS
         round1 = 0u64
         loop {
             let v1 = round1.wrapping_add(1u64)
-            let v2 = (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_w
-            let v3 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_x
-            let v4 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_w
-            let v5 = std.f32.from_bits(std.f32.to_bits((arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_x) ^ 0x80000000u32)
-            let v6 = std.f32.from_bits(std.f32.to_bits((arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_z) ^ 0x80000000u32)
-            let v7 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_y
-            let v8 = std.f32.from_bits(std.f32.to_bits((arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_y) ^ 0x80000000u32)
-            let v9 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_z
+            let v2 = ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_w
+            let v3 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_x
+            let v4 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_w
+            let v5 = std.f32.from_bits(std.f32.to_bits(ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_x) ^ 0x80000000u32)
+            let v6 = std.f32.from_bits(std.f32.to_bits(ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_z) ^ 0x80000000u32)
+            let v7 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_y
+            let v8 = std.f32.from_bits(std.f32.to_bits(ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_y) ^ 0x80000000u32)
+            let v9 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).rotation_z
             let v10 = ((((v2 * v3) * 1.0f32) + (v4 * v5)) + ((v6 * v7) * 1.0f32)) + ((v8 * v9) * (-1.0f32))
             let v11 = ((((v6 * v3) * (-1.0f32)) + (v4 * v8)) + ((v2 * v7) * 1.0f32)) + ((v5 * v9) * 1.0f32)
             let v12 = ((((v8 * v3) * 1.0f32) + (v4 * v6)) + ((v5 * v7) * (-1.0f32))) + ((v2 * v9) * 1.0f32)
             let v13 = ((((v5 * v3) * (-1.0f32)) + (v4 * v2)) + ((v8 * v7) * (-1.0f32))) + ((v6 * v9) * (-1.0f32))
-            let v14 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_x
-            let v15 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_y
-            let v16 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_z
-            let v17 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_x
-            let v18 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_y
-            let v19 = (arg0.items_.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_z
+            let v14 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_x
+            let v15 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_y
+            let v16 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_z
+            let v17 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_x
+            let v18 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_y
+            let v19 = ark_row_FTransform(arg0.items_, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_z
             let v20 = v11 * v11
             let v21 = v13 * v13
             let v22 = v20 + v21
@@ -942,22 +942,22 @@ pub fn FAnimationRuntime.convert_pose_to_additive(mut arg0: TArray_FTransform_TS
             let v35 = 0.00000001f32 <= v34
             let v36 = 1.0f32 / std.f32.sqrt(v34)
             let v37 = (((0.5f32 - ((v36 * v36) * (v34 * 0.5f32))) * v36) + v36) * v13
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_x = v10 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_y = v11 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_z = v12 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_w = v13 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].translation_x = v14 - (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_x }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].translation_y = v15 - (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_y }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].translation_z = v16 - (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).translation_z }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].translation_w = 0.0f32 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].scale3_d_x = v17 / (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_x }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].scale3_d_y = v18 / (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_y }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].scale3_d_z = v19 / (arg1.items.get_cloned((arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).scale3_d_z }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].scale3_d_w = 0.0f32 }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_x = if (0.00000001f32 <= v26) { ((((0.5f32 - ((v27 * v27) * (v26 * 0.5f32))) * v27) + v27) * v10) } else { 0.0f32 } }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_y = if (0.00000001f32 <= v29) { ((((0.5f32 - ((v30 * v30) * (v29 * 0.5f32))) * v30) + v30) * v11) } else { 0.0f32 } }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_z = if (0.00000001f32 <= v32) { ((((0.5f32 - ((v33 * v33) * (v32 * 0.5f32))) * v33) + v33) * v12) } else { 0.0f32 } }
-            if (arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64() < arg0.items_.len() { arg0.items_[(arg2.bone_indices_array.get_cloned(round1) ?? 0u16).to_u64()].rotation_w = std.f32.from_bits(((if v35 { (std.f32.to_bits(v37) & 0x7fffffu32) } else { 0u32 }) | ((127u8 ^ (if v35 { (127u8 ^ ((std.f32.to_bits(v37) >> 23u32).to_u8() & 0x7fu8)) } else { 0u8 })).to_u32() << 23u32) | ((if v35 { (std.f32.to_bits(v37) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))) }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_x = v10 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_y = v11 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_z = v12 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_w = v13 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].translation_x = v14 - ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_x }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].translation_y = v15 - ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_y }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].translation_z = v16 - ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).translation_z }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].translation_w = 0.0f32 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].scale3_d_x = v17 / ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_x }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].scale3_d_y = v18 / ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_y }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].scale3_d_z = v19 / ark_row_FTransform(arg1.items, ark_row_u16(arg2.bone_indices_array, round1).to_u64()).scale3_d_z }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].scale3_d_w = 0.0f32 }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_x = if (0.00000001f32 <= v26) { ((((0.5f32 - ((v27 * v27) * (v26 * 0.5f32))) * v27) + v27) * v10) } else { 0.0f32 } }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_y = if (0.00000001f32 <= v29) { ((((0.5f32 - ((v30 * v30) * (v29 * 0.5f32))) * v30) + v30) * v11) } else { 0.0f32 } }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_z = if (0.00000001f32 <= v32) { ((((0.5f32 - ((v33 * v33) * (v32 * 0.5f32))) * v33) + v33) * v12) } else { 0.0f32 } }
+            if ark_row_u16(arg2.bone_indices_array, round1).to_u64() < arg0.items_.len() { arg0.items_[ark_row_u16(arg2.bone_indices_array, round1).to_u64()].rotation_w = std.f32.from_bits(((if v35 { (std.f32.to_bits(v37) & 0x7fffffu32) } else { 0u32 }) | ((127u8 ^ (if v35 { (127u8 ^ ((std.f32.to_bits(v37) >> 23u32).to_u8() & 0x7fu8)) } else { 0u8 })).to_u32() << 23u32) | ((if v35 { (std.f32.to_bits(v37) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))) }
             if !(v1.to_i64() < arg2.bone_indices_array_count.to_i64()) { break }
             round1 = v1
         }
@@ -970,14 +970,14 @@ pub fn FAnimationRuntime.normalize_rotations_1(arg0: FBoneContainer, mut arg1: T
     if !((arg0.bone_indices_array_count < 0i32) || (arg0.bone_indices_array_count == 0i32)) {
         round1 = 0u64
         loop {
-            let v1 = (arg1.items.get_cloned((arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_y
+            let v1 = ark_row_FTransform(arg1.items, ark_row_u16(arg0.bone_indices_array_, round1).to_u64()).rotation_y
             let v2 = v1 * v1
-            let v3 = (arg1.items.get_cloned((arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_w
+            let v3 = ark_row_FTransform(arg1.items, ark_row_u16(arg0.bone_indices_array_, round1).to_u64()).rotation_w
             let v4 = v3 * v3
             let v5 = v2 + v4
-            let v6 = (arg1.items.get_cloned((arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_x
+            let v6 = ark_row_FTransform(arg1.items, ark_row_u16(arg0.bone_indices_array_, round1).to_u64()).rotation_x
             let v7 = v6 * v6
-            let v8 = (arg1.items.get_cloned((arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()) ?? FTransform {}).rotation_z
+            let v8 = ark_row_FTransform(arg1.items, ark_row_u16(arg0.bone_indices_array_, round1).to_u64()).rotation_z
             let v9 = v8 * v8
             let v10 = v7 + v9
             let v11 = v5 + v10
@@ -992,10 +992,10 @@ pub fn FAnimationRuntime.normalize_rotations_1(arg0: FBoneContainer, mut arg1: T
             let v20 = 0.00000001f32 <= v19
             let v21 = 1.0f32 / std.f32.sqrt(v19)
             let v22 = (((0.5f32 - ((v21 * v21) * (0.5f32 * v19))) * v21) + v21) * v3
-            if (arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64() < arg1.items.len() { arg1.items[(arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()].rotation_x = if (0.00000001f32 <= v11) { ((((0.5f32 - ((v12 * v12) * (0.5f32 * v11))) * v12) + v12) * v6) } else { 0.0f32 } }
-            if (arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64() < arg1.items.len() { arg1.items[(arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()].rotation_y = if (0.00000001f32 <= v14) { ((((0.5f32 - ((v15 * v15) * (0.5f32 * v14))) * v15) + v15) * v1) } else { 0.0f32 } }
-            if (arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64() < arg1.items.len() { arg1.items[(arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()].rotation_z = if (0.00000001f32 <= v17) { ((((0.5f32 - ((v18 * v18) * (0.5f32 * v17))) * v18) + v18) * v8) } else { 0.0f32 } }
-            if (arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64() < arg1.items.len() { arg1.items[(arg0.bone_indices_array_.get_cloned(round1) ?? 0u16).to_u64()].rotation_w = std.f32.from_bits(((if v20 { (std.f32.to_bits(v22) & 0x7fffffu32) } else { 0u32 }) | ((127u8 ^ (if v20 { (127u8 ^ ((std.f32.to_bits(v22) >> 23u32).to_u8() & 0x7fu8)) } else { 0u8 })).to_u32() << 23u32) | ((if v20 { (std.f32.to_bits(v22) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))) }
+            if ark_row_u16(arg0.bone_indices_array_, round1).to_u64() < arg1.items.len() { arg1.items[ark_row_u16(arg0.bone_indices_array_, round1).to_u64()].rotation_x = if (0.00000001f32 <= v11) { ((((0.5f32 - ((v12 * v12) * (0.5f32 * v11))) * v12) + v12) * v6) } else { 0.0f32 } }
+            if ark_row_u16(arg0.bone_indices_array_, round1).to_u64() < arg1.items.len() { arg1.items[ark_row_u16(arg0.bone_indices_array_, round1).to_u64()].rotation_y = if (0.00000001f32 <= v14) { ((((0.5f32 - ((v15 * v15) * (0.5f32 * v14))) * v15) + v15) * v1) } else { 0.0f32 } }
+            if ark_row_u16(arg0.bone_indices_array_, round1).to_u64() < arg1.items.len() { arg1.items[ark_row_u16(arg0.bone_indices_array_, round1).to_u64()].rotation_z = if (0.00000001f32 <= v17) { ((((0.5f32 - ((v18 * v18) * (0.5f32 * v17))) * v18) + v18) * v8) } else { 0.0f32 } }
+            if ark_row_u16(arg0.bone_indices_array_, round1).to_u64() < arg1.items.len() { arg1.items[ark_row_u16(arg0.bone_indices_array_, round1).to_u64()].rotation_w = std.f32.from_bits(((if v20 { (std.f32.to_bits(v22) & 0x7fffffu32) } else { 0u32 }) | ((127u8 ^ (if v20 { (127u8 ^ ((std.f32.to_bits(v22) >> 23u32).to_u8() & 0x7fu8)) } else { 0u8 })).to_u32() << 23u32) | ((if v20 { (std.f32.to_bits(v22) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))) }
             if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0.bone_indices_array_count) { break }
             round1 = round1.wrapping_add(1u64)
         }
@@ -1495,7 +1495,7 @@ pub fn UAnimInstance.clear_slot_node_weights(mut this: UAnimInstance, this_activ
                 let v21 = v19.to_i32().to_i64().to_u64() == 1u64
                 let v22 = v19.to_i32().to_i64().to_u64() == 2u64
                 let v23 = if v22 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-                let v24 = this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v19.to_i32().to_i64().to_u64()) ?? 0u32
+                let v24 = ark_row_u32(this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_, v19.to_i32().to_i64().to_u64())
                 let v25 = if v22 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
                 let v26 = if v22 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
                 let v27 = if v22 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
@@ -1516,7 +1516,7 @@ pub fn UAnimInstance.clear_slot_node_weights(mut this: UAnimInstance, this_activ
     let v33 = v31.to_i32().to_i64().to_u64() == 1u64
     let v34 = v31.to_i32().to_i64().to_u64() == 2u64
     let v35 = if v34 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-    let v36 = this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v31.to_i32().to_i64().to_u64()) ?? 0u32
+    let v36 = ark_row_u32(this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_, v31.to_i32().to_i64().to_u64())
     let v37 = if v2 { (if v32 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v33 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v35 }) }) } else { v36.to_u8() }
     let v38 = if v34 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
     let v39 = if v2 { (if v32 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v33 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v38 }) }) } else { (v36 >> 8u32).to_u8() }
@@ -1550,7 +1550,7 @@ pub fn UAnimInstance.clear_slot_node_weights(mut this: UAnimInstance, this_activ
             let v53 = x3.to_i32().to_i64().to_u64() == 0u64
             let v54 = x3.to_i32().to_i64().to_u64() == 1u64
             let v55 = x3.to_i32().to_i64().to_u64() == 2u64
-            let v56 = this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u32
+            let v56 = ark_row_u32(this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_, x3.to_i32().to_i64().to_u64())
             let v57 = v52 & (if v2 { (if v53 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v54 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { (if v55 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }) }) }) } else { v56.to_u8() })
             let v58 = x9 & (255u8 ^ x5)
             let v59 = v58 & (if v2 { (if v53 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v54 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { (if v55 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }) }) }) } else { (v56 >> 8u32).to_u8() })
@@ -1580,7 +1580,7 @@ pub fn UAnimInstance.clear_slot_node_weights(mut this: UAnimInstance, this_activ
                     let v72 = v70.to_i32().to_i64().to_u64() == 1u64
                     let v73 = v70.to_i32().to_i64().to_u64() == 2u64
                     let v74 = if v73 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-                    let v75 = this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v70.to_i32().to_i64().to_u64()) ?? 0u32
+                    let v75 = ark_row_u32(this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_, v70.to_i32().to_i64().to_u64())
                     let v76 = if v73 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
                     let v77 = if v73 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_2 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_2 }
                     let v78 = if v73 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_3 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_3 }
@@ -1608,7 +1608,7 @@ pub fn UAnimInstance.clear_slot_node_weights(mut this: UAnimInstance, this_activ
             let v84 = v82.to_i32().to_i64().to_u64() == 1u64
             let v85 = v82.to_i32().to_i64().to_u64() == 2u64
             let v86 = if v85 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_0 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_0 }
-            let v87 = this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_.get_cloned(v82.to_i32().to_i64().to_u64()) ?? 0u32
+            let v87 = ark_row_u32(this.active_slot_weights_pairs_elements_allocation_flags_secondary_data_data_, v82.to_i32().to_i64().to_u64())
             let v88 = if v2 { (if v83 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { (if v84 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_0 } else { v86 }) }) } else { v87.to_u8() }
             let v89 = if v85 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_2_padding_pad_1 } else { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_3_padding_pad_1 }
             let v90 = if v2 { (if v83 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (if v84 { this.active_slot_weights_pairs_elements_allocation_flags_inline_data_1_padding_pad_1 } else { v89 }) }) } else { (v87 >> 8u32).to_u8() }
@@ -2056,9 +2056,9 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
             if v28 != 0xffffffffu32 {
                 x1 = v28
                 loop {
-                    let v52 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key == arg0
-                    let v53 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
-                    way3 = if v52 { 1u8 } else if (ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v53.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    let v52 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                    let v53 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                    way3 = if v52 { 1u8 } else if (ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v53.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                     if way3 != 0u8 { break }
                     x1 = v53.to_u32()
                 }
@@ -2071,7 +2071,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
         let v58 = this.active_montages_map_pairs_elements_data_data.wrapping_add(v57.to_i32().to_i64().to_u64().wrapping_mul(24u64))
         let v59 = v58 == 0u64
         let v60 = v58 == 0xfffffffffffffff8u64
-        let v61 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data_, v57.to_i32().to_i64().to_u64()).value_value
+        let v61 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, v57.to_i32().to_i64().to_u64()).value_value
         let v62 = v61 == 0u64
         let v63 = ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v57.to_i32().to_i64().to_u64()).montage
         let v64 = v63 == 0u64
@@ -2134,7 +2134,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
     let v93 = this.active_montages_map_pairs_elements_data_data.wrapping_add(v92.to_i32().to_i64().to_u64().wrapping_mul(24u64))
     let v94 = v93 == 0u64
     let v95 = v93 == 0xfffffffffffffff8u64
-    let v96 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data_, v92.to_i32().to_i64().to_u64()).value_value
+    let v96 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, v92.to_i32().to_i64().to_u64()).value_value
     let v97 = v96 == 0u64
     let v98 = ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v92.to_i32().to_i64().to_u64()).montage
     let v99 = v98 == 0u64
@@ -2178,7 +2178,7 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     let v24 = (v20.to_u8() & 0x7fu8) ^ (v21 >> 25u32).to_u8()
     let v25 = (v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)).wrapping_sub(((v21 & 0x3ffu32) | (v22.to_u32() << 10u32) | (v23.to_u32() << 18u32) | (v24.to_u32() << 25u32))).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32)))
     let v26 = this.active_montages_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v27 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { (this.active_montages_map_pairs_hash_secondary_data_data__.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v27 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.active_montages_map_pairs_hash_secondary_data_data__, ((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))).index.to_u32() }
     let v28 = v27 == 0xffffffffu32
     if arg0 != 0u64 {
         heard.call(">TSet<TPair<UAnimMontage *%2cFAnimMontageInstance *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cFAnimMontageInstance *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 168))},${"@stack65520;"},${heard.thing(arg0)})")
@@ -2186,9 +2186,9 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
             if v27 != 0xffffffffu32 {
                 x1 = v27
                 loop {
-                    let v29 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key == arg0
-                    let v30 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).hash_next_id_index
-                    way1 = if v29 { 1u8 } else if ((this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key != arg0) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    let v29 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key == arg0
+                    let v30 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).hash_next_id_index
+                    way1 = if v29 { 1u8 } else if (ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, x1.to_i32().to_i64().to_u64()).value_key != arg0) && (v30.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v30.to_u32()
                 }
@@ -2209,11 +2209,11 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     let v39 = this.active_montages_map_pairs_elements_data_data.wrapping_add(v38.to_i32().to_i64().to_u64().wrapping_mul(24u64))
     let v40 = v39 == 0u64
     let v41 = v39 == 0xfffffffffffffff8u64
-    let v42 = (this.active_montages_map_pairs_elements_data_.get_cloned(v38.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value == 0u64
-    let v43 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned(v38.to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).montage == 0u64
-    let v44 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned(v38.to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).b_playing
-    let v45 = (this_active_montages_map_pairs_elements_data_each_value_value_at_montage_at.get_cloned(v38.to_i32().to_i64().to_u64()) ?? UAnimMontage {}).sequence_length
-    let v46 = 1.0f32 / ((this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned(v38.to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).play_rate * arg0_at.rate_scale)
+    let v42 = ark_row_TSetElement_TPair_UAnimMontage_FAnimMontageInstance(this.active_montages_map_pairs_elements_data__, v38.to_i32().to_i64().to_u64()).value_value == 0u64
+    let v43 = ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v38.to_i32().to_i64().to_u64()).montage == 0u64
+    let v44 = ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v38.to_i32().to_i64().to_u64()).b_playing
+    let v45 = ark_row_UAnimMontage(this_active_montages_map_pairs_elements_data_each_value_value_at_montage_at, v38.to_i32().to_i64().to_u64()).sequence_length
+    let v46 = 1.0f32 / (ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v38.to_i32().to_i64().to_u64()).play_rate * arg0_at.rate_scale)
     if v1 {
         arg1 = (-1.0f32)
         arg2 = (-1.0f32)
@@ -2239,7 +2239,7 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
                             arg2 = (-1.0f32)
                         } else {
                             if v44 {
-                                arg1 = ((v45 - (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned(v38.to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).position) * v46)
+                                arg1 = ((v45 - ark_row_FAnimMontageInstance(this_active_montages_map_pairs_elements_data_each_value_value_at, v38.to_i32().to_i64().to_u64()).position) * v46)
                                 arg2 = (v46 * v45)
                             } else {
                                 arg1 = (-1.0f32)
@@ -2340,8 +2340,8 @@ pub fn UAnimInstance.update_montage_evaluation_data(mut this: UAnimInstance, thi
     montage_evaluation_data_max5 = if v1 { (this.montage_evaluation_data_room < 0i32) } else { (this.montage_instances_count < 0i32) }
     loop {
         let v5 = round1.to_u32().to_i32() == this.montage_instances_count
-        let v6 = (this_montage_instances_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).montage == 0u64
-        let v7 = 0.00001f32 < (this_montage_instances_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).weight
+        let v6 = ark_row_FAnimMontageInstance(this_montage_instances_each_at, round1.to_u32().to_i32().to_i64().to_u64()).montage == 0u64
+        let v7 = 0.00001f32 < ark_row_FAnimMontageInstance(this_montage_instances_each_at, round1.to_u32().to_i32().to_i64().to_u64()).weight
         let v8 = ((if montage_evaluation_data_max1 { 1u8 } else { 0u8 }).to_u32() | (montage_evaluation_data_max2.to_u32() << 1u32) | ((if montage_evaluation_data_max3 { 1u8 } else { 0u8 }).to_u32() << 4u32) | (montage_evaluation_data_max4 << 5u32) | ((if montage_evaluation_data_max5 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(montage_evaluation_data_num1) == 0u32
         let v9 = montage_evaluation_data_num1.wrapping_add(1u32)
         let v10 = v9.to_i32() < ((if montage_evaluation_data_max1 { 1u8 } else { 0u8 }).to_u32() | (montage_evaluation_data_max2.to_u32() << 1u32) | ((if montage_evaluation_data_max3 { 1u8 } else { 0u8 }).to_u32() << 4u32) | (montage_evaluation_data_max4 << 5u32) | ((if montage_evaluation_data_max5 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
@@ -2389,7 +2389,7 @@ pub fn UAnimInstance.update_montage_evaluation_data(mut this: UAnimInstance, thi
         let v52 = if v10 { (if v12 { (if v20 { v49 } else { v19 }) } else { v49 }) } else { (((((v15 || !v28) && (v15 || (if v17 { v50 } else { (if v18 { v50 } else { (((v27 >> 1u32).to_u8() & 0x7u8) == 0u8) }) }))) && (v15 || !v37)) && (v15 || (if v17 { v51 } else { (if v18 { v51 } else { (((v27 >> 5u32) & 0x3ffffffu32) == 0u32) }) }))) && (v15 || !(if v17 { ((v24 & 0x80000000u32) != 0u32) } else { v46 }))) }
         let v53 = if (((if v29 { 1u8 } else { 0u8 }).to_u32() | (v33.to_u32() << 1u32) | ((if v38 { 1u8 } else { 0u8 }).to_u32() << 4u32) | (v42 << 5u32) | ((if v47 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.montage_evaluation_data_data }
         if round1.to_u32().to_i32() != this.montage_instances_count {
-            if (this_montage_instances_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FAnimMontageInstance {}).montage != 0u64 {
+            if ark_row_FAnimMontageInstance(this_montage_instances_each_at, round1.to_u32().to_i32().to_i64().to_u64()).montage != 0u64 {
                 if v7 {
                     if v8 {
                         heard.call(">DefaultCalculateSlack<int%3e(${"${v9.to_i32()}"},${"${((if montage_evaluation_data_max1 { 1u8 } else { 0u8 }).to_u32() | (montage_evaluation_data_max2.to_u32() << 1u32) | ((if montage_evaluation_data_max3 { 1u8 } else { 0u8 }).to_u32() << 4u32) | (montage_evaluation_data_max4 << 5u32) | ((if montage_evaluation_data_max5 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${16u64}"})")
@@ -2434,17 +2434,17 @@ pub fn UAnimInstance.update_slot_node_weight(mut this: UAnimInstance, arg0: u64,
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.active_slot_weights_pairs_hash_size == 0i32
-    let v2 = if (this.active_slot_weights_pairs_hash_secondary_data_data == 0u64) { this.active_slot_weights_pairs_hash_inline_data_0.to_u32() } else { (this.active_slot_weights_pairs_hash_secondary_data_data_.get_cloned((this.active_slot_weights_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v2 = if (this.active_slot_weights_pairs_hash_secondary_data_data == 0u64) { this.active_slot_weights_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.active_slot_weights_pairs_hash_secondary_data_data_, (this.active_slot_weights_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())).index.to_u32() }
     let v3 = v2 == 0xffffffffu32
     heard.call(">TSet<TPair<FName%2cfloat%3e%2cTDefaultMapKeyFuncs<FName%2cfloat%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 664))},${"@stack65528;"},${heard.name(arg0)})")
     if this.active_slot_weights_pairs_hash_size != 0i32 {
         if v2 != 0xffffffffu32 {
             x1 = v2
             loop {
-                let v4 = (this.active_slot_weights_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_key
+                let v4 = ark_row_TSetElement_TPair_FName_float(this.active_slot_weights_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key
                 let v5 = v4.to_u32() == arg0.to_u32()
                 let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.active_slot_weights_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).hash_next_id_index
+                let v7 = ark_row_TSetElement_TPair_FName_float(this.active_slot_weights_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
                 let v8 = v7.to_u32() == 0xffffffffu32
                 let v9 = if v5 { (((v4 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v8) } else { v8 }
                 let v10 = v5 && v6
@@ -2473,7 +2473,7 @@ pub fn UAnimInstance.update_slot_node_weight(mut this: UAnimInstance, arg0: u64,
     let v11 = way1 == 1u8
     let v12 = v1 || (v3 || (v11 || (x1 == 0xffffffffu32)))
     let v13 = if v1 { 0xffffffffu32 } else { (if v3 { 0xffffffffu32 } else { (if v11 { 0xffffffffu32 } else { x1 }) }) }
-    let v14 = (this.active_slot_weights_pairs_elements_data.get_cloned(v13.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_float {}).value_value
+    let v14 = ark_row_TSetElement_TPair_FName_float(this.active_slot_weights_pairs_elements_data, v13.to_i32().to_i64().to_u64()).value_value
     let v15 = this.active_slot_weights_pairs_elements_data_data.wrapping_add(v13.to_i32().to_i64().to_u64().wrapping_mul(20u64))
     if !v12 {
         heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(ark_place(1, 664))},${"${v13.to_i32()}"})")
@@ -2543,8 +2543,8 @@ pub fn UAnimMontage.get_group_name(this: UAnimMontage, this_skeleton: USkeleton,
     let v1 = this.skeleton == 0u64
     let v2 = 0i32 < this.slot_anim_tracks_count
     let v3 = this_skeleton.slot_to_group_name_map_pairs_hash_size == 0i32
-    let v4 = (this.slot_anim_tracks_.get_cloned(0u64) ?? FSlotAnimationTrack {}).slot_name
-    let v5 = if (this_skeleton.slot_to_group_name_map_pairs_hash_secondary_data_data == 0u64) { this_skeleton.slot_to_group_name_map_pairs_hash_inline_data_0.to_u32() } else { (this_skeleton.slot_to_group_name_map_pairs_hash_secondary_data_data_.get_cloned((this_skeleton.slot_to_group_name_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v4.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v4 = ark_row_FSlotAnimationTrack(this.slot_anim_tracks_, 0u64).slot_name
+    let v5 = if (this_skeleton.slot_to_group_name_map_pairs_hash_secondary_data_data == 0u64) { this_skeleton.slot_to_group_name_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this_skeleton.slot_to_group_name_map_pairs_hash_secondary_data_data_, (this_skeleton.slot_to_group_name_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & v4.to_u32().to_i32().to_i64().to_u64())).index.to_u32() }
     let v6 = v5 == 0xffffffffu32
     if this.skeleton != 0u64 {
         if v2 {
@@ -2553,10 +2553,10 @@ pub fn UAnimMontage.get_group_name(this: UAnimMontage, this_skeleton: USkeleton,
                 if v5 != 0xffffffffu32 {
                     x1 = v5
                     loop {
-                        let v7 = (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_key
+                        let v7 = ark_row_TSetElement_TPair_FName_FName(this_skeleton.slot_to_group_name_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key
                         let v8 = v7.to_u32() == v4.to_u32()
                         let v9 = (v7 >> 32u64).to_u32() == (v4 >> 32u64).to_u32()
-                        let v10 = (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).hash_next_id_index
+                        let v10 = ark_row_TSetElement_TPair_FName_FName(this_skeleton.slot_to_group_name_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
                         let v11 = v10.to_u32() == 0xffffffffu32
                         way1 = if if v8 { (((v7 >> 32u64).to_u32() != (v4 >> 32u64).to_u32()) && v11) } else { v11 } { 1u8 } else if v8 && v9 { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
@@ -2567,7 +2567,7 @@ pub fn UAnimMontage.get_group_name(this: UAnimMontage, this_skeleton: USkeleton,
         }
     }
     let v12 = this_skeleton.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x800000b3u64 } else { (if v2 { (if v3 { 0x800000b3u64 } else { (if v6 { 0x800000b3u64 } else { (if (way1 == 1u8) { 0x800000b3u64 } else { (if (x1 == 0xffffffffu32) { 0x800000b3u64 } else { (if (v12 == 0u64) { 0x800000b3u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x800000b3u64 } else { (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) }) } else { 0x800000b3u64 }) })
+    (if v1 { 0x800000b3u64 } else { (if v2 { (if v3 { 0x800000b3u64 } else { (if v6 { 0x800000b3u64 } else { (if (way1 == 1u8) { 0x800000b3u64 } else { (if (x1 == 0xffffffffu32) { 0x800000b3u64 } else { (if (v12 == 0u64) { 0x800000b3u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x800000b3u64 } else { ark_row_TSetElement_TPair_FName_FName(this_skeleton.slot_to_group_name_map_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_value }) }) }) }) }) }) } else { 0x800000b3u64 }) })
 }
 
 /// @derived ShooterGame.exe UAnimMontage::GetSectionIndex
@@ -3282,12 +3282,12 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
     if v1 {
         round1 = 0u64
         loop {
-            let v3 = (this.per_bone_blend.get_cloned(round1) ?? FPerBoneInterpolation {}).bone_reference_bone_index
+            let v3 = ark_row_FPerBoneInterpolation(this.per_bone_blend, round1).bone_reference_bone_index
             let v4 = v3.to_u32() == 0xffffffffu32
             let v5 = ((v3.to_u32() >> 5u32).to_u16() & 0x7ffu16) == 0u16
             let v6 = ((v3.to_u32() >> 5u32).to_u16() & 0x7ffu16) == 1u16
             let v7 = ((v3.to_u32() >> 5u32).to_u16() & 0x7ffu16) == 2u16
-            let v8 = arg1.bone_switch_array_secondary_data_data_.get_cloned(((v3.to_u32() >> 5u32).to_u16() & 0x7ffu16).to_u64()) ?? 0u32
+            let v8 = ark_row_u32(arg1.bone_switch_array_secondary_data_data_, ((v3.to_u32() >> 5u32).to_u16() & 0x7ffu16).to_u64())
             let v9 = v3 < arg0
             let v10 = this.per_bone_blend_data.wrapping_add(8u64).wrapping_add(((round1 & 0xfffffffffffffffu64) << 4u64))
             if if v4 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.per_bone_blend_count) } else { (if (((((if v2 { (if v5 { arg1.bone_switch_array_inline_data_0_padding_pad_0 } else { (if v6 { arg1.bone_switch_array_inline_data_1_padding_pad_0 } else { (if v7 { arg1.bone_switch_array_inline_data_2_padding_pad_0 } else { arg1.bone_switch_array_inline_data_3_padding_pad_0 }) }) }) } else { v8.to_u8() }).to_u32() | ((if v2 { (if v5 { arg1.bone_switch_array_inline_data_0_padding_pad_1 } else { (if v6 { arg1.bone_switch_array_inline_data_1_padding_pad_1 } else { (if v7 { arg1.bone_switch_array_inline_data_2_padding_pad_1 } else { arg1.bone_switch_array_inline_data_3_padding_pad_1 }) }) }) } else { (v8 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v2 { (if v5 { arg1.bone_switch_array_inline_data_0_padding_pad_2 } else { (if v6 { arg1.bone_switch_array_inline_data_1_padding_pad_2 } else { (if v7 { arg1.bone_switch_array_inline_data_2_padding_pad_2 } else { arg1.bone_switch_array_inline_data_3_padding_pad_2 }) }) }) } else { (v8 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v2 { (if v5 { arg1.bone_switch_array_inline_data_0_padding_pad_3 } else { (if v6 { arg1.bone_switch_array_inline_data_1_padding_pad_3 } else { (if v7 { arg1.bone_switch_array_inline_data_2_padding_pad_3 } else { arg1.bone_switch_array_inline_data_3_padding_pad_3 }) }) }) } else { (v8 >> 24u32).to_u8() }).to_u32() << 24u32)) >> (v3.to_u32() & 0x1fu32)) & 0x1u32) != 0u32) { (if v9 { ((way1 != 1u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.per_bone_blend_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.per_bone_blend_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.per_bone_blend_count) }) } {
@@ -3297,10 +3297,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                         if v9 {
                             heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                             heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                            x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                            x1 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, arg0.to_i64().to_u64()).parent_index.to_u32()
                             loop {
                                 let v11 = x1 == v3.to_u32()
-                                let v12 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index
+                                let v12 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, x1.to_i32().to_i64().to_u64()).parent_index
                                 way1 = if v11 { 1u8 } else if (x1 != v3.to_u32()) && (v12.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x1 = v12.to_u32()
@@ -3313,10 +3313,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                     heard.call(">FBoneContainer::Contains(${heard.thing(ark_place(17, 0))},${"${v3.to_u32().to_u16()}"})")
                     heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                     heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                    x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                    x1 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, arg0.to_i64().to_u64()).parent_index.to_u32()
                     loop {
                         let v13 = x1 == v3.to_u32()
-                        let v14 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index
+                        let v14 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, x1.to_i32().to_i64().to_u64()).parent_index
                         way1 = if v13 { 1u8 } else if (x1 != v3.to_u32()) && (v14.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v14.to_u32()
@@ -3328,10 +3328,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                             if v9 {
                                 heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                                 heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                                x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                                x1 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, arg0.to_i64().to_u64()).parent_index.to_u32()
                                 loop {
                                     let v15 = x1 == v3.to_u32()
-                                    let v16 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index
+                                    let v16 = ark_row_FMeshBoneInfo(arg1_ref_skeleton.ref_bone_info_, x1.to_i32().to_i64().to_u64()).parent_index
                                     way1 = if v15 { 1u8 } else if (x1 != v3.to_u32()) && (v16.to_u32() == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x1 = v16.to_u32()
@@ -3387,7 +3387,7 @@ pub fn UPhysicsAsset.update_bounds_bodies_array(mut this: UPhysicsAsset, this_bo
         bounds_bodies_max1 = 0u32
         bounds_bodies_max2 = false
         loop {
-            let v5 = (this_body_setup_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UBodySetup {}).b_consider_for_bounds
+            let v5 = ark_row_UBodySetup(this_body_setup_each_at, round1.to_u32().to_i32().to_i64().to_u64()).b_consider_for_bounds
             let v6 = bounds_bodies_num1.wrapping_add(1u32)
             let v7 = if v5 { v6 } else { bounds_bodies_num1 }
             let v8 = (bounds_bodies_max1 | ((if bounds_bodies_max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(bounds_bodies_num1) == 0u32
@@ -3455,7 +3455,7 @@ pub fn UPhysicsAsset.update_bounds_bodies_array(mut this: UPhysicsAsset, this_bo
             bounds_bodies_max2 = next_bounds_bodies_max2
         }
     }
-    let v41 = (this_body_setup_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UBodySetup {}).b_consider_for_bounds
+    let v41 = ark_row_UBodySetup(this_body_setup_each_at, round1.to_u32().to_i32().to_i64().to_u64()).b_consider_for_bounds
     let v42 = bounds_bodies_num1.wrapping_add(1u32)
     let v43 = if v41 { v42 } else { bounds_bodies_num1 }
     let v44 = (bounds_bodies_max1 | ((if bounds_bodies_max2 { 1u8 } else { 0u8 }).to_u32() << 31u32)).wrapping_sub(bounds_bodies_num1) == 0u32
@@ -4116,17 +4116,17 @@ pub fn USkeleton.get_ref_local_poses(this: USkeleton, arg0: u64) -> u64 {
     let v1 = arg0.to_u32() == 0u32
     let v2 = (arg0 >> 32u64).to_u32() == 0u32
     let v3 = this.anim_retarget_sources_pairs_hash_size == 0i32
-    let v4 = if (this.anim_retarget_sources_pairs_hash_secondary_data_data == 0u64) { this.anim_retarget_sources_pairs_hash_inline_data_0.to_u32() } else { (this.anim_retarget_sources_pairs_hash_secondary_data_data_.get_cloned((this.anim_retarget_sources_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v4 = if (this.anim_retarget_sources_pairs_hash_secondary_data_data == 0u64) { this.anim_retarget_sources_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.anim_retarget_sources_pairs_hash_secondary_data_data_, (this.anim_retarget_sources_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())).index.to_u32() }
     let v5 = v4 == 0xffffffffu32
     if arg0.to_u32() != 0u32 {
         if this.anim_retarget_sources_pairs_hash_size != 0i32 {
             if v4 != 0xffffffffu32 {
                 x1 = v4
                 loop {
-                    let v6 = (this.anim_retarget_sources_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FReferencePose {}).value_key
+                    let v6 = ark_row_TSetElement_TPair_FName_FReferencePose(this.anim_retarget_sources_pairs_elements_data, x1.to_i32().to_i64().to_u64()).value_key
                     let v7 = v6.to_u32() == arg0.to_u32()
                     let v8 = (v6 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                    let v9 = (this.anim_retarget_sources_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FReferencePose {}).hash_next_id_index
+                    let v9 = ark_row_TSetElement_TPair_FName_FReferencePose(this.anim_retarget_sources_pairs_elements_data, x1.to_i32().to_i64().to_u64()).hash_next_id_index
                     let v10 = v9.to_u32() == 0xffffffffu32
                     way1 = if if v7 { (((v6 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v10) } else { v10 } { 1u8 } else if v7 && v8 { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
@@ -4140,10 +4140,10 @@ pub fn USkeleton.get_ref_local_poses(this: USkeleton, arg0: u64) -> u64 {
                 if v4 != 0xffffffffu32 {
                     x2 = v4
                     loop {
-                        let v11 = (this.anim_retarget_sources_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FReferencePose {}).value_key
+                        let v11 = ark_row_TSetElement_TPair_FName_FReferencePose(this.anim_retarget_sources_pairs_elements_data, x2.to_i32().to_i64().to_u64()).value_key
                         let v12 = v11.to_u32() == arg0.to_u32()
                         let v13 = (v11 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                        let v14 = (this.anim_retarget_sources_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FReferencePose {}).hash_next_id_index
+                        let v14 = ark_row_TSetElement_TPair_FName_FReferencePose(this.anim_retarget_sources_pairs_elements_data, x2.to_i32().to_i64().to_u64()).hash_next_id_index
                         let v15 = v14.to_u32() == 0xffffffffu32
                         way2 = if if v12 { (((v11 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v15) } else { v15 } { 1u8 } else if v12 && v13 { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
@@ -4164,16 +4164,16 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.slot_to_group_name_map_pairs_hash_size == 0i32
-    let v2 = if (this.slot_to_group_name_map_pairs_hash_secondary_data_data == 0u64) { this.slot_to_group_name_map_pairs_hash_inline_data_0.to_u32() } else { (this.slot_to_group_name_map_pairs_hash_secondary_data_data__.get_cloned((this.slot_to_group_name_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v2 = if (this.slot_to_group_name_map_pairs_hash_secondary_data_data == 0u64) { this.slot_to_group_name_map_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this.slot_to_group_name_map_pairs_hash_secondary_data_data__, (this.slot_to_group_name_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & arg0.to_u32().to_i32().to_i64().to_u64())).index.to_u32() }
     let v3 = v2 == 0xffffffffu32
     if this.slot_to_group_name_map_pairs_hash_size != 0i32 {
         if v2 != 0xffffffffu32 {
             x1 = v2
             loop {
-                let v4 = (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_key
+                let v4 = ark_row_TSetElement_TPair_FName_FName(this.slot_to_group_name_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_key
                 let v5 = v4.to_u32() == arg0.to_u32()
                 let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).hash_next_id_index
+                let v7 = ark_row_TSetElement_TPair_FName_FName(this.slot_to_group_name_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).hash_next_id_index
                 let v8 = v7.to_u32() == 0xffffffffu32
                 way1 = if if v5 { (((v4 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && v8) } else { v8 } { 1u8 } else if v5 && v6 { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
@@ -4182,7 +4182,7 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64) -> u64 {
         }
     }
     let v9 = this.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x800000b3u64 } else { (if v3 { 0x800000b3u64 } else { (if (way1 == 1u8) { 0x800000b3u64 } else { (if (x1 == 0xffffffffu32) { 0x800000b3u64 } else { (if (v9 == 0u64) { 0x800000b3u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x800000b3u64 } else { (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
+    (if v1 { 0x800000b3u64 } else { (if v3 { 0x800000b3u64 } else { (if (way1 == 1u8) { 0x800000b3u64 } else { (if (x1 == 0xffffffffu32) { 0x800000b3u64 } else { (if (v9 == 0u64) { 0x800000b3u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x800000b3u64 } else { ark_row_TSetElement_TPair_FName_FName(this.slot_to_group_name_map_pairs_elements_data_, x1.to_i32().to_i64().to_u64()).value_value }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

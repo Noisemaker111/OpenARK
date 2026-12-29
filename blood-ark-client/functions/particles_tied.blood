@@ -1813,32 +1813,32 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
         }
         "UParticleModule::IsUsedInGPUEmitter" => {
             let this = UParticleModule { outer: f.thing(["this.Outer"]) }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.Outer.Emitters") {
-                row1.push(f.thing(["this.Outer.Emitters.$i"]))
+            let every_u_particle_lod_level: Map<u64, UParticleLODLevel> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.Modules") {
+                    row1.push(f.thing(["$who.Modules.$i"]))
+                }
+                every_u_particle_lod_level.insert(f.holder(who), UParticleLODLevel { required_module: f.thing(["$who.RequiredModule"]), modules__: row1, modules_count: f.number(["$who.Modules#num"]).to_i32(), type_data_module: f.thing(["$who.TypeDataModule"]) })
             }
-            let this_outer = UParticleSystem { class: f.thing(["this.Outer.Class"]), emitters: row1, emitters_count: f.number(["this.Outer.Emitters#num"]).to_i32() }
+            let every_u_particle_module: Map<u64, UParticleModule> = Map.new()
+            for who in f.holders() {
+                every_u_particle_module.insert(f.holder(who), UParticleModule { class: f.thing(["$who.Class"]) })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Outer.Emitters") {
+                row2.push(f.thing(["this.Outer.Emitters.$i"]))
+            }
+            let this_outer = UParticleSystem { class: f.thing(["this.Outer.Class"]), emitters: row2, emitters_count: f.number(["this.Outer.Emitters#num"]).to_i32() }
             let this_outer_emitters_each_at: Vec<UParticleEmitter> = []
             for i in 0..f.count("this.Outer.Emitters") {
-                let row2: Vec<u64> = []
+                let row3: Vec<u64> = []
                 for i2 in 0..f.count("this.Outer.Emitters.$i*.LODLevels") {
-                    row2.push(f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2"]))
+                    row3.push(f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2"]))
                 }
-                let row3: Vec<UParticleLODLevel> = []
-                for i2 in 0..f.count("this.Outer.Emitters.$i*.LODLevels") {
-                    let row4: Vec<u64> = []
-                    for i3 in 0..f.count("this.Outer.Emitters.$i*.LODLevels.$i2*.Modules") {
-                        row4.push(f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
-                    }
-                    row3.push(UParticleLODLevel { required_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.RequiredModule"]), modules__: row4, modules_count: f.number(["this.Outer.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32(), type_data_module: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.TypeDataModule"]) })
-                }
-                let row5: Vec<UParticleModule> = []
-                for i2 in 0..f.count("this.Outer.Emitters.$i*.LODLevels") {
-                    row5.push(UParticleModule { class: f.thing(["this.Outer.Emitters.$i*.LODLevels.$i2*.TypeDataModule*.Class"]) })
-                }
-                this_outer_emitters_each_at.push(UParticleEmitter { lod_levels: row2, lod_levels_: row3, lod_levels_type_data_module: row5, lod_levels_count: f.number(["this.Outer.Emitters.$i*.LODLevels#num"]).to_i32() })
+                this_outer_emitters_each_at.push(UParticleEmitter { lod_levels: row3, lod_levels_count: f.number(["this.Outer.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
-            let given = UParticleModule.is_used_in_gpu_emitter(this, this_outer, this_outer_emitters_each_at, mut f.heard)
+            let given = UParticleModule.is_used_in_gpu_emitter(this, every_u_particle_lod_level, every_u_particle_module, this_outer, this_outer_emitters_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UParticleModule::IsUsedInLODLevel" => {
@@ -2030,6 +2030,54 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.StartRotationRate.Distribution.Min.X"], f.heard.f32(this_start_rotation_rate_distribution.min_x))
             f.put(["this.StartRotationRate.Distribution.Min.Y"], f.heard.f32(this_start_rotation_rate_distribution.min_y))
             f.put(["this.StartRotationRate.Distribution.Min.Z"], f.heard.f32(this_start_rotation_rate_distribution.min_z))
+            f.give("-")
+        }
+        "UParticleModuleMeshRotationRateOverLife::SetToSensibleDefaults" => {
+            let this = UParticleModuleMeshRotationRateOverLife { rot_rate_distribution: f.thing(["this.RotRate.Distribution"]) }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<FInterpCurvePoint_FVector> = []
+            for i in 0..f.count("this.RotRate.Distribution.ConstantCurve.Points") {
+                row1.push(FInterpCurvePoint_FVector { in_val: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.InVal"]), out_val_x: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.X"]), out_val_y: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.Y"]), out_val_z: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.Z"]), arrive_tangent_x: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.X"]), arrive_tangent_y: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.Y"]), arrive_tangent_z: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.Z"]), leave_tangent_x: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.X"]), leave_tangent_y: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.Y"]), leave_tangent_z: f.f32(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.Z"]), interp_mode: f.number(["this.RotRate.Distribution.ConstantCurve.Points.$i.InterpMode"]).to_u8() })
+            }
+            let this_rot_rate_distribution = UDistributionVectorConstantCurve { class: f.thing(["this.RotRate.Distribution.Class"]), b_is_dirty: f.bool(["this.RotRate.Distribution.bIsDirty"]), constant_curve_points: row1, constant_curve_points_data: f.thing(["this.RotRate.Distribution.ConstantCurve.Points#data"]), constant_curve_points_count: f.number(["this.RotRate.Distribution.ConstantCurve.Points#num"]).to_i32(), constant_curve_points_room: f.number(["this.RotRate.Distribution.ConstantCurve.Points#max"]).to_i32() }
+            UParticleModuleMeshRotationRateOverLife.set_to_sensible_defaults(this, arg0, mut this_rot_rate_distribution, mut f.heard)
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.X"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].out_val_x))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.Y"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].out_val_y))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.InVal"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].in_val))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.OutVal.Z"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].out_val_z))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.X"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].arrive_tangent_x))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.Y"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].arrive_tangent_y))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.X"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].leave_tangent_x))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.Y"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].leave_tangent_y))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.ArriveTangent.Z"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].arrive_tangent_z))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.LeaveTangent.Z"], f.heard.f32(this_rot_rate_distribution.constant_curve_points[i].leave_tangent_z))
+            }
+            for i in 0..this_rot_rate_distribution.constant_curve_points.len() {
+                f.put(["this.RotRate.Distribution.ConstantCurve.Points.$i.InterpMode"], "${this_rot_rate_distribution.constant_curve_points[i].interp_mode}")
+            }
+            f.put(["this.RotRate.Distribution.bIsDirty"], if this_rot_rate_distribution.b_is_dirty { "T" } else { "F" })
+            f.put(["this.RotRate.Distribution.ConstantCurve.Points#data"], f.heard.thing(this_rot_rate_distribution.constant_curve_points_data))
+            f.put(["this.RotRate.Distribution.ConstantCurve.Points#num"], "${this_rot_rate_distribution.constant_curve_points_count}")
+            f.put(["this.RotRate.Distribution.ConstantCurve.Points#max"], "${this_rot_rate_distribution.constant_curve_points_room}")
             f.give("-")
         }
         "UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance" => {
@@ -2263,23 +2311,23 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
                 row1.push(f.thing(["this.Emitters.$i"]))
             }
             let this = UParticleSystem { emitters_: row1, emitters_count: f.number(["this.Emitters#num"]).to_i32(), b_is_elligible_for_async_tick: f.bool(["this.bIsElligibleForAsyncTick"]), b_is_elligible_for_async_tick_computed: f.bool(["this.bIsElligibleForAsyncTickComputed"]) }
+            let every_u_particle_lod_level: Map<u64, UParticleLODLevel> = Map.new()
+            for who in f.holders() {
+                let row2: Vec<u64> = []
+                for i in 0..f.count("$who.Modules") {
+                    row2.push(f.thing(["$who.Modules.$i"]))
+                }
+                every_u_particle_lod_level.insert(f.holder(who), UParticleLODLevel { modules__: row2, modules_count: f.number(["$who.Modules#num"]).to_i32() })
+            }
             let this_emitters_each_at: Vec<UParticleEmitter> = []
             for i in 0..f.count("this.Emitters") {
-                let row2: Vec<u64> = []
+                let row3: Vec<u64> = []
                 for i2 in 0..f.count("this.Emitters.$i*.LODLevels") {
-                    row2.push(f.thing(["this.Emitters.$i*.LODLevels.$i2"]))
+                    row3.push(f.thing(["this.Emitters.$i*.LODLevels.$i2"]))
                 }
-                let row3: Vec<UParticleLODLevel> = []
-                for i2 in 0..f.count("this.Emitters.$i*.LODLevels") {
-                    let row4: Vec<u64> = []
-                    for i3 in 0..f.count("this.Emitters.$i*.LODLevels.$i2*.Modules") {
-                        row4.push(f.thing(["this.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
-                    }
-                    row3.push(UParticleLODLevel { modules___: row4, modules_count: f.number(["this.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
-                }
-                this_emitters_each_at.push(UParticleEmitter { lod_levels__: row2, lod_levels___: row3, lod_levels_count: f.number(["this.Emitters.$i*.LODLevels#num"]).to_i32() })
+                this_emitters_each_at.push(UParticleEmitter { lod_levels_: row3, lod_levels_count: f.number(["this.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
-            UParticleSystem.compute_can_tick_in_any_thread(mut this, this_emitters_each_at, mut f.heard)
+            UParticleSystem.compute_can_tick_in_any_thread(mut this, every_u_particle_lod_level, this_emitters_each_at, mut f.heard)
             f.put(["this.bIsElligibleForAsyncTick"], if this.b_is_elligible_for_async_tick { "T" } else { "F" })
             f.put(["this.bIsElligibleForAsyncTickComputed"], if this.b_is_elligible_for_async_tick_computed { "T" } else { "F" })
             f.give("-")
@@ -2307,32 +2355,32 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
         }
         "UParticleSystemComponent::ComputeCanTickInAnyThread" => {
             let this = UParticleSystemComponent { template: f.thing(["this.Template"]), b_is_elligible_for_async_tick: f.bool(["this.bIsElligibleForAsyncTick"]), b_is_elligible_for_async_tick_computed: f.bool(["this.bIsElligibleForAsyncTickComputed"]) }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.Template.Emitters") {
-                row1.push(f.thing(["this.Template.Emitters.$i"]))
+            let every_u_particle_lod_level: Map<u64, UParticleLODLevel> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.Modules") {
+                    row1.push(f.thing(["$who.Modules.$i"]))
+                }
+                every_u_particle_lod_level.insert(f.holder(who), UParticleLODLevel { modules__: row1, modules_count: f.number(["$who.Modules#num"]).to_i32() })
             }
-            let this_template = UParticleSystem { emitters__: row1, emitters_count: f.number(["this.Template.Emitters#num"]).to_i32(), b_is_elligible_for_async_tick: f.bool(["this.Template.bIsElligibleForAsyncTick"]), b_is_elligible_for_async_tick_computed: f.bool(["this.Template.bIsElligibleForAsyncTickComputed"]) }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Template.Emitters") {
+                row2.push(f.thing(["this.Template.Emitters.$i"]))
+            }
+            let this_template = UParticleSystem { emitters__: row2, emitters_count: f.number(["this.Template.Emitters#num"]).to_i32(), b_is_elligible_for_async_tick: f.bool(["this.Template.bIsElligibleForAsyncTick"]), b_is_elligible_for_async_tick_computed: f.bool(["this.Template.bIsElligibleForAsyncTickComputed"]) }
             let this_template_emitters_each_at: Vec<UParticleEmitter> = []
             for i in 0..f.count("this.Template.Emitters") {
-                let row2: Vec<u64> = []
+                let row3: Vec<u64> = []
                 for i2 in 0..f.count("this.Template.Emitters.$i*.LODLevels") {
-                    row2.push(f.thing(["this.Template.Emitters.$i*.LODLevels.$i2"]))
+                    row3.push(f.thing(["this.Template.Emitters.$i*.LODLevels.$i2"]))
                 }
-                let row3: Vec<UParticleLODLevel> = []
-                for i2 in 0..f.count("this.Template.Emitters.$i*.LODLevels") {
-                    let row4: Vec<u64> = []
-                    for i3 in 0..f.count("this.Template.Emitters.$i*.LODLevels.$i2*.Modules") {
-                        row4.push(f.thing(["this.Template.Emitters.$i*.LODLevels.$i2*.Modules.$i3"]))
-                    }
-                    row3.push(UParticleLODLevel { modules____: row4, modules_count: f.number(["this.Template.Emitters.$i*.LODLevels.$i2*.Modules#num"]).to_i32() })
-                }
-                this_template_emitters_each_at.push(UParticleEmitter { lod_levels____: row2, lod_levels_____: row3, lod_levels_count: f.number(["this.Template.Emitters.$i*.LODLevels#num"]).to_i32() })
+                this_template_emitters_each_at.push(UParticleEmitter { lod_levels__: row3, lod_levels_count: f.number(["this.Template.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
             let was_0 = this.b_is_elligible_for_async_tick
             let was_1 = this.b_is_elligible_for_async_tick_computed
             let was_2 = this_template.b_is_elligible_for_async_tick
             let was_3 = this_template.b_is_elligible_for_async_tick_computed
-            UParticleSystemComponent.compute_can_tick_in_any_thread(mut this, mut this_template, this_template_emitters_each_at, mut f.heard)
+            UParticleSystemComponent.compute_can_tick_in_any_thread(mut this, every_u_particle_lod_level, mut this_template, this_template_emitters_each_at, mut f.heard)
             if this.b_is_elligible_for_async_tick != was_0 { f.put(["this.bIsElligibleForAsyncTick"], if this.b_is_elligible_for_async_tick { "T" } else { "F" }) }
             if this.b_is_elligible_for_async_tick_computed != was_1 { f.put(["this.bIsElligibleForAsyncTickComputed"], if this.b_is_elligible_for_async_tick_computed { "T" } else { "F" }) }
             if this_template.b_is_elligible_for_async_tick != was_2 { f.put(["this.Template.bIsElligibleForAsyncTick"], if this_template.b_is_elligible_for_async_tick { "T" } else { "F" }) }
@@ -2407,6 +2455,14 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             }
             let this = UParticleSystemComponent { template: f.thing(["this.Template"]), emitter_materials_: row1, emitter_materials_count: f.number(["this.EmitterMaterials#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
+            let every_u_particle_lod_level: Map<u64, UParticleLODLevel> = Map.new()
+            for who in f.holders() {
+                every_u_particle_lod_level.insert(f.holder(who), UParticleLODLevel { required_module: f.thing(["$who.RequiredModule"]) })
+            }
+            let every_u_particle_module_required: Map<u64, UParticleModuleRequired> = Map.new()
+            for who in f.holders() {
+                every_u_particle_module_required.insert(f.holder(who), UParticleModuleRequired { material: f.thing(["$who.Material"]) })
+            }
             let row2: Vec<u64> = []
             for i in 0..f.count("this.Template.Emitters") {
                 row2.push(f.thing(["this.Template.Emitters.$i"]))
@@ -2418,17 +2474,9 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("this.Template.Emitters.$i*.LODLevels") {
                     row3.push(f.thing(["this.Template.Emitters.$i*.LODLevels.$i2"]))
                 }
-                let row4: Vec<UParticleLODLevel> = []
-                for i2 in 0..f.count("this.Template.Emitters.$i*.LODLevels") {
-                    row4.push(UParticleLODLevel { required_module: f.thing(["this.Template.Emitters.$i*.LODLevels.$i2*.RequiredModule"]) })
-                }
-                let row5: Vec<UParticleModuleRequired> = []
-                for i2 in 0..f.count("this.Template.Emitters.$i*.LODLevels") {
-                    row5.push(UParticleModuleRequired { material: f.thing(["this.Template.Emitters.$i*.LODLevels.$i2*.RequiredModule*.Material"]) })
-                }
-                this_template_emitters_each_at.push(UParticleEmitter { lod_levels____: row3, lod_levels_____: row4, lod_levels_required_module: row5, lod_levels_count: f.number(["this.Template.Emitters.$i*.LODLevels#num"]).to_i32() })
+                this_template_emitters_each_at.push(UParticleEmitter { lod_levels__: row3, lod_levels_count: f.number(["this.Template.Emitters.$i*.LODLevels#num"]).to_i32() })
             }
-            let given = UParticleSystemComponent.get_material(this, arg0, this_template, this_template_emitters_each_at)
+            let given = UParticleSystemComponent.get_material(this, arg0, every_u_particle_lod_level, every_u_particle_module_required, this_template, this_template_emitters_each_at)
             f.give(f.heard.thing(given))
         }
         "UParticleSystemComponent::GetMaterialParameter" => {
@@ -2592,6 +2640,13 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             UParticleSystemComponent.set_beam_source_tangent(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleSystemComponent::SetBeamTargetPoint" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EmitterInstances") {
@@ -2604,13 +2659,6 @@ priv fn particles_tied_3(function: str, mut f: Frame) -> bool {
             UParticleSystemComponent.set_beam_target_point(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleSystemComponent::SetBeamTargetStrength" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EmitterInstances") {
@@ -2729,7 +2777,7 @@ priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
             }
             let every_u_net_driver: Map<u64, UNetDriver> = Map.new()
             for who in f.holders() {
-                every_u_net_driver.insert(f.holder(who), UNetDriver { server_connection: f.thing(["$who.ServerConnection"]) })
+                every_u_net_driver.insert(f.holder(who), UNetDriver { server_connection: f.thing(["$who.ServerConnection"]), net_driver_name: f.name(["$who.NetDriverName"]) })
             }
             let every_u_object: Map<u64, UObject> = Map.new()
             for who in f.holders() {
@@ -2751,29 +2799,25 @@ priv fn particles_tied_4(function: str, mut f: Frame) -> bool {
                 for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.ActiveNetDrivers") {
                     row2.push(FNamedNetDriver { net_driver: f.thing(["program.GEngine.WorldList.Array.$i*.ActiveNetDrivers.$i2.NetDriver"]) })
                 }
-                let row3: Vec<UNetDriver> = []
-                for i2 in 0..f.count("program.GEngine.WorldList.Array.$i*.ActiveNetDrivers") {
-                    row3.push(UNetDriver { server_connection: f.thing(["program.GEngine.WorldList.Array.$i*.ActiveNetDrivers.$i2.NetDriver*.ServerConnection"]), net_driver_name: f.name(["program.GEngine.WorldList.Array.$i*.ActiveNetDrivers.$i2.NetDriver*.NetDriverName"]) })
-                }
-                program_g_engine_world_list_array_each_at.push(FWorldContext { active_net_drivers: row2, active_net_drivers_net_driver: row3, active_net_drivers_count: f.number(["program.GEngine.WorldList.Array.$i*.ActiveNetDrivers#num"]).to_i32(), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
+                program_g_engine_world_list_array_each_at.push(FWorldContext { active_net_drivers: row2, active_net_drivers_count: f.number(["program.GEngine.WorldList.Array.$i*.ActiveNetDrivers#num"]).to_i32(), this_current_world: f.thing(["program.GEngine.WorldList.Array.$i*.ThisCurrentWorld"]) })
             }
             let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
             let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let row4: Vec<TAutoWeakObjectPtr_APlayerController> = []
+            let row3: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.CachedOwner.Outer.OwningWorld.PlayerControllerList") {
-                row4.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
+                row3.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_cached_owner_outer_owning_world = UWorld { player_controller_list__: row4, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
-            let row5: Vec<TAutoWeakObjectPtr_APlayerController> = []
+            let this_cached_owner_outer_owning_world = UWorld { player_controller_list__: row3, player_controller_list_data: f.thing(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.CachedOwner.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
+            let row4: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.Outer.PlayerControllerList") {
-                row5.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
+                row4.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list_: row5, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
-            let row6: Vec<TAutoWeakObjectPtr_APlayerController> = []
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), player_controller_list_: row4, player_controller_list_data: f.thing(["this.Outer.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
+            let row5: Vec<TAutoWeakObjectPtr_APlayerController> = []
             for i in 0..f.count("this.World.PlayerControllerList") {
-                row6.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.World.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.World.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
+                row5.push(TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.World.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.World.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
             }
-            let this_world = UWorld { player_controller_list___: row6, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
+            let this_world = UWorld { player_controller_list___: row5, player_controller_list_data: f.thing(["this.World.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.World.PlayerControllerList#num"]).to_i32(), world_type: f.number(["this.World.WorldType"]).to_u8() }
             let given = UParticleSystemComponent.should_compute_lod_from_game_thread(mut this, every_a_player_controller, every_fu_object_item, every_u_level, every_u_net_driver, every_u_object, every_u_world, program, program_g_engine, program_g_engine_world_list_array_each_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })

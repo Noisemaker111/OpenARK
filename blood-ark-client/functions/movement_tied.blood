@@ -387,36 +387,40 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
         }
         "UCharacterMovementComponent::GetMovementName" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.CharacterOwner.ControllingMatineeActors") {
-                row1.push(f.thing(["this.CharacterOwner.ControllingMatineeActors.$i"]))
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
-            let this_character_owner = ACharacter { object_flags: f.number(["this.CharacterOwner.ObjectFlags"]).to_u32(), root_component: f.thing(["this.CharacterOwner.RootComponent"]), controlling_matinee_actors: row1, controlling_matinee_actors_count: f.number(["this.CharacterOwner.ControllingMatineeActors#num"]).to_i32() }
+            let every_u_interp_group: Map<u64, UInterpGroup> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.InterpTracks") {
+                    row1.push(f.thing(["$who.InterpTracks.$i"]))
+                }
+                every_u_interp_group.insert(f.holder(who), UInterpGroup { interp_tracks: row1, interp_tracks_count: f.number(["$who.InterpTracks#num"]).to_i32() })
+            }
+            let every_u_interp_group_inst: Map<u64, UInterpGroupInst> = Map.new()
+            for who in f.holders() {
+                every_u_interp_group_inst.insert(f.holder(who), UInterpGroupInst { group: f.thing(["$who.Group"]), group_actor: f.thing(["$who.GroupActor"]) })
+            }
+            let every_u_interp_track: Map<u64, UInterpTrack> = Map.new()
+            for who in f.holders() {
+                every_u_interp_track.insert(f.holder(who), UInterpTrack { class: f.thing(["$who.Class"]) })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.CharacterOwner.ControllingMatineeActors") {
+                row2.push(f.thing(["this.CharacterOwner.ControllingMatineeActors.$i"]))
+            }
+            let this_character_owner = ACharacter { object_flags: f.number(["this.CharacterOwner.ObjectFlags"]).to_u32(), root_component: f.thing(["this.CharacterOwner.RootComponent"]), controlling_matinee_actors: row2, controlling_matinee_actors_count: f.number(["this.CharacterOwner.ControllingMatineeActors#num"]).to_i32() }
             let this_character_owner_controlling_matinee_actors_each_at: Vec<AMatineeActor> = []
             for i in 0..f.count("this.CharacterOwner.ControllingMatineeActors") {
-                let row2: Vec<UInterpGroupInst> = []
+                let row3: Vec<u64> = []
                 for i2 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst") {
-                    row2.push(UInterpGroupInst { group: f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group"]), group_actor: f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.GroupActor"]) })
+                    row3.push(f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2"]))
                 }
-                let row3: Vec<AActor> = []
-                for i2 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst") {
-                    row3.push(AActor { object_flags: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.GroupActor*.ObjectFlags"]).to_u32() })
-                }
-                let row4: Vec<u64> = []
-                for i2 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst") {
-                    row4.push(f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2"]))
-                }
-                let row5: Vec<UInterpGroup> = []
-                for i2 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst") {
-                    let row6: Vec<UInterpTrack> = []
-                    for i3 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks") {
-                        row6.push(UInterpTrack { class: f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks.$i3*.Class"]) })
-                    }
-                    row5.push(UInterpGroup { interp_tracks_: row6, interp_tracks_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks#num"]).to_i32() })
-                }
-                this_character_owner_controlling_matinee_actors_each_at.push(AMatineeActor { group_inst___: row2, group_inst_group_actor_: row3, group_inst____: row4, group_inst_group_: row5, group_inst_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst#num"]).to_i32() })
+                this_character_owner_controlling_matinee_actors_each_at.push(AMatineeActor { group_inst__: row3, group_inst_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst#num"]).to_i32() })
             }
-            let given = UCharacterMovementComponent.get_movement_name(this, this_character_owner, this_character_owner_controlling_matinee_actors_each_at, mut f.heard)
+            let given = UCharacterMovementComponent.get_movement_name(this, every_a_actor, every_u_interp_group, every_u_interp_group_inst, every_u_interp_track, this_character_owner, this_character_owner_controlling_matinee_actors_each_at, mut f.heard)
             f.give("${match given.data { 0u64 => "sUnknown;", 1u64 => "sNULL;", 2u64 => "sWalking;", 3u64 => "sFalling;", 4u64 => "sSwimming;", 5u64 => "sFlying;", 6u64 => "sCustom;", 7u64 => "sMatinee;", _ => "s;" }}")
         }
         "UCharacterMovementComponent::GetPerchRadiusThreshold" => {

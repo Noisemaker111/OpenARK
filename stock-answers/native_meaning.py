@@ -1723,7 +1723,19 @@ def latest_put(told, base, idx, leaf, fallback=None, depth=0, end=None):
             src_elem = cat(src_elem, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_elem
             return ite(in_range, src_elem, before)
         if lc == 5 and c[0] == "move" and c[1] == base:
-            return None
+            if fallback is None or depth >= 4 or idx.op == "pair":
+                return None
+            before_dst = latest_put(told, base, idx, leaf, fallback, depth + 1, i)
+            if before_dst is None:
+                return None
+            src_idx = add(c[3], sub(idx, c[2]))
+            src_fb = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, src_idx, leaf)
+            src_fb = cat(src_elem := src_fb, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else src_fb
+            before_src = latest_put(told, base, src_idx, leaf, src_fb, depth + 1, i)
+            if before_src is None:
+                return None
+            in_range = both(no(less("ult", idx, c[2])), less("ult", idx, add(c[2], c[4])))
+            return ite(in_range, before_src, before_dst)
         if lc == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
                 return c[4]
@@ -2550,7 +2562,16 @@ class Reader:
             at, above = self.reg(s, "rcx"), self.reg(s, "rdx").a[0]
             if name.endswith("IsA"):
                 at = self.fetch(add(at, const(self.a.layouts.field("UObject", "Class")[0], 64)), 8, s)
-            yes = const(above in self.events.parents(at.a[0]), 1) if at.op == "class" else ZERO if is_const(at, 0) else node("isa", 1, at, above)
+            if at.op == "class":
+                yes = const(above in self.events.parents(at.a[0]), 1)
+            elif is_const(at, 0):
+                yes = ZERO
+            elif (at.op in ("leaf", "elem") and at.a[-1].paths[0] == ".Class"
+                  and (hk := self.kinds.get(at.a[0])) and self.is_object(hk)
+                  and above not in self.p.above(hk) and hk not in self.p.above(above)):
+                yes = ZERO
+            else:
+                yes = node("isa", 1, at, above)
             self.forget(s)
             s.regs["rax"] = cat(yes, const(0, 7), node("unk", 56))
             return s
@@ -5354,7 +5375,11 @@ class Reader:
             size = self.places.size(leaf.to)
             return ("*" + leaf.to, add(place, const(off // size * size, 64))), off % size
         if leaf.kind == "obj" and p.op == "elem":
-            res = self.is_of((at, index), self.really(p, leaf.to, held, s), p)
+            kind = self.really(p, leaf.to, held, s)
+            if index.op == "pair" or at.count("[]") > 1:
+                res = self.is_of(("*" + kind, p), kind, p)
+            else:
+                res = self.is_of((at, index), kind, p)
             self.addrs[res] = p
             return res, off
         self.kinds[at] = leaf.to
