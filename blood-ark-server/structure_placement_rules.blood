@@ -163,6 +163,11 @@ pub struct StructurePlacementRules {
     pub turret_fire_projectiles: bool
     pub based_char_damage_amount: f32
     pub based_char_damage_interval: f32
+    /// Text-render layout & actor tick defaults (`UTextRenderComponent`, `AActor::PrimaryActorTick`).
+    pub text_horiz_spacing_adjust: f32
+    pub text_x_scale: f32
+    pub text_y_scale: f32
+    pub has_primary_actor_tick: bool
 }
 
 /// Native defaults from `APrimalStructure` and subclasses.
@@ -317,6 +322,10 @@ pub fn StructurePlacementRules.native() -> StructurePlacementRules {
         turret_fire_projectiles: false,
         based_char_damage_amount: 0.0f32,
         based_char_damage_interval: 0.0f32,
+        text_horiz_spacing_adjust: 0.0f32,
+        text_x_scale: 1.0f32,
+        text_y_scale: 1.0f32,
+        has_primary_actor_tick: false,
     }
 }
 
@@ -514,6 +523,10 @@ pub fn read_structure_placement_rules(chain: Vec<ChainLink>) -> StructurePlaceme
         turret_fire_projectiles: chain_mark(chain, "bFireProjectiles", n.turret_fire_projectiles),
         based_char_damage_amount: chain_f32(chain, "BasedCharacterDamageAmount", 0i32, n.based_char_damage_amount),
         based_char_damage_interval: chain_f32(chain, "BasedCharacterDamageInterval", 0i32, n.based_char_damage_interval),
+        text_horiz_spacing_adjust: chain_f32(chain, "HorizSpacingAdjust", 0i32, n.text_horiz_spacing_adjust),
+        text_x_scale: chain_f32(chain, "XScale", 0i32, n.text_x_scale),
+        text_y_scale: chain_f32(chain, "YScale", 0i32, n.text_y_scale),
+        has_primary_actor_tick: chain_value(chain, "PrimaryActorTick", 0i32).is_some(),
     }
 }
 

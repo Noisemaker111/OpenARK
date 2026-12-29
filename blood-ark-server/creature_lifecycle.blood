@@ -349,6 +349,10 @@ pub struct CreatureAssetRefs {
     pub ik_ground_plane_overrides_count: u64
     pub ik_root_adjustment_points_count: u64
     pub mount_char_socket_name: str
+    /// Wheeled vehicle pawn movement & wheel setup (`UWheeledVehicleMovementComponent4W`, `UVehicleWheel`).
+    pub vehicle_tire_type: str
+    pub has_vehicle_engine_setup: bool
+    pub has_vehicle_steering_curve: bool
 }
 
 /// Reads cooked water movement mode (`DefaultWaterMovementMode`), defaulting to `MODE_SWIMMING`.
@@ -553,6 +557,9 @@ pub fn read_creature_asset_refs(body: Vec<ChainLink>) -> CreatureAssetRefs {
         ik_ground_plane_overrides_count: match chain_value(body, "IkGroundPlaneOverrides", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         ik_root_adjustment_points_count: match chain_value(body, "IkRootAdjustmentPoints", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 },
         mount_char_socket_name: match chain_value(body, "MountCharacterSocketName", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
+        vehicle_tire_type: chain_object(body, "TireType"),
+        has_vehicle_engine_setup: chain_value(body, "EngineSetup", 0i32).is_some(),
+        has_vehicle_steering_curve: chain_value(body, "SteeringCurve", 0i32).is_some(),
     }
 }
 
