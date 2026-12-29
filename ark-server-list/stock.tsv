@@ -1890,7 +1890,7 @@ setting	AActor::bBlueprintMultiUseEntries
 setting	AActor::bCanBeDamaged	
 setting	AActor::bClimbable	
 setting	AActor::bEnableMultiUse	
-setting	AActor::bFindCameraComponentWhenViewTarget	
+setting	AActor::bFindCameraComponentWhenViewTarget	it moves a player's camera, which a server leaves to the player's own game
 setting	AActor::bForceAllowNetMulticast	
 setting	AActor::bForceHiddenReplication	
 setting	AActor::bForceNetworkSpatialization	
@@ -1917,7 +1917,7 @@ setting	AActor::bUseBPChangedActorTeam
 setting	AActor::bUseBPCustomIsRelevantForClient	
 setting	AActor::bUseBPForceAllowsInventoryUse	
 setting	AActor::bUseBPGetBonesToHideOnAllocation	
-setting	AActor::bUseBPGetHUDDrawLocationOffset	
+setting	AActor::bUseBPGetHUDDrawLocationOffset	only the player's own screen shows it
 setting	AActor::bUseBPGetMultiUseCenterText	
 setting	AActor::bUseBPGetShowDebugAnimationComponents	only a player's own game looks at it: no code a server can run reads it
 setting	AActor::bUseBPInventoryItemDropped	
@@ -1946,7 +1946,7 @@ setting	ACharacter::bCanEverCrouch
 setting	ACharacter::bCanPushOthers	
 setting	ACharacter::bIsBigPusher	
 setting	ACharacter::bPreventWaterHopCorrectionVelChange	
-setting	ACharacter::bUseBPOverrideCharacterSound	
+setting	ACharacter::bUseBPOverrideCharacterSound	a server starts with its sound off, and this only says how one is played
 setting	ACharacter::bUseBPValidateStoredClientMovementInputs	
 setting	ACharacter::bUse_ModifySavedMoveAcceleration_PreRep	
 setting	ACharacter::bUsesRootMotion	
@@ -2156,7 +2156,7 @@ setting	APhysicsVolume::WaterDamping
 setting	APhysicsVolume::bDynamicWaterVolume	
 setting	APhysicsVolume::bPhysicsOnContact	
 setting	APhysicsVolume::bWaterVolume	
-setting	APlayerCameraManager::TPVCameraCollisionHeightScaler	
+setting	APlayerCameraManager::TPVCameraCollisionHeightScaler	it moves a player's camera, which a server leaves to the player's own game
 setting	APlayerCameraManager::TPVCameraOffset	
 setting	APlayerController::PlayerCameraManagerClass	
 setting	APointOfInterestActor::MyPointOfInterestCompanionBehavior	
@@ -2236,8 +2236,8 @@ setting	APrimalBuff::MaximumVelocityZForSlowingFall
 setting	APrimalBuff::MeleeDamageMultiplier	
 setting	APrimalBuff::OnlyForInstigatorSoundFadeInTime	
 setting	APrimalBuff::OverrideInventoryItemClassWeightMultipliers	
-setting	APrimalBuff::PostProcessInterpSpeedDown	
-setting	APrimalBuff::PostProcessInterpSpeedUp	
+setting	APrimalBuff::PostProcessInterpSpeedDown	it only changes the picture on the player's own screen
+setting	APrimalBuff::PostProcessInterpSpeedUp	it only changes the picture on the player's own screen
 setting	APrimalBuff::PostprocessMaterialAdjusters	it only changes the picture on the player's own screen
 setting	APrimalBuff::PreventActorClassesTargeting	
 setting	APrimalBuff::PreventActorClassesTargetingRanges	
@@ -2250,7 +2250,7 @@ setting	APrimalBuff::SubmergedMaxAccelerationModifier
 setting	APrimalBuff::SubmergedMaxSpeedModifier	
 setting	APrimalBuff::SubmergedRotationRateModifier	
 setting	APrimalBuff::TPVCameraOffset	
-setting	APrimalBuff::TPVCameraSpeedInterpolationMultiplier	
+setting	APrimalBuff::TPVCameraSpeedInterpolationMultiplier	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalBuff::UnsubmergedMaxAccelerationModifier	
 setting	APrimalBuff::UnsubmergedMaxSpeedModifier	
 setting	APrimalBuff::UnsubmergedRotationRateModifier	
@@ -2311,7 +2311,7 @@ setting	APrimalBuff::bForceOverrideCharacterSwimmingVelocity
 setting	APrimalBuff::bForcePlayerProne	
 setting	APrimalBuff::bForceSelfTick	
 setting	APrimalBuff::bForceUsePreventTargeting	
-setting	APrimalBuff::bHideBuffFromHUD	
+setting	APrimalBuff::bHideBuffFromHUD	only the player's own screen shows it
 setting	APrimalBuff::bHideTimerFromHUD	only the player's own screen looks at it, as it draws the buff's time
 setting	APrimalBuff::bImmobilizeTarget	
 setting	APrimalBuff::bIsBuffPersistent	
@@ -2363,15 +2363,15 @@ setting	APrimalBuff::bUseBPDeactivated
 setting	APrimalBuff::bUseBPDinoRefreshColorization	
 setting	APrimalBuff::bUseBPExcludeAoEActor	
 setting	APrimalBuff::bUseBPForceCameraStyle	
-setting	APrimalBuff::bUseBPGetCameraShakeScalar	
+setting	APrimalBuff::bUseBPGetCameraShakeScalar	a shake of the player's view: the server only tells the player's game to play it
 setting	APrimalBuff::bUseBPGetGravity	
-setting	APrimalBuff::bUseBPGetHUDElements	
+setting	APrimalBuff::bUseBPGetHUDElements	only the player's own screen shows it
 setting	APrimalBuff::bUseBPInformDamageCauserOfBuffAdded	
 setting	APrimalBuff::bUseBPIsValidUnstasisActor	
 setting	APrimalBuff::bUseBPOnDinoDealDamage	
 setting	APrimalBuff::bUseBPOnInstigatorCapsuleComponentHit	
 setting	APrimalBuff::bUseBPOverrideBuffToGiveOnDeactivation	
-setting	APrimalBuff::bUseBPOverrideCameraViewTarget	
+setting	APrimalBuff::bUseBPOverrideCameraViewTarget	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalBuff::bUseBPOverrideIsNetRelevantFor	
 setting	APrimalBuff::bUseBPOverrideTalkerCharacter	
 setting	APrimalBuff::bUseBPOverrideTargetingDesire	
@@ -2402,7 +2402,7 @@ setting	APrimalBuff_Companion::FinalBossFightEasy
 setting	APrimalBuff_Companion::FinalBossFightFlowTest	
 setting	APrimalBuff_Companion::FinalBossFightHard	
 setting	APrimalBuff_Companion::FinalBossFightMed	
-setting	APrimalBuff_Companion::HUDOverlayToolTipWidgetExtended	
+setting	APrimalBuff_Companion::HUDOverlayToolTipWidgetExtended	only the tooltip on the player's own screen names it
 setting	APrimalBuff_Companion::bShowsHexagonsInInventory	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff_Grappled::AtTetherLimitBelowDistFromEnd	
 setting	APrimalBuff_Grappled::DefaultGrappledBuffClass	
@@ -2532,7 +2532,7 @@ setting	APrimalCharacter::WaterPressureAcclimationPerSecond
 setting	APrimalCharacter::WaterSubmergedDepthThreshold	
 setting	APrimalCharacter::bAllowCharacterPainting	
 setting	APrimalCharacter::bAllowRunningWhileSwimming	
-setting	APrimalCharacter::bBPCameraRotationFinal	
+setting	APrimalCharacter::bBPCameraRotationFinal	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalCharacter::bBPHUDOverideBuffProgressBar	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bBPLimitPlayerRotation	
 setting	APrimalCharacter::bBPManagedFPVViewLocation	
@@ -2610,7 +2610,7 @@ setting	APrimalCharacter::bUseBPCheckJumpInput
 setting	APrimalCharacter::bUseBPForceCameraStyle	
 setting	APrimalCharacter::bUseBPGetArmorDurabilityDecreaseMultiplier	
 setting	APrimalCharacter::bUseBPGetGravity	
-setting	APrimalCharacter::bUseBPGetHUDElements	
+setting	APrimalCharacter::bUseBPGetHUDElements	only the player's own screen shows it
 setting	APrimalCharacter::bUseBPGetOverrideCameraInterpSpeed	
 setting	APrimalCharacter::bUseBPItemSlotOverrides	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bUseBPModifyFOVInterpSpeed	
@@ -2845,7 +2845,7 @@ setting	APrimalDinoCharacter::FertilizedEggItemsToSpawn
 setting	APrimalDinoCharacter::FertilizedEggWeightsToSpawn	
 setting	APrimalDinoCharacter::FinalNPCLevelMultiplier	
 setting	APrimalDinoCharacter::FleeHealthPercentage	
-setting	APrimalDinoCharacter::FloatingHUDTextWorldOffset	
+setting	APrimalDinoCharacter::FloatingHUDTextWorldOffset	only the player's own screen shows it
 setting	APrimalDinoCharacter::FlyerAttachedExplosiveSpeedMultiplier	
 setting	APrimalDinoCharacter::FlyerForceLimitPitchMax	
 setting	APrimalDinoCharacter::FlyerForceLimitPitchMin	
@@ -2873,7 +2873,7 @@ setting	APrimalDinoCharacter::HypoThermiaInsulation
 setting	APrimalDinoCharacter::InsulationRange	
 setting	APrimalDinoCharacter::LandingTraceMaxDistance	
 setting	APrimalDinoCharacter::LastValidTameVersion	
-setting	APrimalDinoCharacter::LatchingCameraInterpolationSpeed	
+setting	APrimalDinoCharacter::LatchingCameraInterpolationSpeed	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalDinoCharacter::LatchingDistanceLimit	
 setting	APrimalDinoCharacter::LeavePlayAnimBelowHealthPercent	
 setting	APrimalDinoCharacter::LightEndChargingShake	
@@ -2916,7 +2916,7 @@ setting	APrimalDinoCharacter::OverlayTooltipScale
 setting	APrimalDinoCharacter::OverrideApproachRadius	
 setting	APrimalDinoCharacter::OverrideDinoTameSoundIndex	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::PassengerBoneNameOverride	
-setting	APrimalDinoCharacter::PassengerFPVCameraRootSocket	
+setting	APrimalDinoCharacter::PassengerFPVCameraRootSocket	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalDinoCharacter::PercentChanceFemale	
 setting	APrimalDinoCharacter::PersonalTamedDinoCost	
 setting	APrimalDinoCharacter::PlayAnimBelowHealth	
@@ -2935,8 +2935,8 @@ setting	APrimalDinoCharacter::RiderBuff
 setting	APrimalDinoCharacter::RiderCheckTraceOffset	
 setting	APrimalDinoCharacter::RiderEjectionImpulse	
 setting	APrimalDinoCharacter::RiderExtraMaxSpeedModifier	
-setting	APrimalDinoCharacter::RiderFPVCameraOffset	
-setting	APrimalDinoCharacter::RiderFPVCameraUseSocketName	
+setting	APrimalDinoCharacter::RiderFPVCameraOffset	it moves a player's camera, which a server leaves to the player's own game
+setting	APrimalDinoCharacter::RiderFPVCameraUseSocketName	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalDinoCharacter::RiderFlyingRotationRateModifier	
 setting	APrimalDinoCharacter::RiderMaxRunSpeedModifier	
 setting	APrimalDinoCharacter::RiderMaxSpeedModifier	
@@ -3051,7 +3051,7 @@ setting	APrimalDinoCharacter::bBPModifyAimOffsetNoTarget
 setting	APrimalDinoCharacter::bBPModifyAimOffsetTargetLocation	
 setting	APrimalDinoCharacter::bBPOverrideHealthBarOffset	
 setting	APrimalDinoCharacter::bBabyPreventExitingWater	
-setting	APrimalDinoCharacter::bBlueprintDrawFloatingHUD	
+setting	APrimalDinoCharacter::bBlueprintDrawFloatingHUD	only the player's own screen shows it
 setting	APrimalDinoCharacter::bCanBeOrdered	
 setting	APrimalDinoCharacter::bCanBeRepaired	
 setting	APrimalDinoCharacter::bCanBeTamed	
@@ -3065,7 +3065,7 @@ setting	APrimalDinoCharacter::bCenterOffscreenFloatingHUDWidgets	only a player's
 setting	APrimalDinoCharacter::bChargeDamageStructures	
 setting	APrimalDinoCharacter::bCheckBPAllowCarryCharacter	
 setting	APrimalDinoCharacter::bCheckBPAllowClaiming	
-setting	APrimalDinoCharacter::bClampOffscreenFloatingHUDWidgets	
+setting	APrimalDinoCharacter::bClampOffscreenFloatingHUDWidgets	only the player's own screen shows it
 setting	APrimalDinoCharacter::bClearRiderOnDinoImmobilized	
 setting	APrimalDinoCharacter::bControlledDinoPreventsPlayerInventory	
 setting	APrimalDinoCharacter::bDebugBaby	
@@ -3099,7 +3099,7 @@ setting	APrimalDinoCharacter::bForceFoodItemAutoConsume
 setting	APrimalDinoCharacter::bForceIgnoreRagdollHarvesting	
 setting	APrimalDinoCharacter::bForcePerfectTame	
 setting	APrimalDinoCharacter::bForcePreventInventoryAccess	
-setting	APrimalDinoCharacter::bForceRiderDrawCrosshair	
+setting	APrimalDinoCharacter::bForceRiderDrawCrosshair	only the player's own screen shows it
 setting	APrimalDinoCharacter::bForceRiderNetworkParent	
 setting	APrimalDinoCharacter::bForceUseAltAimSocketsForTurrets	
 setting	APrimalDinoCharacter::bGlideWhenFalling	
@@ -3131,9 +3131,9 @@ setting	APrimalDinoCharacter::bLocationBasedAttack
 setting	APrimalDinoCharacter::bMeleeAttackHarvetUsableComponents	
 setting	APrimalDinoCharacter::bMeleeSwingDamageBlockedByAllStationaryObjects	
 setting	APrimalDinoCharacter::bMeleeSwingDamageBlockedByStrutures	
-setting	APrimalDinoCharacter::bOnlyDrawFloatingHUDAsLocalPlayerController	
-setting	APrimalDinoCharacter::bOverrideCrosshairAlpha	
-setting	APrimalDinoCharacter::bOverrideCrosshairColor	
+setting	APrimalDinoCharacter::bOnlyDrawFloatingHUDAsLocalPlayerController	only the player's own screen shows it
+setting	APrimalDinoCharacter::bOverrideCrosshairAlpha	only the player's own screen shows it
+setting	APrimalDinoCharacter::bOverrideCrosshairColor	only the player's own screen shows it
 setting	APrimalDinoCharacter::bOverridePlatformStructureLimit	
 setting	APrimalDinoCharacter::bPaintingSupportSkins	
 setting	APrimalDinoCharacter::bPaintingUseSaddle	
@@ -3208,7 +3208,7 @@ setting	APrimalDinoCharacter::bUseBPChargingModifyInputAcceleration
 setting	APrimalDinoCharacter::bUseBPClampMaxHarvestHealth	
 setting	APrimalDinoCharacter::bUseBPDesiredRotationIsLocalSpace	
 setting	APrimalDinoCharacter::bUseBPDinoPostBeginPlay	
-setting	APrimalDinoCharacter::bUseBPDinoTooltipCustomProgressBar	
+setting	APrimalDinoCharacter::bUseBPDinoTooltipCustomProgressBar	only the tooltip on the player's own screen names it
 setting	APrimalDinoCharacter::bUseBPDisplayTamedMessage	
 setting	APrimalDinoCharacter::bUseBPDoAttack	
 setting	APrimalDinoCharacter::bUseBPDoHarvestAttack	
@@ -3238,8 +3238,8 @@ setting	APrimalDinoCharacter::bUseBPOnMountStateChanged
 setting	APrimalDinoCharacter::bUseBPOnRefreshColorization	
 setting	APrimalDinoCharacter::bUseBPOnRepIsCharging	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bUseBPOnTamedProcessOrder	
-setting	APrimalDinoCharacter::bUseBPOverrideCameraViewTarget	
-setting	APrimalDinoCharacter::bUseBPOverrideFloatingHUDLocation	
+setting	APrimalDinoCharacter::bUseBPOverrideCameraViewTarget	it moves a player's camera, which a server leaves to the player's own game
+setting	APrimalDinoCharacter::bUseBPOverrideFloatingHUDLocation	only the player's own screen shows it
 setting	APrimalDinoCharacter::bUseBPOverrideIsSubmergedForWaterTargeting	
 setting	APrimalDinoCharacter::bUseBPOverrideMutationLabels	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bUseBPOverrideStencilAllianceForTarget	
@@ -3265,7 +3265,7 @@ setting	APrimalDinoCharacter::bUseBP_ShouldPreventBasedCharactersCameraInterpola
 setting	APrimalDinoCharacter::bUseBabyGestation	
 setting	APrimalDinoCharacter::bUseBlueprintExtraBabyScale	
 setting	APrimalDinoCharacter::bUseColorization	
-setting	APrimalDinoCharacter::bUseCustomHealthBarColor	
+setting	APrimalDinoCharacter::bUseCustomHealthBarColor	only the player's own screen shows it
 setting	APrimalDinoCharacter::bUseFixedSpawnLevel	
 setting	APrimalDinoCharacter::bUseGang	
 setting	APrimalDinoCharacter::bUseInteprolatedVelocity	
@@ -3289,7 +3289,7 @@ setting	APrimalDinoCharacter::chargingRotationRateModifier
 setting	APrimalEmitterSpawnable::ActivateSoundFadeInDuration	
 setting	APrimalEmitterSpawnable::CameraShake	
 setting	APrimalEmitterSpawnable::CameraShakeOuterRadius	
-setting	APrimalEmitterSpawnable::CameraShakeScaleMultiplier	
+setting	APrimalEmitterSpawnable::CameraShakeScaleMultiplier	a shake of the player's view: the server only tells the player's game to play it
 setting	APrimalEmitterSpawnable::DeactivateSoundFadeOutDuration	
 setting	APrimalEmitterSpawnable::ShallowEmitterOverrideSecondsBeforeInactive	
 setting	APrimalEmitterSpawnable::bForceNoRotation	
@@ -3432,7 +3432,7 @@ setting	APrimalStructure::bBPOverrideAllowSnappingWith
 setting	APrimalStructure::bBPOverrideAllowSnappingWithButAlsoCallSuper	
 setting	APrimalStructure::bBPOverrideAllowStructureAccess	
 setting	APrimalStructure::bBPPostSetStructureCollisionChannels	
-setting	APrimalStructure::bBlueprintDrawPreviewHUD	
+setting	APrimalStructure::bBlueprintDrawPreviewHUD	only the player's own screen shows it
 setting	APrimalStructure::bCanAttachToExosuit	
 setting	APrimalStructure::bCanBeRepaired	
 setting	APrimalStructure::bCanBeStoredByExosuit	
@@ -3714,8 +3714,8 @@ setting	APrimalStructureLadder::LadderExitBottomPointOffset
 setting	APrimalStructureLadder::LadderExitTopPointOffset	
 setting	APrimalStructureLadder::bCanRetract	
 setting	APrimalStructurePlacer::PlaceableStructures	
-setting	APrimalStructurePlacer::RotationIcon	
-setting	APrimalStructurePlacer::RotationIconScale	
+setting	APrimalStructurePlacer::RotationIcon	only the player's own screen shows it
+setting	APrimalStructurePlacer::RotationIconScale	only the player's own screen shows it
 setting	APrimalStructurePortableLadder::BottomAnimBlueprint	
 setting	APrimalStructurePortableLadder::BottomAnimMontageExtendedBlueprint	
 setting	APrimalStructurePortableLadder::MaximumHeightAllowedForLadder	
@@ -3812,10 +3812,10 @@ setting	APrimalStructureTurretBallista::ShootingDamageAmount
 setting	APrimalStructureTurretBallista::ShootingDamageImpulse	
 setting	APrimalStructureTurretBallista::ShootingDamageType	
 setting	APrimalStructureTurretBallista::ShootingFireInterval	
-setting	APrimalStructureTurretBallista::TPVCameraPitchMax	
-setting	APrimalStructureTurretBallista::TPVCameraPitchMin	
-setting	APrimalStructureTurretBallista::TPVCameraYawMax	
-setting	APrimalStructureTurretBallista::TPVCameraYawMin	
+setting	APrimalStructureTurretBallista::TPVCameraPitchMax	it moves a player's camera, which a server leaves to the player's own game
+setting	APrimalStructureTurretBallista::TPVCameraPitchMin	it moves a player's camera, which a server leaves to the player's own game
+setting	APrimalStructureTurretBallista::TPVCameraYawMax	it moves a player's camera, which a server leaves to the player's own game
+setting	APrimalStructureTurretBallista::TPVCameraYawMin	it moves a player's camera, which a server leaves to the player's own game
 setting	APrimalStructureTurretBallista::bClientFireProjectile	
 setting	APrimalStructureTurretBallista::bFireProjectileInvertX	
 setting	APrimalStructureTurretBallista::bHideProjectileBone	
@@ -3990,7 +3990,7 @@ setting	AShooterCharacter::DefaultWeapon
 setting	AShooterCharacter::DraggingCharacterAnim	
 setting	AShooterCharacter::DrinkingAnimation	
 setting	AShooterCharacter::EmoteAnims	
-setting	AShooterCharacter::FPVCameraAnimationPhysicsAsset	
+setting	AShooterCharacter::FPVCameraAnimationPhysicsAsset	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterCharacter::FireBallistaAnimation	
 setting	AShooterCharacter::FirstSpawnAnim	
 setting	AShooterCharacter::GPSWeapon	
@@ -4202,9 +4202,9 @@ setting	AShooterWeapon::PassiveDurabilityCostPerInterval
 setting	AShooterWeapon::ReloadAnim	
 setting	AShooterWeapon::ReloadCameraShake	
 setting	AShooterWeapon::ReloadCameraShakeSpeedScale	
-setting	AShooterWeapon::ScopeCrosshairSize	
+setting	AShooterWeapon::ScopeCrosshairSize	only the player's own screen shows it
 setting	AShooterWeapon::ScopedBuff	
-setting	AShooterWeapon::SecondaryIcon	
+setting	AShooterWeapon::SecondaryIcon	only the player's own screen shows it
 setting	AShooterWeapon::ShieldHitAnim	
 setting	AShooterWeapon::StartBurstAnim	
 setting	AShooterWeapon::TPVAccessoryToggleComponent	
@@ -4261,7 +4261,7 @@ setting	AShooterWeapon::bDirectTargetingToAltFire
 setting	AShooterWeapon::bDirectTargetingToPrimaryFire	
 setting	AShooterWeapon::bDirectTargetingToSecondaryAction	
 setting	AShooterWeapon::bDisableShooterOnElectricStorm	
-setting	AShooterWeapon::bDisableWeaponCrosshair	
+setting	AShooterWeapon::bDisableWeaponCrosshair	only the player's own screen shows it
 setting	AShooterWeapon::bDontActuallyConsumeItemAmmo	
 setting	AShooterWeapon::bFPVMoveOffscreenWhenTurning	
 setting	AShooterWeapon::bFoceSimulatedTick	
@@ -4309,9 +4309,9 @@ setting	AShooterWeapon::bUseBPCanMeleeAttack
 setting	AShooterWeapon::bUseBPCanToggleAccessory	
 setting	AShooterWeapon::bUseBPForceTPVTargetingAnimation	
 setting	AShooterWeapon::bUseBPGetActorForTargetingTooltip	only a player's own game looks at it: no code a server can run reads it
-setting	AShooterWeapon::bUseBPGetCrosshairColor	
+setting	AShooterWeapon::bUseBPGetCrosshairColor	only the player's own screen shows it
 setting	AShooterWeapon::bUseBPGetSelectedMeleeAttackAnim	
-setting	AShooterWeapon::bUseBPGetTPVCameraOffset	
+setting	AShooterWeapon::bUseBPGetTPVCameraOffset	it moves a player's camera, which a server leaves to the player's own game
 setting	AShooterWeapon::bUseBPIsValidUnstasisActor	
 setting	AShooterWeapon::bUseBPOnBurstFinished	
 setting	AShooterWeapon::bUseBPOnBurstStarted	
@@ -4841,11 +4841,11 @@ setting	UPrimalCharacterStatusComponent::bUseStatusSpeedModifiers
 setting	UPrimalCharacterStatusComponent::bWalkingConsumesStamina	
 setting	UPrimalClimbingSettings::ArmSwitchAngle	
 setting	UPrimalClimbingSettings::AttachEffectTraceDistanceForward	
-setting	UPrimalClimbingSettings::CameraOffsetScale	
+setting	UPrimalClimbingSettings::CameraOffsetScale	it moves a player's camera, which a server leaves to the player's own game
 setting	UPrimalClimbingSettings::CameraPitchDown	
 setting	UPrimalClimbingSettings::CameraPitchUp	
-setting	UPrimalClimbingSettings::CameraYawMax	
-setting	UPrimalClimbingSettings::CameraYawMin	
+setting	UPrimalClimbingSettings::CameraYawMax	it moves a player's camera, which a server leaves to the player's own game
+setting	UPrimalClimbingSettings::CameraYawMin	it moves a player's camera, which a server leaves to the player's own game
 setting	UPrimalClimbingSettings::CeilingDistance	
 setting	UPrimalClimbingSettings::ClimbAnimPlayRateDistanceScale	
 setting	UPrimalClimbingSettings::ClimbingWaitAfterQuakeFall	
@@ -4854,12 +4854,12 @@ setting	UPrimalClimbingSettings::FallingConsumeDurabilityMultiplier
 setting	UPrimalClimbingSettings::FloorTraceRadius	
 setting	UPrimalClimbingSettings::ForceReleaseOnImpulseForce	
 setting	UPrimalClimbingSettings::GroundMaxDotUp	
-setting	UPrimalClimbingSettings::HangingCameraOffsetScale	
+setting	UPrimalClimbingSettings::HangingCameraOffsetScale	it moves a player's camera, which a server leaves to the player's own game
 setting	UPrimalClimbingSettings::HangingCameraPitchDown	
 setting	UPrimalClimbingSettings::HangingCameraPitchUp	
 setting	UPrimalClimbingSettings::HangingMinDotUp	
 setting	UPrimalClimbingSettings::HangingTracePlaneInterpolation	
-setting	UPrimalClimbingSettings::JumpCameraTransitionDuration	
+setting	UPrimalClimbingSettings::JumpCameraTransitionDuration	it moves a player's camera, which a server leaves to the player's own game
 setting	UPrimalClimbingSettings::JumpDirectionVelocity	
 setting	UPrimalClimbingSettings::JumpForwardVelocity	
 setting	UPrimalClimbingSettings::JumpUpVelocity	
@@ -4946,7 +4946,7 @@ setting	UPrimalGameData::SinglePlayerLevelExperienceRamps
 setting	UPrimalGameData::UnlockableEmotes	
 setting	UPrimalGlobalUIData::MutagenGoodColor	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalGlobalUIData::MutagenGreatColor	only a player's own game looks at it: no code a server can run reads it
-setting	UPrimalGlobalUIData::StatusColorGood	
+setting	UPrimalGlobalUIData::StatusColorGood	only the player's own screen shows it
 setting	UPrimalGlobals::CreditString	
 setting	UPrimalGlobals::GlobalGenericConfirmationDialog	
 setting	UPrimalGlobals::PrimalGameDataAsset	
@@ -5443,8 +5443,8 @@ setting	UPrimitiveComponent::InternalOctreeMask
 setting	UPrimitiveComponent::LDMaxDrawDistance	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::ObjectLayer	
 setting	UPrimitiveComponent::TranslucencySortPriority	
-setting	UPrimitiveComponent::bAffectDistanceFieldLighting	
-setting	UPrimitiveComponent::bAffectDynamicIndirectLighting	
+setting	UPrimitiveComponent::bAffectDistanceFieldLighting	it only changes the picture on the player's own screen
+setting	UPrimitiveComponent::bAffectDynamicIndirectLighting	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bAllowCullDistanceVolume	
 setting	UPrimitiveComponent::bAlwaysCreatePhysicsState	
 setting	UPrimitiveComponent::bCanEverAffectNavigation	
@@ -5452,19 +5452,19 @@ setting	UPrimitiveComponent::bCastDynamicShadow
 setting	UPrimitiveComponent::bCastFarShadow	
 setting	UPrimitiveComponent::bCastHiddenShadow	
 setting	UPrimitiveComponent::bCastStaticShadow	
-setting	UPrimitiveComponent::bCastVolumetricTranslucentShadow	
+setting	UPrimitiveComponent::bCastVolumetricTranslucentShadow	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bCheckAsyncSceneOnMove	
 setting	UPrimitiveComponent::bForceOverlapEvents	
 setting	UPrimitiveComponent::bGenerateOverlapEvents	
 setting	UPrimitiveComponent::bHasPerInstanceHitProxies	
-setting	UPrimitiveComponent::bIncludeBoundsRadiusInDrawDistances	
-setting	UPrimitiveComponent::bIsInForeground	
-setting	UPrimitiveComponent::bLightAttachmentsAsGroup	
+setting	UPrimitiveComponent::bIncludeBoundsRadiusInDrawDistances	it only says from how far off a thing is drawn
+setting	UPrimitiveComponent::bIsInForeground	it only changes the picture on the player's own screen
+setting	UPrimitiveComponent::bLightAttachmentsAsGroup	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bOnlyOwnerSee	
 setting	UPrimitiveComponent::bOwnerNoSee	
 setting	UPrimitiveComponent::bPreventCharacterBasing	
 setting	UPrimitiveComponent::bPreventDamage	
-setting	UPrimitiveComponent::bReceivesDecals	
+setting	UPrimitiveComponent::bReceivesDecals	it only changes the picture on the player's own screen
 setting	UPrimitiveComponent::bRenderCustomDepth	
 setting	UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::bUseInternalOctree	

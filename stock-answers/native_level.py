@@ -123,6 +123,11 @@ class Level:
                 a.set(snd, "UObject", "Class", class_of(a, "USoundBase"))
                 a.set(game_data, "UPrimalGameData", "Sound_TamedDinos", snd, idx)
                 self.objects[snd] = f"tame_sound_{idx}", "USoundBase"
+            qsz = a.layouts.size("FPrimalItemQuality")
+            qualities = a.alloc(qsz * 2, note="item quality definitions")
+            a.write(qualities, struct.pack("<4f", 1.0, 0.0, 0.0, 1.0) + bytes(qsz - 16)
+                    + struct.pack("<4f", 0.0, 1.0, 0.0, 1.0) + bytes(qsz - 16))
+            a.set(game_data, "UPrimalGameData", "ItemQualityDefinitions", struct.pack("<Qii", qualities, 2, 2))
             singleton_obj = construct(a, "UPrimalGlobals")
             a.set(singleton_obj, "UPrimalGlobals", "PrimalGameData", game_data)
             a.set(singleton_obj, "UPrimalGlobals", "PrimalGameDataOverride", 0)
