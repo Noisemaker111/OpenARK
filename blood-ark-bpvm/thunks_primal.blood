@@ -86,7 +86,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "bpgetgamedata" | "getlevelexperienceramp" | "getdaycyclemanager" | "isdaytime"
         | "ispointunderwater"
         | "getremainingtime"
-        | "addcompanionreaction" | "canplaycompanionreaction"
+        | "addcompanionreaction" | "canplaycompanionreaction" | "getcurrentcompanionreactiondata" | "oncompanionreactionplayed"
         | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
         // AIModule & PrimalDinoAIController
         | "finishexecute" | "finishabort" | "istaskexecuting" | "setfinishonmessage" | "setfinishonmessagewithid"
@@ -1477,6 +1477,22 @@ pub fn call_primal_thunk(
                 if !(cv is .None) && cv.as_f32() <= 0.0f32 { ok = false }
             }
             .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::GetCurrentCompanionReactionData (0x460a50)
+        "getcurrentcompanionreactiondata" => {
+            if target is .Some(id) {
+                if host.held(id, "ReactionStack") is .Array(stack) {
+                    if !stack.is_empty() { return .Some(.Some(stack[stack.len() - 1u64].clone())) }
+                }
+            }
+            .Some(.Struct { type_name: "CompanionReactionData", fields: [] })
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnCompanionReactionPlayed_Implementation (0x45eb30)
+        "oncompanionreactionplayed" => {
+            if target is .Some(id) {
+                host.fire_delegate(id, "OnReactionPlayed_Delegate", [.Object(.Some(id)), arg_at(args, 0), arg_at(args, 1)])
+            }
+            .None
         }
         "getabilityinfo" => .None
         "getbiomezonevolume" => {

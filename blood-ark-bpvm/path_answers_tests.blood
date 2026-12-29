@@ -226,4 +226,20 @@ test "shared client and server VM operations match ARK" {
     let hr = make_hit_result_value(PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: Vec3.zero(), impact_point: Vec3.zero(), normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
     assert hr.get_struct_field("TraceStart") == .Vector(Vec3.zero())
     assert hr.get_struct_field("TraceEnd") == .Vector(Vec3.zero())
+    // GetViewportSize returns (0, 0) on dedicated server when ViewportSizeX/Y are unset
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let vp_args: Vec<Value> = [.Int(99i32), .Int(99i32)]
+    let _ = host.call_native(.Some(pc), .None, "GetViewportSize", mut vp_args) catch { _ => .None }
+    assert vp_args[0] == .Int(0i32) && vp_args[1] == .Int(0i32)
+    // IsInsideOrIntersectsBox checks shape overlap with AABB
+    let sph = host.spawn_actor_at("SphereComponent", Vec3.new(5.0f32, 0.0f32, 0.0f32), .None)
+    host_set_prop_quiet(mut host, sph, "SphereRadius", .Float(10.0f32))
+    let box_in: Vec<Value> = [.Vector(Vec3.zero()), .Vector(Vec3.new(2.0f32, 2.0f32, 2.0f32)), .Object(.Some(sph))]
+    assert (host.call_native(.None, .None, "IsInsideOrIntersectsBox", mut box_in) catch { _ => .None }) == .Some(.Bool(true))
+    // GetCurrentCompanionReactionData returns top of ReactionStack
+    let comp = host.spawn_actor_at("PrimalBuff_Companion", Vec3.zero(), .None)
+    let react = Value.Struct { type_name: "CompanionReactionData", fields: [StructFieldEntry { name: "ChanceToOccur", val: .Float(0.75f32) }] }
+    host_set_prop_quiet(mut host, comp, "ReactionStack", .Array([move react]))
+    let got_r = host.call_native(.Some(comp), .None, "GetCurrentCompanionReactionData", mut empty) catch { _ => .None }
+    assert got_r is .Some(v) && v.get_struct_field("ChanceToOccur") == .Float(0.75f32)
 }

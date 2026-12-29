@@ -400,10 +400,11 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb AActor::TakeDamage
         "takedamage" => {
-            let causer: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(c) => .Some(c), .None => arg_at(args, 2).as_object() }
+            let instigator = arg_at(args, 2).as_object()
+            let causer = arg_at(args, 3).as_object()
             let ev = arg_at(args, 1)
             let kind = class_arg_name(ev.get_struct_field("DamageTypeClass"))
-            .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev) })))
+            .Some(.Float(host.deal_blow(id, first.as_f32(), Blow { kind, causer, from: Vec3.zero(), blast: false, event: .Some(move ev), instigator })))
         }
         // What it was at ends, and the other begins.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetState ActiveState

@@ -20,7 +20,10 @@ fn has_world_answer(lower: str) -> bool {
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
         | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid"
         | "vtraceshapebp" | "getdinosetupgroup_byname" | "netaddfloatingtext" | "multifireprojectiles"
-        | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex" => true
+        | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex"
+        | "applyprimalitemsettingstostructure" | "setworldsplinepointsandtype" | "getfallbackseed" | "missionai_setreverspathfordino"
+        | "lockemote" | "bpdestroylikedamage" | "adjustattenuation" | "getplayerviewpointnomodifiers" | "isinsideorintersectsbox"
+        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino" => true
         _ => false
     }
 }
@@ -547,6 +550,230 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             host.latent_manager.glide(back, uuid, function, linkage, arg_at(args, 5).as_f32(), arg_at(args, 6).as_u8(), glide)
             .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::ApplyPrimalItemSettingsToStructure (0x8e96f0)
+        "applyprimalitemsettingstostructure" => {
+            if target is .Some(id) {
+                let mesh = first.as_object()
+                let item = arg_at(args, 1).as_object()
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if mesh.is_some() && item is .Some(it) && role == 3i32 {
+                    let use_arr = match host.held(it, "bUseItemColor") { .Array(v) => v, _ => [] }
+                    let id_arr = match host.held(it, "ItemColorID") { .Array(v) => v, _ => [] }
+                    let allow_arr = match host.held(id, "AllowStructureColorSets") { .Array(v) => v, _ => [] }
+                    let cur_arr: Vec<Value> = match host.held(id, "StructureColors") { .Array(v) => v, _ => [.Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8), .Byte(0u8)] }
+                    let changed = false
+                    for i in 0..6u64 {
+                        let used = if i < use_arr.len() { use_arr[i].as_bool() } else { false }
+                        let cid = if i < id_arr.len() { id_arr[i].as_u8() } else { 0u8 }
+                        let allowed = if i < allow_arr.len() { allow_arr[i].as_bool() } else { false }
+                        if used && cid != 0u8 && allowed && i < cur_arr.len() && cur_arr[i].as_u8() != cid {
+                            cur_arr[i] = .Byte(cid)
+                            changed = true
+                        }
+                    }
+                    if changed { host.keep(id, "StructureColors", .Array(move cur_arr)) }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::SetWorldSplinePointsAndType (0x26d6530)
+        "setworldsplinepointsandtype" => {
+            if target is .Some(id) {
+                host.keep(id, "Points", first.clone())
+                host.keep(id, "SplinePointType", .Byte(arg_at(args, 1).as_u8()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionDispatcher::GetFallbackSeed (0x3562a0)
+        "getfallbackseed" => {
+            let cls = class_arg_name(first)
+            if cls.is_empty() || !host.class_is_child_of(cls, "MissionType") { return .Some(.Some(.Int(0i32))) }
+            let found = 0i32
+            if target is .Some(id) {
+                if host.held(id, "FallbackMissionSeeds") is .Array(rows) {
+                    let remove = arg_at(args, 1).as_bool()
+                    let keep = Vec.new<Value>()
+                    for i in 0..rows.len() {
+                        let mc = class_arg_name(rows[i].get_struct_field("MissionClass"))
+                        if found == 0i32 && eq_ignore_ascii_case(mc, cls) {
+                            found = rows[i].get_struct_field("Seed").as_i32()
+                            if !remove { keep.push(rows[i].clone()) }
+                        } else {
+                            keep.push(rows[i].clone())
+                        }
+                    }
+                    if remove { host.keep(id, "FallbackMissionSeeds", .Array(move keep)) }
+                }
+            }
+            .Some(.Int(found))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::MissionAI_SetReversPathForDino (0x386f20)
+        "missionai_setreverspathfordino" => {
+            if first.as_object() is .Some(dino) {
+                host.keep(dino, "bReverseMissionPathAtEnd", .Bool(arg_at(args, 1).as_bool()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::LockEmote (0xeb9070)
+        "lockemote" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    let emote = first.as_str_value()
+                    if host.held(id, "PlayerState").as_object() is .Some(ps) {
+                        if host.held(ps, "MyPlayerData").as_object() is .Some(pd) {
+                            if host.held(pd, "EmoteUnlocks") is .Array(arr) {
+                                let out = Vec.new<Value>()
+                                for i in 0..arr.len() {
+                                    if !eq_ignore_ascii_case(arr[i].as_str_value(), emote) { out.push(arr[i].clone()) }
+                                }
+                                host.keep(pd, "EmoteUnlocks", .Array(move out))
+                            }
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::BPDestroyLikeDamage (0xf2f980)
+        "bpdestroylikedamage" => {
+            if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 && host.held_flag(id, "bCanBeDamaged") && !host.held_flag(id, "bTornOff") {
+                    if host.held_flag(id, "bDontFragmentOnDamage") { host.keep(id, "bFragmentate", .Bool(false)) }
+                    host.keep(id, "bDestroyedByDamage", .Bool(true))
+                    let at = host.get_actor_location(id)
+                    host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: Vec3.zero(), impact_normal: Vec3.zero(), user_id: 0u32, face_index: 0i32 }, .None)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UAudioComponent::AdjustAttenuation (0x2483a20)
+        "adjustattenuation" => {
+            if target is .Some(id) {
+                host.keep(id, "bOverrideAttenuation", .Bool(true))
+                if !args.is_empty() { host.keep(id, "AttenuationOverrides", first.clone()) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetPlayerViewPointNoModifiers (0xe779b0)
+        "getplayerviewpointnomodifiers" => {
+            let loc = Vec3.zero()
+            let rot = Rotator.zero()
+            if target is .Some(id) {
+                if host.held(id, "PlayerCameraManager").as_object() is .Some(cm) {
+                    let pov = host.held(cm, "CameraCache").get_struct_field("POV")
+                    if pov.get_struct_field("Location") is .Vector(v) { loc = v }
+                    if pov.get_struct_field("Rotation") is .Rotator(r) { rot = r }
+                } else {
+                    let vt = host.get_controlled_pawn(id) ?? id
+                    loc = plus(host.get_actor_location(vt), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(vt, "BaseEyeHeight"))
+                    rot = host.get_actor_rotation(vt)
+                }
+            }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1u64 { args[1] = .Rotator(rot) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsInsideOrIntersectsBox (0x12df130)
+        "isinsideorintersectsbox" => {
+            let origin = first.as_vector()
+            let extents = arg_at(args, 1).as_vector()
+            let .Some(shape) = arg_at(args, 2).as_object() else { return .Some(.Some(.Bool(false))) }
+            let at = host.get_actor_location(shape)
+            let r = host.held_num(shape, "SphereRadius")
+            let h = host.held_num(shape, "CapsuleHalfHeight")
+            let box_ext = host.held(shape, "BoxExtent").as_vector()
+            let pad_x = if r > 0.0f32 { r } else if box_ext.x > 0.0f32 { box_ext.x } else { host.held_num(shape, "CapsuleRadius") }
+            let pad_y = if r > 0.0f32 { r } else if box_ext.y > 0.0f32 { box_ext.y } else { host.held_num(shape, "CapsuleRadius") }
+            let pad_z = if r > 0.0f32 { r } else if h > 0.0f32 { h } else { box_ext.z }
+            let hit = std.f32.abs(at.x - origin.x) <= extents.x + pad_x
+                && std.f32.abs(at.y - origin.y) <= extents.y + pad_y
+                && std.f32.abs(at.z - origin.z) <= extents.z + pad_z
+            .Some(.Bool(hit))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetDynamicMobility (0x8ef6c0)
+        "setdynamicmobility" => {
+            if target is .Some(id) {
+                host.keep(id, "Mobility", .Byte(2u8))
+                if host.held(id, "RootComponent").as_object() is .Some(rc) { host.keep(rc, "Mobility", .Byte(2u8)) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBotCharacter::AttachToDino (0x425d30)
+        "attachtodino" => {
+            if target is .Some(id) && first.as_object() is .Some(dino) {
+                host.keep(id, "DinoBeingRidden", .Object(.Some(dino)))
+                host.keep(id, "bIsRiding", .Bool(true))
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role == 3i32 {
+                    let team = actor_targeting_team(host, id)
+                    host.keep(dino, "TargetingTeam", .Int(team))
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetRedirectedClass (0x732320)
+        "getredirectedclass" => {
+            let key = first.as_str_value()
+            let gd = match target { .Some(t) => t, .None => host.singleton_game_data }
+            if host.held(gd, "InvalidReferenceRedirectors") is .Array(rows) {
+                for i in 0..rows.len() {
+                    if eq_ignore_ascii_case(rows[i].get_struct_field("Key").as_str_value(), key) {
+                        return .Some(.Some(rows[i].get_struct_field("RedirectedClass")))
+                    }
+                }
+            }
+            .Some(.Class(.None))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ResetOwnerVars_Implementation (0x485340)
+        "resetownervars" => {
+            if target is .Some(id) {
+                if host.held(id, "MyOwner").as_object() is .Some(owner) {
+                    if host.held(id, "MyOwnerCDO").as_object() is .Some(cdo) {
+                        if host.held(owner, "CharacterMovement").as_object() is .Some(omc) && host.held(cdo, "CharacterMovement").as_object() is .Some(cmc) {
+                            let fields: [str; 4] = ["GravityScale", "AirControl", "MaxFlySpeed", "BrakingDecelerationFlying"]
+                            for i in 0..fields.len() {
+                                let v = host.held(cmc, fields[i])
+                                if !(v is .None) { host.keep(omc, fields[i], v) }
+                            }
+                        }
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0)
+        "spawncustomdino" => {
+            if first.as_object().is_none() { return .Some(.Some(.Object(.None))) }
+            let loc = arg_at(args, 1).as_vector()
+            let rot = arg_at(args, 2).as_rotator()
+            let setup = arg_at(args, 3)
+            let owner_pc = arg_at(args, 4).as_object()
+            let use_exact = arg_at(args, 6).as_bool()
+            let rot_offset = arg_at(args, 7).as_bool()
+            let mission = arg_at(args, 10).as_object()
+            if setup.get_struct_field("bTamed").as_bool() && owner_pc.is_none() { return .Some(.Some(.Object(.None))) }
+            let dino_cls = class_arg_name(setup.get_struct_field("DinoType"))
+            if dino_cls.is_empty() { dino_cls = class_arg_name(setup.get_struct_field("DinoTypeClass")) }
+            if dino_cls.is_empty() || !host.class_is_child_of(dino_cls, "PrimalDinoCharacter") { return .Some(.Some(.Object(.None))) }
+            let spawn_loc = loc
+            if !use_exact {
+                let off = setup.get_struct_field("SpawnOffset").as_vector()
+                let delta = if rot_offset { rotate_vector_by_rotator(off, rot) } else { off }
+                spawn_loc = plus(loc, delta, 1.0f32)
+            }
+            let spawned = host.spawn_actor_at(dino_cls, spawn_loc, .None)
+            host.set_actor_rotation(spawned, rot)
+            if mission is .Some(m) {
+                host.keep(spawned, "OwnerMission", .Object(.Some(m)))
+                host.keep(spawned, "bIsMissionDino", .Bool(true))
+            }
+            if owner_pc is .Some(pc) {
+                host.keep(spawned, "TamingTeamID", .Int(actor_targeting_team(host, pc)))
+            }
+            .Some(.Object(.Some(spawned)))
         }
         _ => return .None
     }
