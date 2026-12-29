@@ -938,14 +938,16 @@ def _flow_sets(start, before, after):
     if n == 1:
         return {start: None}, index, (1,), 1
     width = (n + 63) // 64
+    get_idx = index.__getitem__
 
     def graph(links):
-        edges = array("Q", [0]) * (n + 1)
-        edges[0] = n + 1
+        out = [0] * (n + 1)
+        out[0] = n + 1
+        ext = out.extend
         for i, b in enumerate(order, 1):
-            edges.extend(index[t] for t in links[b])
-            edges[i] = len(edges)
-        return edges
+            ext(map(get_idx, links[b]))
+            out[i] = len(out)
+        return array("Q", out)
 
     first = array("Q", [0]) * (width * n)
     last = array("Q", [0]) * (width * n)
@@ -995,6 +997,53 @@ _cs_malloc = _cs.cs_malloc
 _cs_malloc.restype = ctypes.c_void_p
 _cs_free = _cs.cs_free
 _cs_free.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+_PyBytes_AsString = ctypes.pythonapi.PyBytes_AsString
+_PyBytes_AsString.argtypes = [ctypes.py_object]
+_PyBytes_AsString.restype = ctypes.c_void_p
+_MNEMONICS = {}
+_MNEM_PFX = {}
+_PREFIXES = {0: b"\x00\x00\x00\x00"}
+_EMPTY_OPS = ()
+_CS_LAYOUT = None
+
+
+def _cs_layout(raw_ptr):
+    """Derive exact x86-64 struct offsets once from Capstone's ctypes definitions."""
+    global _CS_LAYOUT
+    if _CS_LAYOUT is not None:
+        return _CS_LAYOUT
+    if sys.byteorder != "little":
+        return None
+    from capstone import _cs_detail
+    insn_view = ctypes.cast(raw_ptr, ctypes.POINTER(_cs_insn)).contents
+    x86_cls = type(insn_view.detail.contents.arch.x86)
+    op_cls = x86.X86Op
+    mem_cls = x86.X86OpMem
+    val_cls = op_cls._fields_[1][1]
+    if (_cs_insn.id.offset != 0 or _cs_insn.address.offset != 8 or _cs_insn.size.offset != 16
+            or x86_cls.prefix.offset != 0 or x86_cls.op_count.offset != 64
+            or op_cls.type.offset != 0 or op_cls.value.offset != 8 or op_cls.size.offset != 32
+            or val_cls.reg.offset != 0 or val_cls.imm.offset != 0 or val_cls.mem.offset != 0
+            or mem_cls.segment.offset != 0 or mem_cls.base.offset != 4 or mem_cls.index.offset != 8
+            or mem_cls.scale.offset != 12 or mem_cls.disp.offset != 16):
+        return None
+    x86_off = _cs_detail.arch.offset
+    _CS_LAYOUT = (
+        ctypes.sizeof(_cs_insn),
+        ctypes.sizeof(_cs_detail),
+        _cs_insn.address.offset,
+        _cs_insn.size.offset,
+        _cs_insn.mnemonic.offset,
+        x86_off + x86_cls.prefix.offset,
+        x86_off + x86_cls.op_count.offset,
+        x86_off + x86_cls.operands.offset,
+        ctypes.sizeof(op_cls),
+        struct.Struct("<I4xQH").unpack_from,
+        struct.Struct("<I60xB").unpack_from,
+        struct.Struct("<I4xIIIiqB").unpack_from,
+        struct.Struct("<I").pack,
+    )
+    return _CS_LAYOUT
 
 
 class _CapstoneStream:
@@ -1007,52 +1056,319 @@ class _CapstoneStream:
         if not self.raw_ptr:
             raise MemoryError("cs_malloc failed")
         self.insn = ctypes.cast(self.raw_ptr, ctypes.POINTER(_cs_insn)).contents
+        self._p_buf = ctypes.c_void_p(0)
+        self._p_size = ctypes.c_size_t(0)
+        self._p_addr = ctypes.c_uint64(0)
+        self._r_buf = ctypes.byref(self._p_buf)
+        self._r_size = ctypes.byref(self._p_size)
+        self._r_addr = ctypes.byref(self._p_addr)
+        self._code = None
+        self._buf = None
+        self._buf_addr = 0
+        self._buf_len = 0
+        self.hit_stop = False
+        layout = _cs_layout(self.raw_ptr)
+        self._layout = layout
+        if layout is not None:
+            insn_sz, detail_sz, addr_off, size_off, mnem_off, prefix_off, op_cnt_off, ops_off, op_stride, hdr_unpack, meta_unpack, op_unpack, pfx_pack = layout
+            detail_ptr_addr = ctypes.addressof(self.insn.detail.contents)
+            self._insn_buf = (ctypes.c_char * insn_sz).from_address(self.raw_ptr)
+            self._detail_buf = (ctypes.c_char * detail_sz).from_address(detail_ptr_addr)
+            self._insn_mv = memoryview(self._insn_buf).cast("B")
+            self._detail_mv = memoryview(self._detail_buf).cast("B")
+            self._mnem_end = mnem_off + 32
+            self._prefix_end = prefix_off + 4
 
     def __del__(self):
+        self._insn_mv = None
+        self._detail_mv = None
+        self._insn_buf = None
+        self._detail_buf = None
         raw_ptr = getattr(self, "raw_ptr", None)
         if raw_ptr:
             self.raw_ptr = None
             _cs_free(ctypes.c_void_p(raw_ptr), 1)
 
-    def iter_from(self, code, start, at):
-        off = at - start
+    def _bind(self, code):
+        if code is self._code:
+            return self._buf_addr, self._buf_len
         total = len(code)
+        if type(code) is bytes:
+            # Stable ABI pointer directly to the immutable bytes backing store (handles embedded NULs).
+            buf = None
+            addr = _PyBytes_AsString(code) or 0
+        else:
+            buf = (ctypes.c_uint8 * total).from_buffer_copy(code)
+            addr = ctypes.addressof(buf)
+        self._code = code
+        self._buf = buf
+        self._buf_addr = addr
+        self._buf_len = total
+        return addr, total
+
+    def _decode_one_mv(self, insn_mv, detail_mv, iid, addr, size):
+        _, _, _, _, mnem_off, prefix_off, op_cnt_off, ops_off, op_stride, _, meta_unpack, op_unpack, pfx_pack = self._layout
+        op_mem = x86.X86_OP_MEM
+        op_new = DecodedOperand
+        mem_new = AddressParts
+        pfx_u32, count = meta_unpack(detail_mv, prefix_off)
+        if count == 0:
+            ops = _EMPTY_OPS
+        elif count == 1:
+            otype, reg, base, index, scale, disp, osize = op_unpack(detail_mv, ops_off)
+            u = reg | (base << 32)
+            imm = u - 0x10000000000000000 if u >= 0x8000000000000000 else u
+            if otype == op_mem:
+                ops = (op_new(otype, osize, reg, imm, mem_new(reg, base, index, scale, disp)),)
+            else:
+                ops = (op_new(otype, osize, reg, imm, None),)
+        elif count == 2:
+            otype0, reg0, base0, index0, scale0, disp0, osize0 = op_unpack(detail_mv, ops_off)
+            u0 = reg0 | (base0 << 32)
+            imm0 = u0 - 0x10000000000000000 if u0 >= 0x8000000000000000 else u0
+            d0 = op_new(otype0, osize0, reg0, imm0,
+                        mem_new(reg0, base0, index0, scale0, disp0) if otype0 == op_mem else None)
+            otype1, reg1, base1, index1, scale1, disp1, osize1 = op_unpack(detail_mv, ops_off + op_stride)
+            u1 = reg1 | (base1 << 32)
+            imm1 = u1 - 0x10000000000000000 if u1 >= 0x8000000000000000 else u1
+            d1 = op_new(otype1, osize1, reg1, imm1,
+                        mem_new(reg1, base1, index1, scale1, disp1) if otype1 == op_mem else None)
+            ops = (d0, d1)
+        else:
+            ops_list = []
+            off = ops_off
+            for _ in range(count):
+                otype, reg, base, index, scale, disp, osize = op_unpack(detail_mv, off)
+                u = reg | (base << 32)
+                imm = u - 0x10000000000000000 if u >= 0x8000000000000000 else u
+                ops_list.append(op_new(otype, osize, reg, imm,
+                                       mem_new(reg, base, index, scale, disp) if otype == op_mem else None))
+                off += op_stride
+            ops = tuple(ops_list)
+        key = (iid, pfx_u32)
+        cached = _MNEM_PFX.get(key)
+        if cached is None:
+            raw_mnem = insn_mv[mnem_off:self._mnem_end].tobytes().split(b"\x00", 1)[0]
+            mnem = _MNEMONICS.get(raw_mnem)
+            if mnem is None:
+                mnem = sys.intern(raw_mnem.decode("ascii"))
+                _MNEMONICS[raw_mnem] = mnem
+            pfx_bytes = _PREFIXES.get(pfx_u32)
+            if pfx_bytes is None:
+                pfx_bytes = pfx_pack(pfx_u32)
+                _PREFIXES[pfx_u32] = pfx_bytes
+            cached = (mnem, pfx_bytes)
+            _MNEM_PFX[key] = cached
+        return DecodedInstruction(addr, size, cached[0], cached[1], ops, self.register_name)
+
+    def iter_from(self, code, start, at, stop_at=None):
+        off = at - start
+        buf_addr, total = self._bind(code)
         if off < 0 or off >= total:
+            self.hit_stop = False
             return
-        # `ctypes.c_char_p` only points at the immutable `bytes` buffer up to the
-        # first NUL when passed directly, so copy the single function slice once.
-        buf = (ctypes.c_uint8 * (total - off)).from_buffer_copy(code, off)
-        p_buf = ctypes.c_void_p(ctypes.addressof(buf))
-        p_size = ctypes.c_size_t(total - off)
-        p_addr = ctypes.c_uint64(at)
+        p_buf = self._p_buf
+        p_size = self._p_size
+        p_addr = self._p_addr
+        p_buf.value = buf_addr + off
+        p_size.value = total - off
+        p_addr.value = at
+        r_buf = self._r_buf
+        r_size = self._r_size
+        r_addr = self._r_addr
         csh = self.csh
         raw_ptr = self.raw_ptr
+        disasm_iter = _cs_disasm_iter
+        self.hit_stop = False
+        if self._layout is not None:
+            hdr_unpack = self._layout[9]
+            insn_mv = self._insn_mv
+            detail_mv = self._detail_mv
+            decode_one = self._decode_one_mv
+            while disasm_iter(csh, r_buf, r_size, r_addr, raw_ptr):
+                iid, addr, size = hdr_unpack(insn_mv, 0)
+                if stop_at is not None and addr in stop_at:
+                    self.hit_stop = True
+                    break
+                yield decode_one(insn_mv, detail_mv, iid, addr, size)
+            return
         insn = self.insn
         reg_name = self.register_name
-        byref = ctypes.byref
         intern = sys.intern
+        mnemonics = _MNEMONICS
+        mnemonics_get = mnemonics.get
         op_mem = x86.X86_OP_MEM
-        while _cs_disasm_iter(csh, byref(p_buf), byref(p_size), byref(p_addr), raw_ptr):
-            x = insn.detail.contents.arch.x86
+        op_new = DecodedOperand
+        mem_new = AddressParts
+        insn_new = DecodedInstruction
+        empty_ops = _EMPTY_OPS
+        detail_ptr = insn.detail
+        while disasm_iter(csh, r_buf, r_size, r_addr, raw_ptr):
+            addr = insn.address
+            if stop_at is not None and addr in stop_at:
+                self.hit_stop = True
+                break
+            x = detail_ptr.contents.arch.x86
             raw_ops = x.operands
-            ops = []
-            for idx in range(x.op_count):
-                op = raw_ops[idx]
-                otype = op.type
-                if otype == op_mem:
-                    m = op.value.mem
-                    ops.append(DecodedOperand(otype, op.size, op.value.reg, op.value.imm,
-                                              AddressParts(m.segment, m.base, m.index, m.scale, m.disp)))
-                else:
-                    ops.append(DecodedOperand(otype, op.size, op.value.reg, op.value.imm, None))
-            yield DecodedInstruction(
-                insn.address,
-                insn.size,
-                intern(insn.mnemonic.decode("ascii")),
-                bytes(x.prefix),
-                tuple(ops),
-                reg_name,
-            )
+            count = x.op_count
+            if count == 0:
+                ops = empty_ops
+            else:
+                ops_list = []
+                for idx in range(count):
+                    op = raw_ops[idx]
+                    otype = op.type
+                    v = op.value
+                    if otype == op_mem:
+                        m = v.mem
+                        ops_list.append(op_new(otype, op.size, v.reg, v.imm,
+                                               mem_new(m.segment, m.base, m.index, m.scale, m.disp)))
+                    else:
+                        ops_list.append(op_new(otype, op.size, v.reg, v.imm, None))
+                ops = tuple(ops_list)
+            raw_mnem = insn.mnemonic
+            mnem = mnemonics_get(raw_mnem)
+            if mnem is None:
+                mnem = intern(raw_mnem.decode("ascii"))
+                mnemonics[raw_mnem] = mnem
+            yield insn_new(addr, insn.size, mnem, bytes(x.prefix), ops, reg_name)
+
+    def scan_ways(self, reader, code, start, end, insns, heads, todo, tables, straight):
+        """Decode all reachable blocks directly without per-instruction generator yields."""
+        if self._layout is None:
+            return False
+        buf_addr, total = self._bind(code)
+        p_buf = self._p_buf
+        p_size = self._p_size
+        p_addr = self._p_addr
+        r_buf = self._r_buf
+        r_size = self._r_size
+        r_addr = self._r_addr
+        csh = self.csh
+        raw_ptr = self.raw_ptr
+        disasm_iter = _cs_disasm_iter
+        _, _, _, _, mnem_off, prefix_off, op_cnt_off, ops_off, op_stride, hdr_unpack, meta_unpack, op_unpack, pfx_pack = self._layout
+        mnem_end = self._mnem_end
+        insn_mv = self._insn_mv
+        detail_mv = self._detail_mv
+        op_mem = x86.X86_OP_MEM
+        op_imm = x86.X86_OP_IMM
+        op_new = tuple.__new__
+        op_cls = DecodedOperand
+        mem_cls = AddressParts
+        insn_cls = DecodedInstruction
+        empty_ops = _EMPTY_OPS
+        reg_name = self.register_name
+        mnemonics = _MNEMONICS
+        mnem_pfx = _MNEM_PFX
+        mnem_pfx_get = mnem_pfx.get
+        prefixes = _PREFIXES
+        intern = sys.intern
+        pop_todo = todo.pop
+        push_todo = todo.append
+        add_head = heads.add
+        add_straight = straight.add
+        while todo:
+            at = pop_todo()
+            if at in insns:
+                continue
+            off = at - start
+            here = []
+            stopped = False
+            if 0 <= off < total:
+                p_buf.value = buf_addr + off
+                p_size.value = total - off
+                p_addr.value = at
+                while disasm_iter(csh, r_buf, r_size, r_addr, raw_ptr):
+                    iid, addr, size = hdr_unpack(insn_mv, 0)
+                    if addr in insns:
+                        stopped = True
+                        break
+                    pfx_u32, count = meta_unpack(detail_mv, prefix_off)
+                    if count == 0:
+                        ops = empty_ops
+                    elif count == 1:
+                        otype, reg, base, index, scale, disp, osize = op_unpack(detail_mv, ops_off)
+                        u = reg | (base << 32)
+                        imm = u - 0x10000000000000000 if u >= 0x8000000000000000 else u
+                        if otype == op_mem:
+                            ops = (op_new(op_cls, (otype, osize, reg, imm, op_new(mem_cls, (reg, base, index, scale, disp)))),)
+                        else:
+                            ops = (op_new(op_cls, (otype, osize, reg, imm, None)),)
+                    elif count == 2:
+                        otype0, reg0, base0, index0, scale0, disp0, osize0 = op_unpack(detail_mv, ops_off)
+                        u0 = reg0 | (base0 << 32)
+                        imm0 = u0 - 0x10000000000000000 if u0 >= 0x8000000000000000 else u0
+                        d0 = op_new(op_cls, (otype0, osize0, reg0, imm0,
+                                    op_new(mem_cls, (reg0, base0, index0, scale0, disp0)) if otype0 == op_mem else None))
+                        otype1, reg1, base1, index1, scale1, disp1, osize1 = op_unpack(detail_mv, ops_off + op_stride)
+                        u1 = reg1 | (base1 << 32)
+                        imm1 = u1 - 0x10000000000000000 if u1 >= 0x8000000000000000 else u1
+                        d1 = op_new(op_cls, (otype1, osize1, reg1, imm1,
+                                    op_new(mem_cls, (reg1, base1, index1, scale1, disp1)) if otype1 == op_mem else None))
+                        ops = (d0, d1)
+                    else:
+                        ops_list = []
+                        op_off = ops_off
+                        for _ in range(count):
+                            otype, reg, base, index, scale, disp, osize = op_unpack(detail_mv, op_off)
+                            u = reg | (base << 32)
+                            imm = u - 0x10000000000000000 if u >= 0x8000000000000000 else u
+                            ops_list.append(op_new(op_cls, (otype, osize, reg, imm,
+                                                   op_new(mem_cls, (reg, base, index, scale, disp)) if otype == op_mem else None)))
+                            op_off += op_stride
+                        ops = tuple(ops_list)
+                    key = (iid, pfx_u32)
+                    cached = mnem_pfx_get(key)
+                    if cached is None:
+                        raw_mnem = insn_mv[mnem_off:mnem_end].tobytes().split(b"\x00", 1)[0]
+                        mnem = mnemonics.get(raw_mnem)
+                        if mnem is None:
+                            mnem = intern(raw_mnem.decode("ascii"))
+                            mnemonics[raw_mnem] = mnem
+                        pfx_bytes = prefixes.get(pfx_u32)
+                        if pfx_bytes is None:
+                            pfx_bytes = pfx_pack(pfx_u32)
+                            prefixes[pfx_u32] = pfx_bytes
+                        cached = (mnem, pfx_bytes)
+                        mnem_pfx[key] = cached
+                    name = cached[0]
+                    insn = op_new(insn_cls, (addr, size, name, cached[1], ops, reg_name))
+                    insns[addr] = insn
+                    here.append(insn)
+                    if name == "ret" or name == "int3":
+                        stopped = True
+                        break
+                    if name[0] == "j":
+                        stopped = True
+                        op0 = ops[0]
+                        if op0.type != op_imm:
+                            if table := reader.jump_table(here, at, insns):
+                                tables[addr] = at, table
+                                for t in table[2]:
+                                    add_straight(t)
+                                    if t not in heads:
+                                        add_head(t)
+                                        if start <= t < end and t not in insns:
+                                            push_todo(t)
+                            break
+                        target = op0.imm
+                        add_straight(target)
+                        if target not in heads:
+                            add_head(target)
+                            if start <= target < end and target not in insns:
+                                push_todo(target)
+                        if name != "jmp":
+                            fall = addr + size
+                            if fall not in heads:
+                                add_head(fall)
+                                if start <= fall < end and fall not in insns:
+                                    push_todo(fall)
+                        break
+            if not stopped:
+                if not here or here[-1].mnemonic != "call":
+                    raise OffTheEnd("runs off its end")
+        return True
 
 
 class Ways:
@@ -1060,36 +1376,108 @@ class Ways:
 
     def __init__(self, start, blocks, tables):
         self.start, self.blocks, self.tables = start, blocks, tables
-        after = {b: set(t) for b, (_, t) in blocks.items()}
-        before = {b: set() for b in blocks}
-        for b, some in after.items():
-            for t in some:
-                before[t].add(b)
-
-        self.meet, index, first, width = _flow_sets(start, before, after)
-        self.loops = {}
-        seen, stack = {}, [(start, iter(sorted(after[start])))]
-        seen[start] = 1
+        order = list(blocks)
+        n = len(order)
+        if n == 1:
+            self.meet = {start: None}
+            after0 = blocks[start][1]
+            self.loops = {start: ({start}, frozenset())} if (after0 and start in after0) else {}
+            return
+        index = {b: i for i, b in enumerate(order)}
+        width = (n + 63) // 64
+        out_edges = [0] * (n + 1)
+        out_edges[0] = n + 1
+        in_lists = [[] for _ in range(n)]
+        after_idx = [None] * n
+        for i, b in enumerate(order):
+            raw_after = blocks[b][1]
+            if not raw_after:
+                after_idx[i] = ()
+            elif len(raw_after) == 1:
+                t0 = index[raw_after[0]]
+                after_idx[i] = (t0,)
+                out_edges.append(t0)
+                in_lists[t0].append(i)
+            elif len(raw_after) == 2:
+                t0 = index[raw_after[0]]
+                t1 = index[raw_after[1]]
+                if t0 == t1:
+                    after_idx[i] = (t0,)
+                    out_edges.append(t0)
+                    in_lists[t0].append(i)
+                else:
+                    after_idx[i] = (t0, t1)
+                    out_edges.append(t0)
+                    out_edges.append(t1)
+                    in_lists[t0].append(i)
+                    in_lists[t1].append(i)
+            else:
+                dedup = tuple(dict.fromkeys(map(index.__getitem__, raw_after)))
+                after_idx[i] = dedup
+                out_edges.extend(dedup)
+                for t in dedup:
+                    in_lists[t].append(i)
+            out_edges[i + 1] = len(out_edges)
+        in_edges = [0] * (n + 1)
+        in_edges[0] = n + 1
+        ext_in = in_edges.extend
+        for i, preds in enumerate(in_lists, 1):
+            ext_in(preds)
+            in_edges[i] = len(in_edges)
+        first = array("Q", [0]) * (width * n)
+        last = array("Q", [0]) * (width * n)
+        meet = array("Q", [0]) * n
+        incoming = array("Q", in_edges)
+        outgoing = array("Q", out_edges)
+        start_i = index[start]
+        if native_flow()(n, start_i, *incoming.buffer_info(), *outgoing.buffer_info(),
+                          *first.buffer_info(), *last.buffer_info(), *meet.buffer_info()) != 1:
+            raise RuntimeError("failed to compute native control flow")
+        joins = {}
+        for i, b in enumerate(order):
+            p = meet[i]
+            if p <= n:
+                joins[b] = order[p] if p < n else None
+            else:
+                # Multiple choices in a region with no exit. Preserve the reader's set iteration order.
+                def members(row):
+                    return {x for j, x in enumerate(order) if last[row * width + j // 64] & (1 << (j % 64))}
+                choices = members(i)
+                joins[b] = next((x for x in choices - {b} if len(members(index[x])) == len(choices) - 1), None)
+        self.meet = joins
+        loops = {}
+        start_after = after_idx[start_i]
+        seen = [0] * n
+        seen[start_i] = 1
+        stack = [(start_i, iter(sorted(start_after, key=order.__getitem__) if len(start_after) > 1 else start_after))]
         while stack:
-            b, some = stack[-1]
-            t = next(some, None)
-            if t is None:
-                seen[b] = 2
+            bi, some = stack[-1]
+            ti = next(some, None)
+            if ti is None:
+                seen[bi] = 2
                 stack.pop()
-            elif seen.get(t) == 1:
-                if not first[index[b] * width + index[t] // 64] & (1 << (index[t] % 64)):
+            elif seen[ti] == 1:
+                if not first[bi * width + ti // 64] & (1 << (ti % 64)):
                     raise NotPlain("a loop with two ways in")
-                body, todo = {t}, [b]
+                body, todo = {ti}, [bi]
                 while todo:
                     x = todo.pop()
                     if x not in body:
                         body.add(x)
-                        todo.extend(before[x])
-                self.loops[t] = self.loops.get(t, set()) | body
-            elif t not in seen:
-                seen[t] = 1
-                stack.append((t, iter(sorted(after[t]))))
-        self.loops = {h: (body, frozenset(t for b in body for t in after[b] if t not in body)) for h, body in self.loops.items()}
+                        todo.extend(in_lists[x])
+                prev = loops.get(ti)
+                loops[ti] = body if prev is None else (prev | body)
+            elif seen[ti] == 0:
+                seen[ti] = 1
+                nxt = after_idx[ti]
+                stack.append((ti, iter(sorted(nxt, key=order.__getitem__) if len(nxt) > 1 else nxt)))
+        self.loops = {
+            order[hi]: (
+                {order[x] for x in body},
+                frozenset(order[ti] for x in body for ti in after_idx[x] if ti not in body),
+            )
+            for hi, body in loops.items()
+        }
 
 
 def has_put(told, base, idx, leaf):
@@ -2583,49 +2971,87 @@ class Reader:
     def register_name(self):
         return functools.lru_cache(maxsize=512)(self.p.md.reg_name)
 
-    def decoded_from(self, code, start, at):
+    def decoded_from(self, code, start, at, stop_at=None):
         md = self.p.md
         if isinstance(md, Cs) and md.detail:
             stream = getattr(self, "_cs_stream", None)
             if stream is None or stream.csh != md.csh:
                 stream = _CapstoneStream(md, self.register_name)
                 self._cs_stream = stream
-            return stream.iter_from(code, start, at)
+            return stream.iter_from(code, start, at, stop_at)
         return (decoded_instruction(insn, self.register_name) for insn in self.along(code, start, at))
 
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
+        end = start + size
         tables, straight = {}, set()
-        while todo:
-            here = []
-            for insn in self.decoded_from(code, start, at := todo.pop()):
-                if insn.address in insns:
-                    break
-                insns[insn.address] = insn
-                here.append(insn)
-                name = insn.mnemonic
-                if name in ("ret", "int3"):
-                    break
-                if name.startswith("j"):
-                    if insn.operands[0].type != x86.X86_OP_IMM:
-                        if table := self.jump_table(here, at, insns):
-                            tables[insn.address] = at, table
-                            heads.update(table[2])
-                            straight.update(table[2])
-                            todo.extend(t for t in table[2] if start <= t < start + size)
-                        break
-                    straight.add(insn.operands[0].imm)
-                    some = [insn.operands[0].imm] + ([insn.address + insn.size] if name != "jmp" else [])
-                    heads.update(some)
-                    todo.extend(t for t in some if start <= t < start + size)
-                    break
-            else:
-                # What it calls last does not come back, so nothing follows it.
-                if not here or here[-1].mnemonic != "call":
-                    raise OffTheEnd("runs off its end")
+        decoded_from = self.decoded_from
+        op_imm = x86.X86_OP_IMM
+        try:
+            md = self.p.md
+            used_stream = False
+            if isinstance(md, Cs) and md.detail:
+                stream = getattr(self, "_cs_stream", None)
+                if stream is None or stream.csh != md.csh:
+                    stream = _CapstoneStream(md, self.register_name)
+                    self._cs_stream = stream
+                used_stream = stream.scan_ways(self, code, start, end, insns, heads, todo, tables, straight)
+            if not used_stream:
+                while todo:
+                    at = todo.pop()
+                    if at in insns:
+                        continue
+                    here = []
+                    stopped = False
+                    for insn in decoded_from(code, start, at, insns):
+                        addr = insn.address
+                        if addr in insns:
+                            stopped = True
+                            break
+                        insns[addr] = insn
+                        here.append(insn)
+                        name = insn.mnemonic
+                        if name == "ret" or name == "int3":
+                            stopped = True
+                            break
+                        if name[0] == "j":
+                            stopped = True
+                            if insn.operands[0].type != op_imm:
+                                if table := self.jump_table(here, at, insns):
+                                    tables[addr] = at, table
+                                    for t in table[2]:
+                                        straight.add(t)
+                                        if t not in heads:
+                                            heads.add(t)
+                                            if start <= t < end and t not in insns:
+                                                todo.append(t)
+                                break
+                            target = insn.operands[0].imm
+                            straight.add(target)
+                            if target not in heads:
+                                heads.add(target)
+                                if start <= target < end and target not in insns:
+                                    todo.append(target)
+                            if name != "jmp":
+                                fall = addr + insn.size
+                                if fall not in heads:
+                                    heads.add(fall)
+                                    if start <= fall < end and fall not in insns:
+                                        todo.append(fall)
+                            break
+                    if not stopped:
+                        stream = getattr(self, "_cs_stream", None)
+                        if not (stream is not None and stream.hit_stop):
+                            if not here or here[-1].mnemonic != "call":
+                                raise OffTheEnd("runs off its end")
+        finally:
+            stream = getattr(self, "_cs_stream", None)
+            if stream is not None and stream._code is code:
+                stream._code = None
+                stream._buf = None
         blocks = {}
         for head in heads:
-            if not start <= head < start + size:
+            if not start <= head < end:
                 blocks[head] = (), ()
                 continue
             here, at = [], head
@@ -2634,9 +3060,9 @@ class Reader:
                 here.append(insn)
                 at += insn.size
                 name = insn.mnemonic
-                if name in ("ret", "int3"):
+                if name == "ret" or name == "int3":
                     after = ()
-                elif name == "jmp" and insn.operands[0].type != x86.X86_OP_IMM:
+                elif name == "jmp" and insn.operands[0].type != op_imm:
                     # The check before a table holds only where nobody else comes to it.
                     begin, table = tables.get(insn.address, (None, None))
                     if begin != head or begin in straight:
@@ -2644,7 +3070,7 @@ class Reader:
                         after = ()
                     else:
                         after = tuple(dict.fromkeys(table[2]))
-                elif name.startswith("j"):
+                elif name[0] == "j":
                     after = (insn.operands[0].imm,) if name == "jmp" else (insn.operands[0].imm, at)
                 elif at in heads:
                     after = (at,)

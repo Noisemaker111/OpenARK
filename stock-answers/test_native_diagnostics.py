@@ -183,6 +183,43 @@ class TestNativeDiagnostics(unittest.TestCase):
             [(i.address, i.size, i.mnemonic, i.prefix, i.operands) for i in expected],
         )
 
+    def test_capstone_stream_avoids_redundant_copies_and_revisits(self):
+        import capstone
+        from types import SimpleNamespace
+        from native_meaning import OffTheEnd, Reader, Ways
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        md.detail = True
+        # Conditional jump to fallthrough, then fallthrough into already-decoded block, plus embedded NUL bytes.
+        # 0x1000: test eax,eax (2); je +0 (2) -> targets both 0x1004; 0x1004: mov eax, 0 (5); ret (1)
+        code = bytes.fromhex("85c0 7400 b800000000 c3")
+        reader = Reader.__new__(Reader)
+        reader.p = SimpleNamespace(md=md)
+        reader.a = SimpleNamespace(read=lambda addr, size: code, u32=lambda addr: 0)
+        flow = reader.ways(0x1000, len(code))
+        self.assertEqual(set(flow.blocks), {0x1000, 0x1004})
+        self.assertEqual(flow.meet[0x1000], 0x1004)
+        self.assertEqual(flow.loops, {})
+        # Non-bytes buffer fallback (bytearray) produces the same result and clears cached buffer after ways().
+        buf = bytearray(code)
+        reader.a = SimpleNamespace(read=lambda addr, size: buf, u32=lambda addr: 0)
+        flow_ba = reader.ways(0x1000, len(buf))
+        self.assertEqual(set(flow_ba.blocks), {0x1000, 0x1004})
+        self.assertIsNone(reader._cs_stream._code)
+        self.assertIsNone(reader._cs_stream._buf)
+        # Running off the end without a trailing call/ret/jump still raises OffTheEnd.
+        trunc = bytes.fromhex("9090")
+        reader.a = SimpleNamespace(read=lambda addr, size: trunc, u32=lambda addr: 0)
+        with self.assertRaises(OffTheEnd):
+            reader.ways(0x2000, len(trunc))
+        # Single-block fast path in Ways handles both straight return and self-loop.
+        self.assertEqual(Ways(0, {0: ((), ())}, {}).loops, {})
+        self.assertEqual(Ways(0, {0: ((), (0,))}, {}).loops, {0: ({0}, frozenset())})
+        # stop_at halts iter_from cleanly when hitting an already-decoded address.
+        stream = reader._cs_stream
+        stopped = list(stream.iter_from(code, 0x1000, 0x1000, stop_at={0x1002}))
+        self.assertEqual([i.address for i in stopped], [0x1000])
+        self.assertTrue(stream.hit_stop)
+
     def test_native_refs_matches_python_scan(self):
         import ctypes
         from array import array
