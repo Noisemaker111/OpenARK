@@ -1,0 +1,42 @@
+namespace blood_ark_bpvm
+
+// Wave 92 parity tests: UVictoryCore::BPRTransformInverse (FRotator, FRotator),
+// UGameplayStatics::BlueprintSuggestProjectileVelocity OutTossVelocity at args[1],
+// and USceneComponent::K2_AttachTo SnapToTarget updating ComponentToWorld.
+
+test "wave92 bprtransforminverse_suggest_projectile_and_attach_to" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // BPRTransformInverse(Rotator(0,0,0), Rotator(0,90,0)) -> Rotator(0,-90,0)
+    let r_args: Vec<Value> = [.Rotator(Rotator.zero()), .Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32))]
+    let inv = host.call_native(.None, .Some("VictoryCore"), "BPRTransformInverse", mut r_args) catch { _ => .None }
+    let .Some(.Rotator(ir)) = inv else { assert false; return }
+    assert std.f32.abs(ir.yaw + 90.0f32) < 0.01f32
+
+    // BlueprintSuggestProjectileVelocity writes OutTossVelocity to args[1]
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let pv_args: Vec<Value> = [
+        .Object(.Some(actor)),
+        .Vector(Vec3.zero()),
+        .Vector(Vec3.zero()),
+        .Vector(Vec3.new(0.0f32, 0.0f32, 88.0f32)),
+        .Float(1764.3832f32),
+        .Bool(false),
+        .Float(0.0f32),
+        .Float(0.0f32),
+    ]
+    let ok = host.call_native(.None, .Some("GameplayStatics"), "BlueprintSuggestProjectileVelocity", mut pv_args) catch { _ => .None }
+    assert ok == .Some(.Bool(true))
+    assert std.f32.abs(pv_args[1].as_vector().z - 1764.3832f32) < 0.01f32
+
+    // K2_AttachTo with SnapToTarget (2) updates child world transform to parent
+    let parent = host.spawn_actor_at("SceneComponent", Vec3.new(1200.0f32, -3400.0f32, 560.0f32), .None)
+    host.set_actor_rotation(parent, Rotator.new(0.0f32, 90.0f32, 0.0f32))
+    let child = host.spawn_actor_at("ParticleSystemComponent", Vec3.zero(), .None)
+    let at_args: Vec<Value> = [.Object(.Some(parent)), .Name("l_handSocket"), .Byte(2u8), .Bool(true)]
+    let _ = host.call_native(.Some(child), .Some("SceneComponent"), "K2_AttachTo", mut at_args) catch { _ => .None }
+    let ctf = host.get_actor_transform(child)
+    assert std.f32.abs(ctf.translation.x - 1200.0f32) < 0.01f32
+    assert std.f32.abs(ctf.rotation.z - 0.70710677f32) < 0.01f32
+}

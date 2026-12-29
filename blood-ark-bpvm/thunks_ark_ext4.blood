@@ -1476,11 +1476,39 @@ priv fn call_ark_ext4_world_math_ui(
             let hidden = match target { .Some(id) => host.held_flag(id, "BoneHidden_${arg_at(args, 0).as_str_value()}"), .None => false }
             .Some(.Bool(hidden))
         }
+        // @derived ShooterGameServer.pdb UGameplayStatics::BlueprintSuggestProjectileVelocity
         "blueprintsuggestprojectilevelocity" => {
-            let d = arg_at(args, 2).as_vector()
-            let s = arg_at(args, 1).as_vector()
-            if args.len() > 0u64 { args[0] = .Vector(Vec3.new(d.x - s.x, d.y - s.y, d.z - s.z)) }
-            .Some(.Bool(true))
+            let s = arg_at(args, 2).as_vector()
+            let d = arg_at(args, 3).as_vector()
+            let speed = arg_at(args, 4).as_f32()
+            let high_arc = arg_at(args, 5).as_bool()
+            let ov_g = arg_at(args, 7).as_f32()
+            let g = std.f32.abs(if ov_g != 0.0f32 { ov_g } else { -980.0f32 })
+            let delta = Vec3.new(d.x - s.x, d.y - s.y, d.z - s.z)
+            let horiz_sq = delta.x * delta.x + delta.y * delta.y
+            let horiz = std.f32.sqrt(horiz_sq)
+            let ok = true
+            let vel = Vec3.zero()
+            if speed <= 0.0f32 {
+                ok = false
+            } else if horiz < 1.0e-4f32 {
+                vel = Vec3.new(0.0f32, 0.0f32, if delta.z >= 0.0f32 { speed } else { -speed })
+            } else {
+                let v2 = speed * speed
+                let disc = v2 * v2 - g * (g * horiz_sq + 2.0f32 * delta.z * v2)
+                if disc < 0.0f32 {
+                    ok = false
+                } else {
+                    let root = std.f32.sqrt(disc)
+                    let tan_theta = if high_arc { (v2 + root) / (g * horiz) } else { (v2 - root) / (g * horiz) }
+                    let cos_theta = 1.0f32 / std.f32.sqrt(1.0f32 + tan_theta * tan_theta)
+                    let sin_theta = tan_theta * cos_theta
+                    let inv_h = 1.0f32 / horiz
+                    vel = Vec3.new(delta.x * inv_h * speed * cos_theta, delta.y * inv_h * speed * cos_theta, speed * sin_theta)
+                }
+            }
+            if args.len() > 1u64 { args[1] = .Vector(vel) }
+            .Some(.Bool(ok))
         }
         "getmissiontagformission" => {
             let t = match target { .Some(id) => host.held(id, "MissionTag").as_str_value(), .None => "None" }
@@ -1522,12 +1550,19 @@ priv fn call_ark_ext4_world_math_ui(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Rotator(rot))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::BPRTransformInverse (Transform, Rotator) -> Rotator
+        // @derived ShooterGameServer.pdb UVictoryCore::BPRTransformInverse (0x1289e50): (FRotator, FRotator) -> FRotator
         "bprtransforminverse" => {
-            let tf = arg_at(args, 0).as_transform()
-            let r = arg_at(args, 1).as_rotator()
-            let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
-            .Some(.Rotator(quat_to_rotator(quat_mul(inv_q, rotator_to_quat(r)))))
+            let a0 = arg_at(args, 0)
+            let r2 = arg_at(args, 1).as_rotator()
+            if a0 is .Transform(tf) {
+                let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
+                .Some(.Rotator(quat_to_rotator(quat_mul(inv_q, rotator_to_quat(r2)))))
+            } else {
+                let q1 = rotator_to_quat(a0.as_rotator())
+                let q2 = rotator_to_quat(r2)
+                let inv_q2 = Quat.new(-q2.x, -q2.y, -q2.z, q2.w)
+                .Some(.Rotator(quat_to_rotator(quat_mul(inv_q2, q1))))
+            }
         }
         "getmypointofinterestdata" => {
             let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }

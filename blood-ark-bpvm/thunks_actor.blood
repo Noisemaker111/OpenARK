@@ -826,6 +826,15 @@ pub fn call_actor_thunk(
                 if arg_at(args, 0).as_object() is .Some(parent) {
                     host.set_owner(child, parent)
                     host.keep(child, "AttachParent", .Object(.Some(parent)))
+                    let attach_type = arg_at(args, 2).as_u8()
+                    if attach_type == 2u8 || attach_type == 3u8 {
+                        host.keep(child, "RelativeLocation", .Vector(Vec3.zero()))
+                        host.keep(child, "RelativeRotation", .Rotator(Rotator.zero()))
+                        if attach_type == 3u8 { host.keep(child, "RelativeScale3D", .Vector(Vec3.one())) }
+                        host.place_part(child)
+                    } else if attach_type == 0u8 {
+                        host.place_part(child)
+                    }
                 }
             }
             .Some(.Bool(target.is_some()))
