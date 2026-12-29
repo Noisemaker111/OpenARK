@@ -248,6 +248,85 @@ pub fn celt_renormalise(pulses: [i32], mut dst: Vec<f32>, off: u64) {
     }
 }
 
+/// RFC 6716 Section 4.3.4.4 `exp_rotation`: Givens spreading rotation across a band of length `len`.
+pub fn celt_exp_rotation(mut x: Vec<f32>, off: u64, len: u64, stride: u64, k: i32, spread: i32) {
+    if spread == 0i32 || len < 2u64 || k <= 0i32 { return }
+    let factor = if spread == 1i32 { 15.0f32 } else if spread == 2i32 { 10.0f32 } else { 5.0f32 }
+    let gain = len.to_f32() / (len.to_f32() + factor * k.to_f32())
+    let theta = 0.5f32 * gain * gain
+    let pi_half = 1.5707963267948966
+    let c = std.f64.cos(pi_half * theta.to_f64()).to_f32()
+    let s = std.f64.sin(pi_half * theta.to_f64()).to_f32()
+    let st = if len >= 8u64 * stride { stride } else { 1u64 }
+    if len <= st { return }
+    // Forward pass
+    for i in 0u64..(len - st) {
+        let x1 = x[off + i]
+        let x2 = x[off + i + st]
+        x[off + i] = c * x1 + s * x2
+        x[off + i + st] = c * x2 - s * x1
+    }
+    // Backward pass
+    if len > 2u64 * st {
+        let i = len - 2u64 * st
+        while i > 0u64 {
+            i -= 1u64
+            let x1 = x[off + i]
+            let x2 = x[off + i + st]
+            x[off + i] = c * x1 + s * x2
+            x[off + i + st] = c * x2 - s * x1
+        }
+    }
+}
+
+/// RFC 6716 Section 4.3.6 `comb_filter` (`ShooterGame.exe` `0x7c50`): pitch postfilter with overlap crossfade.
+pub fn celt_comb_filter(
+    mut buf: Vec<f32>,
+    n: u64,
+    t0: i32,
+    t1: i32,
+    g0: f32,
+    g1: f32,
+    tapset0: i32,
+    tapset1: i32
+) {
+    if g0 == 0.0f32 && g1 == 0.0f32 { return }
+    let base = 1024u64
+    let ts0 = std.num.max(0i32, std.num.min(2i32, tapset0)).to_u64() * 3u64
+    let ts1 = std.num.max(0i32, std.num.min(2i32, tapset1)).to_u64() * 3u64
+    let g00 = g0 * CELT_PF_GAINS[ts0]
+    let g01 = g0 * CELT_PF_GAINS[ts0 + 1u64]
+    let g02 = g0 * CELT_PF_GAINS[ts0 + 2u64]
+    let g10 = g1 * CELT_PF_GAINS[ts1]
+    let g11 = g1 * CELT_PF_GAINS[ts1 + 1u64]
+    let g12 = g1 * CELT_PF_GAINS[ts1 + 2u64]
+    let p0 = std.num.max(15i32, std.num.min(1022i32, t0)).to_u64()
+    let p1 = std.num.max(15i32, std.num.min(1022i32, t1)).to_u64()
+    let overlap = if g0 == g1 && p0 == p1 && ts0 == ts1 { 0u64 } else { 120u64 }
+    for i in 0u64..overlap {
+        let f = celt_window120(i)
+        let f2 = f * f
+        let omf2 = 1.0f32 - f2
+        let pos = base + i
+        let y0 = g00 * buf[pos - p0]
+            + g01 * (buf[pos - p0 + 1u64] + buf[pos - p0 - 1u64])
+            + g02 * (buf[pos - p0 + 2u64] + buf[pos - p0 - 2u64])
+        let y1 = g10 * buf[pos - p1]
+            + g11 * (buf[pos - p1 + 1u64] + buf[pos - p1 - 1u64])
+            + g12 * (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64])
+        buf[pos] = buf[pos] + omf2 * y0 + f2 * y1
+    }
+    if g1 != 0.0f32 {
+        for i in overlap..n {
+            let pos = base + i
+            buf[pos] = buf[pos]
+                + g10 * buf[pos - p1]
+                + g11 * (buf[pos - p1 + 1u64] + buf[pos - p1 - 1u64])
+                + g12 * (buf[pos - p1 + 2u64] + buf[pos - p1 - 2u64])
+        }
+    }
+}
+
 /// RFC 6716 Section 4.3.6 Vorbis MDCT overlap window sample `window120[i]` for `i in 0..120`.
 pub fn celt_window120(i: u64) -> f32 {
     let pi = 3.141592653589793
@@ -386,4 +465,31 @@ pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) ->
         }
     }
     pcm
+}
+
+/// Decodes a cooked UE 4.5 streaming Opus `USoundWave` `.uasset` end-to-end into interleaved
+/// 48 kHz 16-bit PCM samples (`true_sample_count * channels` samples).
+pub fn decode_ue4_opus_to_pcm(raw: [u8]) -> (Ue4OpusHeader, Vec<i16>) fails { Ue4Error } {
+    let meta = decode_streamed_opus_soundwave(raw)?
+    let stream = raw[meta.bulk_base_offset..(meta.bulk_base_offset + meta.total_stream_bytes)]
+    let want_samples = meta.header.true_sample_count.to_u64() * meta.header.channels.to_u64()
+    let dec = CeltDecoder48k.new(meta.header.channels)
+    let pcm = Vec.with_capacity<i16>(want_samples)
+    let ppos = 17u64
+    for _ in 0u32..meta.header.num_frames {
+        if pcm.len() >= want_samples { break }
+        let plen = std.bytes.load_u16_le(stream, ppos).to_u64()
+        let pkt = stream[(ppos + 2u64)..(ppos + 2u64 + plen)]
+        let slices = split_opus_packet(pkt)?
+        for si in 0u64..slices.len() {
+            if pcm.len() >= want_samples { break }
+            let sl = slices[si]
+            let frame = pkt[sl.offset..(sl.offset + sl.length)]
+            let fpcm = dec.decode_frame_20ms(frame)
+            let take = std.num.min(fpcm.len(), want_samples - pcm.len())
+            for k in 0u64..take { pcm.push(fpcm[k]) }
+        }
+        ppos += 2u64 + plen
+    }
+    (meta.header, move pcm)
 }

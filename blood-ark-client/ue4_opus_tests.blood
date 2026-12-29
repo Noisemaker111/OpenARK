@@ -214,4 +214,32 @@ test "celt_init_caps_lm3, celt_compute_allocation, PVQ cwrsi, and Vorbis window1
         let sum = w0 * w0 + w1 * w1
         assert(sum > 0.9999f32 && sum < 1.0001f32)
     }
+
+    // Exp-rotation preserves L2 energy (orthogonal Givens rotations)
+    let rot_v = Vec.with_capacity<f32>(8u64)
+    rot_v.push(1.0f32)
+    for _ in 1u64..8u64 { rot_v.push(0.0f32) }
+    celt_exp_rotation(mut rot_v, 0u64, 8u64, 1u64, 2i32, 2i32)
+    let e2 = 0.0f32
+    for i in 0u64..8u64 { e2 += rot_v[i] * rot_v[i] }
+    assert(e2 > 0.999f32 && e2 < 1.001f32)
+}
+
+@tag("game-files")
+test "end-to-end pure-Blood decode_ue4_opus_to_pcm on real ARK SoundWave" {
+    provide { std.sys.Host } {
+        let .Some(root) = gb_find_full_ark_root() else { return }
+        let p = "$root/ShooterGame/Content/PrimalEarth/Sound/SFX/Characters/HLNA/Japanese/s_hlna_emote_yes_g06_03_jp.uasset"
+        let has = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if !has { return }
+        let raw = std.sys.Fs.read(p) catch { std.sys.IoError { .. } => return }
+        let (hdr, pcm) = decode_ue4_opus_to_pcm(raw.view_of())?
+        assert(hdr.sample_rate == 48000u32)
+        assert(hdr.channels == 1u32)
+        assert(pcm.len() == hdr.true_sample_count.to_u64())
+        let nonzero = 0u64
+        for i in 0u64..pcm.len() { if pcm[i] != 0i16 { nonzero += 1u64 } }
+        dbg("OPUS PCM SYNTH: decoded ${pcm.len()} 48kHz PCM samples (${pcm.len() * 2u64} B, nonzero=$nonzero)")
+        assert(nonzero > 10000u64)
+    }
 }
