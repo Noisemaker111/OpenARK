@@ -16,8 +16,8 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "clampvectorsize" | "hsvtorgb_vector" | "qinterpto"
         // Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX
         | "setactorlocationandrotation" | "detachrootcomponentfromparent"
-        | "k2_attachrootcomponenttoactor" | "doessocketexist" | "getnummaterials"
-        | "addlocaltransform" | "getcollisionprofilename" | "getscaledcapsulesize"
+        | "k2_attachrootcomponenttoactor" | "doessocketexist"
+        | "addlocaltransform" | "getscaledcapsulesize"
         | "getinstancetransform" | "dealdirectdamage"
         | "setcastshadows"
         | "setownernosee" | "setemitterenable" | "spawnfx" | "setbase"
@@ -233,7 +233,6 @@ priv fn call_ark_ext2_math_actor(
             let sname = arg_at(args, 0).as_str_value()
             .Some(.Bool(!sname.is_empty() && !eq_ignore_ascii_case(sname, "None")))
         }
-        "getnummaterials" => .Some(.Int(1i32))
         "addlocaltransform" => {
             if target is .Some(id) {
                 let tf = arg_at(args, 0).as_transform()
@@ -242,7 +241,6 @@ priv fn call_ark_ext2_math_actor(
             }
             .None
         }
-        "getcollisionprofilename" => .Some(.Name("BlockAll"))
         "getscaledcapsulesize" => {
             let rad = 42.0f32
             let hh = 88.0f32

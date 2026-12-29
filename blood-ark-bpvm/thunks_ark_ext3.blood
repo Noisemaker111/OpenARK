@@ -13,17 +13,17 @@ pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
         // PrimalDinoCharacter / ShooterCharacter / Character
         | "clearridingdino" | "clearrider" | "getblockingshieldoffsets"
         | "getusersettings" | "getcameraaimviewpoint" | "unlockexplorernote"
-        | "isbaby" | "isimprintplayer" | "setimprintplayer"
+        | "isbaby" | "setimprintplayer"
         | "updateimprintingdetailsforcontroller" | "processorderattacktarget"
         | "getrandomwanderdestination" | "tickmovementcomponent"
-        | "staticgetsnapshotpose" | "staticapplycharactersnapshot"
+        | "staticapplycharactersnapshot"
         | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
         // PrimalStructure / Container / CropPlot / Inventory / PrimalItem
         | "getstructurecolorvalue" | "setpoweredoverridecounter"
         | "islinkedtowaterorpowersource" 
         | "addwater" | "canopen" | "demolish" | "explodeatlocation"
         | "isatmaxinventoryitems" | "staticdropnewitem"
-        | "getitemcustomcolor" | "getitemstatinfo" | "getunreplicatedeggdata"
+        | "getitemstatinfo" | "getunreplicatedeggdata"
         | "setquantity" | "tempdisableforcedvelcoitydirection"
         // Actor / SceneComponent / SplineMesh / Volume / Math / UMG / Canvas
         | "setactorrelativescale3d" | "getattachedactors" | "stopsound"
@@ -158,7 +158,6 @@ pub fn call_ark_ext3_thunk(
         | "tickmovementcomponent" | "staticapplycharactersnapshot"
         | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
         | "tempdisableforcedvelcoitydirection" => .None
-        "staticgetsnapshotpose" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsBaby (0x64d940)
         "isbaby" => {
             let baby = match target {
@@ -170,7 +169,6 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Bool(baby))
         }
-        "isimprintplayer" => .Some(.Bool(false))
         "setimprintplayer" => {
             if target is .Some(id) {
                 let _ = host.memory.try_set_property(id, "ImprinterPlayerDataID", arg_at(args, 0))
@@ -183,15 +181,6 @@ pub fn call_ark_ext3_thunk(
         }
 
         // --- APrimalStructure / Container / CropPlot / Inventory / UPrimalItem ---
-        "getitemcustomcolor" => .Some(.Struct {
-            type_name: "LinearColor",
-            fields: [
-                StructFieldEntry { name: "R", val: .Float(1.0f32) },
-                StructFieldEntry { name: "G", val: .Float(1.0f32) },
-                StructFieldEntry { name: "B", val: .Float(1.0f32) },
-                StructFieldEntry { name: "A", val: .Float(1.0f32) },
-            ],
-        })
         "setpoweredoverridecounter" => {
             if target is .Some(id) {
                 let _ = host.memory.try_set_property(id, "PoweredOverrideCounter", .Int(arg_at(args, 0).as_i32()))
