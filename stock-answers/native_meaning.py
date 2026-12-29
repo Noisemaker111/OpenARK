@@ -445,8 +445,16 @@ def same(a, b):
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
             return ZERO
-        if a.op == b.op and a.a[0] == b.a[0]:
-            return const(a.a[1] == b.a[1], 1)
+        if a.op == b.op:
+            if a.a[0] == b.a[0]:
+                return const(a.a[1] == b.a[1], 1)
+            if "stack" in (a.a[0], b.a[0]):
+                return ZERO
+        for x, y in ((a, b), (b, a)):
+            if x.op == "ptr" and x.a[0] == "stack" and x.a[1] < 0 and (
+                    y.op in ("const", "class", "function", "property", "gmalloc")
+                    or points(y) and not any(p.op == "ptr" and p.a[0] == "stack" for p in linear(y)[0])):
+                return ZERO
     if a.op == "ite" and b.op == "const" and (a.a[1].op in ("const", "ptr") or a.a[2].op in ("const", "ptr")):
         return ite(a.a[0], same(a.a[1], b), same(a.a[2], b))
     if a.w == 1:
@@ -1172,6 +1180,24 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if isinstance(to, tuple) and to[0] == "ite":
+            c, a, b = to[1].a
+            def resolve(x):
+                if x.op == "gmalloc_fn":
+                    return ("gmalloc", x.a[0])
+                if x.op == "ite":
+                    return ("ite", x)
+                if x.op != "const" or not x.a[0]:
+                    raise NotPlain("calls what a table says")
+                return x.a[0]
+            ra, rb = resolve(a), resolve(b)
+            sa = self.call(ra, self.where(s.copy(), c), last, slot)
+            sb = self.call(rb, self.where(s.copy(), no(c)), last, slot)
+            if sa is None:
+                return sb
+            if sb is None:
+                return sa
+            return self.join(c, sa, sb)
         if isinstance(to, tuple) and to[0] == "gmalloc":
             return self.gmalloc_call(to[1], s)
         if image.TRAPS <= to < image.TRAPS + image.TRAPS_SIZE:
@@ -2185,6 +2211,8 @@ class Reader:
         v = self.value(op, insn, s, 64)
         if v.op == "gmalloc_fn":
             return ("gmalloc", v.a[0])
+        if v.op == "ite":
+            return ("ite", v)
         if v.op != "const" or not v.a[0]:
             raise NotPlain(why)
         return v.a[0]
