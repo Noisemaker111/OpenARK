@@ -149,17 +149,36 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
 /// A part a class's construction script makes: the variable that holds it, what it is, and what its class sets on it.
 struct MadePart { name: str, class: str, set: Vec<PropertyEntry> }
 
-/// The parts one class's own file makes.
-/// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor
+/// The parts one class's own file makes (both `SCS_Node` Blueprint components and CDO default subobjects).
+/// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor; UObject::CreateDefaultSubobject
 fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
     let out = Vec.new<MadePart>()
+    let seen = Set.new<str>()
     let pkg = parse_pkg_header(data)?
     pkg.keeps_places = true
     for i in 0..pkg.exports.len() {
         if pkg_class_of(pkg, pkg.exports[i]) != "SCS_Node" { continue }
         let node = placed_props(pkg, data, i)?
         let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
-        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: said_of_part(pkg, data, made)? })
+        let var_name = value_of(node, "VariableName").as_str_value()
+        if !var_name.is_empty() && seen.insert(ascii_lower(var_name)) {
+            out.push(MadePart { name: move var_name, class: pkg_class_of(pkg, pkg.exports[made]), set: said_of_part(pkg, data, made)? })
+        }
+    }
+    for i in 0..pkg.exports.len() {
+        if !pkg_name(pkg, pkg.exports[i].object_name).starts_with("Default__") { continue }
+        let cdo_outer = (i + 1u64).to_i32()
+        let props = placed_props(pkg, data, i) catch { LoaderError { .. } => continue }
+        for j in 0..props.len() {
+            let .Some(at) = object_at(props[j].val) else { continue }
+            if at >= pkg.exports.len() || pkg.exports[at].outer != cdo_outer { continue }
+            let prop_name = props[j].name
+            if prop_name.is_empty() || eq_ignore_ascii_case(prop_name, "RootComponent") { continue }
+            if seen.insert(ascii_lower(prop_name)) {
+                let set = said_of_part(pkg, data, at) catch { LoaderError { .. } => Vec.new<PropertyEntry>() }
+                out.push(MadePart { name: prop_name.clone(), class: pkg_class_of(pkg, pkg.exports[at]), set: move set })
+            }
+        }
     }
     out
 }
@@ -248,8 +267,23 @@ fn ArkNativeHost.place_part(mut host: ArkNativeHost, part: ObjectId) {
 }
 
 /// Gives a thing just made the parts its class and those above it make, each in the variable of its name.
-/// @derived UE4.5 AActor::ExecuteConstruction, USimpleConstructionScript::ExecuteScriptOnActor, AMissionSpline::AMissionSpline, AShooterProjectile::AShooterProjectile
+/// @derived UE4.5 AActor::ExecuteConstruction, USimpleConstructionScript::ExecuteScriptOnActor, AMissionSpline::AMissionSpline, AShooterProjectile::AShooterProjectile, APrimalStructure::APrimalStructure, ACharacter::ACharacter, AEmitter::AEmitter, ADestructibleActor::ADestructibleActor, AStaticMeshActor::AStaticMeshActor
 fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str) {
+    if !host.memory.parts.is_empty() {
+        let cur: Option<str> = .Some(ascii_lower(class))
+        for _ in 0..64u64 {
+            let .Some(c) = cur else { break }
+            let own: Vec<MadePart> = match host.memory.parts.get_view(c) { .Some(l) => l.to_owned(), .None => [] }
+            for i in 0..own.len() {
+                if host.held(whose, own[i].name).as_object().is_some() { continue }
+                let part = host.memory.spawn_object("${own[i].name} of ${whose.id}", own[i].class)
+                for k in 0..own[i].set.len() { host.keep(part, own[i].set[k].name, own[i].set[k].val.clone()) }
+                host.owners.insert(part.id, whose)
+                host.keep(whose, own[i].name, .Object(.Some(part)))
+            }
+            cur = class_super_lower(host.memory, c)
+        }
+    }
     if host.is_a(whose, "MissionSpline") && host.held(whose, "SplineComponent").as_object().is_none() {
         let sc = host.memory.spawn_object("SplineComponent of ${whose.id}", "SplineComponent")
         host.owners.insert(sc.id, whose)
@@ -278,18 +312,57 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
             }
         }
     }
-    if host.memory.parts.is_empty() { return }
-    let cur: Option<str> = .Some(ascii_lower(class))
-    for _ in 0..64u64 {
-        let .Some(c) = cur else { return }
-        let own: Vec<MadePart> = match host.memory.parts.get_view(c) { .Some(l) => l.to_owned(), .None => [] }
-        for i in 0..own.len() {
-            let part = host.memory.spawn_object("${own[i].name} of ${whose.id}", own[i].class)
-            for k in 0..own[i].set.len() { host.keep(part, own[i].set[k].name, own[i].set[k].val.clone()) }
-            host.owners.insert(part.id, whose)
-            host.keep(whose, own[i].name, .Object(.Some(part)))
+    if host.is_a(whose, "PrimalStructure") && host.held(whose, "MyStaticMesh").as_object().is_none() {
+        let sm = host.memory.spawn_object("MyStaticMesh of ${whose.id}", "StaticMeshComponent")
+        host.owners.insert(sm.id, whose)
+        host.keep(whose, "MyStaticMesh", .Object(.Some(sm)))
+        if host.held(whose, "RootComponent").as_object().is_none() {
+            host.keep(whose, "RootComponent", .Object(.Some(sm)))
         }
-        cur = class_super_lower(host.memory, c)
+    }
+    if host.is_a(whose, "StaticMeshActor") && host.held(whose, "StaticMeshComponent").as_object().is_none() {
+        let sm = host.memory.spawn_object("StaticMeshComponent of ${whose.id}", "StaticMeshComponent")
+        host.owners.insert(sm.id, whose)
+        host.keep(whose, "StaticMeshComponent", .Object(.Some(sm)))
+        if host.held(whose, "RootComponent").as_object().is_none() {
+            host.keep(whose, "RootComponent", .Object(.Some(sm)))
+        }
+    }
+    if host.is_a(whose, "Emitter") && host.held(whose, "ParticleSystemComponent").as_object().is_none() {
+        let ps = host.memory.spawn_object("ParticleSystemComponent of ${whose.id}", "ParticleSystemComponent")
+        host.owners.insert(ps.id, whose)
+        host.keep(whose, "ParticleSystemComponent", .Object(.Some(ps)))
+        if host.held(whose, "RootComponent").as_object().is_none() {
+            host.keep(whose, "RootComponent", .Object(.Some(ps)))
+        }
+    }
+    if host.is_a(whose, "DestructibleActor") && host.held(whose, "DestructibleComponent").as_object().is_none() {
+        let dc = host.memory.spawn_object("DestructibleComponent of ${whose.id}", "DestructibleComponent")
+        host.owners.insert(dc.id, whose)
+        host.keep(whose, "DestructibleComponent", .Object(.Some(dc)))
+        if host.held(whose, "RootComponent").as_object().is_none() {
+            host.keep(whose, "RootComponent", .Object(.Some(dc)))
+        }
+    }
+    if host.is_a(whose, "Character") {
+        if host.held(whose, "CapsuleComponent").as_object().is_none() {
+            let cap = host.memory.spawn_object("CapsuleComponent of ${whose.id}", "CapsuleComponent")
+            host.owners.insert(cap.id, whose)
+            host.keep(whose, "CapsuleComponent", .Object(.Some(cap)))
+            if host.held(whose, "RootComponent").as_object().is_none() {
+                host.keep(whose, "RootComponent", .Object(.Some(cap)))
+            }
+        }
+        if host.held(whose, "Mesh").as_object().is_none() {
+            let mesh = host.memory.spawn_object("Mesh of ${whose.id}", "SkeletalMeshComponent")
+            host.owners.insert(mesh.id, whose)
+            host.keep(whose, "Mesh", .Object(.Some(mesh)))
+        }
+        if host.held(whose, "CharacterMovement").as_object().is_none() {
+            let mv = host.memory.spawn_object("CharacterMovement of ${whose.id}", "CharacterMovementComponent")
+            host.owners.insert(mv.id, whose)
+            host.keep(whose, "CharacterMovement", .Object(.Some(mv)))
+        }
     }
 }
 

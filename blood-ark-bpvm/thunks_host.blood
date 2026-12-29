@@ -1272,7 +1272,7 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
                         }
                     }
                     match owner {
-                        .Some(of) => if of.id != id.id { host.get_actor_transform(of) } else { Transform.identity() }
+                        .Some(of) => if of.id != id.id && (!host.lists_nobody || host.held(of, "RootComponent").as_object() == .Some(id)) { host.get_actor_transform(of) } else { Transform.identity() }
                         .None => Transform.identity()
                     }
                 }

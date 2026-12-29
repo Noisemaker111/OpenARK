@@ -1538,6 +1538,37 @@ priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> 
     } catch { LoaderError { .. } => .None }
 }
 
+/// Converts serialized `UserDefinedEnum` `FName` values (`EnumName::NewEnumeratorN`) into their
+/// numeric `Byte` enum index using loaded `host.choices`, matching `UByteProperty::SerializeItem`.
+/// @derived UE4.5 UByteProperty::SerializeItem, UEnum::GetValueByName
+priv fn resolve_enum_value(choices: Map<str, Choices>, v: Value) -> Value {
+    match v {
+        .Name(s) => {
+            let sep = s.find("::") catch { NotFound => return .Name(s.clone()) }
+            let enum_key = ascii_lower(s[0u64..sep].clone())
+            if choices.get_view(enum_key) is .Some(c) {
+                for k in 0..c.names.len() {
+                    if eq_ignore_ascii_case(c.names[k], s) { return .Byte(k.to_u8()) }
+                }
+            }
+            .Name(s.clone())
+        }
+        .Array(items) => {
+            let out = Vec.new<Value>()
+            for i in 0..items.len() { out.push(resolve_enum_value(choices, items[i].clone())) }
+            .Array(move out)
+        }
+        .Struct { type_name, fields } => {
+            let out = Vec.new<StructFieldEntry>()
+            for i in 0..fields.len() {
+                out.push(StructFieldEntry { name: fields[i].name.clone(), val: resolve_enum_value(choices, fields[i].val.clone()) })
+            }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        _ => v.clone()
+    }
+}
+
 pub fn enum_imports_of(data: [u8]) -> Vec<str> fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
     let out: Vec<str> = []
@@ -1640,6 +1671,11 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     LoaderError { detail } => .Err(detail)
                 }
                 if props_res is .Ok(props) {
+                    if !host.choices.is_empty() {
+                        for pi in 0..props.len() {
+                            props[pi].val = resolve_enum_value(host.choices, props[pi].val)
+                        }
+                    }
                     cdo_defaults.insert(i.to_i32() + 1i32, move props)
                 }
             }

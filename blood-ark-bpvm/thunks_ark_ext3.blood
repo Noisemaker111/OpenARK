@@ -118,6 +118,10 @@ pub fn call_ark_ext3_thunk(
                 }
                 if prev is .Some(_) || had {
                     let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
+                    let spawn_ctrl = if args.len() > 2u64 { arg_at(args, 2).as_bool() } else { true }
+                    if spawn_ctrl && host.held(id, "Role").as_u8() == 3u8 {
+                        let _ = host.try_native(id, "SpawnDefaultController", [])
+                    }
                 }
             }
             .None
