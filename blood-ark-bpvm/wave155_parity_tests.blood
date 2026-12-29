@@ -1,0 +1,11 @@
+/// Wave 155 parity tests:
+/// - `UShooterCharacterMovement` C++ constructor defaults (`DinoClientPositionErrorToleranceMovingFlying = 122500.0`, `DinoClientPositionErrorToleranceStopped = 3600.0`).
+namespace blood_ark_bpvm
+
+test "wave155_shooter_character_movement_tolerance_defaults" {
+    let host = ArkNativeHost.new()
+    let cdo = host.resolve_object("Default__PrimalDinoCharacter") ?? ObjectId { id: 0 }
+    let .Some(cm) = host.held(cdo, "CharacterMovement").as_object() else { assert(false); return }
+    assert(host.held(cm, "DinoClientPositionErrorToleranceMovingFlying") == .Float(122500.0f32))
+    assert(host.held(cm, "DinoClientPositionErrorToleranceStopped") == .Float(3600.0f32))
+}

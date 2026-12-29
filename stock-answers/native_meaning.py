@@ -553,6 +553,141 @@ def given_facts(n, facts, seen=None, depth=0, root=False, budget=None):
                         return ZERO
                     if is_const(both(nn, f), 0):
                         return ONE
+            # Bidirectional unsigned/zero-extended interval check across mixed bit-widths (e.g. u8 Role vs zext32(Role)).
+            def _uatom(expr):
+                neg_e = expr.op == "not"
+                core = expr.a[0] if neg_e else expr
+                if core.op not in ("eq", "slt", "ult"):
+                    return None
+                a, b = core.a
+                a_z = a.op == "cat" and len(a.a) == 2 and is_const(a.a[1], 0)
+                b_z = b.op == "cat" and len(b.a) == 2 and is_const(b.a[1], 0)
+                if core.op == "eq":
+                    if b.op == "const":
+                        return (neg_e, "eq", a.a[0] if a_z else a, b.a[0])
+                    if a.op == "const":
+                        return (neg_e, "eq", b.a[0] if b_z else b, a.a[0])
+                    return None
+                if b.op == "const" and (core.op == "ult" or (a_z and not (b.a[0] >> (b.w - 1)))):
+                    return (neg_e, "lt", a.a[0] if a_z else a, b.a[0])
+                if a.op == "const" and (core.op == "ult" or (b_z and not (a.a[0] >> (a.w - 1)))):
+                    return (neg_e, "gt", b.a[0] if b_z else b, a.a[0])
+                return None
+            q = _uatom(n)
+            if q is not None:
+                qneg, qop, qx, qk = q
+                lo, hi, neq = 0, (1 << qx.w) - 1, set()
+                for f in facts:
+                    if f.hole:
+                        continue
+                    fa = _uatom(f)
+                    if fa is None or fa[2] is not qx:
+                        continue
+                    fneg, fop, _, fk = fa
+                    if fop == "eq":
+                        if fneg:
+                            neq.add(fk)
+                        else:
+                            lo, hi = max(lo, fk), min(hi, fk)
+                    elif fop == "lt":
+                        if fneg:
+                            lo = max(lo, fk)
+                        else:
+                            hi = min(hi, fk - 1)
+                    elif fop == "gt":
+                        if fneg:
+                            hi = min(hi, fk)
+                        else:
+                            lo = max(lo, fk + 1)
+                verdict = None
+                if lo > hi:
+                    verdict = False
+                elif qop == "eq":
+                    if qk < lo or qk > hi or qk in neq:
+                        verdict = False
+                    elif lo == hi == qk:
+                        verdict = True
+                elif qop == "lt":
+                    if hi < qk:
+                        verdict = True
+                    elif lo >= qk:
+                        verdict = False
+                elif qop == "gt":
+                    if lo > qk:
+                        verdict = True
+                    elif hi <= qk:
+                        verdict = False
+                if verdict is not None:
+                    return (ZERO if verdict else ONE) if qneg else (ONE if verdict else ZERO)
+            # Bidirectional signed/sign-extended interval check (e.g. i32 enum/state comparisons).
+            def _sval(cnode):
+                v = cnode.a[0]
+                return v - (1 << cnode.w) if v >> (cnode.w - 1) else v
+            def _satom(expr):
+                neg_e = expr.op == "not"
+                core = expr.a[0] if neg_e else expr
+                if core.op not in ("eq", "slt"):
+                    return None
+                a, b = core.a
+                ax = a.a[0] if a.op == "sext" else a
+                bx = b.a[0] if b.op == "sext" else b
+                if core.op == "eq":
+                    if b.op == "const":
+                        return (neg_e, "eq", ax, _sval(b))
+                    if a.op == "const":
+                        return (neg_e, "eq", bx, _sval(a))
+                    return None
+                if b.op == "const":
+                    return (neg_e, "lt", ax, _sval(b))
+                if a.op == "const":
+                    return (neg_e, "gt", bx, _sval(a))
+                return None
+            sq = _satom(n)
+            if sq is not None:
+                qneg, qop, qx, qk = sq
+                lo, hi, neq = -(1 << (qx.w - 1)), (1 << (qx.w - 1)) - 1, set()
+                for f in facts:
+                    if f.hole:
+                        continue
+                    fa = _satom(f)
+                    if fa is None or fa[2] is not qx:
+                        continue
+                    fneg, fop, _, fk = fa
+                    if fop == "eq":
+                        if fneg:
+                            neq.add(fk)
+                        else:
+                            lo, hi = max(lo, fk), min(hi, fk)
+                    elif fop == "lt":
+                        if fneg:
+                            lo = max(lo, fk)
+                        else:
+                            hi = min(hi, fk - 1)
+                    elif fop == "gt":
+                        if fneg:
+                            hi = min(hi, fk)
+                        else:
+                            lo = max(lo, fk + 1)
+                verdict = None
+                if lo > hi:
+                    verdict = False
+                elif qop == "eq":
+                    if qk < lo or qk > hi or qk in neq:
+                        verdict = False
+                    elif lo == hi == qk:
+                        verdict = True
+                elif qop == "lt":
+                    if hi < qk:
+                        verdict = True
+                    elif lo >= qk:
+                        verdict = False
+                elif qop == "gt":
+                    if lo > qk:
+                        verdict = True
+                    elif hi <= qk:
+                        verdict = False
+                if verdict is not None:
+                    return (ZERO if verdict else ONE) if qneg else (ONE if verdict else ZERO)
     seen = {} if seen is None else seen
     if n in seen:
         return seen[n]
@@ -3220,7 +3355,7 @@ class Reader:
         self.lists[at_to] = h_to.a[0], h_to.a[-1]
         return ("zero", at_to, dst_idx, elem_cnt)
 
-    def fills(self, s, name):
+    def fills(self, s, name, depth=0):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         max_const = 8192 if name.endswith("memset") else 4096
@@ -3236,6 +3371,13 @@ class Reader:
                     self.forget(s)
                     s.regs["rax"] = to
                     return s
+                if depth < 4 and what.op == "ite" and self.array_op_index(to, count, s) is not None:
+                    c, wa, wb = what.a
+                    s1 = self.where(s.copy(), c)
+                    s1.regs["rdx"] = wa
+                    s2 = self.where(s.copy(), no(c))
+                    s2.regs["rdx"] = wb
+                    return self.join(c, self.fills(s1, name, depth + 1), self.fills(s2, name, depth + 1))
             elif name == "MSVCR120!memset":
                 if (op := self.array_zero_op(s, to, ext(what, 0, 8), count)) is not None:
                     s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)), ("unsigned __int64", count))), op)
@@ -4622,8 +4764,13 @@ class Reader:
                 self.set_up(fn, asks, other, yes, s, inside)
                 at = yes
                 continue
-            if s.facts and (c.op == "ite" or c.op == "not" and c.a[0].op == "ite"):
-                c = given_facts(c, s.facts)
+            if s.facts and c.op not in ("const", "unk"):
+                if c in s.facts:
+                    c = ONE
+                elif no(c) in s.facts:
+                    c = ZERO
+                elif c.op in ("ite", "eq", "slt", "ult", "both", "either") or c.op == "not" and c.a[0].op in ("ite", "eq", "slt", "ult", "both", "either"):
+                    c = given_facts(c, s.facts)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
@@ -5450,6 +5597,17 @@ class Reader:
             for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
                 if one is p and is_a != kind and kind in self.p.above(is_a):
                     kind = is_a
+        if p.op == "var" and p.a[0].ends:
+            nn = add_fact(frozenset(), no(same(p, const(0, p.w))))
+            live_ends = [e for e in p.a[0].ends if not is_const(given_facts(e, nn), 0)]
+            if live_ends:
+                common = None
+                for e in live_ends:
+                    cs = {is_a for one, is_a in self.tests(e) if one is p}
+                    common = cs if common is None else (common & cs)
+                for is_a in sorted(common or ()):
+                    if is_a != kind and kind in self.p.above(is_a):
+                        kind = is_a
         return kind
 
     def deeper(self, base, off, n):

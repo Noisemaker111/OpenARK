@@ -643,3 +643,37 @@ class Wave6Simplifications(TestCase):
             self.assertIs(r.temporary(s, "heap0", 8, 8), s.heap["heap0"])
             with self.assertRaises(nm.NotPlain):
                 r.temporary(s, "heap0", 16, 8)
+
+    def test_really_narrows_var_from_non_null_loop_exits(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.p = mock.Mock()
+            r.p.above.side_effect = lambda k: {"UField", "UObject"} if k == "UProperty" else set()
+            r.is_object = lambda k: k in ("UField", "UProperty")
+            r.told = {}
+            loop = nm.Loop(0x100)
+            v = nm.node("var", 64, loop, ("stack", (-8, 8)), 0)
+            loop.ends = [
+                nm.same(v, nm.const(0, 64)),
+                nm.both(nm.no(nm.same(v, nm.const(0, 64))), nm.node("isa", 1, v, "UProperty")),
+            ]
+            self.assertEqual(r.really(v, "UField", (), None), "UProperty")
+
+    def test_given_facts_prunes_zext_bound_contradictions(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            role = nm.node("leaf", 8, "this", nm.Leaf(2432, 8, "u8", (".Role",), ""))
+            lt3 = nm.less("slt", nm.cat(role, nm.const(0, 24)), nm.const(3, 32))
+            eq3 = nm.same(role, nm.const(3, 8))
+            eq2 = nm.same(role, nm.const(2, 8))
+            self.assertIs(nm.given_facts(eq3, frozenset({lt3})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.no(eq3), frozenset({lt3})), nm.ONE)
+            self.assertIs(nm.given_facts(eq2, frozenset({lt3})), eq2)
+            # Bidirectional: eq(Role, 3) proves !(zext(Role) < 3), and !(zext(Role) < 3) proves Role != 2
+            self.assertIs(nm.given_facts(lt3, frozenset({eq3})), nm.ZERO)
+            self.assertIs(nm.given_facts(eq2, frozenset({nm.no(lt3)})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.same(nm.cat(role, nm.const(0, 24)), nm.const(3, 32)), frozenset({eq3})), nm.ONE)
+            # Signed interval pruning: !(idx < 0) & idx != 0 => idx > 0 (so idx == -1 and idx < 0 are false)
+            idx = nm.node("leaf", 32, "this", nm.Leaf(0, 32, "i32", (".State",), ""))
+            ge3 = nm.no(nm.less("slt", idx, nm.const(3, 32)))
+            self.assertIs(nm.given_facts(nm.same(idx, nm.const(2, 32)), frozenset({ge3})), nm.ZERO)
+            self.assertIs(nm.given_facts(nm.less("slt", nm.sext(idx, 64), nm.const(3, 64)), frozenset({ge3})), nm.ZERO)

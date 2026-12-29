@@ -54,9 +54,12 @@ for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arr
 fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
 data references in native code instead of a Python loop.
 The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
-`parallel_meanings()` computes `reader.meaning()` once per pending function across up to 4 forked workers pulling
-16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork, `gc.disable()` inside workers and the
-ordered pass, and `reader.bodies.clear()` every 150 items), avoiding both worker tail skew and duplicate translation of newly lifted functions. It also accepts `(key, name, receiver, self_arg)` task tuples and `with_state=True` so `server_class_methods.py` shares the same worker pool. The parent then
+`parallel_meanings()` checks an automatic content-addressed `MeaningCache` (`image.KEEP/meanings-<fp>.pkl`, keyed by
+`reader_fingerprint()` over the reader/emitter Python sources, `BLOOD_RE_REV`, target binary/PDB identity, and
+`(name, receiver, self_arg)`) and computes `reader.meaning()` only for uncached functions—inline for up to 40 misses,
+or across up to 4 forked workers pulling 16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork, `gc.disable()` inside workers and the
+ordered pass, and `reader.bodies.clear()` every 150 items)—appending new entries under `flock`. A full hit skips
+`native_flow()` and forking completely. It also accepts `(key, name, receiver, self_arg)` task tuples and `with_state=True` so `server_class_methods.py` shares the same worker pool and cache. The parent then
 re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.places.of(owner_kind)` is populated before
 checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
 `symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.

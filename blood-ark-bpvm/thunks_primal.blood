@@ -58,6 +58,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
         | "bpclienthandlenetexeccommand"
         | "getbuffpostprocessmaterial"
+        | "getbpdinoancestorsfromnonbp" | "getnonbpdinoancestorsfrombp"
         | "load server settings" | "refresh settings on client"
         // PrimalStructure & StructuresPlus
         | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
@@ -1567,6 +1568,28 @@ pub fn call_primal_thunk(
 
         // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetBPDinoAncestorsFromNonBP, GetNonBPDinoAncestorsFromBP (0x73b840)
+        "getbpdinoancestorsfromnonbp" | "getnonbpdinoancestorsfrombp" => {
+            let out_type = if lower_name == "getbpdinoancestorsfromnonbp" { "DinoAncestorsEntryBlueprint" } else { "DinoAncestorsEntry" }
+            let out = Vec.new<Value>()
+            if arg_at(args, 0) is .Array(items) {
+                for i in 0..items.len() {
+                    let e = items[i]
+                    out.push(.Struct {
+                        type_name: out_type.clone(),
+                        fields: [
+                            StructFieldEntry { name: "MaleName", val: .Str(e.get_struct_field("MaleName").as_str_value()) },
+                            StructFieldEntry { name: "MaleDinoID1", val: .Int(e.get_struct_field("MaleDinoID1").as_i32()) },
+                            StructFieldEntry { name: "MaleDinoID2", val: .Int(e.get_struct_field("MaleDinoID2").as_i32()) },
+                            StructFieldEntry { name: "FemaleName", val: .Str(e.get_struct_field("FemaleName").as_str_value()) },
+                            StructFieldEntry { name: "FemaleDinoID1", val: .Int(e.get_struct_field("FemaleDinoID1").as_i32()) },
+                            StructFieldEntry { name: "FemaleDinoID2", val: .Int(e.get_struct_field("FemaleDinoID2").as_i32()) },
+                        ],
+                    })
+                }
+            }
+            .Some(.Array(move out))
+        }
         // @derived ShooterGameServer.pdb UPrimalGameData::GetLevelExperienceRamp
         "getlevelexperienceramp" => {
             let idx = arg_at(args, 0).as_i32()
