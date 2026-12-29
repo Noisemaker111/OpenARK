@@ -297,8 +297,7 @@ reference arguments, then calls in execution order. For a large structure passed
 contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
 function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
-takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
-remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
+takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. Both remain in the raw trace and the strict tally. Pointer values name objects and offsets. Fields come from the PDB, and
 the constructor or the program's identity constant supplies initial values where available. If a native object
 cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
 ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced
@@ -309,6 +308,26 @@ match on those questions. A missing row is never a match. Keep raw symbols, game
 numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
 `sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
 with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
+
+## Comparing visible effects
+
+The local check and the independent blanked check use the same Blood package in `client-answers/compare`.
+The independent check gives the client only questions, then sends unequal native frames to the judge in its own
+checkout. The client still writes its full trace. The local summary reports both strict matches and matches by
+effect across completely answered functions. A changed rule can move that second number without adding code.
+
+Returns and writes are exact. Visible calls keep their order, arguments and pointer aliases. A stack temporary
+can move, but two references to one temporary must still refer to one. Script dispatch, imports, unknown calls,
+calls with anonymous objects or null pointers, and helpers that might write to the caller stay visible.
+Compiler stack checks and calls proven to use only private scratch space may disappear. The anonymous marker
+from inlining a shared body can consume only a proven private folded call.
+
+Run `stock-answers/native_effects.py` with the native asker's Python environment to regenerate
+`client-answers/private-calls.tsv`. It walks every path through every body behind each observed label,
+including overloads, linker aliases and direct callees. It rejects uncertain instructions, unresolved branches,
+indirect calls and stores outside the helper's own stack space. No proof transfers from the client to a sky DLL.
+The file contains only labels from the published answers. `stock-answers/test_native_effects.py` checks the proof
+rules and deliberately corrupts returns, writes, event calls, arguments and imports across the answer sheets.
 
 ## Native inputs from the global shader cache
 

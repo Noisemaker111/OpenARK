@@ -1,0 +1,113 @@
+/// The same judge for a local stock-answers run and the independent, blanked client check.
+namespace native_compare
+
+pub fn inventory() -> Set<str> needs { std.sys.Fs } {
+    let labels: Set<str> = Set.new()
+    for path in ["client-answers/private-calls.tsv", "../client-answers/private-calls.tsv"] {
+        let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        for name in text.lines() { if !name.is_empty() { let _ = labels.insert(name.clone()) } }
+        break
+    }
+    // A detached binary without the proof table keeps the stricter check.
+    labels
+}
+
+/// Never let a truncated frame, a fractional cell or extra nonzero padding disappear during decoding.
+fn unpack(words: [f32]) -> Option<str> {
+    if words.is_empty() { return .None }
+    let size = words[0]
+    if !(size >= 1.0f32 && size <= (2u64 * (words.len() - 1u64)).to_f32()) || size.to_u64().to_f32() != size { return .None }
+    let n = size.to_u64()
+    let out = std.bytes.Bytes.new()
+    for i in 1u64..words.len() {
+        let at = 2u64 * (i - 1u64)
+        let v = words[i]
+        if at >= n { if v != 0.0f32 { return .None }; continue }
+        if !(v >= 0.0f32 && v <= 65535.0f32) || v.to_u64().to_f32() != v { return .None }
+        out.push_byte((v.to_u64() & 255u64).to_u8())
+        if at + 1u64 < n { out.push_byte((v.to_u64() >> 8u64).to_u8()) }
+        else if v >= 256.0f32 { return .None }
+    }
+    .Some(out.to_str() catch { std.Malformed { .. } => return .None })
+}
+
+fn digits(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    !s.is_empty()
+}
+
+/// The address of a temporary is private. Keep its identity across all visible calls, including aliases.
+fn arguments(args: str, mut places: Map<str, u64>) -> Option<str> {
+    if !args.contains("@stack") { return .Some(args.clone()) }
+    let pieces = args.split("@stack")
+    let out = pieces[0].clone()
+    for i in 1u64..pieces.len() {
+        let stop = pieces[i].find(";") catch { NotFound => return .None }
+        let slot = pieces[i][0..stop]
+        if !digits(slot) { return .None }
+        if !places.contains(slot) { places.insert(slot.clone(), places.len()) }
+        let index = places.get(slot) ?? return .None
+        out.push("@stack$index${pieces[i][stop..]}")
+    }
+    .Some(out)
+}
+
+struct Trace {
+    visible: Vec<str>
+    folded: u64
+    anonymous: u64
+}
+
+fn trace(frame: str, private_calls: Set<str>) -> Option<Trace> {
+    let parts = frame.split("|")
+    if parts[0].is_empty() { return .None }
+    let kept = Trace { visible: [parts[0].clone()], folded: 0u64, anonymous: 0u64 }
+    let places: Map<str, u64> = Map.new()
+    let calling = false
+    for i in 1u64..parts.len() {
+        let part = parts[i]
+        if !part.starts_with(">") {
+            if calling || !part.contains("=") { return .None }
+            kept.visible.push(part.clone())
+            continue
+        }
+        calling = true
+        let open = part.find("(") catch { NotFound => return .None }
+        if open < 2u64 || !part.ends_with(")") { return .None }
+        let name = part[1u64..open]
+        let args = part[open + 1u64..part.len() - 1u64].clone()
+        let depth = 0u64
+        for k in 0..args.len() {
+            if args.byte(k) == '(' { depth += 1u64 }
+            if args.byte(k) == ')' { if depth == 0u64 { return .None }; depth -= 1u64 }
+        }
+        if depth != 0u64 { return .None }
+        // The asker validates the cookie and the x64 stack probe before recording either one.
+        if part == ">__security_check_cookie(@symbol __security_cookie;)" || (name == "__chkstk" && digits(args)) { continue }
+        if part == ">one of several functions with the same code()" { kept.anonymous += 1u64; continue }
+        if private_calls.contains(name) && !args.contains("@object") && !args.contains("@;") {
+            if name.starts_with("folded%5b") { kept.folded += 1u64 }
+            continue
+        }
+        let visible = arguments(args, mut places) ?? return .None
+        kept.visible.push(">$name($visible)")
+    }
+    .Some(kept)
+}
+
+fn same_effects(expected: str, actual: str, private_calls: Set<str>) -> bool {
+    let a = trace(expected, private_calls) ?? return false
+    let b = trace(actual, private_calls) ?? return false
+    // The reader emits an anonymous marker only when it inlined a shared body. Never let that stand
+    // for a call unless there is a proven private folded target to account for it.
+    if a.anonymous != 0u64 || b.anonymous + b.folded > a.folded && b.anonymous > 0u64 { return false }
+    if a.visible.len() != b.visible.len() { return false }
+    for i in 0..a.visible.len() { if a.visible[i] != b.visible[i] { return false } }
+    true
+}
+
+pub fn equivalent(expected: [f32], actual: [f32], private_calls: Set<str>) -> bool {
+    let a = unpack(expected) ?? return false
+    let b = unpack(actual) ?? return false
+    same_effects(a, b, private_calls)
+}
