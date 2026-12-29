@@ -644,6 +644,7 @@ exact	answering	AShooterCharacter::ClientNotifyLevelUp_Implementation
 exact	answering	AShooterCharacter::ClientPlayHarvestAnim_Implementation
 exact	answering	AShooterCharacter::ClientReceiveNextWeaponID_Implementation
 exact	answering	AShooterCharacter::ClientSetExpectedBase_Implementation
+exact	answering	AShooterCharacter::ClientUpdateTranspondersInfo_Implementation
 exact	answering	AShooterCharacter::ClientsSpawnHexagonVFX_Implementation
 exact	answering	AShooterCharacter::NetSimulatedForceUpdateAimedActors_Implementation
 exact	answering	AShooterCharacter::PlayeReloadBallistaAnimation
@@ -693,6 +694,7 @@ exact	answering	AShooterPlayerController::ClientOnStartDownloadTransferredPlayer
 exact	answering	AShooterPlayerController::ClientPlayLocalSound_Implementation
 exact	answering	AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation
+exact	answering	AShooterPlayerController::ClientReceiveDinoAncestors_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveDinoCharStats_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor_Implementation
 exact	answering	AShooterPlayerController::ClientRefreshSteamInventoryFinished_Implementation
@@ -1079,7 +1081,7 @@ partly	call it answers	AShooterCharacter::ClientNotifyTribeRequest
 exact	call it answers	AShooterCharacter::ClientPlayHarvestAnim
 exact	call it answers	AShooterCharacter::ClientReceiveNextWeaponID
 exact	call it answers	AShooterCharacter::ClientSetExpectedBase
-partly	call it answers	AShooterCharacter::ClientUpdateTranspondersInfo
+exact	call it answers	AShooterCharacter::ClientUpdateTranspondersInfo
 exact	call it answers	AShooterCharacter::ClientsSpawnHexagonVFX
 partly	call it answers	AShooterCharacter::DetachFromLadder
 exact	call it answers	AShooterCharacter::DetachGrapHookCable
@@ -1155,7 +1157,7 @@ partly	call it answers	AShooterPlayerController::ClientPlayerIsValidToDownload
 exact	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
 exact	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
 exact	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
-partly	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
+exact	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
 exact	call it answers	AShooterPlayerController::ClientReceiveDinoCharStats
 partly	call it answers	AShooterPlayerController::ClientReceiveMyTribeOnlineList
 partly	call it answers	AShooterPlayerController::ClientReceiveOriginalHairColor
@@ -2983,6 +2985,7 @@ exact	drawing	FShadowMap2D::GetTexture
 exact	drawing	FShadowMap::AddRef
 exact	drawing	FSharedPoolPolicyData::GetPoolBucketIndex
 exact	drawing	FSimpleElementCollector::SetHitProxy
+exact	drawing	FSkeletalMeshObject::InitLODInfos
 exact	drawing	FSkeletalMeshObjectCPUSkin::GetLOD
 exact	drawing	FSkeletalMeshObjectCPUSkin::HaveValidDynamicData
 exact	drawing	FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseAPEXClothVertexFactories
@@ -3616,6 +3619,7 @@ exact	drawing	UMaterial::GetExpressionInputForProperty
 exact	drawing	UMaterial::GetExpressionParameterName
 exact	drawing	UMaterial::GetMaterialResource
 exact	drawing	UMaterial::GetOpacityMaskClipValue_Internal
+exact	drawing	UMaterial::GetParameterDesc
 exact	drawing	UMaterial::GetPhysicalMaterial
 exact	drawing	UMaterial::GetReferencedFunctionIds
 exact	drawing	UMaterial::GetReferencedParameterCollectionIds
@@ -4788,6 +4792,7 @@ exact	player	UPrimalCharacterStatusComponent::SetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::SetLevelUpPoints
 exact	player	UPrimalCharacterStatusComponent::UpdateInventoryWeight
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
+exact	player	UPrimalGameData::GetClassAdditions
 exact	player	UPrimalGameData::GetEngramRequirementLevel
 exact	player	UPrimalInventoryComponent::AddItemObjectEx
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_AnyQuantity
@@ -4966,6 +4971,7 @@ exact	player	UPrimalItem::BlueprintEquipped
 exact	player	UPrimalItem::BlueprintOwnerPosssessed
 exact	player	UPrimalItem::BlueprintUnequipped
 exact	player	UPrimalItem::BlueprintUsed
+exact	player	UPrimalItem::CacheFolderPath
 exact	player	UPrimalItem::CanBeArkTributeItem
 exact	player	UPrimalItem::CanCraft
 exact	player	UPrimalItem::CanCraftInInventory
@@ -5414,7 +5420,7 @@ exact	reading	UFont::GenerateRenderData
 exact	reading	UFont::GetCharSize
 exact	reading	UFont::GetFontScalingFactor
 exact	reading	UFont::GetKerning
-exact	reading	UFont::GetMaxCharHeight
+there	reading	UFont::GetMaxCharHeight
 exact	reading	UFont::GetMaxCharacterHeight
 there	reading	UFont::Serialize
 exact	reading	UFont::SetFontScalingFactor
@@ -5764,6 +5770,7 @@ exact	screen	UUI_AdminMangment::SlotButtonSelectedBannedPlayerList
 exact	screen	UUI_AdminMangment::SlotButtonSelectedCheatFunctionNamesList
 exact	screen	UUI_AdminMangment::SlotButtonSelectedConnectedPlayerList
 exact	screen	UUI_AdminMangment::SlotButtonSelectedWhiteListedPlayerList
+exact	screen	UUI_ChatBox::IsChatEditBoxVisible
 exact	screen	UUI_ChatBox::SetPanelLocation
 exact	screen	UUI_ClusterServersListSessions::GetGameSession
 exact	screen	UUI_ClusterServersListSessions::SetArkTributeLimits
@@ -6713,6 +6720,7 @@ exact	shared	APrimalDinoCharacter::NotifyClientsEmbryoTerminated
 there	shared	APrimalDinoCharacter::OnControllerInitiatedAttack
 exact	shared	APrimalDinoCharacter::OnUpdateMountedDinoMeshHiding
 exact	shared	APrimalDinoCharacter::OverrideBasedCharactersCameraInterpSpeed
+exact	shared	APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure
 exact	shared	APrimalDinoCharacter::RemovePassenger
 exact	shared	APrimalDinoCharacter::RequestDisplayEmbryoData
 exact	shared	APrimalDinoCharacter::ResetCurrentAttackIndex
@@ -7260,7 +7268,9 @@ exact	shared	SScrollBox::ConstructVerticalLayout
 exact	shared	SScrollBox::IsRightClickScrolling
 exact	shared	SScrollBox::ScrollBar_OnUserScrolled
 there	shared	SScrollBox::ScrollBy
+exact	shared	SSpinBox<float>::Snap
 exact	shared	SSpinBox<float>::UpdateIsSpinRangeUnlimited
+exact	shared	SSpinBox<unsigned_char>::Snap
 exact	shared	SSplitter::GetHandleBeingResizedFromMousePosition<0>
 exact	shared	SSplitter::GetHandleBeingResizedFromMousePosition<1>
 exact	shared	STableViewBase::IsRightClickScrolling
@@ -8582,8 +8592,11 @@ exact	widget	SObjectWidget::OnCursorQuery
 exact	widget	SObjectWidget::OnDragCancelled
 exact	widget	SObjectWidget::OnDragEnter
 exact	widget	SObjectWidget::OnDragLeave
+exact	widget	SObjectWidget::OnKeyChar
 there	widget	SObjectWidget::OnKeyDown
 exact	widget	SObjectWidget::OnKeyboardFocusLost
+exact	widget	SObjectWidget::OnKeyboardFocusReceived
+exact	widget	SObjectWidget::OnMotionDetected
 exact	widget	SObjectWidget::OnPaint
 exact	widget	SObjectWidget::SupportsKeyboardFocus
 there	widget	SOverlay::ComputeDesiredSize
@@ -8783,6 +8796,8 @@ there	widget	UUserWidget::OnControllerButtonPressed
 there	widget	UUserWidget::OnControllerButtonReleased
 there	widget	UUserWidget::OnKeyDown
 there	widget	UUserWidget::OnKeyUp
+exact	widget	UUserWidget::OnKeyboardFocusReceived
+exact	widget	UUserWidget::OnKeyboardFocusReceived_Implementation
 there	widget	UUserWidget::OnMouseButtonDown
 exact	widget	UUserWidget::PlayAnimation
 exact	widget	UUserWidget::PostInitProperties
@@ -8821,8 +8836,10 @@ exact	widget	UWidget::SynchronizeProperties
 exact	widget	UWidget::UpdateRenderTransform
 exact	widget	UWidget::UseCustomToolTip
 there	widget	UWidgetBlueprintGeneratedClass::InitializeWidget
+exact	widget	UWidgetBlueprintLibrary::Handled
 exact	widget	UWidgetBlueprintLibrary::SetInputMode_GameAndUI
 exact	widget	UWidgetBlueprintLibrary::SetInputMode_UIOnly
+exact	widget	UWidgetBlueprintLibrary::Unhandled
 exact	widget	UWidgetSwitcher::GetActiveWidgetIndex
 exact	widget	UWidgetSwitcher::GetNumWidgets
 exact	widget	UWidgetSwitcher::GetSlotClass
