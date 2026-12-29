@@ -1750,13 +1750,29 @@ priv fn call_ark_ext4_world_math_ui(
                 ],
             })
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack: returns 255 (uint8 INDEX_NONE) when no attack matches
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack (0x64ff80)
         "getwiegthedattack" => {
-            let list_empty = match target {
-                .Some(id) => match host.held(id, "AttackInfos") { .Array(l) => l.is_empty(), _ => true }
-                .None => true
+            let dist = arg_at(args, 0).as_f32()
+            let offset = arg_at(args, 1).as_f32()
+            let picked: u8 = 255u8
+            if target is .Some(id) {
+                if host.held(id, "AttackInfos") is .Array(list) {
+                    let best_w = 0.0f32
+                    for i in 0..list.len() {
+                        let ai = list[i]
+                        let w = ai.get_struct_field("AttackWeight").as_f32()
+                        if w <= 0.0f32 { continue }
+                        let min_r = ai.get_struct_field("MinAttackRange").as_f32()
+                        let max_r = ai.get_struct_field("AttackRange").as_f32()
+                        if dist < min_r || (max_r > 0.0f32 && dist > max_r + offset) { continue }
+                        if w > best_w {
+                            best_w = w
+                            picked = i.to_u8()
+                        }
+                    }
+                }
             }
-            .Some(.Byte(if list_empty { 255u8 } else { 0u8 }))
+            .Some(.Byte(picked))
         }
         "getmypointofinterestcompanionbehavior" | "addinstanceworldspace" => {
             let v = match target { .Some(id) => host.held(id, "LastIndexValue").as_i32(), .None => 0i32 }

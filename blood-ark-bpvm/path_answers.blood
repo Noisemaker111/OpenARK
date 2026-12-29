@@ -360,7 +360,7 @@ fn ArkNativeHost.path_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Float(if marks.is_empty() { 0.0f32 } else { marks[marks.len() - 1u64].far }))
         }
         // @derived ShooterGameServer.pdb USplineComponent::GetWorldLocationAtSplinePoint SplineInfo
-        "getworldlocationatsplinepoint" => .Some(.Vector(if has { here.transform_position(points[at.to_u64()].at) } else { Vec3.zero() }))
+        "getworldlocationatsplinepoint" => .Some(.Vector(here.transform_position(if has { points[at.to_u64()].at } else { Vec3.zero() })))
         // @derived ShooterGameServer.pdb USplineComponent::GetLocalLocationAndTangentAtSplinePoint SplineInfo
         "getlocallocationandtangentatsplinepoint" => {
             if args.len() > 1u64 { args[1] = .Vector(if has { points[at.to_u64()].at } else { Vec3.zero() }) }
