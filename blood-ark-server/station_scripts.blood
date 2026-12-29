@@ -245,7 +245,9 @@ priv fn listed(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> V
 fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
     if !native.is_empty() {
         srv.structure_scripts.native_classes.insert(kind, native.clone())
-        srv.structure_scripts.layouts.insert(kind, piece_layout(native))
+        let chain = Vec.new<ChainLink>()
+        if native_is_a(native, "PrimalStructureItemContainer") { push_class_chain(roots, package.clone(), mut chain) }
+        srv.structure_scripts.layouts.insert(kind, piece_layout_with(native, chain))
     }
     srv.load_seats(roots, kind, package, native)
     let shows = native == "PrimalStructureItemContainer_VisualItems"

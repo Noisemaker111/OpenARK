@@ -70,7 +70,9 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
 /// Native class ancestry determines the wire layout even when a container
 /// has no inventory component. Parent fields precede every derived field.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass, UClass::ClassReps
-fn piece_layout(native: str) -> RepLayout {
+fn piece_layout(native: str) -> RepLayout { piece_layout_with(native, Vec.new<ChainLink>()) }
+
+fn piece_layout_with(native: str, chain: Vec<ChainLink>) -> RepLayout {
     let bases = Vec.new<str>()
     let base = native.clone()
     while !base.is_empty() && base != "PrimalStructure" && base != "PrimalStructureItemContainer" {
@@ -79,6 +81,7 @@ fn piece_layout(native: str) -> RepLayout {
         base = parent
     }
     let l = build_stock_structure_layout(base == "PrimalStructureItemContainer")
+    if base == "PrimalStructureItemContainer" { add_container_extensions(mut l, chain) }
     for i in 0..bases.len() {
         let owner = bases[bases.len() - i - 1u64]
         add_piece_fields(mut l, owner)

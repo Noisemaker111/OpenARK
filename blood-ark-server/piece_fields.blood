@@ -117,6 +117,8 @@ fn add_piece_fields(mut l: RepLayout, native: str) {
         }
         "PrimalStructureUnderwaterBase" => {
             l.add(78u16, "bIsFlooded", .Bool, .InitialOnly)
+            l.add(79u16, "PortholeOpen", .DynamicArray { elem: .Bool }, .InitialOnly)
+            l.add(80u16, "PortholeLocked", .DynamicArray { elem: .Bool }, .InitialOnly)
             l.add(81u16, "CurrentPinCodes", .DynamicArray { elem: .UInt32 }, .InitialOnly)
         }
         "PrimalStructureWaterPipe" => {
@@ -124,6 +126,11 @@ fn add_piece_fields(mut l: RepLayout, native: str) {
         }
         _ => {}
     }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetLifetimeReplicatedProps
+fn add_container_extensions(mut l: RepLayout, chain: Vec<ChainLink>) {
+    if chain_bool(chain, "bReplicateItemFuelClass", false) && chain_bool(chain, "bUseAlternateFuelWhenUnderwater", false) { l.add(77u16, "bIsUsingAlternateFuel", .Bool, .InitialOnly) }
 }
 
 /// @derived ShooterGame/Content BlueprintGeneratedClass SuperStruct
