@@ -276,7 +276,15 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Array(pcs))
         }
-        "unlockemote" | "startweaponswitch" | "clientsenditemnetexeccommandtoserver"
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer, UPrimalItem::BPServerHandleItemNetExecCommand
+        // @runs UPrimalItem::BPServerHandleItemNetExecCommand
+        "clientsenditemnetexeccommandtoserver" => {
+            if arg_at(args, 0).as_object() is .Some(item_obj) {
+                let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+            }
+            .None
+        }
+        "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
         "isemoteunlocked" | "characteriscarriedaspassenger" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsInTribe (0xeafe80)
