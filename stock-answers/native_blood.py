@@ -150,7 +150,8 @@ class Writer:
                 v += f".to_{t}()"
             return v if n.w == w or lo + n.w == x.w and wide(x.w) == x.w and n.w == w or lo + n.w == x.w else f"({v} & {(1 << n.w) - 1:#x}{t})"
         if op == "sext":
-            return f"{self.s(n)}.to_{t}()"
+            v = f"{self.s(n)}.to_{t}()"
+            return v if n.w == w else f"({v} & {(1 << n.w) - 1:#x}{t})"
         if op in ("add", "sub", "mul"):
             return f"{self.u(n.a[0])}.wrapping_{op}({self.u(n.a[1])})"
         if op in ("and", "or", "xor"):

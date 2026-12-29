@@ -203,6 +203,27 @@ class Wave6Simplifications(TestCase):
             joined = r.join(c, a, b)
             self.assertIn("heap0", joined.heap)
             self.assertNotIn("heap1", joined.heap)
+            self.assertIn("heap1", joined.cond_heap)
+            # Conditional heap block is restored on the live branch and dropped on the freed branch.
+            live = r.where(joined, c)
+            self.assertIn("heap1", live.heap)
+            self.assertNotIn("heap1", live.freed)
+            self.assertNotIn("heap1", live.cond_heap)
+            dead = r.where(joined, nm.no(c))
+            self.assertNotIn("heap1", dead.heap)
+            self.assertIn("heap1", dead.freed)
+            self.assertNotIn("heap1", dead.cond_heap)
+
+    def test_odd_width_sext_masks_unsigned_high_bits(self):
+        import native_blood as nb
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            bit = nm.node("named", 1, "b")
+            odd = nm.sext(bit, 23)
+            expr = nb.Writer(None)
+            expr.b = lambda n: "b"
+            self.assertEqual(expr.u(odd), "((if b { -1i32 } else { 0i32 }).to_u32() & 0x7fffffu32)")
+            even = nm.sext(bit, 32)
+            self.assertEqual(expr.u(even), "(if b { -1i32 } else { 0i32 }).to_u32()")
 
     def test_same_as_and_disjoint_write_guards(self):
         with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):

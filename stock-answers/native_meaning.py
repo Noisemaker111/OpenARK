@@ -462,16 +462,16 @@ def heap_text(v, n, heap, depth=0, heap_name=None):
     return None
 
 
-def dead_ptr(x, freed, depth=0):
+def dead_ptr(x, freed, cond_heap=None, depth=0):
     """True when every arm of pointer `x` is null/low-page or a freed temporary heap block."""
     if depth > 8:
         return False
     if x.op == "const" and 0 <= x.a[0] < 4096:
         return True
-    if x.op == "ptr" and x.a[0] in freed:
+    if x.op == "ptr" and x.a[0] in freed and (not cond_heap or x.a[0] not in cond_heap):
         return True
     if x.op == "ite":
-        return dead_ptr(x.a[1], freed, depth + 1) and dead_ptr(x.a[2], freed, depth + 1)
+        return dead_ptr(x.a[1], freed, cond_heap, depth + 1) and dead_ptr(x.a[2], freed, cond_heap, depth + 1)
     return False
 
 
@@ -1865,9 +1865,12 @@ class Events:
 
     def __init__(self, program):
         self.p, self.a = program, program.a
-        self.classes = image.cached("native-registered-properties", registrations)
+        registered = image.cached("native-registered-interfaces", lambda: registrations(True))
+        self.classes = registered[0]
+        self._structures = registered[1:3]
+        self._interfaces = registered[4]
         # The emulator answers these itself unless their own code is put back.
-        for name in ("UObject::FindFunctionChecked", "AActor::ProcessEvent"):
+        for name in ("UObject::FindFunctionChecked", "AActor::ProcessEvent", "USceneComponent::UpdateBounds"):
             if name in self.a.first_bytes:
                 r, first = self.a.first_bytes[name]
                 self.a.uc.mem_write(BASE + r, first[:5])
@@ -1880,7 +1883,7 @@ class Events:
 
     @cached_property
     def interfaces(self):
-        return image.cached("native-interface-order", registered_interfaces)
+        return self._interfaces
 
     def find(self, kind, name):
         """UClass::FindFunctionByName tries each class, then its own interfaces, before its parent."""
@@ -1919,7 +1922,7 @@ class Events:
 
     @cached_property
     def structures(self):
-        return image.cached("native-struct-links", lambda: registrations(True)[1:3])
+        return self._structures
 
     def registered(self, what, off, n):
         """Read a registered struct or one of its declared properties by index, never a heap address."""
@@ -1976,6 +1979,8 @@ class Events:
             if lo <= off and off + n <= lo + size:
                 v = (node("property", 64, of, at, value) if value else const(0, 64)) if key in chain else const(value, 8 * size)
                 return ext(v, 8 * (off - lo), 8 * n)
+        if (off, n) == self.a.layouts.field("UObject", "Class")[:2]:
+            return node("property_class", 64, kind)
         if kind == "UStructProperty" and (off, n) == self.a.layouts.field(kind, "Struct")[:2]:
             owner = of + "::" + self.classes[of][at][0]
             if i - 1 in self.structures[1].get(owner, {}):
@@ -1989,13 +1994,14 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy", "heap_name", "tls")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "cond_heap", "heap_copy", "heap_name", "tls")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
         # objects. Each path owns its byte map, including which bytes it wrote.
         self.heap = {}
         self.freed = frozenset()
+        self.cond_heap = {}
         self.heap_copy = {}
         self.heap_name = {}
         self.tls = {}
@@ -2005,6 +2011,7 @@ class State:
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
         s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.freed = self.freed
+        s.cond_heap = {key: (cond, data.copy(), hc, hn) for key, (cond, data, hc, hn) in self.cond_heap.items()}
         s.heap_copy = dict(self.heap_copy)
         s.heap_name = dict(self.heap_name)
         s.tls = dict(self.tls)
@@ -2756,17 +2763,19 @@ class Reader:
         prior = {}
         live_old, _ = self.solid(old)
         if op in ("Free", "Realloc") and old.op == "ite" and (targets := heap_targets(old)):
-            live_targets = [b for b in targets if b in s.heap]
+            live_targets = [b for b in targets if b in s.heap or b in s.cond_heap]
             if not live_targets:
                 if op == "Free":
                     raise NotPlain("invalid temporary allocation base")
             else:
                 if len(live_targets) == 1:
-                    prior = s.heap[live_targets[0]]
+                    b0 = live_targets[0]
+                    prior = s.heap[b0] if b0 in s.heap else s.cond_heap[b0][1]
                 for b in live_targets:
-                    s.heap.pop(b)
+                    s.heap.pop(b, None)
                     s.heap_copy.pop(b, None)
                     s.heap_name.pop(b, None)
+                    s.cond_heap.pop(b, None)
                     s.freed = s.freed | {b}
                 if op == "Free":
                     return s
@@ -2776,6 +2785,7 @@ class Reader:
             prior = s.heap.pop(live_old.a[0])
             s.heap_copy.pop(live_old.a[0], None)
             s.heap_name.pop(live_old.a[0], None)
+            s.cond_heap.pop(live_old.a[0], None)
             s.freed = s.freed | {live_old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
             if (resized := self.caller_realloc(old, size, s)) is not None:
@@ -3840,7 +3850,9 @@ class Reader:
         size, taken = values["PropertiesSize"], values["ParmsSize"]
         if links["FirstPropertyToInit"] or taken and (given.op != "ptr" or given.a[0] != "stack"):
             raise NotPlain("an event with things of its own to set up")
-        for field, kind, _, data, _ in props:
+        for field, kind, _, data, chain in props:
+            if "Outer" in chain:
+                continue
             if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS | {"UStrProperty", "UArrayProperty"}:
                 raise NotPlain(f"hands an event a {kind[1:]}")
         stack = lambda off: f"@stack{0x10000 - off};"
@@ -3872,7 +3884,7 @@ class Reader:
             if field in self.a.layouts.of("FFrame")[1]:
                 self.store(on, "stack", frame + self.a.layouts.field("FFrame", field)[0], v)
         # Where an argument is handed back, each such and the result have a note of their own on the stack.
-        back = [data["PropertyFlags"] & 0x500 for _, _, _, data, _ in props if data["PropertyFlags"] & 0x100]
+        back = [data["PropertyFlags"] & 0x500 for _, _, _, data, chain in props if "Outer" not in chain and data["PropertyFlags"] & 0x100]
         low -= 0x30 * len(back) if 0x100 in back else 0
         gives = values["ReturnValueOffset"]
         result = ptr(block_at + gives) if block_at is not None else const(gives, 64)
@@ -4906,6 +4918,8 @@ class Reader:
         a_freed, b_freed = a.freed, b.freed
         s.freed = a_freed | b_freed if a_freed or b_freed else a_freed
         a_heap, b_heap = a.heap, b.heap
+        a_ch, b_ch = a.cond_heap, b.cond_heap
+        s_ch = s.cond_heap
         if a_heap or b_heap:
             s_heap = s.heap
             for key, left in a_heap.items():
@@ -4914,9 +4928,29 @@ class Reader:
                     s_heap[key] = {i: lv if lv is (rv := right[i]) else ite(c, lv, rv) for i, lv in left.items() if i in right}
                 elif key not in b_freed:
                     s_heap[key] = left.copy()
+                else:
+                    s_ch[key] = (c, left.copy(), a.heap_copy.get(key), a.heap_name.get(key))
             for key, right in b_heap.items():
-                if key not in a_heap and key not in a_freed:
-                    s_heap[key] = right.copy()
+                if key not in a_heap:
+                    if key not in a_freed:
+                        s_heap[key] = right.copy()
+                    else:
+                        s_ch[key] = (no(c), right.copy(), b.heap_copy.get(key), b.heap_name.get(key))
+        if a_ch or b_ch:
+            for key, (ac, adata, ahc, ahn) in a_ch.items():
+                if key in s.heap or key in s_ch:
+                    continue
+                if key in b_ch:
+                    bc, bdata, bhc, bhn = b_ch[key]
+                    merged = {i: lv if lv is (rv := bdata[i]) else ite(c, lv, rv) for i, lv in adata.items() if i in bdata}
+                    mhc = ahc if ahc == bhc else ((ite(c, ahc[0], bhc[0]), ite(c, ahc[1], bhc[1])) if ahc and bhc else None)
+                    mhn = ahn if ahn is bhn else (ite(c, ahn, bhn) if ahn is not None and bhn is not None else None)
+                    s_ch[key] = (ite(c, ac, bc), merged, mhc, mhn)
+                else:
+                    s_ch[key] = (both(c, ac), adata.copy(), ahc, ahn)
+            for key, (bc, bdata, bhc, bhn) in b_ch.items():
+                if key not in s.heap and key not in s_ch:
+                    s_ch[key] = (both(no(c), bc), bdata.copy(), bhc, bhn)
         a_hc, b_hc = a.heap_copy, b.heap_copy
         if a_hc or b_hc:
             s_hc = s.heap_copy
@@ -5639,6 +5673,40 @@ class Reader:
         """The same moment, where a condition is known to hold."""
         out = copy.copy(s)
         out.facts = add_fact(s.facts, fact)
+        if s.cond_heap:
+            cond_heap = dict(s.cond_heap)
+            heap = None
+            freed = s.freed
+            heap_copy = None
+            heap_name = None
+            for key, (live, data, hc, hn) in list(cond_heap.items()):
+                rem = given_facts(live, out.facts)
+                if is_const(rem, 0):
+                    del cond_heap[key]
+                elif is_const(rem, 1):
+                    del cond_heap[key]
+                    if heap is None:
+                        heap = {k: v.copy() for k, v in s.heap.items()}
+                    heap[key] = data.copy()
+                    if hc is not None:
+                        if heap_copy is None:
+                            heap_copy = dict(s.heap_copy)
+                        heap_copy[key] = hc
+                    if hn is not None:
+                        if heap_name is None:
+                            heap_name = dict(s.heap_name)
+                        heap_name[key] = hn
+                    freed = freed - {key}
+                elif rem is not live:
+                    cond_heap[key] = (rem, data, hc, hn)
+            out.cond_heap = cond_heap
+            if heap is not None:
+                out.heap = heap
+                out.freed = freed
+            if heap_copy is not None:
+                out.heap_copy = heap_copy
+            if heap_name is not None:
+                out.heap_name = heap_name
         return out
 
     @staticmethod
@@ -5714,8 +5782,8 @@ class Reader:
             check, left, right = base_p.a
             if not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            null1 = dead_ptr(left, s.freed)
-            null2 = dead_ptr(right, s.freed)
+            null1 = dead_ptr(left, s.freed, s.cond_heap)
+            null2 = dead_ptr(right, s.freed, s.cond_heap)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -5858,8 +5926,8 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            null1 = dead_ptr(left, s.freed)
-            null2 = dead_ptr(right, s.freed)
+            null1 = dead_ptr(left, s.freed, s.cond_heap)
+            null2 = dead_ptr(right, s.freed, s.cond_heap)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
