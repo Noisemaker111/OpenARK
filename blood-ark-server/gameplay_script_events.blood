@@ -282,9 +282,21 @@ pub fn ArkServer.ask_buff_description_or_use(mut srv: ArkServer, buff_obj: blood
     desc
 }
 
-/// Dispatches Blueprint AI state tick, attack-start and ranged-attack events.
-/// @derived ShooterGameServer.pdb UPrimalAIStateBPBase::OnTickEvent, BPOnAttackStart, UPrimalAIStateDinoRangedState::BPRangedAttack
-/// @runs UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateDinoRangedState::BPRangedAttack
+/// Dispatches Blueprint AI state lifecycle, attack, ranged, melee and animation-state events.
+/// @derived ShooterGameServer.pdb UPrimalAIState, UPrimalAIStateBPBase, UPrimalAIStateDinoMeleeState, UPrimalAIStateDinoRangedState, UPrimalAIStateBotRangedState
+/// @runs UPrimalAIState::OnBeginEvent UPrimalAIState::OnEndEvent UPrimalAIState::OnTickEvent UPrimalAIState::OnChildStateEndedEvent
+/// @runs UPrimalAIState::StartAnimationStateEvent UPrimalAIState::TickAnimationStateEvent UPrimalAIState::EndAnimationStateEvent
+/// @runs UPrimalAIState::TickRangedState UPrimalAIState::DinoEndOfPathBehaviour UPrimalAIState::FindTarget
+/// @runs UPrimalAIState::GotoNextSpline UPrimalAIState::OnTargetFound UPrimalAIState::UpgradePawnAcceleration UPrimalAIState::RemoveDeadCharactersInContainer
+/// @runs UPrimalAIStateBPBase::OnBeginEvent UPrimalAIStateBPBase::OnTickEvent UPrimalAIStateBPBase::BPOnAttackStart UPrimalAIStateBPBase::BPOnAttackTick
+/// @runs UPrimalAIStateBPBase::BPOnAttackEnd UPrimalAIStateBPBase::BPShouldEndAttack UPrimalAIStateBPBase::BPOnClearAttackState UPrimalAIStateBPBase::BPDoAttack
+/// @runs UPrimalAIStateBPBase::BPRangedAttackOnBegin UPrimalAIStateBPBase::StartAnimationStateEvent UPrimalAIStateBPBase::TickAnimationStateEvent UPrimalAIStateBPBase::EndAnimationStateEvent
+/// @runs UPrimalAIStateBPBase::BPOnAnimNotifyCustomEvent UPrimalAIStateBPBase::IsAIControlled UPrimalAIStateBPBase::AnimNotifyGrabAttackSmash
+/// @runs UPrimalAIStateBPBase::SpawnVines UPrimalAIStateBPBase::DoSwordDamage UPrimalAIStateBPBase::GetSwordCapsule UPrimalAIStateBPBase::ShouldDoDamageTo
+/// @runs UPrimalAIStateDinoMeleeState::BPOnHitActor UPrimalAIStateDinoMeleeState::BPGetSocketLocation UPrimalAIStateDinoMeleeState::StartAnimationStateEvent
+/// @runs UPrimalAIStateDinoMeleeState::OnBeginEvent UPrimalAIStateDinoMeleeState::OnEndEvent
+/// @runs UPrimalAIStateDinoRangedState::BPRangedAttack UPrimalAIStateDinoRangedState::BPRangedAttackOnBegin UPrimalAIStateDinoRangedState::StartAnimationStateEvent
+/// @runs UPrimalAIStateBotRangedState::BPGetSocketLocation
 pub fn ArkServer.step_ai_state_events(mut srv: ArkServer, state_obj: blood_ark_bpvm.ObjectId, dt: f32, start_attack: bool, ranged: bool) {
     if srv.creature_scripts.rt.is_none() { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
@@ -293,4 +305,65 @@ pub fn ArkServer.step_ai_state_events(mut srv: ArkServer, state_obj: blood_ark_b
     if ranged { let _ = rt.host.raise(state_obj, "BPRangedAttack", []) }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches remaining AI-controller, BT-service and player-controller Blueprint events.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController, AShooterPlayerController, UBTService_BlueprintBase
+/// @runs APrimalDinoAIController::Enable APrimalDinoAIController::DebugWanderDestination_Multicast APrimalDinoAIController::SearchForPoop
+/// @runs APrimalDinoAIController::ShouldStayOnLand APrimalDinoAIController::HealthLevelEvents APrimalDinoAIController::IsPathValidToPoint
+/// @runs APrimalDinoAIController::KillAllMinions APrimalDinoAIController::SpawnMinions APrimalDinoAIController::SpawnWorm APrimalDinoAIController::UpdateWormsState
+/// @runs APrimalDinoAIController::AllowSurfaceNormalForUberpounce APrimalDinoAIController::DinoUberpounce APrimalDinoAIController::GetDino
+/// @runs APrimalDinoAIController::GetPrimalTarget APrimalDinoAIController::OnUberpounceStateChanged APrimalDinoAIController::UpdateUberpounce
+/// @runs AShooterPlayerController::BPCheckCanDinoSpawnFromLocation AShooterPlayerController::CanDeploy AShooterPlayerController::CanFit AShooterPlayerController::UserConstructionScript
+/// @runs UBTService_BlueprintBase::ChooseQuadWithMostEnemies
+pub fn ArkServer.dispatch_mind_event(mut srv: ArkServer, i: u64, event: str) {
+    if srv.creature_scripts.rt.is_none() { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    if srv.mind_object(mut rt, i) is .Some(mind) {
+        let _ = rt.host.raise(mind, event, [])
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Dispatches high-frequency creature, item, structure, projectile, buff, day-cycle and world Blueprint events.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter, UPrimalItem, APrimalStructure, APrimalStructureItemContainer, AShooterProjectile, APrimalBuff, ADayCycleManager, UPrimalInventoryComponent, UPrimalHarvestingComponent, UShooterDamageType
+/// @runs UPrimalItem::ApplyingSkinOntoItem UPrimalItem::RemovedSkinFromItem UPrimalItem::BPClientHandleItemNetExecCommand
+/// @runs UPrimalItem::BPSupportUseOntoItem UPrimalItem::BPUsedOntoItem UPrimalItem::BPPostAddBuffToGiveOwnerCharacter
+/// @runs UPrimalItem::BPAddedAttachments UPrimalItem::BPGetItemName UPrimalItem::BPCrafted UPrimalItem::BPGetItemIcon UPrimalItem::BPInitItemColors
+/// @runs APrimalDinoCharacter::BPAddedAttachmentsForItem APrimalDinoCharacter::BPIsHidden APrimalDinoCharacter::InterruptLatching
+/// @runs APrimalDinoCharacter::BPCanBeBaseForCharacter APrimalDinoCharacter::BPCanTargetCorpse APrimalDinoCharacter::BPGetDragSocketDinoName
+/// @runs APrimalDinoCharacter::BPModifyAimOffsetNoTarget APrimalDinoCharacter::BPPreventFirstPerson APrimalDinoCharacter::BP_OverrideCarriedCharacterTransform
+/// @runs APrimalDinoCharacter::BPModifyHarvestDamage APrimalDinoCharacter::BPCanBaseOnCharacter APrimalDinoCharacter::BPCanMountOnCharacter
+/// @runs APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPNotifyBumpedPawn APrimalDinoCharacter::BPNotifyStructurePlacedNearby
+/// @runs APrimalDinoCharacter::BPAcknowledgeServerCorrection APrimalDinoCharacter::BPForceCameraStyle APrimalDinoCharacter::BPGetDebugInfoString
+/// @runs APrimalDinoCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation
+/// @runs APrimalDinoCharacter::BPPreSerializeSaveGame APrimalDinoCharacter::BPPreventFallDamage APrimalDinoCharacter::OverrideFinalWanderLocation
+/// @runs APrimalDinoCharacter::BPModifyHarvestingWeightsArray
+/// @runs APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPAllowSnappingWith
+/// @runs mods APrimalStructure::BPTreatAsFoundationForSnappedStructure mods APrimalStructure::BPOverrideCantBuildReasonString
+/// @runs APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease APrimalStructureItemContainer::BPGetInfoFromConsumedItemForPlacedStructure
+/// @runs APrimalStructureItemContainer::BPTriggerStasisEvent APrimalStructureItemContainer_HordeCrate::ReceiveDestroyed
+/// @runs mods APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease mods APrimalStructureItemContainer::BPPreventStasis mods APrimalStructureItemContainer::BPOverrideCantBuildReasonString
+/// @runs APrimalStructureDoor::BPPreInitializeComponents APrimalStructureSeating::BlueprintAnimNotifyCustomEvent
+/// @runs APrimalStructureMovingContainer::ReceiveTick APrimalStructureTurretBallista::BPReleasedPlayer mods APrimalStructureTurret::BPTurretPreventsTargeting
+/// @runs AShooterProjectile::ReceiveActorBeginOverlap AShooterProjectile::ReceiveHit
+/// @runs APrimalBuff::BPGetDebugInfoString APrimalBuff::BPNonDedicatedPlayerPostAnimUpdate APrimalBuff::BPPreventTekArmorBuffs
+/// @runs APrimalBuff::BPForceCameraStyle APrimalBuff::BPOverrideTalkerCharacter APrimalBuff::BPAdjustImpulseFromDamage
+/// @runs APrimalBuff::BP_OverrideMoveForwardInput APrimalBuff::UpdateBuffPersistentData
+/// @runs APrimalBuff_Companion::BPOnOwnerMassTeleportEvent APrimalBuff_Companion::BPAnimNotifyCustomEvent APrimalBuff_Companion::OnCompanionStateChanged APrimalBuff_Companion::OnPlayerDeath
+/// @runs APrimalBuff_Grappled::ModifyOverriddenCharVelocity
+/// @runs ADayCycleManager::AllowStructureActivation ADayCycleManager::AllowWeaponFiring
+/// @runs UPrimalInventoryComponent::BPCraftingFinishedNotification UPrimalHarvestingComponent::BPCustomHarvestResource UShooterDamageType::BPAdjustHarvestingDamage
+/// @runs AHordeCrateManager::ReceiveBeginPlay APointOfInterestActor::BPClientDoMultiUse
+/// @runs AActor::RecieveMatineeUpdated AActor::Init AActor::OnMassTeleportEvent
+/// @runs USkeletalMeshComponent::BPOnComponentTick USkeletalMeshComponent::AddedAsPrimalItemAttachment
+/// @runs UPrimalShipAbility::BlueprintTick UPrimalShipStunAbility::Activate UPrimalShipShieldAbility::Activate
+pub fn ArkServer.dispatch_gameplay_event(mut srv: ArkServer, obj: blood_ark_bpvm.ObjectId, event: str) -> Option<blood_ark_bpvm.Value> {
+    if srv.creature_scripts.rt.is_none() { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let out = rt.host.raise(obj, event, [])
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    out
 }

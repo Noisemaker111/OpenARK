@@ -597,6 +597,68 @@ test "use selection distinguishes actor entries, disabled entries and client-onl
     assert(actor_use_route([entry.clone()], 801i32) is .Server)
 }
 
+test "a tap takes only a sole immediate local actor choice" {
+    let entry = blood_ark_bpvm.Value.Struct { type_name: "MultiUseEntry", fields: [] }
+    entry = entry.with_struct_field("UseIndex", .Int(-17i32))
+    let menu = ActorMenu { guid: 3u32, entries: [entry.clone()] }
+    assert(menu.offered(-17i32) is .Server)
+    assert(menu.offered(0i32) is .Disabled)
+    assert(menu.instant() is .None)
+    entry = entry.with_struct_field("bClientSideOnly", .Bool(true))
+    menu.entries = [entry.clone()]
+    assert(menu.instant() == .Some(-17i32))
+    for flag in ["bDisableUse", "bIsSecondaryUse", "bHideFromUI", "bRepeatMultiUse", "bHideActivationKey"] {
+        menu.entries = [entry.with_struct_field(flag, .Bool(true))]
+        assert(menu.instant() is .None)
+    }
+    menu.entries = [entry.with_struct_field("EntryActivationTimer", .Float(1.0f32))]
+    assert(menu.instant() is .None)
+    menu.entries = [entry.with_struct_field("ForComponent", .Object(.Some(blood_ark_bpvm.ObjectId { id: 8u64 })))]
+    assert(menu.instant() is .None)
+    menu.entries = [entry.clone(), entry.clone()]
+    assert(menu.offered(-17i32) is .Disabled)
+    assert(menu.instant() is .None)
+    menu.entries = [entry.clone(), entry.with_struct_field("UseIndex", .Int(4i32))]
+    assert(menu.offered(4i32) is .Local)
+    assert(menu.instant() is .None)
+}
+
+test "structure use requires the controller's pawn and only queries the closest visible structure ahead" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructure")))
+        copy_on(mut s, "BPGetMultiUseEntries", "TargetingTeam")
+        let pc = s.host.memory.spawn_object("Player", "ShooterPlayerController")
+        let pawn = s.host.memory.spawn_object("Body", "ShooterCharacter")
+        s.actors.insert(20u32, pc)
+        for i in 1u32..6u32 {
+            let a = sample_spawn("/Game/Parent.Default__Parent_C")
+            a.guid = i
+            a.location = blood_ark_bpvm.Vec3.new(if i == 1u32 { -10.0f32 } else { 100.0f32 * i.to_f32() }, 0.0f32, 0.0f32)
+            s.open_actor(a, "Parent", WireSaid.new(), [])
+            let .Some(id) = s.actors.lookup(i) else { assert false; return }
+            s.host.keep(id, "bBlueprintMultiUseEntries", .Bool(true))
+            s.host.keep(id, "bHidden", .Bool(i == 2u32))
+            s.host.keep(id, "TargetingTeam", .Int(i.to_i32()))
+        }
+        let east = math.Vec3.new(1.0f32, 0.0f32, 0.0f32)
+        let origin = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        assert(s.aimed_menu(20u32, origin, east) is .None)
+        s.host.possess(pc, pawn)
+        let .Some(menu) = s.aimed_menu(20u32, origin, east) else { assert false; return }
+        assert(menu.guid == 3u32)
+        for i in 1u32..6u32 {
+            let .Some(id) = s.actors.lookup(i) else { assert false; return }
+            assert(s.host.held(id, "BPGetMultiUseEntries").as_i32() == if i == 3u32 { 3i32 } else { 0i32 })
+        }
+        s.close_actor(3u32)
+        let .Some(second) = s.aimed_menu(20u32, origin, east) else { assert false; return }
+        assert(second.guid == 4u32)
+        s.close_actor(4u32)
+        assert(s.aimed_menu(20u32, origin, east) is .None)
+    }
+}
+
 test "client use passes through the controller and never runs the server selection script" {
     provide { std.sys.Host } {
         let s = ClientScripts.new("")
@@ -655,7 +717,10 @@ test "the player controller receives a use reply without an animation graph" {
         s.open_actor(a, target, WireSaid.new(), [])
         let pc = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
         s.actors.insert(20u32, pc)
-        let _ = s.actor_use(20u32, a.guid, 600i32)
+        let pawn = s.host.memory.spawn_object("Body", "ShooterCharacter")
+        s.host.possess(pc, pawn)
+        let .Some(menu) = s.aimed_menu(20u32, math.Vec3.new(-100.0f32, 15.0f32, 16.0f32), math.Vec3.new(1.0f32, 0.0f32, 0.0f32)) else { assert false; return }
+        assert(menu.guid == a.guid)
         assert(s.host.has_run(target, "BPGetMultiUseEntries"))
         s.actor_message(files, pc, true, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
         assert(s.host.has_run(target, "BPClientDoMultiUse"))

@@ -595,7 +595,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps or n.op == "elem" and n.a[0] in put_bases) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "struct", "struct_ops", "child", "property_class", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -864,6 +864,12 @@ class Function:
         return f'"@stack{0x10000 - at};{{' + ",".join(name + "=" + spelled(t, "." + name) for name, t in fields(kind) if name != "ReturnValue") + '}"'
 
     def shown(self, w, t, v):
+        if v.op in ("struct", "struct_ops", "child"):
+            name, *_, (_, fields) = self.made.reader.events.structures[0][v.a[0]]
+            if v.op == "child":
+                return f'"@property {name}.{fields[v.a[1] - 1][0]};"'
+            kind = "struct" if v.op == "struct" else "struct operations"
+            return f'"@{kind} {name};"'
         if v.op == "function":
             return f'"@function {self.event(v)};"'
         if v.op == "gmalloc":

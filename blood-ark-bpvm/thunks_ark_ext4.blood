@@ -48,7 +48,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "startcustomwheelradialselector" | "getbrush"
         | "sethudelementimage" | "bpistemplate" | "sethudelementlocation" | "bpremovehudrichtextoverlaysbyinstigator"
         | "islogicpaused" | "serverforceupdatedaimedactors" => true
-        _ => false
+        _ => has_ark_ext5_thunk(lower_name)
     }
 }
 
@@ -515,7 +515,7 @@ priv fn call_ark_ext4_world_math_ui(
         | "setshadowcolorandopacity" | "setrenderangle" | "showspawnui"
         | "startcustomwheelradialselector" | "sethudelementimage" => .None
 
-        _ => return .None
+        _ => return call_ark_ext5_thunk(mut host, target, lower_name, mut args)
     }
     .Some(move v)
 }

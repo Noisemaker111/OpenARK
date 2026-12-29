@@ -198,6 +198,20 @@ test "event lookup does not read an aggregate address as an enum" {
     assert effect.starts_with("-|>UClass::FindFunctionByName(@class AActor;,nMulticastDrawDebugLine;,~)|")
 }
 
+test "void RPCs copy inherited vector fields before running the implementation" {
+    let frame = "exec|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Vector_NetQuantizeNormal X=f3f800000,Y=f00000000,Z=f00000000)|F|0|.Class=@class AShooterWeapon_Instant;|.ObjectFlags=17|.Role=3|!KERNEL32%21GetCurrentThreadId()=1"
+    let effect = blood_ark_server_functions.answer("AShooterWeapon_Instant::SimulateInstantHit", frame) ?? ""
+    let invoked = effect.split("|>UFunction::Invoke(")
+    assert invoked.len() == 2u64
+    assert invoked[1].starts_with("@function AShooterWeapon_Instant::SimulateInstantHit;,@this;,@stack65896;,@no result;)")
+    let copy = invoked[1].split("|>UScriptStruct::CopyScriptStruct(@struct Vector_NetQuantizeNormal;")
+    assert copy.len() == 2u64
+    let fields = copy[1].split("(@struct Vector;)")
+    assert fields.len() == 2u64
+    assert fields[0].split("|>MSVCR120%21memcpy(").len() == 4u64
+    assert fields[1].contains("|>AShooterWeapon_Instant::SimulateInstantHit_Implementation(")
+}
+
 test "a named program flag reports only changes to its incoming value" {
     let name = "APrimalShip::Multicast_SpawnVFX_Implementation"
     let before = "member|@arg0;|(Vector X=f00000000,Y=f00000000,Z=f00000000)|(Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000)|F|F|f00000000|F|.global.bGetWorldOverriden=F|.ObjectFlags=0|.Outer=@level;|.level.ObjectFlags=0|.level.OwningWorld=@world;"

@@ -151,6 +151,8 @@ The match requires a complete native effect for every named part, including the 
 
 ### Outgoing events
 
+The reader follows the executable's virtual copy for by-value struct arguments. It resolves the struct, its parent, declared fields and native operations through the registration table. A field copy can visit inherited properties individually, leaving padding alone. A void event passes its registered return sentinel relative to the argument block. The call trace labels that slot `@no result;` even when the event has arguments.
+
 The server runs a generated sender once when it has one. This includes the decision to run the local implementation. The channel supplies the server and remote roles before the client swaps them. The world, clock, connection and inventory owner are inputs for that dispatch only. When the call goes to a peer, the reader follows the virtual `CallRemoteFunction` body before local invocation. Its owner and world lookups are part of the ordered comparison. The existing network sender builds and queues the bunch once. Where the reader has only an implementation, the server can run that body but the sender comparison remains open.
 
 Run `blood test native_functions_tests.blood` in the server package. The tests cover a multicast rank update, the same update after the creature is marked for removal, and a controller call whose write belongs to the connected client. The action comparison checks calls in order, including any stack check in the executable between returning from a native event and destroying its frame. Neither check establishes delivery to a client.
