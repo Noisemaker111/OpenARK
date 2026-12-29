@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cooked
 from class_query_sheet import packages
-from lifetime_classes import Lifetime, classes
+from lifetime_classes import Lifetime, ROOT, classes
 from replicated_values import Registry, Replication
 
 KIND = "APrimalDinoCharacter"
@@ -39,23 +39,23 @@ def affected(wire, default, cooked_state, changed):
         yield ",".join(str(h) for i in sorted(effects & state.keys()) for h in wire[i]) or "-"
 
 
-def record():
-    pairs = packages()
-    registry = Registry()
-    wire = handles(registry)
-    body = Lifetime(registry.a, KIND)
+def ask_class(registry, kind, pairs, wire, questions, observed):
+    # The server's creature filter covers the base portion of each subclass.
+    # Call that exact body, leaving the subclass's extra fields to its own layout.
+    body = Lifetime(registry.a, kind, KIND)
     owners = {KIND} | {base for off, base in body.a.layouts.of(KIND)[2] if off == 0}
     keys = {key.split("::")[1]: key for key in pairs if key.split("::")[0] in owners}
-    questions = defaultdict(list)
-    observed = set()
     content = cooked.Cooked()
+    ineffective = set()
     try:
-        for path, props in classes(content, KIND):
+        for path, props in classes(content, kind):
             current = body.load(props)
             for (name, sub), prop in props.items():
                 if (name not in keys or path not in pairs[keys[name]] or name not in body.fields
                         or prop["type"] != "BoolProperty" or sub):
                     continue
+                if body.fields[name] != body.a.layouts.field(KIND, name):
+                    raise ValueError("shadowed field " + name)
                 at, _, bit, _, _ = body.fields[name]
                 if not any(p <= at + bit//8 < p+n for p, n in body.reads):
                     continue
@@ -74,15 +74,41 @@ def record():
                 results = list(affected(wire, body.native, current, changed))
                 if current != changed:
                     observed.add(name)
-                questions[name].append((path, int(value), results))
+                questions[name].append((path, int(value), "", results))
+                if current == changed and (name, value) not in ineffective:
+                    # A different cooked override can close the branch. Also isolate
+                    # this very same tagged flag against that class's native defaults.
+                    original = body.load({(name, sub): prop})
+                    flipped = body.load({(name, sub): {**prop, "value": not value}})
+                    if body.load(props) != current:
+                        raise ValueError("did not restore " + path)
+                    if original == flipped:
+                        # Identical native class and input bit. This trial earns no credit.
+                        ineffective.add((name, value))
+                    else:
+                        trial = list(affected(wire, body.native, original, flipped))
+                        observed.add(name)
+                        questions[name].append((path, int(value), " isolated", trial))
     finally:
         body.close()
+
+
+def record():
+    pairs = packages()
+    registry = Registry()
+    wire = handles(registry)
+    questions = defaultdict(list)
+    observed = set()
+    kinds = {native for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines()
+             if line.startswith("creature\t") for _, _, native, _, why, _ in [line.split("\t")] if not why}
+    for kind in sorted(kinds):
+        ask_class(registry, kind, pairs, wire, questions, observed)
     rows = []
     for name in sorted(observed):
         label = METHOD + "." + name
-        rows.append(f"# {label}\tfield cooked_flag\tdefault cooked changed")
-        for path, value, results in questions[name]:
-            rows.append(f"{label}\t{path}\t{name} {value}\t{' '.join(results)}")
+        rows.append(f"# {label}\tfield cooked_flag context...\tdefault cooked changed")
+        for path, value, context, results in questions[name]:
+            rows.append(f"{label}\t{path}\t{name} {value}{context}\t{' '.join(results)}")
             if results[1] != results[2]:
                 rows.append(f"& {label}\t{path}\t{name}")
     if not rows:

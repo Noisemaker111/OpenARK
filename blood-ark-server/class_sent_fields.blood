@@ -4,7 +4,8 @@
 namespace blood_ark_server
 
 /// Fields that go out only when every one of `when` holds. A condition is a class setting, `!` in front
-/// for its opposite, `|` between settings of which one is enough.
+/// for its opposite, `|` between settings of which one is enough. A class name
+/// after a colon requires a reference to that class or a subclass.
 priv struct SentWhen {
     when: Vec<str>
     fields: Vec<str>
@@ -23,10 +24,12 @@ priv fn sent_when(when: str, fields: str) -> SentWhen {
     SentWhen { when: move conditions, fields: move names }
 }
 
-/// `bEggBoosted` is not here: it also hangs on a count this server cannot name yet.
+/// @derived ShooterGameServer.pdb ACharacter::GetLifetimeReplicatedProps, the two tests at the crouch and prone flags
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps, APrimalDinoCharacter::GetLifetimeReplicatedProps
 priv fn field_conditions() -> Vec<SentWhen> {
     [
+        sent_when("bCanEverCrouch", "bIsProne"),
+        sent_when("bCanEverProne", "bIsCrouched"),
         sent_when("bCanRun", "bRemoteRunning"),
         sent_when("bSleepingUseRagdoll", "bSleepingDisableRagdoll"),
         sent_when("bDeathUseRagdoll", "ReplicatedRagdollPositions ReplicatedRagdollRotations"),
@@ -38,7 +41,7 @@ priv fn field_conditions() -> Vec<SentWhen> {
         sent_when("bUseColorization", "ColorSetIndices"),
         sent_when("bCanCharge", "bIsCharging"),
         sent_when("bAllowRiding", "Rider"),
-        sent_when("bSupportsSaddleStructures", "SaddleStruct.Saddle SaddleStruct.SkeletalMesh SaddleStruct.ItemID1 SaddleStruct.ItemID2 bReachedMaxStructures"),
+        sent_when("bSupportsSaddleStructures", "SaddleStruct bReachedMaxStructures"),
         sent_when("bSupportsPassengerSeats", "SaddleItemClass PassengerPerSeat"),
         sent_when("bUsesGender", "bIsFemale"),
         sent_when("bIsFlyerDino", "bIsFlying"),
@@ -46,6 +49,7 @@ priv fn field_conditions() -> Vec<SentWhen> {
         sent_when("bUseWildRandomScale", "WildRandomScale"),
         sent_when("bCanBeRepaired", "bBonesHidden bIsRepairing"),
         sent_when("bCanHaveBaby", "bIsBaby BabyAge NextAllowedMatingTime MatingProgress LastMatingNotificationTime MatingWithDino bEnableTamedMating ImprinterName ImprinterPlayerDataID BabyNextCuddleTime BabyCuddleType BabyCuddleFood bNeutered"),
+        sent_when("bCanHaveBaby|EggItemsToSpawn[0]:PrimalItem", "bEggBoosted"),
         sent_when("bUseBabyGestation", "BabyGestationProgress"),
         sent_when("bUseGang", "GangCount"),
         sent_when("bHeldJumpSlowFalling", "bIsHeldJumpSlowFalling"),
@@ -56,7 +60,8 @@ priv fn field_conditions() -> Vec<SentWhen> {
         sent_when("$TAME !bPreventUploading", "UploadEarliestValidTime DinoDownloadedAtTime UploadedFromServerName"),
         sent_when("bCanBeTamed", "bTamingHasFood TamedFollowTarget AttackMyTargetForPlayerController TamingTeamID CurrentTameAffinity RequiredTameAffinity TameIneffectivenessModifier bHasPlayerController"),
         sent_when("$TAME bAllowsTurretMode", "bIsInTurretMode"),
-        sent_when("$TAME bAllowRiding", "TribeGroupPetRidingRank RiderSocketName"),
+        sent_when("$TAME bAllowRiding", "TribeGroupPetRidingRank RiderSocketName NetDynamicMusicSound"),
+        sent_when("$TAME bAllowRiding PoopItemClass:PrimalItem", "bReadyToPoop"),
         sent_when("bCanBeTamed|bCanBeRepaired bCanDrag", "bIsDragging DraggedCharacter"),
         sent_when("bCanBeTamed|bCanBeRepaired bAllowCharacterPainting !bPreventPerPixelPainting", "PaintingComponent"),
         sent_when("bCanBeTamed bSupportWakingTame", "bIsWakingTame"),
@@ -68,20 +73,38 @@ priv fn field_conditions() -> Vec<SentWhen> {
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps reading the class default object
-priv fn class_allows(chain: Vec<ChainLink>, native: ClassSettings, condition: str) -> bool {
+priv fn class_allows(chain: Vec<ChainLink>, native: ClassSettings, condition: str) -> bool needs { std.sys.Fs } {
     let choices = condition.split("|")
     for i in 0..choices.len() {
         let name: str = choices[i].clone()
         let wanted = !name.starts_with("!")
         if !wanted { name = name[1u64..name.len()].clone() }
-        if chain_bool(chain, name, native.on(name)) == wanted { return true }
+        let kind = name.split(":")
+        if kind.len() == 1u64 {
+            if chain_bool(chain, name, native.on(name)) == wanted { return true }
+            continue
+        }
+        // TSubclassOf::Get checks the first item, not just the array length.
+        let path = ""
+        if kind[0].ends_with("[0]") {
+            let field = kind[0][0u64..kind[0].len() - 3u64].clone()
+            if chain_value(chain, field, 0i32) is .Some((at, .Array { items })) && !items.is_empty() && items[0] is .Object { index } {
+                path = import_package_path(chain[at].pkg, index)
+            }
+        } else { path = chain_object(chain, kind[0]) }
+        if !path.is_empty() && chain[0].source is .Some((root, mods)) {
+            let roots = ArkMapRoots.empty()
+            roots.content_root = root.clone()
+            roots.mod_folders = mods.clone()
+            if native_is_a(native_base_class(roots, path), kind[1]) { return true }
+        }
     }
     false
 }
 
 /// The places in `layout` of the fields the class of `chain` never sends.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps
-fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> {
+fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> needs { std.sys.Fs } {
     let out = Vec.new<u64>()
     if chain.is_empty() { return out }
     // A raft inherits the creature layout, but its constructor prevents uploads.
@@ -90,10 +113,16 @@ fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> {
     let rows = field_conditions()
     for r in 0..rows.len() {
         let sent = true
-        for c in 0..rows[r].when.len() { if !class_allows(chain, native, rows[r].when[c]) { sent = false } }
+        for c in 0..rows[r].when.len() { if !class_allows(chain, native, rows[r].when[c]) { sent = false; break } }
         if sent { continue }
         for f in 0..rows[r].fields.len() {
-            if layout.property_index(rows[r].fields[f]) is .Some(at) { out.push(at) }
+            let field = rows[r].fields[f]
+            let member = "$field."
+            let element = "$field["
+            for at in 0..layout.properties.len() {
+                let name = layout.properties[at].name
+                if name == field || name.starts_with(member) || name.starts_with(element) { out.push(at) }
+            }
         }
     }
     out
@@ -113,7 +142,13 @@ test "every conditional field is one a creature has" {
     let rows = field_conditions()
     for r in 0..rows.len() {
         for f in 0..rows[r].fields.len() {
-            assert layout.property_index(rows[r].fields[f]).is_some()
+            let field = rows[r].fields[f]
+            let found = false
+            for at in 0..layout.properties.len() {
+                let name = layout.properties[at].name
+                if name == field || name.starts_with("$field.") { found = true; break }
+            }
+            assert found
         }
     }
 }
