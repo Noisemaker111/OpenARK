@@ -1356,15 +1356,65 @@ def start_level(program):
     Ask(program)
 
 
+def emitted_names(rev=None):
+    """All `@derived ShooterGame.exe` function names in `blood-ark-client/functions/*.blood` (current tree or git `rev`)."""
+    import subprocess
+    skip = {"things.blood", "classes.blood", "tied.blood", "frame.blood", "numbers.blood", "frame_tests.blood"}
+    out = set()
+    for p in sorted(OUT.glob("*.blood")):
+        if not p.is_file() or p.name.endswith("_tied.blood") or p.name in skip:
+            continue
+        if rev:
+            rel = p.relative_to(ROOT).as_posix()
+            res = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT, capture_output=True, text=True)
+            txt = res.stdout if res.returncode == 0 else ""
+        else:
+            txt = p.read_text()
+        out.update(re.findall(r"/// @derived ShooterGame\.exe ([^\n]+)", txt))
+    return out
+
+
+def audit_against(rev="origin/main", answers_out=None):
+    """Compare emitted client functions against `rev`, optionally reporting answer diffs from `answers_out`."""
+    old, new = emitted_names(rev), emitted_names()
+    added, removed = sorted(new - old), sorted(old - new)
+    print(f"audit vs {rev}: old={len(old)} new={len(new)} added={len(added)} removed={len(removed)}")
+    if removed:
+        print("REMOVED:", ", ".join(removed))
+    diffs = []
+    if answers_out and Path(answers_out).exists():
+        res = dict(l.split(": ", 1) for l in Path(answers_out).read_text().splitlines() if ": " in l and not l.startswith(" "))
+        diffs = [(f, res.get(f, "MISSING")) for f in added if "0 answers differ" not in res.get(f, "")]
+        print(f"newly added exact: {len(added) - len(diffs)} / {len(added)}")
+        for f, r in diffs:
+            print(f"  DIFF: {f} -> {r}")
+    return added, removed, diffs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("families", nargs="+")
+    parser.add_argument("families", nargs="*")
     parser.add_argument("--only", default="")
     parser.add_argument("--why", action="store_true")
+    parser.add_argument("--audit", nargs="?", const="origin/main", default=None, help="Compare emitted functions against git rev (default origin/main)")
+    parser.add_argument("--answers-out", default=None, help="Optional stock-answers output file for --audit diff checking")
+    parser.add_argument("--probe", nargs="+", default=None, help="Probe specific function names and print OK or stop reason")
     args = parser.parse_args()
+    if args.audit is not None:
+        _, removed, _ = audit_against(args.audit, args.answers_out)
+        if removed:
+            raise SystemExit(1)
+        return
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
+    if args.probe:
+        for fn in args.probe:
+            r = made.add(fn)
+            print(f"{fn}: {'OK' if r else made.why.get(fn, 'unknown')}")
+        return
+    if not args.families:
+        parser.error("families are required unless --audit or --probe is given")
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
