@@ -115,6 +115,25 @@ class Level:
             a.set(engine, "UEngine", "GameViewport", viewport)
             a.set(context, "FWorldContext", "GameViewport", viewport)
             self.objects[viewport] = "viewport", "UShooterGameViewportClient"
+        else:
+            # Server setting methods consult GEngine->GameSingleton->PrimalGameData and GEngine->GameViewport.
+            game_data = construct(a, "UPrimalGameData")
+            for idx in range(3):
+                snd = a.alloc(a.layouts.size("USoundBase"), "USoundBase")
+                a.set(snd, "UObject", "Class", class_of(a, "USoundBase"))
+                a.set(game_data, "UPrimalGameData", "Sound_TamedDinos", snd, idx)
+                self.objects[snd] = f"tame_sound_{idx}", "USoundBase"
+            singleton_obj = construct(a, "UPrimalGlobals")
+            a.set(singleton_obj, "UPrimalGlobals", "PrimalGameData", game_data)
+            a.set(singleton_obj, "UPrimalGlobals", "PrimalGameDataOverride", 0)
+            a.set(engine, "UEngine", "GameSingleton", singleton_obj)
+            self.objects[game_data] = "game_data", "UPrimalGameData"
+            self.objects[singleton_obj] = "singleton", "UPrimalGlobals"
+            viewport = construct(a, "UShooterGameViewportClient")
+            a.set(viewport, "UGameViewportClient", "World", 0)
+            a.set(viewport, "UGameViewportClient", "GameInstance", instance)
+            a.set(engine, "UEngine", "GameViewport", viewport)
+            self.objects[viewport] = "viewport", "UShooterGameViewportClient"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
