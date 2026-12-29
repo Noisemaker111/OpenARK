@@ -151,7 +151,11 @@ unsafe extern "system" fn refresh_bones_detour(this: *mut c_void, tick_fn: *mut 
     unsafe { orig_fn(this, tick_fn) };
 
     // The held Dino Book mid-act is posed by its own keyframes; any other mesh costs one load.
-    let book_act = crate::spell_book::held_mesh::act_for(this);
+    let book_act = if crate::spell_book::dino_books_enabled() {
+        crate::spell_book::held_mesh::act_for(this)
+    } else {
+        None
+    };
     // The open map is held by the same arms, unless a book is in them.
     let map = book_act.is_none() && crate::map::held::holds(this);
     // Fast idle exit: a relaxed atomic load each for the map and for a running cast or discovery.

@@ -137,6 +137,9 @@ static STAGED: AtomicBool = AtomicBool::new(false);
 /// background thread so the game thread never blocks on disk. A payload that arrived mid-game
 /// also shows them (`builtin_reload`).
 pub fn ensure_on_boot() {
+    if !crate::spell_book::dino_books_enabled() {
+        return;
+    }
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::AcqRel) {
         return;
@@ -251,7 +254,8 @@ fn install_dir_on_disk(mods_dir: &Path, mod_id: u64) -> Option<std::path::PathBu
 fn mod_ready_for_steam(mod_id: u64) -> Option<std::path::PathBuf> {
     let mods_dir = super::anon::mods_dir_for(&crate::exe_dir())?;
     if is_builtin(mod_id) {
-        return try_ensure_ready(mod_id).then(|| mods_dir.join(mod_id.to_string()));
+        return (crate::spell_book::dino_books_enabled() && try_ensure_ready(mod_id))
+            .then(|| mods_dir.join(mod_id.to_string()));
     }
     install_dir_on_disk(&mods_dir, mod_id)
 }

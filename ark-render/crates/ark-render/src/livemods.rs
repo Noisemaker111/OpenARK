@@ -306,7 +306,11 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             }
             "pinged" | "unping" => crate::pings::on_message(verb, arg),
             "shrink" => crate::shrink_gate::on_message(arg),
-            "spellbook" => crate::spell_book::on_message(arg),
+            "spellbook" => {
+                if crate::spell_book::dino_books_enabled() {
+                    crate::spell_book::on_message(arg);
+                }
+            }
             "weapons" => crate::weapons::on_weapons(arg),
             "reload_refused" => crate::weapons::on_refused(arg),
             v if is_map_ui_verb(v) => {
@@ -397,7 +401,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         crate::map::tick_server(|t| answer(cur_pc, t));
         crate::hitreg::tick(|t| answer(cur_pc, t));
         crate::buildfix::tick(cur_pc as *mut c_void);
-        crate::spell_book::tick(|t| answer(cur_pc, t));
+        if crate::spell_book::dino_books_enabled() {
+            crate::spell_book::tick(|t| answer(cur_pc, t));
+        }
     }
     crate::dino_collision::tick(cur_pc as *mut c_void, speaks);
     crate::shrink_gate::tick(cur_pc, speaks);

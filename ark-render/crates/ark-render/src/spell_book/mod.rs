@@ -452,14 +452,34 @@ pub fn held_tier() -> u8 {
     HELD_TIER.load(Ordering::Acquire)
 }
 
-/// Whether the server runs the Dino Books.
+/// Parses the default-OFF gate for Dino Books (`ARK_DINO_BOOKS`).
+/// Returns `false` by default; opt in explicitly via `ARK_DINO_BOOKS=1`/`true`/`on`.
+pub fn parse_dino_books_enabled(env_val: Option<&str>) -> bool {
+    if let Some(v) = env_val {
+        let t = v.trim();
+        if t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("on") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Single runtime gate for the Dino Books client hooks, UI, and built-in mod staging.
+///
+/// OFF (`false`) by default. Opt in explicitly with `ARK_DINO_BOOKS=1` (or `true`/`on`).
+pub fn dino_books_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| parse_dino_books_enabled(std::env::var("ARK_DINO_BOOKS").ok().as_deref()))
+}
+
+/// Whether the server runs the Dino Books and the client gate is enabled.
 pub fn books_on() -> bool {
-    with(|st| st.enabled)
+    dino_books_enabled() && with(|st| st.enabled)
 }
 
 /// Drains outbound `arkmods spellbook ...` wire messages to the server on the game tick.
 pub fn tick(mut send: impl FnMut(&str)) {
-    if !ACTIVE.load(Ordering::Acquire) {
+    if !dino_books_enabled() || !ACTIVE.load(Ordering::Acquire) {
         return;
     }
     let now = Instant::now();
@@ -544,7 +564,7 @@ fn poll_test_rig_cmd(st: &mut State, held_tier: u8) {
 
 /// The held book's clicks (left = discover/reclaim, right = set down) and R (next dino).
 pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
-    if !ACTIVE.load(Ordering::Acquire) {
+    if !dino_books_enabled() || !ACTIVE.load(Ordering::Acquire) {
         return false;
     }
     if !matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP) {
@@ -708,7 +728,7 @@ fn draw_held_pages(st: &mut State, pc: *mut c_void, list: &mut DrawList, vp: &[[
 
 /// Called every `AShooterHUD::DrawHUD`.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
-    if !ACTIVE.load(Ordering::Acquire) {
+    if !dino_books_enabled() || !ACTIVE.load(Ordering::Acquire) {
         return;
     }
     let has_pc = GamePtr::<c_void>::from_ptr(pc).is_some();
@@ -907,6 +927,19 @@ mod tests {
         on_message("res err|Clear a slot in your dino book");
         with(|st| assert_eq!(st.discover_hud_text, "Clear a slot in your dino book"));
         forget();
+    }
+
+    #[test]
+    fn dino_books_is_off_by_default_and_requires_explicit_opt_in() {
+        assert!(!dino_books_enabled());
+        assert!(!parse_dino_books_enabled(None));
+        assert!(!parse_dino_books_enabled(Some("")));
+        assert!(!parse_dino_books_enabled(Some("0")));
+        assert!(!parse_dino_books_enabled(Some("false")));
+        assert!(!parse_dino_books_enabled(Some("off")));
+        assert!(parse_dino_books_enabled(Some("1")));
+        assert!(parse_dino_books_enabled(Some("true")));
+        assert!(parse_dino_books_enabled(Some("ON")));
     }
 
     #[test]
