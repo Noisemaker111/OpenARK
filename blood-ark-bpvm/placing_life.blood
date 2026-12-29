@@ -68,10 +68,12 @@ pub fn ArkNativeHost.placement_reply(mut host: ArkNativeHost, piece: ObjectId, w
 }
 
 /// Whether snap point `theirs` of a standing piece takes the new one, by the standing piece's own script.
-/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340), BPAllowSnappingWith (0x01385f10)
-/// @runs APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340), BPAllowSnappingWith (0x01385f10), BPPreventUsingAsFloorForStructure (0x013876d0), BPPreventPlacingStructureOntoMe (0x013874f0)
+/// @runs APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith APrimalStructure::BPPreventUsingAsFloorForStructure APrimalStructure::BPPreventPlacingStructureOntoMe
 pub fn ArkNativeHost.piece_takes(mut host: ArkNativeHost, standing: ObjectId, piece: ObjectId, theirs: i32) -> bool {
     if host.raise_if(standing, "bUseBPAllowSnappingWith", "BPAllowSnappingWith", [.Object(.Some(piece)), .Object(.None)]) is .Some(v) && !v.as_bool() { return false }
+    if host.raise(standing, "BPPreventUsingAsFloorForStructure", [.Struct { type_name: "PlacementData", fields: [] }, .Object(.Some(piece))]) is .Some(no) && no.as_bool() { return false }
+    if host.raise(standing, "BPPreventPlacingStructureOntoMe", [.Object(.None), .Object(.Some(piece)), .Struct { type_name: "HitResult", fields: [] }]) is .Some(no) && no.as_bool() { return false }
     match host.raise(standing, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(theirs)]) { .Some(v) => v.as_bool(), .None => true }
 }
 

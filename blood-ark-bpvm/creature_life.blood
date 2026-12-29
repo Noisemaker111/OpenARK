@@ -71,8 +71,8 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), APrimalStructureSeating::BPSeatedPlayer (0x013a9320)
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalStructureSeating::BPSeatedPlayer
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     if host.is_a(who, "PrimalStructureSeating") {
@@ -80,6 +80,7 @@ pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rid
             host.keep(who, "SeatedCharacter", .Object(.Some(rider)))
             let _ = host.raise(who, "BPSeatedPlayer", [.Object(.Some(rider)), .Int(0i32)])
         } else {
+            if host.raise(who, "BPPreventReleaseSeatingStructure", [.Object(.Some(rider))]) is .Some(no) && no.as_bool() { return }
             host.keep(who, "SeatedCharacter", .Object(.None))
             let _ = host.raise(who, "BPReleasedPlayer", [.Object(.Some(rider)), .Int(0i32)])
         }
@@ -192,9 +193,13 @@ pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId
 pub fn ArkNativeHost.creature_takes_cryo(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> bool { match host.raise_if(who, "bUseBPCanCryo", "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true } }
 
 /// Whether its class lets its rider make attack `attack` now.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30) AttackInfos bUseBlueprintCanRiderAttack
-/// @runs APrimalDinoCharacter::BlueprintCanRiderAttack
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30) AttackInfos bUseBlueprintCanRiderAttack, APrimalBuff::BPPreventInstigatorAttack (0x01394a90)
+/// @runs APrimalDinoCharacter::BlueprintCanRiderAttack APrimalBuff::BPPreventInstigatorAttack
 pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, attack: i32) -> bool {
+    let buffs = host.active_buff_actors(who)
+    for i in 0..buffs.len() {
+        if host.raise(buffs[i], "BPPreventInstigatorAttack", [.Int(attack)]) is .Some(no) && no.as_bool() { return false }
+    }
     let .Array(attacks) = host.held(who, "AttackInfos") else { return true }
     if attack < 0i32 || attack.to_u64() >= attacks.len() || !attacks[attack.to_u64()].get_struct_field("bUseBlueprintCanRiderAttack").as_bool() { return true }
     match host.raise(who, "BlueprintCanRiderAttack", [.Int(attack)]) { .Some(v) => v.as_bool(), .None => true }

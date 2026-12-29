@@ -937,7 +937,15 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             .None
         }
         // @derived ShooterGameServer.pdb AShooterPlayerController::ClientPermaAttachConfirmationDialog_Implementation (0xeb0fb0), AMissionType_ModularMissionBase::BPOnMissionProjectileExpoloded_Implementation (0x3a7830), UPrimalInventoryComponent::TransferAllItemsToInventoryWithWeightLimit (0x799180)
-        "clientpermaattachconfirmationdialog" | "bponmissionprojectileexpoloded" | "transferallitemstoinventorywithweightlimit" => .None
+        "clientpermaattachconfirmationdialog" | "bponmissionprojectileexpoloded" => .None
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::TransferAllItemsToInventoryWithWeightLimit, BPOnTransferAll (0x0136c020)
+        // @runs UPrimalInventoryComponent::BPOnTransferAll
+        "transferallitemstoinventorywithweightlimit" => {
+            if host.is_a(id, "PrimalInventoryComponent") {
+                let _ = host.raise(id, "BPOnTransferAll", [first.clone()])
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb UVictoryCore::CanSpawnCustomDino (0x12af060)
         "canspawncustomdino" => {
             let world_ok = first.as_object().is_some()

@@ -40,13 +40,16 @@ pub fn ArkNativeHost.class_hears_blows(host: ArkNativeHost, class: str) -> bool 
 }
 
 /// Tells an actor's own script, and whoever listens to it, of a blow it takes, before its health falls.
-/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0)
-/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker
+/// @derived ShooterGameServer.pdb AActor::TakeDamage bCanBeDamaged, ReceivePointDamage, OnTakePointDamage, ReceiveRadialDamage, ReceiveAnyDamage, OnTakeAnyDamage, APrimalCharacter::BPAdjustImpulseFromDamage (0x013925b0), APrimalBuff::BPAdjustImpulseFromDamage, APrimalCharacter::BPOverrideDamageCauserHitMarker (0x0139ded0), APrimalTargetableActor::BPSupressImpactEffects (0x013844b0)
+/// @runs AActor::ReceiveAnyDamage AActor::ReceivePointDamage AActor::ReceiveRadialDamage APrimalCharacter::BPAdjustImpulseFromDamage APrimalBuff::BPAdjustImpulseFromDamage APrimalCharacter::BPOverrideDamageCauserHitMarker APrimalTargetableActor::BPSupressImpactEffects
 pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) {
     if !host.held_flag(victim, "bCanBeDamaged") { return }
     let kind: Value = .Object(.Some(host.default_object(if blow.kind.is_empty() { "DamageType" } else { blow.kind })))
     let (hit, way) = blow.hit_on(host, victim)
     let (dealer, causer) = (blow.controller(host), Value.Object(blow.causer))
+    if host.is_a(victim, "PrimalTargetableActor") {
+        let _ = host.raise(victim, "BPSupressImpactEffects", [.Float(damage), blow.event_value(damage), dealer.clone(), causer.clone(), .Bool(false), .Object(.None)])
+    }
     if host.is_a(victim, "PrimalCharacter") {
         let ev = blow.event_value(damage)
         let _ = host.raise(victim, "BPAdjustImpulseFromDamage", [.Vector(way), .Float(damage), ev.clone(), dealer.clone(), causer.clone(), .Bool(false), hit.clone()])
@@ -172,11 +175,15 @@ pub fn ArkNativeHost.creature_runs(mut host: ArkNativeHost, who: ObjectId, runs:
 pub fn ArkNativeHost.creature_sets_flight(mut host: ArkNativeHost, who: ObjectId, flies: bool) { let _ = host.raise(who, "BPOnSetFlight", [.Bool(flies)]) }
 
 /// It came down from a fall onto the ground under it.
-/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0), APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange (0x0135a260)
-/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) bUseBPOnLanded, BPPreventFallDamage (0x0139e4b0), APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange (0x0135a260), APrimalBuff::BPPreventCharacterLanding (0x01394830)
+/// @runs APrimalCharacter::OnLanded APrimalCharacter::BPPreventFallDamage APrimalDinoAIController::BP_TamedOverrideHorizontalLandingRange APrimalBuff::BPPreventCharacterLanding
 pub fn ArkNativeHost.creature_lands(mut host: ArkNativeHost, who: ObjectId) {
     let at = host.get_actor_location(who)
     let up = Vec3.new(0.0f32, 0.0f32, 1.0f32)
+    let buffs = host.active_buff_actors(who)
+    for i in 0..buffs.len() {
+        if host.raise(buffs[i], "BPPreventCharacterLanding", [.Vector(at), .Vector(Vec3.zero()), .Vector(up), .Vector(Vec3.zero())]) is .Some(no) && no.as_bool() { return }
+    }
     let hit = make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: up, impact_normal: up, user_id: 0u32, face_index: -1i32 }, .None)
     if host.get_controller_of(who) is .Some(mind) && host.is_a(mind, "PrimalDinoAIController") {
         let _ = host.raise_if(mind, "bUseBP_TamedOverrideHorizontalLandingRange", "BP_TamedOverrideHorizontalLandingRange", [])

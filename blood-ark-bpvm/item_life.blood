@@ -111,9 +111,12 @@ pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, i
 /// @runs UPrimalItem::BPPreUseItem
 pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), AActor::BPInventoryItemUsed (0x029fc330)
-/// @runs UPrimalItem::BlueprintUsed AActor::BPInventoryItemUsed
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0), AActor::BPInventoryItemUsed (0x029fc330), ADayCycleManager::BPOverrideItemAutoDecreaseDurability (0x01380b90)
+/// @runs UPrimalItem::BlueprintUsed AActor::BPInventoryItemUsed ADayCycleManager::BPOverrideItemAutoDecreaseDurability
 pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
+    if host.singleton_day_cycle.id != 0u64 {
+        let _ = host.raise(host.singleton_day_cycle, "BPOverrideItemAutoDecreaseDurability", [.Object(.Some(item))])
+    }
     let _ = host.raise(item, "BlueprintUsed", [])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         if host.get_owner(bag) is .Some(owner) {
@@ -123,11 +126,12 @@ pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), APrimalBuff::BPPreventEquipItem
-/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem UPrimalInventoryComponent::BPPreventEquipItem APrimalBuff::BPPreventEquipItem
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, APrimalCharacter::BPAddedAttachmentsForItem, UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments APrimalCharacter::BPAddedAttachmentsForItem UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
 pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
         if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
+        if host.raise(bag, "BPPreventEquipItemType", [.Byte(host.held(item, "MyEquipmentType").as_u8())]) is .Some(no) && no.as_bool() { return }
         if host.get_owner(bag) is .Some(owner) {
             let buffs = host.active_buff_actors(owner)
             for i in 0..buffs.len() {

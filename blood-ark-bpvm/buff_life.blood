@@ -450,11 +450,14 @@ fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option
 }
 
 /// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
-/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0), UpdateBuffPersistentData
-/// @runs APrimalBuff::UpdateBuffPersistentData
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0), UpdateBuffPersistentData, BPOverrideIsNetRelevantFor (0x01394440), PreventBlockingWithShield (0x01395d60), BPOnOwnerMassTeleportEvent (0x01393fb0)
+/// @runs APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPOverrideIsNetRelevantFor APrimalBuff::PreventBlockingWithShield APrimalBuff::BPOnOwnerMassTeleportEvent
 pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     // Asked about one script, what a buff it gives does by itself is another's.
     if host.lists_nobody { return }
+    let _ = host.raise(buff, "BPOverrideIsNetRelevantFor", [.Object(.None), .Object(.None), .Vector(host.get_actor_location(buff))])
+    let _ = host.raise(buff, "PreventBlockingWithShield", [])
+    if host.wearer(buff) is .Some(w) { let _ = host.raise(buff, "BPOnOwnerMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))]) }
     let _ = host.raise(buff, "UserConstructionScript", [])
     host.joins_slow_ticks(buff)
     let _ = host.raise(buff, "ReceiveBeginPlay", [])
