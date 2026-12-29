@@ -17,6 +17,9 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
             s.enabled_handler(obj, class, "bUsesInstigator", "BPInstigatorDied", mut out)
             s.enabled_handler(obj, class, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", mut out)
             s.enabled_handler(obj, class, "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", mut out)
+            for event in ["BPHandleOnStartFire", "BPHandleOnStopFire"] {
+                s.enabled_handler(obj, class, "bUse$event", event, mut out)
+            }
             s.enabled_handler(obj, class, "bUseBPPreventOnStartJump", "BPPreventOnStartJump", mut out)
         }
         if ticks && !s.host.held(obj, "bBuffForceNoTick").as_bool() {
@@ -32,7 +35,11 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
         if dino { s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out) }
         let mount = dino && s.host.held(obj, "bAllowRiding").as_bool()
         if mount {
-            for event in ["BPOnStartJump", "BPOnStopJump"] { s.enabled_handler(obj, class, "bAllowRiding", event, mut out) }
+            for event in ["BPOnStartJump", "BPOnStopJump", "BPHandleControllerInitiatedAttack", "BPHandleOnStopFire",
+                          "BPHandleOnStopTargeting", "InterceptInputEvent"] {
+                s.enabled_handler(obj, class, "bAllowRiding", event, mut out)
+            }
+            s.enabled_handler(obj, class, "bUseBPAdjustAttackIndex", "BPAdjustAttackIndex", mut out)
         }
         if mount || s.host.class_is_child_of(class, "ShooterCharacter") {
             if !mount || !s.host.held(obj, "bRiderJumpTogglesFlight").as_bool() {
@@ -66,6 +73,8 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
     }
     controls.configure(defaults)
     let jump = controls.jump_keys != 0u32
+    let primary = controls.fire.keys != 0u32
+    let secondary = controls.target.keys != 0u32
     let seen: Set<str> = Set.new()
     let rows = Vec.new<str>()
     for i in 2u64..args.len() {
@@ -76,7 +85,15 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
             let class = s.load_class(files, package) ?? continue
             let _ = seen.insert(package.clone())
             for binding in s.enabled_handlers(class) {
-                if !jump && (binding.0 == "bAllowRiding" || binding.0 == "bUseBlueprintJumpInputEvents" || binding.0 == "bUseBPPreventOnStartJump") { continue }
+                let method = binding.1.split("::")[1].clone()
+                let available = match method {
+                    "BPOnStartJump" | "BPOnStopJump" | "BP_OnJumpPressed" | "BP_OnJumpReleased" | "BPPreventOnStartJump" => jump
+                    "BPHandleOnStartFire" | "BPHandleOnStopFire" => primary
+                    "BPHandleOnStopTargeting" => secondary
+                    "BPHandleControllerInitiatedAttack" | "BPAdjustAttackIndex" | "InterceptInputEvent" => primary || secondary
+                    _ => true
+                }
+                if !available { continue }
                 // A controller reply names any open actor. The window can initiate an
                 // action only on structures it has put in its interaction list.
                 if binding.1.ends_with("::BPGetMultiUseEntries") && s.host.class_is_child_of(class, "PrimalStructure")

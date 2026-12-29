@@ -23,6 +23,9 @@ struct ScriptControls {
     listeners: Map<str, Vec<InputListener>> = Map.new()
     previous: u32 = 0u32
     held_back: u32 = 0u32
+    mount_held_mouse: bool = false
+    fire: AttackButton = AttackButton {}
+    target: AttackButton = AttackButton {}
     jump_keys: u32 = 0u32
     jump_owner: Option<blood_ark_bpvm.ObjectId> = .None
 }
@@ -97,7 +100,14 @@ fn ScriptControls.configure(mut c: ScriptControls, text: str) {
         if !kind.starts_with("-") { c.keys.push(ScriptControl { action: name, key, mask, axis, scale }) }
     }
     c.jump_keys = 0u32
-    for k in c.keys { if !k.axis && k.action == "Jump" { c.jump_keys = c.jump_keys | k.mask } }
+    c.fire.keys = 0u32
+    c.target.keys = 0u32
+    for k in c.keys {
+        if k.axis { continue }
+        if k.action == "Jump" { c.jump_keys = c.jump_keys | k.mask }
+        if k.action == "Fire" { c.fire.keys = c.fire.keys | k.mask }
+        if k.action == "Targeting" { c.target.keys = c.target.keys | k.mask }
+    }
 }
 
 fn ScriptControls.load(mut c: ScriptControls, root: str) needs { std.sys.Fs } {
@@ -219,6 +229,8 @@ fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.Ar
 /// @runs APawn::InputDelegateBinding
 fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
                            pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
+    if c.fire.owner != pawn || blocked { c.fire.cancel(mut host, true) }
+    if c.target.owner != pawn || blocked { c.target.cancel(mut host, false) }
     if c.jump_owner != pawn || blocked { c.cancel_jump(mut host) }
     if blocked { c.previous = 0u32; c.held_back = input.key_mask; return }
     c.held_back = c.held_back & input.key_mask
@@ -236,13 +248,22 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
         if !host.is_valid_object(actor) { continue }
         let class = host.memory.get_class_name(actor) ?? continue
         if !c.listeners.contains(class) {
-            let def = host.memory.classes.get_view(class.lower()) ?? continue
-            let path = def.path.split(".")[0].clone()
-            c.listeners.insert(class.clone(), actor_listeners(files, path))
+            // Pure native controllers still own their input component.
+            let bindings = if host.memory.classes.get_view(class.lower()) is .Some(def) {
+                actor_listeners(files, def.path.split(".")[0])
+            } else { Vec.new<InputListener>() }
+            c.listeners.insert(class.clone(), move bindings)
         }
         let listeners = c.listeners.get_view(class) ?? continue
         // ProcessInputStack consumes keys after all bindings on this component, including axes.
         let used = c.deliver(mut host, actor, listeners, frame, consumed)
+        if pc == .Some(actor) && pawn is .Some(who) && host.get_controlled_pawn(actor) == pawn && host.is_a(actor, "ShooterPlayerController") {
+            let mount = mount_buttons(host, who)
+            if mount || host.is_a(who, "ShooterCharacter") {
+                c.fire.edge(mut host, who, true, c.previous, frame.key_mask, consumed)
+            }
+            if mount { c.target.edge(mut host, who, false, c.previous, frame.key_mask, consumed) }
+        }
         if pawn == .Some(actor) { c.jump(mut host, actor, frame.key_mask, consumed) }
         consumed = consumed | used
         if host.held(actor, "bBlockInput").as_bool() { break }
@@ -251,18 +272,42 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
     if c.jump_owner is .Some(_) && (c.jump_keys & frame.key_mask) == 0u32 {
         c.cancel_jump(mut host)
     }
+    if (frame.key_mask & c.fire.keys) == 0u32 { c.fire.cancel(mut host, true) }
+    if (frame.key_mask & c.target.keys) == 0u32 { c.target.cancel(mut host, false) }
     c.previous = frame.key_mask
 }
 
-fn LiveUdpSession.send_script_input(mut sess: LiveUdpSession, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
-    let .Some(files) = sess.files else { return }
-    let s = std.mem.replace(mut sess.scripts, .None) ?? return
+fn LiveUdpSession.send_script_input(mut sess: LiveUdpSession, input: WindowPollState, blocked: bool) -> bool needs { std.sys.Fs, std.sys.Net } {
+    let .Some(files) = sess.files else { return false }
+    let s = std.mem.replace(mut sess.scripts, .None) ?? return false
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
     let pawn = s.live_pawn(sess.controlled_guid())
     sess.controls.load(files.root)
     if sess.controls.keys.is_empty() { let _ = s.faults.insert("no control mappings in ShooterGame/Config/DefaultInput.ini or the player's Input.ini") }
+    let mount = pawn is .Some(who) && mount_buttons(s.host, who)
+    let guid = sess.player_status.mounted_dino_guid
+    let prior = std.mem.take(mut s.host.asked)
     sess.controls.dispatch(mut s.host, files, pc, pawn, input, blocked)
+    let requests = std.mem.replace(mut s.host.asked, move prior)
+    for request in requests {
+        if request.what != "Attack" && request.what != "ToggleCharge" { s.host.asked.push(request.clone()); continue }
+        if !mount || guid == 0u32 || pawn != .Some(request.who) || !s.host.is_valid_object(request.who) { continue }
+        let controller = pc ?? continue
+        if s.host.get_controlled_pawn(controller) != pawn { continue }
+        let class = s.host.memory.get_class_name(request.who) ?? continue
+        let channel = sess.dino_channels.lookup(guid) ?? continue
+        if sess.channel_actors.lookup(channel) != .Some(guid) { continue }
+        let layout = s.actor_calls.get_view(class) ?? continue
+        if mount_message(layout, request) is .Some(body) {
+            if !sess.send_drive_rpc(channel, body) { let _ = s.faults.insert("$class  failed to send ${request.what}") }
+        } else { let _ = s.faults.insert("$class  no actor field for ${request.what}") }
+    }
     sess.scripts = .Some(move s)
+    // A dismount while held must not look like a new weapon press. Suppress
+    // the matching release too, since a bow fires on release.
+    let suppress = mount || sess.controls.mount_held_mouse
+    sess.controls.mount_held_mouse = suppress && (input.key_mask & WIN_KEY_LMB) != 0u32
+    suppress
 }
 
 /// Static binding evidence from the game defaults, restricted to controls supplied by the gameplay window.
