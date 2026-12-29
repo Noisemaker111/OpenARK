@@ -28,7 +28,7 @@ fn has_seldom_answer(lower: str) -> bool {
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
         | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "flocktickfollowersandfreeagents" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata" | "bpisspawnpointpreferred" | "bpisspawnpointallowed" | "updateanalogueinputmodifier" | "getdefaultitemslotclasses" | "gethelditemslots" | "net_setcompanionstate" | "getloadedstreaminglevelnames" | "getallmissiondispatchers" | "staticgetsnapshotpose" | "getpointcompanionworldorbitorigin" | "onplayerdeath" | "findclass" | "updateflockcomponentlocations" | "updateflockcomponentlocations_particleboids" | "multiactivatemissionactors" | "hasbestscoreformission" | "bpnetrefreshstructurecolors" | "canspawncustomdino" | "removecustomitemdata" | "setallbodiessimulatephysics" | "netignoredestructionevents" | "setleftdynamicactorbasetime" | "hideactorcomponents" | "setmovementaccelerationvector" | "forcehudhidden" | "addspecialworldindicator" | "removespecialworldindicator" | "clientpermaattachconfirmationdialog" | "transferallitemstoinventorywithweightlimit" | "bponmissionprojectileexpoloded"
         | "serverrequeststructuresplacedonfloor" | "servertrypoop" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" | "getvolumezatposition2d" | "setdinosetuppointsperstat" | "initgrapplebuff" | "asyncloadassetfrompath" | "onjumped"
-        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
+        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getmaxtetherlength" | "gettetherbreaklimit_ownerpastcurrentlengthdelta" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing"
         | "startfire" | "adjustmovementvectorifagainstsurface" | "updatetethersbystate" | "breakgrapple" | "bp_performmovement" | "setmouseposition" | "sendaimessage" | "sp_saferemovefrominventory" | "sp_getinventorycapacityforitem" => true
         _ => false
     }
@@ -563,7 +563,9 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             }
             .Some(.Bool(hard))
         }
-        "getmintetherlength" => if !rope_holds(host, first) { .Some(.Float(-1.0f32)) } else { return .None }
+        "getmintetherlength" | "getmaxtetherlength" | "gettetherbreaklimit_ownerpastcurrentlengthdelta" => {
+            if !rope_holds(host, first) { .Some(.Float(-1.0f32)) } else { .Some(.Float(host.held_num(id, "TetherLength_Max"))) }
+        }
         "shouldtetherbreak" => if arg_at(args, 1).as_object().is_none() || !rope_holds(host, first) || first.get_struct_field("TetherLength_Current").as_f32() <= 0.0f32 { .Some(.Bool(true)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanPullChar_Implementation (0x488540)
         "canpullchar" => {
@@ -645,8 +647,9 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if arg_at(args, 3).as_bool() {
                 if host.held(id, "Rider").as_object() is .Some(r) { out.push(.Object(.Some(r))) }
             }
+            let any = !out.is_empty()
             if !args.is_empty() { args[0] = .Array(move out) }
-            .Some(.Bool(true))
+            .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most
         "findsocketclosesttodirection" => {

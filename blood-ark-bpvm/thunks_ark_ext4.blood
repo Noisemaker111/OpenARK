@@ -529,11 +529,15 @@ priv fn call_ark_ext4_world_math_ui(
             } else if args.len() > 1 { args[1] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
+        // @derived ShooterGameServer.pdb FTransform::Inverse
         "inversetransform" => {
             let tf = arg_at(args, 0).as_transform()
-            let inv_t = Vec3.new(-tf.translation.x, -tf.translation.y, -tf.translation.z)
+            let inv_s = Vec3.new(one_over(tf.scale3d.x), one_over(tf.scale3d.y), one_over(tf.scale3d.z))
             let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
-            .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: tf.scale3d }))
+            let scaled_t = Vec3.new(tf.translation.x * inv_s.x, tf.translation.y * inv_s.y, tf.translation.z * inv_s.z)
+            let rot_t = inv_q.rotate_vector(scaled_t)
+            let inv_t = Vec3.new(-rot_t.x, -rot_t.y, -rot_t.z)
+            .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: inv_s }))
         }
         "bpprojectworldtoscreenpositionraw" => {
             if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
@@ -805,8 +809,15 @@ priv fn call_ark_ext4_world_math_ui(
             let pos = match target { .Some(id) => host.held_num(id, "InterpPosition"), .None => 0.0f32 }
             .Some(.Float(pos))
         }
+        // @derived ShooterGameServer.pdb AMatineeActor::GetMatineeLength: returns -1.0 when MatineeData is null
         "getmatineelength" => {
-            let len = match target { .Some(id) => host.held_num(id, "InterpLength"), .None => 0.0f32 }
+            let len = match target {
+                .Some(id) => {
+                    let v = host.held(id, "InterpLength")
+                    if v is .None { -1.0f32 } else { v.as_f32() }
+                }
+                .None => -1.0f32
+            }
             .Some(.Float(len))
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GivePrimalItemWeapon, EjectItem, TransferAllItemsToInventory, TransferItemToInventory
@@ -1421,8 +1432,15 @@ priv fn call_ark_ext4_world_math_ui(
             let a = match target { .Some(id) => host.held_num(id, "FallAcceleration"), .None => 0.0f32 }
             .Some(.Float(a))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetScreenFramePerfScalar: defaults to 1.0
         "getscreenframeperfscalar" => {
-            let s = match target { .Some(id) => host.held_num(id, "ScreenFramePerfScalar"), .None => 1.0f32 }
+            let s = match target {
+                .Some(id) => {
+                    let v = host.held(id, "ScreenFramePerfScalar")
+                    if v is .None { 1.0f32 } else { v.as_f32() }
+                }
+                .None => 1.0f32
+            }
             .Some(.Float(s))
         }
         "isplayereligibleformission" => {
@@ -1486,9 +1504,10 @@ priv fn call_ark_ext4_world_math_ui(
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
             .Some(.Vector(loc))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetGPSCoords: returns FVector(lon, lat, 0)
         "getgpscoords" => {
-            let loc = arg_at(args, 0).as_vector()
-            .Some(make_vector2d(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32))
+            let loc = arg_at(args, 1).as_vector()
+            .Some(.Vector(Vec3.new(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32, 0.0f32)))
         }
         "getinputmousedelta" => {
             if args.len() > 0u64 { args[0] = .Float(0.0f32) }
@@ -1499,9 +1518,12 @@ priv fn call_ark_ext4_world_math_ui(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Rotator(rot))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPRTransformInverse (Transform, Rotator) -> Rotator
         "bprtransforminverse" => {
-            let tr = arg_at(args, 0)
-            .Some(if tr is .Transform(_) { tr } else { .Transform(Transform.identity()) })
+            let tf = arg_at(args, 0).as_transform()
+            let r = arg_at(args, 1).as_rotator()
+            let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
+            .Some(.Rotator(quat_to_rotator(quat_mul(inv_q, rotator_to_quat(r)))))
         }
         "getmypointofinterestdata" => {
             let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }

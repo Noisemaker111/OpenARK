@@ -96,7 +96,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getgestationdata" | "forcerepopulateallharvestelements"
         | "makerepairingrequirementsstring" | "generatefallbackseeds"
         | "canland" | "iswithinattackrangeandcalculatebestattack"
-        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" | "multicastdrawdebugcapsule" | "getkeynamefromactionname" => true
+        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "multicastdrawdebugcapsule" | "getkeynamefromactionname" => true
         _ => false
     }
 }
@@ -1704,8 +1704,9 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .Some(.Bool(force))
         }
         "shouldusedynamictethertension" => {
-            let lim = match target { .Some(id) => host.held_num(id, "TetherBreakLimit_OwnerPastCurrentLengthDelta"), .None => 0.0f32 }
-            .Some(.Bool(lim > 0.0f32))
+            let has_owner = first.get_struct_field("GrappleOwner").as_object().is_some()
+            let ok = has_owner && match target { .Some(id) => host.held_flag(id, "bUseDynamicTetherTension"), .None => false }
+            .Some(.Bool(ok))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappledCharDeath_Implementation (0x475cb0)
         "ongrappledchardeath" => {
@@ -2609,8 +2610,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::CanLand (0x5c30b0)
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::CanLand (0x5c30b0): requires valid Pawn and ground trace
         "canland" => {
-            let ok = match target { .Some(id) => !host.held_flag(id, "bPreventLanding"), .None => false }
+            let ok = match target {
+                .Some(id) => {
+                    if host.lists_nobody || host.held_flag(id, "bPreventLanding") {
+                        false
+                    } else if host.is_a(id, "Controller") {
+                        host.held(id, "Pawn").as_object().is_some()
+                    } else {
+                        true
+                    }
+                }
+                .None => false
+            }
             .Some(.Bool(ok))
         }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x5b8ac0)
@@ -2649,18 +2662,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         "getboxbrushxyz" => {
             let ext = match target { .Some(id) => host.held(id, "BoxBrushExtent").as_vector(), .None => Vec3.zero() }
             .Some(.Vector(ext))
-        }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetUntamedTargetingTeam (0x6e5650)
-        "getuntamedtargetingteam" => {
-            let team = match target {
-                .Some(id) => {
-                    let cls = host.memory.get_class_name(id) ?? ""
-                    let cdo = if !cls.is_empty() { host.default_object(cls) } else { id }
-                    host.held(cdo, "TargetingTeam").as_i32()
-                }
-                .None => 0i32
-            }
-            .Some(.Int(team))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsule: debug draw no-op on dedicated server
         "multicastdrawdebugcapsule" => .None
