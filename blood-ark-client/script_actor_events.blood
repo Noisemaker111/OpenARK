@@ -23,6 +23,7 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
         if receives_structure_call(layout, "MultiRefreshVariantSettings") {
             s.enabled_handler(obj, class, "bUseBPOnVariantSwitch", "BPOnVariantSwitch", mut out)
         }
+        s.enabled_handler(obj, class, "bBlueprintDrawHUD", "BlueprintDrawHUD", mut out)
     }
     if !buff && !s.host.class_is_child_of(class, "PrimalCharacter") { return out }
     let ticks = !(s.host.held(obj, "bCanEverTick") is .Bool(false)) && !s.host.held(obj, "bTickFunctionDisabled").as_bool()
@@ -31,10 +32,18 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
             s.enabled_handler(obj, class, "bUsesInstigator", "BPInstigatorDied", mut out)
             s.enabled_handler(obj, class, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", mut out)
             s.enabled_handler(obj, class, "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", mut out)
-            for event in ["BPHandleOnStartFire", "BPHandleOnStopFire"] {
+            for event in ["BPHandleOnStartFire", "BPHandleOnStopFire", "BPHandleOnStartAltFire"] {
                 s.enabled_handler(obj, class, "bUse$event", event, mut out)
             }
             s.enabled_handler(obj, class, "bUseBPPreventOnStartJump", "BPPreventOnStartJump", mut out)
+            s.enabled_handler(obj, class, "bUseBPNotifyPreventDismounting", "BPNotifyPreventDismounting", mut out)
+            s.enabled_handler(obj, class, "bUseBPActivated", "BPActivated", mut out)
+            s.enabled_handler(obj, class, "bUseBPGetHUDElements", "BPGetHUDElements", mut out)
+            s.enabled_handler(obj, class, "bBPDrawBuffStatusHUD", "BPDrawBuffStatusHUD", mut out)
+            s.enabled_handler(obj, class, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", mut out)
+            s.enabled_handler(obj, class, "bUseBPGetCrosshairColor", "BPGetCrosshairColor", mut out)
+            s.enabled_handler(obj, class, "bUseBPPreventRunning", "BPPreventRunning", mut out)
+            s.enabled_handler(obj, class, "bUseBPPreventFirstPerson", "BPPreventFirstPerson", mut out)
         }
         if ticks && !s.host.held(obj, "bBuffForceNoTick").as_bool() {
             s.enabled_handler(obj, class, "bUseBuffTickClient", "BuffTickClient", mut out)
@@ -45,8 +54,17 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
     } else {
         if ticks { s.enabled_handler(obj, class, "bUseBPTimerNonDedicated", "BPTimerNonDedicated", mut out) }
         s.enabled_handler(obj, class, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", mut out)
+        s.enabled_handler(obj, class, "bUseBPGetHUDElements", "BPGetHUDElements", mut out)
         let dino = s.host.class_is_child_of(class, "PrimalDinoCharacter")
-        if dino { s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out) }
+        if dino {
+            s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out)
+            s.enabled_handler(obj, class, "bUseBPDinoPostBeginPlay", "BPDinoPostBeginPlay", mut out)
+            s.enabled_handler(obj, class, "bBlueprintDrawFloatingHUD", "BlueprintDrawFloatingHUD", mut out)
+            s.enabled_handler(obj, class, "bUseBPOverrideCameraViewTarget", "BPOverrideCameraViewTarget", mut out)
+            s.enabled_handler(obj, class, "bUseBPOnRepIsCharging", "BPOnRepIsCharging", mut out)
+            s.enabled_handler(obj, class, "bUseBP_OverrideDinoName", "BP_OverrideDinoName", mut out)
+            s.enabled_handler(obj, class, "bUseBPModifyDesiredRotation", "BPModifyDesiredRotation", mut out)
+        }
         let mount = dino && s.host.held(obj, "bAllowRiding").as_bool()
         if mount {
             for event in ["BPOnStartJump", "BPOnStopJump", "BPHandleControllerInitiatedAttack", "BPHandleOnStopFire",

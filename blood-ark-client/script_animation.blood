@@ -29,6 +29,7 @@ fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, packag
     if s.meshes.contains(class) { return }
     s.prepare_actor_calls(files, package, class)
     s.prepare_overlaps(files, package, class)
+    s.prepare_timelines(files, package, class)
     let ready = Vec.new<ClientMesh>()
     match mesh_classes(files, package) {
         .Err(e) => { let _ = s.faults.insert("$package  $e") }

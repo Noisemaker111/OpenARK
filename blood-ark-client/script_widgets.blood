@@ -284,13 +284,19 @@ fn ScreenTree.text_committed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativ
 }
 
 /// Query a UPrimalItem's custom inventory tile text, text colour, and icon material for DataListEntryButton_PrimalItem overlays.
-/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem
-/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem
+/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem, BPPreUseItem, BlueprintOwnerPosssessed
+/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem UPrimalItem::BPPreUseItem UPrimalItem::BlueprintOwnerPosssessed
 fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ark_bpvm.ObjectId) -> (str, Option<blood_ark_bpvm.Value>) {
     if !host.is_valid_object(item_id) || !host.is_a(item_id, "PrimalItem") { return ("", .None) }
     let _ = host.raise(item_id, "BPPreInitializeItem", [.Object(.None)])
     let _ = host.raise(item_id, "BPPostInitializeItem", [.Object(.None)])
     let _ = host.raise(item_id, "BPInitIconMaterial", [])
+    let _ = host.raise(item_id, "BPPreUseItem", [])
+    let _ = host.raise(item_id, "BlueprintOwnerPosssessed", [.Object(host.held(item_id, "OwnerPlayer").as_object())])
+    let _ = host.raise_if(item_id, "bUseBPGetItemName", "BPGetItemName", [.Str(""), .Object(.None)])
+    let _ = host.raise_if(item_id, "bUseBPGetItemDescription", "BPGetItemDescription", [.Str(""), .Bool(false), .Object(.None)])
+    let _ = host.raise_if(item_id, "bBPCanUse", "BPCanUse", [.Bool(false)])
+    let _ = host.raise_if(item_id, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.None)])
     let text = match host.raise(item_id, "BPGetCustomInventoryWidgetText", []) {
         .Some(.Str(s)) => s,
         _ => "",
