@@ -461,12 +461,15 @@ pub fn call_primal_thunk(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPNetAddCharacterMovementImpulse, UCharacterMovementComponent::AddImpulse (PendingImpulseToApply)
         "bpnetaddcharactermovementimpulse" => {
             let imp = arg_at(args, 0).as_vector()
             if target is .Some(id) {
                 let mv = host.take_or_init_movement(id)
                 mv.pending_impulse = Vec3.new(mv.pending_impulse.x + imp.x, mv.pending_impulse.y + imp.y, mv.pending_impulse.z + imp.z)
-                mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                if !host.lists_nobody {
+                    mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                }
                 host.movement.insert(id.id, mv)
             }
             .None
@@ -1482,8 +1485,7 @@ pub fn call_primal_thunk(
                 let team = if team_ov != 0i32 {
                     team_ov
                 } else if arg_at(args, 0).as_object() is .Some(pc) {
-                    let pt = host.held(pc, "TargetingTeam").as_i32()
-                    if pt >= 50_000i32 { pt } else { 50_000i32 }
+                    host.held(pc, "TargetingTeam").as_i32()
                 } else {
                     host.held(dino_id, "TamingTeamID").as_i32()
                 }

@@ -1,0 +1,30 @@
+namespace blood_ark_bpvm
+
+// Wave 90 parity tests: SpawnSaddleAttachedStructure resolving Object class stubs,
+// and TameDino using PC's actual TargetingTeam without fabricating 50000.
+
+test "wave90 spawn_saddle_attached_and_tamedino_pc_team" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    let strider = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let sp_args: Vec<Value> = [.Object(.Some(strider)), .Class(.Some("TekBed_Strider_C"))]
+    let spawned = host.call_native(.None, .Some("VictoryCore"), "SpawnSaddleAttachedStructure", mut sp_args) catch { _ => .None }
+    let .Some(.Object(.Some(sid))) = spawned else { assert false; return }
+    assert host.memory.get_class_name(sid) == .Some("TekBed_Strider_C")
+
+    // TameDino with a PC whose TargetingTeam is 0 does not tame
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    host.keep(pc, "TargetingTeam", .Int(0i32))
+    let td1: Vec<Value> = [.Object(.Some(pc)), .Bool(false), .Int(0i32), .Bool(false), .Bool(false), .Bool(false)]
+    let _ = host.call_native(.Some(strider), .Some("PrimalDinoCharacter"), "TameDino", mut td1) catch { _ => .None }
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(strider), .Some("PrimalDinoCharacter"), "IsWildSlow", mut e1) catch { _ => .None }) == .Some(.Bool(true))
+
+    // TameDino with a PC whose TargetingTeam is >= 50000 tames to that team
+    host.keep(pc, "TargetingTeam", .Int(50_042i32))
+    let td2: Vec<Value> = [.Object(.Some(pc)), .Bool(false), .Int(0i32), .Bool(false), .Bool(false), .Bool(false)]
+    let _ = host.call_native(.Some(strider), .Some("PrimalDinoCharacter"), "TameDino", mut td2) catch { _ => .None }
+    let e2: Vec<Value> = []
+    assert (host.call_native(.Some(strider), .Some("PrimalDinoCharacter"), "IsWildSlow", mut e2) catch { _ => .None }) == .Some(.Bool(false))
+}

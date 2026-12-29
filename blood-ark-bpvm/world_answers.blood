@@ -1718,10 +1718,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Bool(force))
         }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldUseDynamicTetherTension_Implementation (0x473560)
+        // @runs APrimalBuff_Grappled::GetTetherBreakLimit_OwnerPastCurrentLengthDelta
         "shouldusedynamictethertension" => {
-            let has_owner = first.get_struct_field("GrappleOwner").as_object().is_some()
-            let ok = has_owner && match target { .Some(id) => host.held_flag(id, "bUseDynamicTetherTension"), .None => false }
-            .Some(.Bool(ok))
+            let lim = match target {
+                .Some(id) => match host.raise(id, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [first.clone()]) {
+                    .Some(v) => v.as_f32()
+                    .None => match host.try_native(id, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [first.clone()]) {
+                        .Some(v) => v.as_f32()
+                        .None => -1.0f32
+                    }
+                }
+                .None => -1.0f32
+            }
+            .Some(.Bool(lim > 0.0f32))
         }
         // @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappledCharDeath_Implementation (0x475cb0)
         "ongrappledchardeath" => {
@@ -1876,6 +1886,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPDropForceLocationInventoryDeposit (0x795f10)
         "bpdropforcelocationinventorydeposit" => {
             let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held_flag(inv_id, "bPreventDropInventoryDeposit") { return .Some(.Some(.Object(.None))) }
+            if host.lists_nobody {
+                let has_items = match host.held(inv_id, "InventoryItems") { .Array(a) => !a.is_empty(), _ => false }
+                let has_eq = match host.held(inv_id, "EquippedItems") { .Array(a) => !a.is_empty(), _ => false }
+                if !has_items && !has_eq { return .Some(.Some(.Object(.None))) }
+            }
             let cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
             let drop_cls = if !cls.is_empty() { cls } else { "PrimalStructureItemContainer" }
             let bag = host.spawn_actor_at(drop_cls, arg_at(args, 2).as_vector(), .None)
@@ -2434,6 +2450,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x9081a0)
         "finalstructureplacement" => {
             if target is .None || arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody && arg_at(args, 4).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if target is .Some(id) {
                 let loc = arg_at(args, 1).as_vector()
                 let rot = arg_at(args, 2).as_rotator()

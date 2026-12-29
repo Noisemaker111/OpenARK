@@ -860,8 +860,17 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             let (on, of) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
             .Some(.Rotator(quat_to_rotator(quat_mul(turned_back(on), of))))
         }
-        // @derived ShooterGameServer.pdb UKismetMathLibrary::execConvertTransformToRelative
-        "converttransformtorelative" => .Some(.Transform(arg_at(args, 1).as_transform().seen_from(first.as_transform())))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execConvertTransformToRelative (0x29c8dc0), FTransform::GetRelativeTransformReverse (0x1ef28e0)
+        "converttransformtorelative" => {
+            let a = first.as_transform()
+            let b = arg_at(args, 1).as_transform()
+            let scale = Vec3.new(a.scale3d.x * one_over(b.scale3d.x), a.scale3d.y * one_over(b.scale3d.y), a.scale3d.z * one_over(b.scale3d.z))
+            let inv_b = Quat.new(-b.rotation.x, -b.rotation.y, -b.rotation.z, b.rotation.w)
+            let rot = quat_mul(a.rotation, inv_b)
+            let rt = rot.rotate_vector(b.translation)
+            let trans = Vec3.new(a.translation.x - rt.x * scale.x, a.translation.y - rt.y * scale.y, a.translation.z - rt.z * scale.z)
+            .Some(.Transform(Transform { rotation: rot, translation: trans, scale3d: scale }))
+        }
         // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_Vector2dToString, FVector2D::ToString
         "conv_vector2dtostring" => {
             let .Some(.Str(words)) = host.try_native(id, "Conv_VectorToString", [.Vector(Vec3.new(first.get_struct_field("X").as_f32(), first.get_struct_field("Y").as_f32(), 0.0f32))]) else { return .None }

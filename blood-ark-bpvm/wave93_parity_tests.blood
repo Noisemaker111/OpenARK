@@ -1,0 +1,21 @@
+namespace blood_ark_bpvm
+
+// Wave 93 parity test: UKismetMathLibrary::ConvertTransformToRelative(Transform, ParentTransform)
+// computes Transform.GetRelativeTransform(ParentTransform) (not ParentTransform relative to Transform).
+
+test "wave93 convert_transform_to_relative_order" {
+    let host = ArkNativeHost.new()
+    let child = Transform.identity()
+    let parent = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+        translation: Vec3.new(1200.0f32, -3400.0f32, 560.0f32),
+        scale3d: Vec3.one(),
+    }
+    let args: Vec<Value> = [.Transform(child), .Transform(parent)]
+    let res = host.call_native(.None, .Some("KismetMathLibrary"), "ConvertTransformToRelative", mut args) catch { _ => .None }
+    let .Some(.Transform(rel)) = res else { assert false; return }
+    assert std.f32.abs(rel.rotation.z + 0.70710677f32) < 0.01f32
+    assert std.f32.abs(rel.translation.x - 3400.0f32) < 0.1f32
+    assert std.f32.abs(rel.translation.y - 1200.0f32) < 0.1f32
+    assert std.f32.abs(rel.translation.z + 560.0f32) < 0.1f32
+}
