@@ -116,6 +116,16 @@ Both timers wait until the deadline has passed and work on classes with no ordin
 each enabled class, flag and fully qualified handler. A timer enabled only during play can run but has
 no evidence from the class defaults.
 
+When the server sends a movement mode, the client unpacks its custom byte and asks the character
+and active buffs whether to accept the change. A change of just the custom byte also counts.
+The character, its delegate and enabled buff handlers see the previous mode after the update is in place.
+This handles replicated mode changes. Local physics and special swimming restrictions remain separate.
+
+The controlled character gets the configured Jump press and release on the same input component as its
+script actions and axes. A higher component can consume the key. A menu or change of mount cancels the
+pending release. The shared jump handler checks the mount first, then its flight setting, character
+and buff switches. This dispatches the script events. It does not implement flight or water-jump prediction.
+
 Before sending a mount, dismount, tribe invitation or acceptance, door or container toggle, or demolition,
 the client asks the target and its active buffs for their script entries. The controller and target
 are the objects of this connection. An actor entry with the selected index can disable the request

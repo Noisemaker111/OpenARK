@@ -97,7 +97,13 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb ACharacter::CanJump, ACharacter::CanJumpInternal_Implementation
         // @runs ACharacter::CanJumpInternal
         "canjump" => {
+            // @derived ShooterGame.pdb ACharacter::CanJump dispatches CanJumpInternal on the character.
             if host.raise(id, "CanJumpInternal", []) is .Some(v) { return .Some(.Some(.Bool(v.as_bool()))) }
+            if !alone && !host.is_server && host.is_a(id, "Character") {
+                if host.memory.resolve_function(.Some(id), .None, "CanJumpInternal") is .Some(.Blueprint(_)) { return .None }
+                let v = host.try_native(id, "CanJumpInternal", []) ?? return .None
+                return .Some(.Some(v))
+            }
             let on = match host.held(id, "CharacterMovement").as_object() { .Some(m) => host.held(m, "MovementMode").as_u8(), .None => 0u8 }
             if alone && on != 1u8 && on != 2u8 { .Some(.Bool(false)) } else { return .None }
         }

@@ -68,3 +68,84 @@ test "script input resolves both Crab actions and the skiff axis from cooked bin
         assert(skiff.filter { b => b.event == "Axis" && b.name == "MoveUp" }.len() == 1u64)
     }
 }
+
+test "the controlled dinosaur gets each native jump edge once and no release from a different pawn" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        let c = ScriptControls {}
+        c.configure("[/Script/Engine.InputSettings]\n+ActionMappings=(ActionName=\"Jump\",Key=SpaceBar)\n")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter")))
+        for event in ["BPOnStartJump", "BPOnStopJump", "BP_OnJumpPressed", "BP_OnJumpReleased"] { copy_on(mut s, event, "Seen") }
+        let files = drop_content("")
+        let a = s.host.memory.spawn_object("First", "Parent")
+        let b = s.host.memory.spawn_object("Second", "Parent")
+        s.host.keep(a, "bUseBlueprintJumpInputEvents", .Bool(true))
+        c.configure("[/Script/Engine.InputSettings]\n+AxisMappings=(AxisName=MoveUp,Key=SpaceBar)\n")
+        copy_on(mut s, "Rise", "Seen")
+        c.listeners.insert("Parent", [
+            InputListener { package: "/Game/Mount", name: "MoveUp", event: "Axis", method: "Rise", consumes: true },
+        ])
+        s.host.keep(a, "Seen", .Int(12i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        assert(s.host.held(a, "BPOnStartJump").as_i32() == 12i32)
+        assert(s.host.held(a, "Rise").as_i32() == 12i32)
+        assert(s.host.held(a, "BP_OnJumpPressed").as_i32() == 12i32)
+        s.host.keep(a, "Seen", .Int(25i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(0u32), false)
+        assert(s.host.held(a, "BPOnStartJump").as_i32() == 12i32)
+        assert(s.host.held(a, "BPOnStopJump").as_i32() == 25i32)
+        assert(s.host.held(a, "BP_OnJumpReleased").as_i32() == 25i32)
+        s.host.keep(b, "Seen", .Int(37i32))
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .None, .Some(b), input_frame(0u32), false)
+        for blocked in [true, false] { c.dispatch(mut s.host, files, .None, .Some(b), input_frame(WIN_KEY_UP), blocked) }
+        c.dispatch(mut s.host, files, .None, .Some(b), input_frame(0u32), false)
+        let pc = s.host.memory.spawn_object("Controller", "PlayerController")
+        c.listeners.insert("PlayerController", [
+            InputListener { package: "/Game/Controls", name: "Jump", event: "IE_Pressed", method: "Use", consumes: true },
+        ])
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(b), input_frame(0u32), false)
+        c.dispatch(mut s.host, files, .None, .Some(a), input_frame(WIN_KEY_UP), false)
+        s.host.keep(pc, "bBlockInput", .Bool(true))
+        s.host.keep(a, "Seen", .Int(71i32))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
+        assert(c.jump_owner.is_none() && s.host.held(a, "BPOnStopJump").as_i32() == 25i32)
+        assert(s.host.held(b, "BPOnStartJump") is .None && s.host.held(b, "BPOnStopJump") is .None)
+    }
+}
+
+@tag("game-files")
+test "the default jump key and a server movement change reach cooked mount scripts" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        for (creature, event, press) in [
+            ("Crab", "BPOnMovementModeChangedNotify", "BP_OnJumpPressed"),
+            ("RockDrake", "BPOnMovementModeChangedNotify", "BPOnStartJump"),
+            ("Basilisk", "K2_OnMovementModeChanged", "BP_OnJumpPressed"),
+        ] {
+            let c = ScriptControls {}
+            c.load(root)
+            let s = ClientScripts.new("Aberration")
+            let package = "/Game/Aberration/Dinos/$creature/${creature}_Character_BP"
+            let .Some(class) = s.load_class(files, package) else { assert false; return }
+            let a = sample_spawn("$package.Default__${creature}_Character_BP_C")
+            let said = WireSaid.new()
+            s.open_actor(a, class, said, [])
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            assert(!s.host.has_run(class, press) && !s.host.has_run(class, event))
+            c.dispatch(mut s.host, files, .None, .Some(id), input_frame(WIN_KEY_UP), false)
+            assert(s.host.has_run(class, press))
+            c.dispatch(mut s.host, files, .None, .Some(id), input_frame(0u32), false)
+            if creature == "Crab" { assert(s.host.has_run(class, "BP_OnJumpReleased")) }
+            let items = WireItems.none()
+            let wire = values_said_by_server("APrimalDinoCharacter", [("ReplicatedMovementMode", 0u32, wire_whole(3i32))])
+            let r = ClientBitReader.new(wire.num_bits)
+            let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+            s.apply(id, said, news)
+            assert(s.host.has_run(class, event))
+        }
+    }
+}

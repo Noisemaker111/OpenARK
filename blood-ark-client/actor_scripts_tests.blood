@@ -687,3 +687,33 @@ test "the primary mesh sends cooked custom events and state boundaries to the ac
         }
     }
 }
+
+test "a replicated mode tells the actor once after its fields, including a change of custom mode only" {
+    let s = ClientScripts.new("")
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalDinoCharacter"))
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bUseBPOnMovementModeChangedNotify", val: .Bool(true) })
+    s.host.memory.register_class(move parent)
+    copy_on(mut s, "K2_OnMovementModeChanged", "TargetingTeam")
+    copy_on(mut s, "BPOnMovementModeChangedNotify", "CustomMovementMode")
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    let said = WireSaid.new()
+    s.open_actor(a, "Parent", said, [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    let items = WireItems.none()
+    for (packed, team, expected_team, expected_mode, custom) in [
+        (8i32, 10i32, 10i32, 5u8, 2u8), (8i32, 20i32, 10i32, 5u8, 2u8),
+        (9i32, 30i32, 30i32, 5u8, 3u8), (1i32, 40i32, 40i32, 1u8, 0u8),
+    ] {
+        let wire = values_said_by_server("APrimalDinoCharacter", [
+            ("ReplicatedMovementMode", 0u32, wire_whole(packed)), ("TargetingTeam", 0u32, wire_whole(team)),
+        ])
+        let r = ClientBitReader.new(wire.num_bits)
+        let news = said.hear(a.guid, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+        s.apply(id, said, news)
+        assert(s.host.held(id, "MovementMode") == blood_ark_bpvm.Value.Byte(expected_mode))
+        assert(s.host.held(id, "CustomMovementMode") == blood_ark_bpvm.Value.Byte(custom))
+        assert(s.host.held(id, "K2_OnMovementModeChanged").as_i32() == expected_team)
+        assert(s.host.held(id, "BPOnMovementModeChangedNotify") == blood_ark_bpvm.Value.Byte(custom))
+    }
+    assert(s.host.script_faults.is_empty())
+}

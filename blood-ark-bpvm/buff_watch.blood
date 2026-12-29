@@ -151,9 +151,13 @@ pub fn ArkNativeHost.buffs_see_possession(mut host: ArkNativeHost, who: ObjectId
 /// Tells the buffs their wearer now walks, falls, swims or flies.
 /// @derived ShooterGameServer.pdb APrimalCharacter::OnMovementModeChanged bUseBPOnInstigatorMovementModeChangedNotify; EMovementMode
 pub fn ArkNativeHost.buffs_see_mode(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
+    host.tell_buff_mode(who, was, 0u8, now, 0u8)
+}
+
+fn ArkNativeHost.tell_buff_mode(mut host: ArkNativeHost, who: ObjectId, was: u8, old_custom: u8, now: u8, custom: u8) {
     let on = host.active_buff_actors(who)
     for i in 0..on.len() {
-        let _ = host.raise_if(on[i], "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", [.Byte(was), .Byte(0u8), .Byte(now), .Byte(0u8)])
+        let _ = host.raise_if(on[i], "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", [.Byte(was), .Byte(old_custom), .Byte(now), .Byte(custom)])
     }
 }
 

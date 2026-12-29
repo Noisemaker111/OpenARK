@@ -23,6 +23,8 @@ struct ScriptControls {
     listeners: Map<str, Vec<InputListener>> = Map.new()
     previous: u32 = 0u32
     held_back: u32 = 0u32
+    jump_keys: u32 = 0u32
+    jump_owner: Option<blood_ark_bpvm.ObjectId> = .None
 }
 
 /// Only controls the window can report. In particular Q and Control share a bit and cannot be distinguished.
@@ -94,6 +96,8 @@ fn ScriptControls.configure(mut c: ScriptControls, text: str) {
         c.keys = c.keys.filter { k => k.key != key || k.action != name || k.axis != axis }
         if !kind.starts_with("-") { c.keys.push(ScriptControl { action: name, key, mask, axis, scale }) }
     }
+    c.jump_keys = 0u32
+    for k in c.keys { if !k.axis && k.action == "Jump" { c.jump_keys = c.jump_keys | k.mask } }
 }
 
 fn ScriptControls.load(mut c: ScriptControls, root: str) needs { std.sys.Fs } {
@@ -184,10 +188,38 @@ fn ScriptControls.deliver(c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeH
     used
 }
 
+/// The native binding belongs to the controlled pawn. Holding a key while changing
+/// mounts or closing a menu must never synthesize a press or release on another pawn.
+/// @derived ShooterGame.pdb APrimalCharacter::SetupPlayerInputComponent, OnStartJump, OnStopJump
+/// @derived ShooterGame.pdb APrimalDinoCharacter::OnStartJump, OnStopJump
+/// @runs APrimalDinoCharacter::bAllowRiding APrimalCharacter::bUseBlueprintJumpInputEvents
+/// @runs APrimalBuff::bUseBPPreventOnStartJump
+fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId, mask: u32, consumed: u32) {
+    if !host.is_a(who, "PrimalCharacter") || !host.is_valid_object(who) { return }
+    let keys = c.jump_keys
+    let was = (c.previous & keys) != 0u32
+    let down = (mask & keys) != 0u32
+    if was == down { return }
+    if down {
+        if (mask & keys & ~consumed) == 0u32 { return }
+        c.jump_owner = .Some(who)
+        let _ = host.try_native(who, "OnStartJump", [])
+    } else if c.jump_owner == .Some(who) && (c.previous & keys & ~consumed) != 0u32 {
+        c.jump_owner = .None
+        let _ = host.try_native(who, "OnStopJump", [])
+    }
+}
+
+fn ScriptControls.cancel_jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost) {
+    if c.jump_owner is .Some(old) && host.is_valid_object(old) { host.keep(old, "bPressedJump", .Bool(false)) }
+    c.jump_owner = .None
+}
+
 /// @derived ShooterGame.pdb APlayerController::BuildInputStack, AActor::EnableInput, APawn::PawnClientRestart
 /// @runs APawn::InputDelegateBinding
 fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNativeHost, files: DropContent,
                            pc: Option<blood_ark_bpvm.ObjectId>, pawn: Option<blood_ark_bpvm.ObjectId>, input: WindowPollState, blocked: bool) needs { std.sys.Fs } {
+    if c.jump_owner != pawn || blocked { c.cancel_jump(mut host) }
     if blocked { c.previous = 0u32; c.held_back = input.key_mask; return }
     c.held_back = c.held_back & input.key_mask
     let frame = input
@@ -209,8 +241,15 @@ fn ScriptControls.dispatch(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNa
             c.listeners.insert(class.clone(), actor_listeners(files, path))
         }
         let listeners = c.listeners.get_view(class) ?? continue
-        consumed = consumed | c.deliver(mut host, actor, listeners, frame, consumed)
+        // ProcessInputStack consumes keys after all bindings on this component, including axes.
+        let used = c.deliver(mut host, actor, listeners, frame, consumed)
+        if pawn == .Some(actor) { c.jump(mut host, actor, frame.key_mask, consumed) }
+        consumed = consumed | used
         if host.held(actor, "bBlockInput").as_bool() { break }
+    }
+    // A higher input component may have swallowed the release, or blocked the pawn entirely.
+    if c.jump_owner is .Some(_) && (c.jump_keys & frame.key_mask) == 0u32 {
+        c.cancel_jump(mut host)
     }
     c.previous = frame.key_mask
 }
