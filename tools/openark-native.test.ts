@@ -396,6 +396,7 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
         OPENARK_CLI_RUNTIME: undefined,
         OPENARK_USE_BUN: undefined,
         OPENARK_CLI_BIN: undefined,
+        T3CODE_BOX_UNIT: "instabox:test",
         PATH: `${fakeBinDir}:${process.env.PATH ?? ""}`,
       };
       const disabledEnv = { OPENARK_CLI_BIN: "" };
