@@ -79,6 +79,49 @@ class TestNativeDiagnostics(unittest.TestCase):
             self.assertEqual([n for n in names if not cache.known.get(n)], names[::2])
             self.assertEqual(set(cache.known), set(names[1::2]))
 
+    @unittest.skipUnless(hasattr(os, "fork"), "the parallel reader forks workers")
+    def test_parallel_meanings_with_state_and_tuple_tasks(self):
+        class DictReader:
+            def __init__(self):
+                self.bodies = {}
+                self.assumed = set()
+                self.virtual_args = set()
+                self.receiver_dependent = False
+
+            def meaning(self, name, receiver=None, self_arg=None):
+                idx = int(name.split("_")[-1])
+                self.bodies[idx] = idx
+                self.assumed = {f"a{idx}"}
+                self.virtual_args = {0} if idx % 3 == 0 else set()
+                self.receiver_dependent = (idx % 2 == 0)
+                if idx % 7 == 0:
+                    raise nb.NotPlain(f"stop_{idx}")
+                return {"name": name, "receiver": receiver, "self_arg": self_arg}
+
+        tasks = [
+            (f"k_{i}", f"fn_{i}", (f"ASub{i}" if i % 4 == 0 else None), None)
+            for i in range(60)
+        ]
+        made = mock.Mock(reader=DictReader())
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(nb.image, "KEEP", Path(tmp)), \
+                mock.patch.object(nb, "native_flow", lambda: None):
+            got = nb.parallel_meanings(made, tasks, None, with_state=True)
+        self.assertEqual(len(got), 60)
+        for key, name, receiver, _ in tasks:
+            idx = int(name.split("_")[-1])
+            ok, payload = got[key]
+            if idx % 7 == 0:
+                self.assertFalse(ok)
+                self.assertEqual(payload, f"stop_{idx}")
+            else:
+                self.assertTrue(ok)
+                m, assumed, vargs, rdep = payload
+                self.assertEqual(m, {"name": name, "receiver": receiver, "self_arg": None})
+                self.assertEqual(assumed, (f"a{idx}",))
+                self.assertEqual(vargs, (0,) if idx % 3 == 0 else ())
+                self.assertEqual(rdep, idx % 2 == 0)
+
     def test_failed_function_undoes_only_its_own_fields_types_and_tables(self):
         reader = mock.MagicMock()
         made = nb.Made(reader)
