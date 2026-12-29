@@ -4065,6 +4065,7 @@ exact	reading	UWorld::AllowLevelLoadRequests
 exact	reading	UWorld::EvaluateWorldOriginLocation
 there	reading	UWorld::Listen
 exact	screen	AActor::BPConsumeUsePinCode
+there	screen	AMissionType::BPGetMissionTimerText
 exact	screen	AMissionType::GetDifficultyAsInt
 exact	screen	AMissionType::GetIntFromMissionType
 exact	screen	AMissionType::StaticGetDifficultyAsInt
@@ -5833,6 +5834,7 @@ there	shared	UInputDelegateBinding::BindInputDelegates
 exact	shared	UInstancedStaticMeshComponent::DealDirectDamage
 exact	shared	UInterpGroup::HasMoveTrack
 exact	shared	UInventoryPanelWidget::GetActiveDataList
+there	shared	ULeaderboard::BPFormatLeaderboardRow
 there	shared	ULevel::InitializeNetworkActors
 exact	shared	ULightComponent::GetDirection
 exact	shared	ULightComponent::SetIntensity
@@ -11237,9 +11239,12 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Maze/MissionTrigger_ModularM
 there	script	/Game/Genesis2/Missions/ModularMission/Maze/MissionTrigger_ModularMission_EscapeRoomFloor::UpdateFloorMaterial
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionTrigger_ModularMission::UserConstructionScript
 exact	script	/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight::BPClientHandleNetExecCommand
+exact	script	/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight::BPGetMissionTimerText
 exact	script	/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight::OnThrottledClientTick
 exact	script	/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight::UserConstructionScript
+exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Base::BPGetMissionTimerText
+exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Base::GetCurrentWorldIndicators
 exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Base::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Base::MultiActivateCheckpoint
 exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Base::MultiAdjustEscortDinoSpeed
@@ -11254,6 +11259,7 @@ exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Multiple::UpdateFo
 exact	script	/Game/Genesis/Missions/Escort/MissionType_Escort_Ocean_Turtle::MultiFXTurtlePals
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::Create player requirement string
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::Get Number Of Each Alive Type Of Fish
+exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::GetCurrentWorldIndicators
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::OnThrottledClientTick
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::ReceiveBeginPlay
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::Set Spawn Interval Rare
@@ -11267,6 +11273,7 @@ exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::set spawn 
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_Base::spawn additional fish
 exact	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_OnlyNormalFish_EndImmediately_RodOnly::OnMissionPhaseStarted
 there	script	/Game/Genesis/Missions/Fishing/MissionType_Fishing_OnlyNormalFish_EndImmediately_RodOnly_Ice::GetPerPlayerWorldIndicators
+exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::BPGetMissionTimerText
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::FindGatherPointsCenterAndMinDistance
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::GetTimeOfPhase
@@ -11274,10 +11281,14 @@ exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::OnMiss
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::ReceiveDestroyed
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::UpdatePhase
 exact	script	/Game/Genesis/Missions/GatherNodes/MissionType_Gather_Nodes::UserConstructionScript
+exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::BPGetMissionTimerText
+exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::GetCurrentWaveDuration
+exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::GetCurrentWorldIndicators
 exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::MultiSpawnEmitterForGauntlet
 exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::ReceiveDestroyed
 exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::UserConstructionScript
+exact	script	/Game/Genesis/Missions/GauntletWaves/MissionType_GauntletWaves_Base::formatted time
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::AddBiometricTrackingIndicators
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::AddMissionWeapon
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::BroadcastNumberedMissionHint
@@ -11292,9 +11303,11 @@ exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GatherPlayers
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::Generate Spline
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetClosestTrackLocation
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetCurrentHuntStage
+exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetCurrentTargetPoint
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetHuntPerPlayerData
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::GetTrackIndexForStage
+exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::OnMissionPhaseEnded
 there	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::OnMissionPhaseStarted
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::ReceiveBeginPlay
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::ReceiveDestroyed
@@ -11304,6 +11317,7 @@ exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::ScanAreaAndBindOnFini
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::SelectRandomTargetPoints
 there	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::SelectSpawnpoint
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::Set Hunt Per Player Data
+exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::SetHuntStageFinished
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::SetInitialHintLocation
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::StartHunt
 exact	script	/Game/Genesis/Missions/Hunt/MissionType_Hunt::UpdateBiometricTrackingItems
@@ -11318,6 +11332,7 @@ exact	script	/Game/Genesis/Missions/MissionTypeBlueprintBase::UserConstructionSc
 there	script	/Game/Genesis/Missions/MissionType_GlitchCounter_Base::GetCompletedGlitchCount
 exact	script	/Game/Genesis/Missions/MissionType_GlitchCounter_Base::GetNumGlitchesCompleted
 exact	script	/Game/Genesis/Missions/MissionType_GlitchCounter_Base::IsMissionComplete
+exact	script	/Game/Genesis/Missions/Race/MissionType_Race::BPGetMissionTimerText
 exact	script	/Game/Genesis/Missions/Race/MissionType_Race::GetNextCheckpoint
 exact	script	/Game/Genesis/Missions/Race/MissionType_Race::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/Race/MissionType_Race::GetPlayerRanking
@@ -11346,6 +11361,7 @@ exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::UserCons
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_Base::begin wait event
 exact	script	/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_DinoDrop::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_Base::UserConstructionScript
+exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::BPGetMissionTimerText
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::OnThrottledClientTick
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::RepAddTeamSelectBounds
@@ -11363,8 +11379,13 @@ exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::create spline lines
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::fix UI for player
 exact	script	/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::spawn black holes
+exact	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::AreAnyPlayersInTheVRBiome?
+exact	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::GetBossArenaManager
+exact	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::OnMissionPhaseEnded
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::OnThrottledClientTick
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::UserConstructionScript
+there	script	/Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR::create and initialize next mission
+exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::BPGetMissionTimerText
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::GetSingleServerSidePoint
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::Num Code Keys Required to Activate Kiosk
@@ -11372,6 +11393,7 @@ exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::OnRep_Ma
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::UserConstructionScript
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base::VRBattleCosmeticsManager
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage::FireBeamAtBoss
+exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage::GetCurrentWorldIndicators
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage::Num Code Keys Required to Activate Kiosk
 exact	script	/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Stage1::StartVRBattle
 there	script	/Game/Genesis2/Missions/Hunt/MissionType_Hunt_RandomGenerated::OnMissionPhaseStarted
@@ -11379,6 +11401,7 @@ exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Hunt_RandomGenerated::Play
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Hunt_RandomGenerated::Play Numbered Companion Reaction Module
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::AddBiometricTrackingIndicators
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::AddMissionWeapon
+exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::BroadcastNumberedMissionHint
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::BroadcastSimpleMissionAlert
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::CanDinoBeTrapped
@@ -11393,10 +11416,12 @@ exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GatherPlayers
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::Generate Spline
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetClosestTrackLocation
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetCurrentHuntStage
+exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetCurrentTargetPoint
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetHuntPerPlayerData
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::GetTrackIndexForStage
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::IsDinoTrapped
+exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::OnMissionPhaseEnded
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::OnMissionPhaseStarted
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::PlayCompanionReactionByName
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::PlayNumberedCompanionReactionModule
@@ -11409,6 +11434,7 @@ exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::ScanAreaAndBindO
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::SelectRandomTargetPoints
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::SelectSpawnpoint
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::Set Hunt Per Player Data
+exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::SetHuntStageFinished
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::SetInitialHintLocation
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::StartHunt
 exact	script	/Game/Genesis2/Missions/Hunt/MissionType_Trapping::UpdateCurrentIndicatorState
@@ -11420,24 +11446,31 @@ exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaTy
 there	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle::Get Has Required Items
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle::GetDifficultyIndexAsInt
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe::OnMissionPhaseEnded
 exact	script	/Game/Genesis2/Missions/Race2/Enforcer/MissionType_Race2_Enforcer::OnMissionPhaseStarted
+exact	script	/Game/Genesis2/Missions/Race2/HoverSail/MissionType_Race2_HoverSail::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/Race2/HoverSail/MissionType_Race2_HoverSail::HoverSailLandsATrick
 exact	script	/Game/Genesis2/Missions/Race2/MissionType_Race2::GetAltCheckpointsForOriginal
 exact	script	/Game/Genesis2/Missions/Race2/MissionType_Race2::GetPerPlayerWorldIndicators
 exact	script	/Game/Genesis2/Missions/Race2/MissionType_Race2::PlayCompanionReactionByName
 exact	script	/Game/Genesis2/Missions/Race2/MissionType_Race2::PlayNumberedCompanionReactionModule
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::BPClientHandleNetExecCommand
+exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::Client_PlayRockwellFaceAnim
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::GetHasCharCompletedAllMissionsOfDifficulty
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::PlayNumberedCompanionReactionModule
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive::get difficulty index as int
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport::BPClientHandleNetExecCommand
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport::Setup_Lights
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport::Toggle_Lights
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionType_ModularMission_ExperimentG::BPGetMissionTimerText
+exact	script	/Game/Genesis2/Missions/ModularMission/Maze/MissionType_Maze_Base::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionType_ModularMission_Base::BPGetMetaTagsAsInts
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionType_ModularMission_Base::PlayCompanionReactionByName
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionType_ModularMission_Base::PlayNumberedCompanionReactionModule
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionType_ModularMission_Base::UserConstructionScript
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base::BPGetMissionTimerText
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base::MC_SetShowTimer
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Shmup_MissionType_WhaleRescue::BPClientHandleNetExecCommand
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Shmup_MissionType_WhaleRescue::BPHidePrevAreas
@@ -11716,6 +11749,7 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::BP_ModifyCharact
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::BuffTickClient
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::Can Use Glider
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::CheckForGliderStuckOnWall
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::ClientSetGlidingState
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::Client_SyncGlidingVars
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::GetAngleDeltaBetweenVectors
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::GetBuffPostprocessIntensity
@@ -11725,6 +11759,7 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::GetGlideSpeedRat
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::GetGliderInactiveMeshTargetRotVals
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::GetGliderMesh
 there	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::InitGlider
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::InpActEvt_Jump_K2Node_InputActionEvent_99
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::IsGliderActive
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::Multi_GlideStart
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Glider::NetSetCurrentGliderState
@@ -11833,14 +11868,20 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::GetStartEn
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::GetZiplineStartAndEndPoint
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::HandleCollision
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::HitZiplineEndStop
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::InpActEvt_Crouch_K2Node_InputActionEvent_126
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::InpActEvt_Jump_K2Node_InputActionEvent_125
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::InpActEvt_Use_K2Node_InputActionEvent_128
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_86
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::InterpolateCharacterMeshToLine
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::IsStillColliding
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::IsZiplineStateBlockedOrStopped
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::JumpImpulse
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::OnComponentHit_Event
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::Play Detach Animation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::PlayAttachAnimation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::PlayAttachDelayed
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::PlayCameraShake
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::ProcessMotorInput
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::ResetCamera
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::ResetFOV
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base::ResetMeshPosition
@@ -11867,17 +11908,23 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::BPDeac
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::BPSetupForInstigator
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::BuffTickClient
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::CalcZiplinePreservedStartVelocity
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::CanZiplineFlip
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::DoNothing
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::End Move Along Zipline
 there	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::FlipOnZipline_Multicast
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::GetAttachOffset
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::HandleCollision
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::HitZiplineEndStop
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::InpActEvt_Crouch_K2Node_InputActionEvent_137
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::InpActEvt_Jump_K2Node_InputActionEvent_139
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::InpActEvt_Use_K2Node_InputActionEvent_138
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::InterpolateCharacterMeshToLine
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::IsStillColliding
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::JumpImpulse
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::Play Detach Animation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::PlayAttachAnimation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::PlayAttachDelayed
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::ProcessMotorInput
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::ReceiveBeginPlay
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::ResetCamera
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_CaveWolf::ResetMeshPosition
@@ -11906,6 +11953,7 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::BindTo
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::BuffTickClient
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::CalcZiplinePreservedStartVelocity
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::CalculateZiplineMaxVelocity
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::CanZiplineFlip
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::Deactivate Local Client
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::End Move Along Zipline
 there	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::FlipOnZipline_Multicast
@@ -11917,14 +11965,19 @@ exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::GetSta
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::GetZiplineStartAndEndPoint
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::HandleCollision
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::HitZiplineEndStop
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::InpActEvt_Crouch_K2Node_InputActionEvent_131
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::InpActEvt_Jump_K2Node_InputActionEvent_132
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_86
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::InterpolateCharacterMeshToLine
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::IsStillColliding
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::IsZiplineStateBlockedOrStopped
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::JumpImpulse
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::OnComponentHit_Event
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::Play Detach Animation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::PlayAttachAnimation
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::PlayAttachDelayed
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::PlayCameraShake
+exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::ProcessMotorInput
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::ReceiveBeginPlay
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::ResetCamera
 exact	script	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_DinoBase::ResetFOV
@@ -12051,6 +12104,7 @@ exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MalleocephalusTempAlly::Becom
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MalleocephalusTempAlly::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MalleocephalusTempAlly::UserConstructionScript
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MonodonKibbleRiding::ReceiveBeginPlay
+exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MonodonTameRiding::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_124
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_MonodonTameRiding::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_Monodon_Heal::ApplyAntiHeal
 exact	script	/Game/Abyss/CoreBlueprints/Buffs/Buff_Monodon_Heal::ApplyHeal
@@ -12446,9 +12500,11 @@ exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport::spawn
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_MjolnirShocked::ReceiveTick
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_MjolnirShocked::UserConstructionScript
 there	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_Mjolnir_Lightning_AoE::IsActorInEffectiveRange
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::AllowTekPunch
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::AuthorityProjectileRequestsSync
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::BPDeactivated
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::BPSetupForInstigator
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::CanThrow
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::CheckShouldHideWeapon
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::ClientMjolnirSpawned
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::ConnectArcToTarget
@@ -12457,6 +12513,7 @@ exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::DestroyAr
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::DestroyArcVisuals
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::DestroyTargetArcMulticast
 there	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::FireProjectileMulticast
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::IsDoingPulseAttack
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::LightningTick
 there	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::LightningTickClient
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::LightningTickServer
@@ -12475,6 +12532,8 @@ exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::OnStopLig
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::OnStopLightningMulticast
 there	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::PlayCameraShake
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::PlayHoldForReturn
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::Proxy_InputAction_Targeting
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::Proxy_InputAction_Targeting_Hold
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::ReceiveTick
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::RemoveAllArcsClient
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::RemoveAllArcsServer
@@ -12483,6 +12542,7 @@ exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::SetArcInt
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::SetCastedArmorPieceRef
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::SetEndPoints
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::ShouldRemoveArcForTarget
+exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir::SkillThrowMjolnir
 exact	script	/Game/Fjordur/CoreBlueprints/Buffs/Fjordur_AreaBuff_ZeroG::InitialzeDinoZeroGMovement
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Buff_AndyEndSlideSpeedBoost::BPDeactivated
 exact	script	/Game/Fjordur/Dinos/Andrewsarchus/Buff_AndyEndSlideSpeedBoost::BPSetupForInstigator
@@ -12964,6 +13024,7 @@ exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::BP
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::BPOverrideTalkerCharacter
 there	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::BuffTickClient
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::IsLocalScout
+exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::Missile Possession Change Pending
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::ReceiveBeginPlay
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::ReceiveTick
 exact	script	/Game/Genesis/Weapons/CruiseMissile/Buff_TekCruiseMissileVision::UserConstructionScript
@@ -13527,6 +13588,11 @@ exact	script	/Game/Genesis2/Dinos/TekStrider/HackingTaming/Buff_StriderHackingPa
 exact	script	/Game/Genesis2/Dinos/TekStrider/HackingTaming/Buff_StriderHackingParent::UpdateDrumEffectVisibility
 exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::BPCheckPreventInput
 exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::GetBuffDescription
+exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::InpActEvt_Jump_K2Node_InputActionEvent_421
+exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::InpActEvt_Use_K2Node_InputActionEvent_420
+exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::InpAxisEvt_LookUp_K2Node_InputAxisEvent_57
+exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_124
+exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::InpAxisEvt_Turn_K2Node_InputAxisEvent_76
 exact	script	/Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding::ReceiveBeginPlay
 exact	script	/Game/Genesis2/Environment/Hazards/LaserBeam/Buff_Electrocuted_LaserBeam::BPDeactivated
 exact	script	/Game/Genesis2/Environment/Hazards/LaserBeam/Buff_Electrocuted_LaserBeam::GetBuffPostprocessIntensity
@@ -13737,13 +13803,19 @@ exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::Client_SetIsGl
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::Client_UpdateSinoStatVals
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::DoInjuredJumpIfRequired
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::ExCanUseSinoMovementState
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::GetCanDoubleJump
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::GetGliderInactiveMeshTargetRotVals
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::GetGliderMesh
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::GetSinoStaminaVals
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::HideBuffFromHUD
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::InitGlider
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::InpActEvt_Crouch_K2Node_InputActionEvent_429
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::InpActEvt_Jump_K2Node_InputActionEvent_432
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::InpActEvt_Jump_K2Node_InputActionEvent_433
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::NetSetCurrentGliderState
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::NetSetCurrentSinoState
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::OnPlayerJump_Pressed
+exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::OnPlayerJump_Released
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::OnRep_SinoMovementState
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::PlayInsufficientStaminaMessage
 exact	script	/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino::RefreshMountedSinoMovementState
@@ -13887,6 +13959,8 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::BPD
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::BPSetupForInstigator
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::ClientUpdateFlightStatus
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::ExecConsoleCommand
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::InpActEvt_Jump_K2Node_InputActionEvent_207
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::IsNotRidingDino
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper::MultiReplicationDebugData
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DeinonychusPinned::BPInstigatorSleeped
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoPackLeader::ReceiveBeginPlay
@@ -13983,6 +14057,10 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::GivePlayer
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InitializeBuff
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InitializeCircleParticles
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InitializeNonDedi
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InpActEvt_Crouch_K2Node_InputActionEvent_170
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InpActEvt_Fire_K2Node_InputActionEvent_172
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InpActEvt_Jump_K2Node_InputActionEvent_169
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::InpActEvt_Targeting_K2Node_InputActionEvent_171
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::IsAtMax_f
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::IsSameTeamOrAlly
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage::Max Courage ActionsClient
@@ -14075,6 +14153,11 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsBeingCarried::Receive
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::BPCheckPreventInput
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::GetBuffDescription
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::GetTimeBasedAlpha
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::InpActEvt_Jump_K2Node_InputActionEvent_211
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::InpActEvt_Use_K2Node_InputActionEvent_210
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::InpAxisEvt_LookUp_K2Node_InputAxisEvent_57
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::InpAxisEvt_MoveForward_K2Node_InputAxisEvent_124
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::InpAxisEvt_Turn_K2Node_InputAxisEvent_76
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_IsTameRiding::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_KillFrenzy::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Leech::BPGetMultiUseEntries
@@ -14217,10 +14300,15 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::GetRel
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::GetTimeToRocketPunchTarget
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Has Line Of SightToActor
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::HasShield
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::InpActEvt_Fire_K2Node_InputActionEvent_102
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::InpActEvt_Fire_K2Node_InputActionEvent_103
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::InpActEvt_Targeting_K2Node_InputActionEvent_106
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::InpActEvt_Targeting_K2Node_InputActionEvent_107
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::IsPlayerAboveGround
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::NetSetTekPunchState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::OnRep_CurrentPunchState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::OnSuperPunch_Pressed
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::OnSuperPunch_Released
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::PlayPunchAnimsByState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::PreventJump
 there	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Punch
@@ -14232,6 +14320,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Rocket
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::ScanForRocketFistTargets
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Set AudioParams and Play
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::SetCastedArmorPieceRef
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::ShieldActive
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Should Damage Actor
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Spawn Sound at Fist Location
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves::Update Local Vars by State
@@ -14287,19 +14376,28 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::Clamp LocationZ
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::Client_SetThrusterState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::FlashThrusterDuringBoost
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::InpActEvt_Jump_K2Node_InputActionEvent_113
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::InpActEvt_Jump_K2Node_InputActionEvent_114
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::IsPlayerInjured
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::IsPlayerUnderWater
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::IsPlayerWaterRunning
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::IsTekChargeThrusting
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::IsThrusterActive
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::JetpackBoostClient
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::JetpackBoost_Start
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::OnInputsPrevented
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::OnPlayerJump_Pressed
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::OnPlayerJump_Released
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::PlayBoostCooldownSound
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::ResetBoostWhenGrounded
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::SetCastedArmorPieceRef
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::SetIsChargeThrusting
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::SetJetpackOffset
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::Update Thruster Impulse
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::UpdateBoostIconVisibility
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::UpdateCanBoostAfterCooldown
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework::UpdateThrusterFX
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::AllowTekPunch
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::ArePunchChargeAnimsPlaying
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::AreTekPantsEquipped
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::BPCheckPreventInput
@@ -14316,11 +14414,20 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::GetBuff
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::GetPlayerCameraLocation
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::GetRelatedTekArmorRef
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::HasShield
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::InpActEvt_Fire_K2Node_InputActionEvent_121
+there	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::InpActEvt_Fire_K2Node_InputActionEvent_122
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::InpActEvt_Targeting_K2Node_InputActionEvent_119
+there	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::InpActEvt_Targeting_K2Node_InputActionEvent_120
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::IsPlayerAboveGround
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::OnRep_CurrentPunchState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::OnSuperPunch_Pressed
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::OnSuperPunch_Released
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::PlayPunchAnimsByState
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::PreventJump
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Proxy_InputAction_Fire
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Proxy_InputAction_Fire_Hold
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Proxy_InputAction_Targeting
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Proxy_InputAction_Targeting_Hold
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::ResetCanLandAfterDelay
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::ResetOwningPlayerVariables
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::ScanForRocketFistTargets
@@ -14328,6 +14435,10 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Set Aud
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::SetCastedArmorPieceRef
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::ShieldActive
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Should Damage Actor
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Skill_SuperPunch_Mod_Pressed
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Skill_SuperPunch_Mod_Released
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Skill_SuperPunch_Pressed
+exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Skill_SuperPunch_Released
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Spawn Sound at Fist Location
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::TryDecreaseElementAmmo
 exact	script	/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword::Update Local Vars by State
@@ -14416,6 +14527,10 @@ exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::Di
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::DinoInstigatorReceivedRider
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::DisplayRiderNotif
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::GetBuffPostprocessIntensity
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::InpActEvt_Crouch_K2Node_InputActionEvent_439
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::InpActEvt_Fire_K2Node_InputActionEvent_441
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::InpActEvt_Jump_K2Node_InputActionEvent_438
+exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::InpActEvt_Targeting_K2Node_InputActionEvent_440
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::Multi_SetStaticFleeDest
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::Multi_UpdateRiderInput
 exact	script	/Game/PrimalEarth/Dinos/Rhyniognatha/Buff_ForceFlee_RhynioTaunt::RefreshStaticFleeing
@@ -15209,6 +15324,7 @@ exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::BPNotifyClearR
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::BP_InterceptMoveForward
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::BP_InterceptMoveRight
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::CanJumpInternal
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::DebugSphere
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::EndChargeRotation__FinishedFunc
 exact	script	/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP::EndChargeRotation__UpdateFunc
@@ -15770,6 +15886,7 @@ exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BPOnMoveme
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BP_OnJumpPressed
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BP_OnJumpReleased
 there	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::CanJumpInternal
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::FallingTick
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::GlideCooldown
 exact	script	/Game/Abyss/Dinos/WaterWyvern/Wyvern_Character_BP_Water::IsNearWaterSurface
@@ -16016,6 +16133,7 @@ exact	script	/Game/Extinction/Dinos/Corrupt/Wyvern/Wyvern_Character_BP_Fire_Corr
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::ActivateNode
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPAdjustAttackIndex
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPDinoARKDownloadedBegin
+exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPGetDebugInfoString
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPHandleControllerInitiatedAttack
 exact	script	/Game/Extinction/Dinos/DesertKaiju/DesertKaiju_Character_BP::BPHandleOnStopTargeting
@@ -16161,6 +16279,7 @@ exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::AnimNo
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::AnimNotify_RootTargets
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPAdjustAttackIndex
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPDinoARKDownloadedBegin
+exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPGetDebugInfoString
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPHandleControllerInitiatedAttack
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP::BPHandleOnStopTargeting
@@ -16353,6 +16472,7 @@ exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPHandleControl
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPHandleOnStopTargeting
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPNotifySetRider
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::BPOnMovementModeChangedNotify
+exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::CanJumpInternal
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::ClampFloatingVelocity
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::ClientShowErrorMessage
 exact	script	/Game/Extinction/Dinos/GasBag/GasBags_Character_BP::ClientUpdateFloatingAirControlValue
@@ -16390,6 +16510,7 @@ exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::AnimNotify
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::AnimNotify_IceBreathGround
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::AnimNotify_IceBreathHover
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPAdjustAttackIndex
+exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPGetDebugInfoString
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPHandleControllerInitiatedAttack
 exact	script	/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP::BPHandleOnStopTargeting
@@ -16472,6 +16593,7 @@ exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::AnimNotify_T
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPAdjustAttackIndex
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPClientDoMultiUse
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPDinoARKDownloadedBegin
+exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPGetDebugInfoString
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPGetGravityZScale
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPGetHUDOverrideBuffProgressBarPercent
 exact	script	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP::BPGetHealthBarColor
@@ -16820,6 +16942,7 @@ there	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::AnimNotify_T
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::AnimNotify_TurnForAttack
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPAdjustAttackIndex
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPGetCrosshairAlpha
+exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPGetDebugInfoString
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPHandleControllerInitiatedAttack
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPHandleOnStopFire
 exact	script	/Game/Extinction/Dinos/Spindles/Spindles_Character_BP::BPHandleOnStopTargeting
@@ -17056,6 +17179,7 @@ exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BPNotifyClearRider
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BPNotifySetRider
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BP_OnSetDeath
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::CanJumpInternal
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::ClearEmissive
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::Fade_IceSpines__FinishedFunc
 exact	script	/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP::Fade_IceSpines__UpdateFunc
@@ -18089,6 +18213,8 @@ exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Finished Arming
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::FuelTime
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::GetIngoreActorsForExplosion
+there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::GetPossessedByPlayer
+there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Give Player Vision Buff
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Is Missile Locally Controlled
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::IsClientOrSinglePlayer
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::IsScoutFirst Person
@@ -18111,12 +18237,15 @@ exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::
 there	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Set rocket message
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::SetFirstPersonMaterial
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::SpawnEnd
+exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Spawned From Projectile
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::StopPossessingPlayerMovement
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::TickStaminaMeter
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::TickThrusterVFX
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::TriggerDisconnectFX
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::Update Scout Vision
+exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::UpdateScoutVisionBuff
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::UserConstructionScript
+exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::VerifyPossessingSurvivor
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::has missile exceeded allowed distance
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::manual explode
 exact	script	/Game/Genesis/Weapons/CruiseMissile/TekCruiseMissile_Character_BP::on hit something
@@ -18199,6 +18328,7 @@ exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BindReceivedStru
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::BlueprintPlayDying
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::CanAttachStructure
+exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::CanJumpInternal
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::CanUseChestBeam
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::ClearHUDReference
 exact	script	/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP::ClearMoveIgnoredActors
@@ -18306,6 +18436,7 @@ exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Can Ke
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Can Sleep
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Can Teleport Attack
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Can Wake
+exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::CanJumpInternal
 there	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Check If The LFL Can Physically Fit To The Teleport Target
 there	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Check If Viewed By Players
 exact	script	/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP::Check Time Of Day
@@ -18611,6 +18742,7 @@ exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::BP_OnS
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::BlueprintAnimNotifyCustomEvent
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::DoElementBlast
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::DoGroundSpikes
+exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::Get Is Vulnerable
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::Multi_AwakenNode
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::Multi_PlaySoundAtLoc
 exact	script	/Game/Genesis2/Dinos/RockwellNode/RockwellNode_Character_BP::Multi_SleepNode
@@ -19471,6 +19603,7 @@ exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBo
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::EyeBeamsStoppedFiring
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::EyebeamsSweepingHeadTimeline__FinishedFunc
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::EyebeamsSweepingHeadTimeline__UpdateFunc
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::Get Is Vulnerable
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::InitShields
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::LookAtActor
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/VRBoss/VRMainBoss_Character_WhaleRescue::MC_AbortBeams
@@ -20498,6 +20631,7 @@ exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPNotifyClear
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPNotifySetRider
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BPTimerNonDedicated
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::CanJumpInternal
 there	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::ClearThrow
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::DelayedClearThrowing
 exact	script	/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP::DelayedGrab
@@ -20850,6 +20984,7 @@ exact	script	/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP::Start
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::BPGetMultiUseEntries
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::BPNotifySetRider
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::CanJumpInternal
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::Get Correct Stance Switch Anim
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::GetDefaultDino
 exact	script	/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP::InitIguanodon
@@ -21161,6 +21296,7 @@ exact	script	/Game/PrimalEarth/Dinos/Quetzalcoatlus/BionicQuetz_Character_BP_Mal
 exact	script	/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP_Malfunctioned::BP_OnSetDeath
 exact	script	/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP_Malfunctioned::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::BlueprintAnimNotifyCustomEvent
+exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::CanJumpInternal
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::CheckInterpToLocations
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::ClearInterpToTimer
 exact	script	/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP::ClearPounceIdle
@@ -24131,6 +24267,7 @@ exact	script	/Game/PrimalEarth/StructuresPlus/Wires/Flex/BP_Wire_Flex::MultiUpda
 exact	script	/Game/PrimalEarth/StructuresPlus/Wires/Flex/BP_Wire_Flex::ReceiveBeginPlay
 exact	script	/Game/PrimalEarth/StructuresPlus/Wires/Flex/BP_Wire_Flex::UpdateSplineMeshesEvent
 exact	script	/Game/Abyss/CoreBlueprints/Weapons/WeapTekTrident::UserConstructionScript
+exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSlingshot_Gauntlet::BPFiredWeapon
 exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSlingshot_Gauntlet::Multi_SpawnExRocks
 exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSlingshot_Gauntlet::OnHideProjectile
 exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSlingshot_Gauntlet::OnUnHideProjectile
@@ -24138,6 +24275,7 @@ exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSpear_Flame_Gauntl
 exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapSpear_Flame_Gauntlet::OnUnHideProjectile
 exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::AmmoSelected
 exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::BPClientDoMultiUse
+exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::BPFiredWeapon
 exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::BPGetMultiUseEntries
 exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::BPWeaponCanFire
 exact	script	/Game/Genesis2/Weapons/TekBow/WeapTekBow::CycleAmmoType
@@ -24200,6 +24338,7 @@ exact	script	/Game/Aberration/WeaponGlowStickThrow/WeapGlowStick::UserConstructi
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekGravityGrenade_Aquatica::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekGrenade_Aquatica::ReceiveBeginPlay
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Weapons/WeapFishingNet_Aquatica::ReceiveTick
+exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::BPFiredWeapon
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::BPTryFireWeapon
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::CanCapture
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::Capture
@@ -24214,16 +24353,19 @@ there	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::GetContai
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::GetSaddleData
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::Ingest
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::ReceiveBeginPlay
+exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::Reload
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::ReportSuccess
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::StartCaptureLoop
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::StartIngestion
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::UpdateContainsFX
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapEmptyCryopod::UserConstructionScript
+exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::BPFiredWeapon
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::MultiUpdateCurrentMode
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::ReceiveBeginPlay
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::SetupNewGravityMode
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::StartSecondaryActionEvent
 exact	script	/Game/Extinction/CoreBlueprints/Weapons/WeapTekGravityGrenade::UserConstructionScript
+exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::BPFiredWeapon
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::BPGetActorForTargetingTooltip
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::BPTryFireWeapon
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::BPWeaponCanFire
@@ -24251,6 +24393,7 @@ exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::Setup Grenade Anim In
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::Show
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::UpdateTooltipInfoText
 exact	script	/Game/Extinction/Dinos/Scout/WeapScoutRemote::UserConstructionScript
+exact	script	/Game/Genesis/Weapons/FishingNet/WeapFishingNet::BPFiredWeapon
 exact	script	/Game/Genesis/Weapons/FishingNet/WeapFishingNet::BPWeaponCanFire
 exact	script	/Game/Genesis/Weapons/FishingNet/WeapFishingNet::Cancel Cast Events
 exact	script	/Game/Genesis/Weapons/FishingNet/WeapFishingNet::Cancel Cast Hide Cable Components
@@ -24320,6 +24463,7 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapBola::BPWeaponCanFire
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapBola::UserConstructionScript
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/WeapTekGrenade::UserConstructionScript
 exact	script	/Game/ScorchedEarth/WeaponOilJar/WeapOilJar::UserConstructionScript
+exact	script	/Game/Aberration/WeaponPlantSpeciesZ/WeapPlantSpeciesZ::BPFiredWeapon
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/WeapPlantSpeciesZ::StartSecondaryActionEvent
 exact	script	/Game/Aberration/WeaponPlantSpeciesZ/WeapPlantSpeciesZ::UserConstructionScript
 there	script	/Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy::BPPlayDying
@@ -25214,6 +25358,7 @@ exact	script	/Game/Aberration/WeaponRadioactiveLanternCharge/WeaponRadioactiveLa
 exact	script	/Game/Aberration/WeaponRadioactiveLanternCharge/WeaponRadioactiveLanternCharge::Update MaterialsAndParticles
 exact	script	/Game/Aberration/WeaponRadioactiveLanternCharge/WeaponRadioactiveLanternCharge::UpdateLightEffects
 exact	script	/Game/Aberration/WeaponRadioactiveLanternCharge/WeaponRadioactiveLanternCharge::UpdateMaterial
+exact	script	/Game/Aberration/CoreBlueprints/Weapons/WeapCrossbow_Zipline::BPFiredWeapon
 exact	script	/Game/Aberration/CoreBlueprints/Weapons/WeapCrossbow_Zipline::BPWeaponCanFire
 exact	script	/Game/Aberration/CoreBlueprints/Weapons/WeapCrossbow_Zipline::Get ZipProjectile Default Object
 exact	script	/Game/Aberration/CoreBlueprints/Weapons/WeapCrossbow_Zipline::IsValidHitLocationForAttachment
@@ -25235,9 +25380,13 @@ exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekRifle_Aquatica:
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekRifle_Aquatica::ReceiveDestroyed
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekRifle_Aquatica::ReceiveTick
 exact	script	/Game/Abyss/CoreBlueprints/Skins/Tek/Weapons/WeapTekRifle_Aquatica::UserConstructionScript
+exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapTekGrenadeLauncher_Gauntlet::BPFiredWeapon
 exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapTekGrenadeLauncher_Gauntlet::GetAmmoCountOfType
+exact	script	/Game/Genesis/CoreBlueprints/Weapons/Mission/WeapTekGrenadeLauncher_Gauntlet::TimedCheckReload
+exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::BPFiredWeapon
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::BPWeaponCanFire
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::Hide Projectile on Fire
+exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::Missile Launched
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::ReceiveBeginPlay
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::ReceiveTick
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::Release Missile Possession And Break on unequip
@@ -25247,9 +25396,13 @@ exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::Timeline_
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::Timeline_0__UpdateFunc
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::UserConstructionScript
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::break item
+exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::check if launch succeeded
+exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::check intermittantly if player is controlling missile or not
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::delay break and iron out
+exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::iron in
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::iron out
 exact	script	/Game/Genesis/Weapons/CruiseMissile/WeapTekCruiseMissile::multicast remove from base
+exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher::BPFiredWeapon
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher::BPWeaponCanFire
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher::BP_OnReloadNotify
 exact	script	/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher::CanReloadLauncher
@@ -25535,13 +25688,16 @@ exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::AttachTo
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Create Zipline Buff and Start Riding
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::DoZiplineTurn
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::FinishedAttaching
+exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Allow Zipline Jumping_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Attach from Below_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Closest Point on Line
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Is Hanging_InterfaceCall
+exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Is Zipline Jumping_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Sliding_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Target Mesh Relative Transform Pure
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Using Zipline_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Get Zipline New Target Location_InterfaceCall
+exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::GetActiveTargetedZipline
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::GetClosestLocationToPointFromArray
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::GetKeepHanging_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::GetTargetedZipline
@@ -25568,6 +25724,7 @@ exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::SetNonDe
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::SetServerTickEveryFrame
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::SetUsingZipline_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::SoftSetTransform
+exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::Start Zipline Jumping_InterfaceCall
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::StartZiplineJumping
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::TimerNonDedicated
 exact	script	/Game/LostIsland/Dinos/Dinopithecus/ZiplineComponent_Base::TryAttachingToZipline
@@ -29050,26 +29207,51 @@ exact	script	/Game/PrimalEarth/UI/Inventory/InventoryPanel::Construct
 there	script	/Game/PrimalEarth/UI/Inventory/InventoryPanel::SetButtonStyle
 exact	script	/Game/PrimalEarth/UI/Inventory/StatsPanel::AquaticaRecolor
 exact	script	/Game/PrimalEarth/UI/Inventory/StatsPanel::Construct
+exact	script	/Game/Genesis/Missions/Escort/Leaderboard_Escort::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/Escort/Leaderboard_GauntletWaves::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/Fishing/Leaderboard_FishingFastestCompletion::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/GatherNodes/Leaderboard_Gather_Nodes::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/Hunt/Leaderboard_HuntA::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/Race/Leaderboard_Race::BPFormatLeaderboardRow
+exact	script	/Game/Genesis/Missions/Race/Leaderboard_Race::SelectIcon
+exact	script	/Game/Genesis/Missions/Retrieve/Leaderboard_Retrieve::BPFormatLeaderboardRow
+exact	script	/Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_Checkpoints_FinalBattleImmersive::HandleMissionGetPerPlayerIndicators
+there	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/MissionModule_Kill_Gauntlet_STA::HandleMissionGetPerPlayerIndicators
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_EscapeRoom_LifeSupport_Room3::GetModuleRequirementsMessage
+exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport::HandleMissionGetPerPlayerIndicators
+exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room2::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room2::RefreshEnemyTargets
 exact	script	/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room3::HandleMissionGetPerPlayerIndicators
+exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/MissionModule_EscapeRoom_CorruptedZone::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/MissionModule_EscapeRoom_CorruptedZone::ShouldShowIndicatorForDino
+there	script	/Game/Genesis2/Missions/ModularMission/MissionModule_AddPlayersInRadiusToMission_Base::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Checkpoints::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetDoorTags
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetMaxNumDinosForRoom
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetMaxNumFloorsForRoom
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetMaxNumItemsForRoom
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetModuleRequirementsMessage
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::GetNumRoomObjectivesMultPerNumPlayers
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base::ShouldShowIndicatorForDino
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::GetCharactersToTarget
+there	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::GetTotalHotspotProgressImpure
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::ProcessHotspotPercentIndicatorText
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Hotspot_Base::RefreshEnemyTargets
+exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Kill_Base::GetModuleRequirementsMessage
+there	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Regroup::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/MissionModule_Regroup::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_Checkpoints_Shmup::HandleMissionGetPerPlayerIndicators
+there	script	/Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup::HandleMissionGetPerPlayerIndicators
+exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue::GetModuleRequirementsMessage
 exact	script	/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue::HandleMissionGetPerPlayerIndicators
 exact	script	/Game/Aberration/CoreBlueprints/ChargeFunctions_FakeLibrary::Buff Create Charge Manager Library
 exact	script	/Game/Aberration/CoreBlueprints/ChargeFunctions_FakeLibrary::CharacterCreateChargeManagerLibrary
@@ -29105,11 +29287,15 @@ exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_AttackState_AttackRo
 exact	script	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_AttackState_AttackRoot::ExecuteRoot
 exact	script	/Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_Charge::FinishChargeHitKaiju
 exact	script	/Game/Genesis2/Structures/RemoteCamera/PrimalInventoryBP_TekSecurityConsole::OnConsoleUpdated
+exact	script	/Game/Mods/Ragnarok/Custom_Assets/Environment/Lava/Volcano/CrystalSpawns/PrimalInventoryBP_VolcanicCrystal::BPAccessedInventory
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::CraftItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::HasEnoughResources
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::Initial Set Crafting Times
 there	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::TryToCraft
 exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Beetle::UnsetAll
+exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_BeaverDam::BPAccessedInventory
+exact	script	/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_GiftCrate::BPAccessedInventory
+exact	script	/Game/PrimalEarth/Structures/BeeHive/PrimalInventoryBP_BeeHive::BPAccessedInventory
 exact	script	/Game/PrimalEarth/Structures/BeeHive/PrimalInventoryBP_BeeHive::TryToConsumeFlowers
 exact	script	/Game/Aberration/CoreBlueprints/Items/Armor/PrimalItemArmor_Glider::ApplyingSkinOntoItem
 exact	script	/Game/Aberration/CoreBlueprints/Items/Armor/PrimalItemArmor_Glider::BlueprintEquipped
@@ -29123,6 +29309,7 @@ exact	script	/Game/Aberration/CoreBlueprints/Items/Armor/PrimalItemArmor_Zipline
 exact	script	/Game/Aberration/CoreBlueprints/Items/Armor/PrimalItemArmor_ZiplineMotor::SetGasolineDescription
 exact	script	/Game/Aberration/WeaponGlowStickCharge/PrimalItem_ChargeBattery::AddDurabilitySafe
 exact	script	/Game/Aberration/WeaponGlowStickCharge/PrimalItem_ChargeBattery::BPGetCustomInventoryWidgetText
+there	script	/Game/Aberration/WeaponGlowStickCharge/PrimalItem_ChargeBattery::BPUsedOntoItem
 there	script	/Game/Aberration/WeaponGlowStickThrow/PrimalItem_GlowStick::BPPostInitializeItem
 exact	script	/Game/Aberration/WeaponRadioactiveLanternCharge/PrimalItem_WeaponRadioactiveLanternCharge::BPGetCustomInventoryWidgetText
 exact	script	/Game/Abyss/CoreBlueprints/Items/Armor/SeafinGlider/PrimalItemArmor_SeafinGlider::ApplyingSkinOntoItem
@@ -29133,7 +29320,9 @@ exact	script	/Game/Abyss/CoreBlueprints/Items/Costumes/PrimalItemAugment_TieredB
 exact	script	/Game/Abyss/CoreBlueprints/Items/Costumes/PrimalItemAugment_TieredBuffBase::GetBuffDescriptions
 exact	script	/Game/Abyss/CoreBlueprints/Items/Costumes/PrimalItemAugment_TieredBuffBase::GetInfectionBuffData
 exact	script	/Game/Abyss/CoreBlueprints/Resources/PrimalItemResource_Aqualyrium::BPSupportUseOntoItem
+exact	script	/Game/Abyss/CoreBlueprints/Resources/PrimalItemResource_Aqualyrium::BPUsedOntoItem
 exact	script	/Game/Abyss/CoreBlueprints/Resources/PrimalItemResource_Aqualyrium::CheckForGasolineData
+exact	script	/Game/Abyss/CoreBlueprints/Resources/PrimalItemResource_Aqualyrium::RefillGasoline
 exact	script	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base::BPGetCustomInventoryWidgetText
 exact	script	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base::BPGetCustomInventoryWidgetTextColor
 there	script	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base::CopyDinoStatsFromDino
@@ -29189,11 +29378,14 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_B
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::InitBuff
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::IsInfiniteAmmo
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::RemovedSkinFromItem
+exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::SetElementToMax
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::TekArmorSkinApplied
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::TekArmorSkinRemoved
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek::TryToDecreaseElement
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_SaddleGeneric_Tek::BPGetCustomInventoryWidgetText
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_SaddleGeneric_Tek::IGet Max Ammo
+exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_SaddleGeneric_Tek::ISetElementToMax
+exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_SaddleGeneric_Tek::SetElementToMax
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Shields/PrimalItemArmor_ShieldTek::BPClientHandleItemNetExecCommand
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Shields/PrimalItemArmor_ShieldTek::PlayHitShieldEffect
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/ChibiDinos/PrimalItemSkin_ChibiDino_Base::BPClientHandleItemNetExecCommand
@@ -29234,16 +29426,24 @@ exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Vday/PrimalItemC
 there	script	/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote::BPPreInitializeItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote::Get Survival Quotient String
 exact	script	/Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_Pliers::BPSupportUseOntoItem
+there	script	/Game/PrimalEarth/CoreBlueprints/Items/PrimalItem_Pliers::BPUsedOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element::BPPreUseItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element::BPSupportUseOntoItem
+exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element::BPUsedOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementPowerNode::BPSupportUseOntoItem
+exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementPowerNode::BPUsedOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard::BPSupportUseOntoItem
+exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard::BPUsedOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard::CheckForElementShardData
+exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard::RefillElementShard
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline::BPSupportUseOntoItem
+exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline::BPUsedOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline::CheckForGasolineData
+there	script	/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline::RefillGasoline
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTekSword::BlueprintOwnerPosssessed
 there	script	/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch::ApplyingSkinOntoItem
 exact	script	/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch::RemovedSkinFromItem
+exact	script	/Game/Genesis/Weapons/CruiseMissile/PrimalItem_WeaponTekCruiseMissile::Missile Possessed by Survivor
 exact	script	/Game/Genesis/Weapons/CruiseMissile/PrimalItem_WeaponTekCruiseMissile::Missile Released Possessing Survivor
 exact	script	/Game/PrimalEarth/CoreBlueprints/PrimalPlayerDataBP_Base::DefeatedBoss
 there	script	/Game/Abyss/UI/PressureGame::EndGame
@@ -29448,8 +29648,11 @@ exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::BPPreInitializeCom
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::BP_ModifyCharacterFOV
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::BuffTickClient
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Get Actors To Ignore
+exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Get Force Zoom Key From String
 there	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Get Target
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Get Trace Start + End
+exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::InpActEvt_Targeting_K2Node_InputActionEvent_220
+exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::InpActEvt_Targeting_K2Node_InputActionEvent_221
 there	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Load Server Settings
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Load User Settings
 exact	script	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff::Make Widget
@@ -29565,6 +29768,7 @@ exact	script	/Game/Mods/LethalReusable/Misc/WaterTankStructure_LR::BPGetMultiUse
 exact	script	/Game/Mods/LethalReusable/Misc/WaterTankStructure_LR::ReceiveBeginPlay
 exact	script	/Game/Mods/LethalReusable/Misc/WaterTankStructure_LR::UserConstructionScript
 there	script	/Game/Mods/LethalReusable/Misc/DeliveryCrateStructure_LR::BPPlayDying
+exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::BPFiredWeapon
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::BPStartEquippedNotify
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::BPWeaponCanFire
 exact	script	/Game/Mods/LethalReusable/Misc/WeapGrapplingBow_LR::ReceiveBeginPlay
@@ -29578,6 +29782,7 @@ there	script	/Game/Mods/LethalReusable/Misc/LethalReusableCCA_LR::ReceiveBeginPl
 exact	script	/Game/Mods/LethalReusable/Misc/LethalReusableCCA_LR::UserConstructionScript
 exact	script	/Game/Mods/LethalReusable/Misc/WeapClimbingPick_LR::StartUnequipEvent
 exact	script	/Game/Mods/LethalReusable/Misc/WeapClimbingPick_LR::UserConstructionScript
+exact	script	/Game/Mods/LethalReusable/Misc/ConverterWellInventory_LR::BPAccessedInventory
 exact	script	/Game/Mods/LethalReusable/BloodExtractor_LR::BPGetCustomInventoryWidgetText
 exact	script	/Game/Mods/LethalReusable/BloodExtractor_LR::BPGetCustomInventoryWidgetTextColor
 there	script	/Game/Mods/LethalReusable/BloodExtractor_LR::BPPostInitializeItem
@@ -32115,6 +32320,7 @@ exact	script	/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool::RequestTel
 exact	script	/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool::SetCrosshairs
 exact	script	/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool::StartUnequipEvent
 exact	script	/Game/Mods/StructuresPlusMod/Items/OmniTool/BP_OmniTool::UpdateToolText
+exact	script	/Game/Mods/StructuresPlusMod/Items/SprayPainterPlus/BP_SprayPainterPlus::BPFiredWeapon
 exact	script	/Game/Mods/StructuresPlusMod/Items/SprayPainterPlus/BP_SprayPainterPlus::BroadcastChanges
 exact	script	/Game/Mods/StructuresPlusMod/Items/SprayPainterPlus/BP_SprayPainterPlus::GetMeshComponents
 exact	script	/Game/Mods/StructuresPlusMod/Items/SprayPainterPlus/BP_SprayPainterPlus::GetRegionArray
@@ -32391,7 +32597,9 @@ exact	script	/Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions::SP_GetDescr
 there	script	/Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions::SP_GetOrigin
 exact	script	/Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions::SP_IsDayTime
 exact	script	/Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions::SP_LineTraceFromPlayer
+exact	script	/Game/Mods/StructuresPlusMod/_Scripts/UtilityFunctions::SP_LineTraceFromWeapon
 exact	script	/Game/Mods/StructuresPlusMod/_Libraries/SP_Library_Crafting::CondenseToUniqueClasses
+exact	script	/Game/Mods/StructuresPlusMod/Misc/AutoCrafter/PrimalInventory_AutoCrafter::BPAccessedInventory
 exact	script	/Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/PrimalItemStructure_Gate_Dynamic::BPGetCustomInventoryWidgetText
 exact	script	/Game/Mods/StructuresPlusMod/Items/MultiTool/PrimalItem_SplusMultiTool::BPGetCustomInventoryWidgetText
 exact	script	/Game/Mods/StructuresPlusMod/Items/MultiTool/PrimalItem_SplusMultiTool::BPGetCustomInventoryWidgetTextColor
@@ -32401,6 +32609,7 @@ exact	script	/Game/Mods/StructuresPlusMod/Items/PrimalItemWeapon_StructuresPlus_
 exact	script	/Game/Mods/StructuresPlusMod/Items/PrimalItemWeapon_StructuresPlus_Base::BPGetCustomInventoryWidgetTextColor
 exact	script	/Game/Mods/StructuresPlusMod/Items/PrimalItemWeapon_StructuresPlus_Base::BPGetSkinnedCustomInventoryWidgetText
 exact	script	/Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/PrimalItemResource_ElementPlus::BPSupportUseOntoItem
+exact	script	/Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/PrimalItemResource_ElementPlus::BPUsedOntoItem
 exact	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorEgg::BPGetCustomInventoryWidgetText
 exact	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorEgg::BPGetCustomInventoryWidgetTextColor
 exact	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorEgg::BPPreInitializeItem
@@ -32409,7 +32618,9 @@ exact	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorE
 exact	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorEgg::Decode_-_Stats
 there	script	/Game/Mods/StructuresPlusMod/Misc/Propagator/PrimalItem_PropagatorEgg::InitDataFromCID
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekForge/Recipes/PrimalItemResource_Gasoline_TekForge::BPSupportUseOntoItem
+exact	script	/Game/Mods/StructuresPlusMod/Misc/TekForge/Recipes/PrimalItemResource_Gasoline_TekForge::BPUsedOntoItem
 exact	script	/Game/Mods/StructuresPlusMod/Misc/TekForge/Recipes/PrimalItemResource_Gasoline_TekForge::CheckForGasolineData
+there	script	/Game/Mods/StructuresPlusMod/Misc/TekForge/Recipes/PrimalItemResource_Gasoline_TekForge::RefillGasoline
 exact	script	/Game/Mods/StructuresPlusMod/PrimalItemStructuresPlus_Base::BPGetCustomInventoryWidgetText
 exact	script	/Game/Mods/StructuresPlusMod/PrimalItemStructuresPlus_Base::BPGetCustomInventoryWidgetTextColor
 exact	script	/Game/Mods/StructuresPlusMod/PrimalItemStructuresPlus_Base::BPGetSkinnedCustomInventoryWidgetText
