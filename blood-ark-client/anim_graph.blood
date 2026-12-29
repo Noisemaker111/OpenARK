@@ -1,6 +1,6 @@
 /// The graph that decides which animations a body shows, from the game's own animation blueprints: its nodes, how they hang
-/// together, and what a child blueprint puts in place of its parent's. `anim_play.blood` plays it. The blueprint's script, which
-/// steers it, is not run here: `AnimSet` is what a script may set.
+/// together, and what a child blueprint puts in place of its parent's. `anim_play.blood` plays it. Each node keeps the property and handler
+/// through which the animation instance sets its inputs.
 namespace blood_ark_client
 
 /// What a node does with the poses it is given.
@@ -68,6 +68,8 @@ pub struct AnimBend {
 
 /// What a script may set in a node.
 pub struct AnimSet {
+    property: str = ""
+    handler: str = ""
     /// Which pose is picked; for one that picks by yes or no, 1 is yes.
     pub picks: i64 = 0i64
     pub rate: f32 = 0.0f32
@@ -203,7 +205,7 @@ pub fn AnimGraph.read(content: DropContent, package: str) -> Result<AnimGraph, s
         if e.class_name != "StructProperty" || e.outer != class || !e.name.starts_with("AnimGraphNode_") { continue }
         numbers.insert(e.name.clone(), settings.len())
         settings.push([])
-        g.nodes.push(AnimNode { kind: e.name.split("_")[1].clone() })
+        g.nodes.push(AnimNode { kind: e.name.split("_")[1].clone(), set: AnimSet { property: e.name.clone() } })
     }
     for k in 0..chain.len() {
         let d = chain[chain.len() - 1u64 - k]
@@ -364,6 +366,7 @@ priv fn AnimGraph.settle(mut g: AnimGraph, at: u64, p: Vec<DropProp>) -> Result<
     n.steered = !script.is_empty() && script != "None"
     let turned = drop_inside(drop_prop(drop_inside(drop_prop(p, "BoneTransform")), "Rotation"))
     n.set = AnimSet {
+        property: g.nodes[at].set.property.clone(), handler: if n.steered { script.clone() } else { "" },
         picks: if does == .PicksByBool { if drop_yes(p, "bActiveValue", false) { 1i64 } else { 0i64 } } else { drop_num(drop_prop(p, if does == .PicksByEnum { "ActiveEnumValue" } else { "ActiveChildIndex" }), 0.0f32).to_i64() },
         rate: drop_num(drop_prop(p, "PlayRate"), 0.0f32), at: drop_num(drop_prop(p, "ExplicitTime"), 0.0f32), x: drop_num(drop_prop(p, "X"), 0.0f32), y: drop_num(drop_prop(p, "Y"), 0.0f32),
         alpha: drop_num(drop_prop(p, "Alpha"), 0.0f32), may: drop_yes(p, "bCanEnterTransition", false),

@@ -20,7 +20,7 @@ pub struct MontagePlay {
 }
 
 /// A mark in an animation that lasts a while, and the animation it is in.
-struct AnimMark { mark: Value, animation: ObjectId }
+pub struct AnimMark { mark: Value, animation: ObjectId }
 
 /// Somebody whose animations the server knows of.
 pub struct AnimatedBody {
@@ -391,40 +391,53 @@ priv fn ArkNativeHost.set_position(mut host: ArkNativeHost, anim: ObjectId, at: 
 /// One step of a body's animation: what plays moves on, its blueprint updates, and the marks passed are told.
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickAnimation, UAnimInstance::UpdateAnimation, UAnimInstance::Montage_UpdateWeight, UAnimInstance::Montage_Advance
 /// @runs UAnimInstance::BlueprintUpdateAnimation
-fn ArkNativeHost.move_pose(mut host: ArkNativeHost, anim: ObjectId, dt: f32) {
-    let .Some(b) = host.animated.remove(anim.id) else { return }
+pub fn ArkNativeHost.update_animation(mut host: ArkNativeHost, anim: ObjectId, dt: f32) -> Vec<AnimMark> {
+    let .Some(b) = host.animated.remove(anim.id) else { return [] }
     for i in 0..b.plays.len() { let p = b.plays[i]; p.blend_on(dt); b.plays[i] = p }
     host.animated.insert(anim.id, move b)
     let passed = Vec.new<AnimMark>()
     let at = 0u64
     loop {
-        let .Some(now) = host.animated.get_view(anim.id) else { return }
+        let .Some(now) = host.animated.get_view(anim.id) else { return [] }
         if at >= now.plays.len() { break }
         if !host.play_on_by(anim, at, dt, mut passed) { at += 1u64; continue }
-        let .Some(own) = host.animated.remove(anim.id) else { return }
+        let .Some(own) = host.animated.remove(anim.id) else { return [] }
         let done = own.plays[at]
         let _ = own.plays.remove(at) catch { NotFound => break }
         host.animated.insert(anim.id, move own)
         host.fire_delegate(anim, "OnMontageEnded", [.Object(.Some(done.montage)), .Bool(done.interrupted)])
     }
     let _ = host.raise(anim, "BlueprintUpdateAnimation", [.Float(dt)])
+    passed
+}
+
+fn ArkNativeHost.move_pose(mut host: ArkNativeHost, anim: ObjectId, dt: f32) {
+    let passed = host.update_animation(anim, dt)
     if dt != 0.0f32 { host.tell_marks(anim, dt, move passed) }
 }
 
 /// A client updates its animated meshes each frame. A server updates the poses it has been asked to move.
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickPose, USkinnedMeshComponent::ShouldTickPose bForceTickPose, APrimalCharacter::EndForceSkelUpdate
 pub fn ArkNativeHost.move_poses(mut host: ArkNativeHost, dt: f32) {
+    for anim in host.due_poses() {
+        if host.pose_step(anim, dt) is .Some(step) { host.move_pose(ObjectId { id: anim }, step) }
+    }
+}
+
+pub fn ArkNativeHost.due_poses(host: ArkNativeHost) -> Vec<u64> {
     let ids = host.animated.keys_view()
     let due: Vec<u64> = []
     for i in 0..ids.len() { if host.animated.get_view(ids[i]) is .Some(b) { if !host.is_server || b.moves_until > host.world_time { due.push(ids[i]) } } }
-    if due.is_empty() { return }
     due.sort()
-    for i in 0..due.len() {
-        let mesh = match host.animated.get_view(due[i]) { .Some(b) => b.mesh, .None => continue }
-        if host.is_dedicated_server && host.held_flag(mesh, "bNeverTickOnDediServer") { continue }
-        let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
-        host.move_pose(ObjectId { id: due[i] }, dt * quick)
-    }
+    due
+}
+
+/// An earlier animation may have removed the mesh or changed its rate.
+pub fn ArkNativeHost.pose_step(host: ArkNativeHost, id: u64, dt: f32) -> Option<f32> {
+    let mesh = match host.animated.get_view(id) { .Some(b) => b.mesh, .None => return .None }
+    if host.is_dedicated_server && host.held_flag(mesh, "bNeverTickOnDediServer") { return .None }
+    let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
+    .Some(dt * quick)
 }
 
 // --- Marks ---
@@ -438,7 +451,7 @@ priv fn mark_place(marks: Vec<AnimMark>, m: AnimMark) -> Option<u64> {
 /// @derived ShooterGameServer.pdb UAnimInstance::TriggerAnimNotifies
 /// ARK's own mark AnimNotify_BuffEvent then tells every buff on a survivor, in its script.
 /// @runs APrimalBuff::HandleBuffAnimNotify
-fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
+pub fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
     let .Some(b) = host.animated.remove(anim.id) else { return }
     let (who, mesh) = (b.who, b.mesh)
     let left = std.mem.take(mut b.inside)
