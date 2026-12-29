@@ -31,16 +31,21 @@ class SettingEffects(unittest.TestCase):
             self.assertIn(change, ("0", "1"))
             self.assertIn(kind, ("bool", "f32", "u8", "u16", "u32", "i32"))
             self.assertNotEqual(first, "=")
+            arguments = None
             for frame in (first, second, third):
                 if frame == "=":
                     continue
                 fields = frame.split("|")
                 self.assertIn(fields[0], ("member", "exec"))
+                given = tuple(s for s in fields[1:] if not s.startswith((".", "!")))
+                if arguments is None:
+                    arguments = given
+                self.assertEqual(given, arguments)
                 self.assertFalse(any(s.startswith("." + field + "=") for s in fields))
             default, cooked, changed = effects.split(" ")
             self.assertTrue(default and cooked and changed)
             # A guard trial must keep the native constructor and arguments.
-            key = name, package, part, cls, field, kind, change
+            key = name, package, part, cls, field, kind, change, arguments
             if control:
                 self.assertEqual(len(control), 1)
                 other, value = control[0].split("=")
