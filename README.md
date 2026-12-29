@@ -71,6 +71,8 @@ blood build
 
 Only for memory, FFI or unsafe changes and releases, run `blood check --all-errors`, `blood lint <files>` (explicit files skip transitive dependency noise) and `BLOOD_RT_SCRUB=1 blood test --release`.
 
+Run the offline server suite from `blood-ark-server/` with `BLOOD_TEST_PROFILE=1 blood test --skip-tag game-files .`. The [push checks](.github/workflows/checks.yml) allow 210 seconds for this suite, including a rebuild after native methods change. A timeout fails the check immediately. A separate build starts the Blood server for five ticks.
+
 What the server does today is in [docs/blood-ark-server.md](docs/blood-ark-server.md), what it still misses, ranked, in the [gap list](docs/blood-ark-server-gaps.md).
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
