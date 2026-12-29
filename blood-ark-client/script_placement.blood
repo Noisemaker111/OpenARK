@@ -64,11 +64,12 @@ fn ClientScripts.structure_placed(mut s: ClientScripts, structure: blood_ark_bpv
 }
 
 /// Validate snap point compatibility between a placed structure and a target parent structure.
-/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo, BPAllowSnappingWith, BPTreatAsFoundationForSnappedStructure, BPOverrideSnappedToTransform, BPOverrideSnappedFromTransform, BPPreventUsingAsFloorForStructure, BPPreventPlacingStructureOntoMe, BPForceConsideredEnemyFoundation
-/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith APrimalStructure::BPTreatAsFoundationForSnappedStructure APrimalStructure::BPOverrideSnappedToTransform APrimalStructure::BPOverrideSnappedFromTransform APrimalStructure::BPPreventUsingAsFloorForStructure APrimalStructure::BPPreventPlacingStructureOntoMe APrimalStructure::BPForceConsideredEnemyFoundation
+/// @derived ShooterGame.pdb APrimalStructure::IsValidSnapPointFrom, IsValidSnapPointTo, BPAllowSnappingWith, BPTreatAsFoundationForSnappedStructure, BPOverrideSnappedToTransform, BPOverrideSnappedFromTransform, BPPreventUsingAsFloorForStructure, BPPreventPlacingStructureOntoMe, BPForceConsideredEnemyFoundation, BPAllowSnapRotationForStructure
+/// @runs APrimalStructure::IsValidSnapPointFrom APrimalStructure::IsValidSnapPointTo APrimalStructure::BPAllowSnappingWith APrimalStructure::BPTreatAsFoundationForSnappedStructure APrimalStructure::BPOverrideSnappedToTransform APrimalStructure::BPOverrideSnappedFromTransform APrimalStructure::BPPreventUsingAsFloorForStructure APrimalStructure::BPPreventPlacingStructureOntoMe APrimalStructure::BPForceConsideredEnemyFoundation APrimalStructure::BPAllowSnapRotationForStructure
 fn ClientScripts.snap_valid(mut s: ClientScripts, piece: blood_ark_bpvm.ObjectId, parent: blood_ark_bpvm.ObjectId, snap_index: i32) -> bool {
     if !s.host.is_valid_object(piece) || !s.host.is_valid_object(parent) { return false }
     if !s.host.is_a(piece, "PrimalStructure") || !s.host.is_a(parent, "PrimalStructure") { return false }
+    let _ = s.host.raise(piece, "BPAllowSnapRotationForStructure", [.Object(.Some(parent)), .Int(snap_index)])
     if s.host.raise(parent, "BPPreventUsingAsFloorForStructure", [.Object(.Some(piece))]) is .Some(.Bool(blocked)) && blocked {
         return false
     }
