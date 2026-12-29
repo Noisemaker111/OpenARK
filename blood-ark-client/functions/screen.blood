@@ -1318,7 +1318,7 @@ pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
 pub fn FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this: FDragDropEvent, mut heard: Heard) -> TSharedPtr_FItemWidgetDragDropOp_0 {
     if this.content_object != 0u64 {
         heard.call(">FItemWidgetDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 620))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 621))})")
     }
     TSharedPtr_FItemWidgetDragDropOp_0 { object: 0u64, shared_reference_count_reference_controller: 0u64 }
 }
@@ -1610,7 +1610,7 @@ pub fn SCustomButtonWidget.set_button_extended_style(mut this: SCustomButtonWidg
         heard.call(">FCustomButtonWidgetStyle::GetDefault()")
     }
     if v1 {
-        this.extended_style = ark_place(3, 621)
+        this.extended_style = ark_place(3, 622)
     } else {
         this.extended_style = arg0
     }
@@ -1720,10 +1720,10 @@ pub fn UContextMenu.get_active_item(this: UContextMenu) -> u64 {
 pub fn UContextMenu.get_main_container(this: UContextMenu, this_components_each_at: Vec<UWidget>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
-    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 622))},${"${1u32}"},${(if true { "T" } else { "F" })})")
-    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 622))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
+    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 623))},${"${1u32}"},${(if true { "T" } else { "F" })})")
+    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 623))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
     heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::ResizeAllocation(${"@stack65992;"},${"${0i32}"},${"${14i32}"},${"${2u64}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${14i32}"},${heard.thing(ark_place(3, 622))},${"${14i32}"},${"~"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${14i32}"},${heard.thing(ark_place(3, 623))},${"${14i32}"},${"~"})")
     heard.call(">FName::Init(${"@stack65552;"},${"@stack65992;"},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
     heard.call(">FName::SplitNameWithCheck(${"@stack65992;"},${"@stack68136;"},${"${0i32}"},${"@stack69336;"})")
     heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${"@stack69320;"},${"@stack65992;"})")
@@ -7918,6 +7918,114 @@ pub fn UPrimalUI.check_gamepad_active_changed(mut this: UPrimalUI, arg0: bool, m
     }
 }
 
+/// @derived ShooterGame.exe UPrimalUI::CloseTooltip
+/// Holds where the allocator is initialized.
+pub fn UPrimalUI.close_tooltip(mut this: UPrimalUI, every_fu_object_item: Map<u64, FUObjectItem>, every_u_tool_tip_widget: Map<u64, UToolTipWidget>, program: ArkProgram, mut heard: Heard) {
+    let was_current_tool_tip_instance_object_index = this.current_tool_tip_instance_object_index
+    let was_current_tool_tip_instance_object_serial_number = this.current_tool_tip_instance_object_serial_number
+    let was_b_using_tooltip = this.b_using_tooltip
+    let was_previous_tool_tips_count = this.previous_tool_tips_count
+    let was_previous_tool_tips_room = this.previous_tool_tips_room
+    let v1 = was_current_tool_tip_instance_object_index.to_u32().wrapping_add((if (was_current_tool_tip_instance_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v2 = program.gu_object_array_obj_objects_objects.get_cloned((v1 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v3 = v2.wrapping_add(((v1 & 0xffffu32).to_i32().wrapping_sub((if (was_current_tool_tip_instance_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v4 = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).object
+    let v5 = v4 == 0u64
+    let v6 = (every_u_tool_tip_widget.lookup(v4) ?? UToolTipWidget {}).object_flags
+    let v7 = (((was_current_tool_tip_instance_object_serial_number == 0i32) || ((was_current_tool_tip_instance_object_index < 0i32) || (!(was_current_tool_tip_instance_object_index < program.gu_object_array_obj_objects_num_elements) || (((every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number != was_current_tool_tip_instance_object_serial_number) || (((v1 & 0xffffu32).to_i32().wrapping_sub((if (was_current_tool_tip_instance_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v2) == 0u64))))) || ((v4 != 0u64) && ((v6 & 0x100u32) != 0u32))) || (((v3 == 0u64) || ((v4 != 0u64) && ((v6 & 0x4000u32) != 0u32))) || v5)
+    let v8 = was_previous_tool_tips_count.to_u32().wrapping_add(1u32)
+    let v9 = was_previous_tool_tips_room.to_u32().wrapping_sub(was_previous_tool_tips_count.to_u32()) == 0u32
+    let v10 = v8.to_i32() < was_previous_tool_tips_room
+    let v11 = was_previous_tool_tips_room.to_u32().wrapping_sub(v8)
+    let v12 = (v11.to_i32().to_i64().to_u64() << 3u64) < 16384u64
+    let v13 = v8.wrapping_add(((v8 & 0x7fffffffu32) << 1u32))
+    let v14 = v13.to_i32() < was_previous_tool_tips_room.wrapping_add(was_previous_tool_tips_room)
+    let v15 = 64i32 < v11.to_i32()
+    let v16 = was_previous_tool_tips_count == (-1i32)
+    let v17 = if v16 { (v8 & 0x7fffffffu32) } else { (was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) }
+    let v18 = if v15 { (v8 & 0x7fffffffu32) } else { v17 }
+    let v19 = ((v8 & 0x80000000u32) != 0u32) || v16
+    let v20 = was_previous_tool_tips_room == 0i32
+    let v21 = 4i32 < v8.to_i32()
+    let v22 = (((v13.wrapping_add((if ((v13 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v8)
+    let v23 = v22.to_i32() < v8.to_i32()
+    let v24 = if v23 { 0x7fffffffu32 } else { (v22 & 0x7fffffffu32) }
+    let v25 = was_previous_tool_tips_room.to_u32().wrapping_add(4u32)
+    let v26 = if v10 { (if v12 { (if v14 { v18 } else { (was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) }) } else { v18 }) } else { (if v19 { 0u32 } else { (if v20 { (if v21 { v24 } else { (v25 & 0x7fffffffu32) }) } else { v24 }) }) }
+    let v27 = if v16 { ((v8 & 0x80000000u32) != 0u32) } else { (was_previous_tool_tips_room < 0i32) }
+    let v28 = if v15 { ((v8 & 0x80000000u32) != 0u32) } else { v27 }
+    let v29 = !v23 && ((v22 & 0x80000000u32) != 0u32)
+    let v30 = if v10 { (if v12 { (if v14 { v28 } else { (was_previous_tool_tips_room < 0i32) }) } else { v28 }) } else { (!v19 && (if v20 { (if v21 { v29 } else { ((v25 & 0x80000000u32) != 0u32) }) } else { v29 })) }
+    let v31 = this.previous_tool_tips_data == 0u64
+    let v32 = if v15 { (((v8 & 0x7fffffffu32) == 0u32) && !((v8 & 0x80000000u32) != 0u32)) } else { ((v17 == 0u32) && !v27) }
+    let v33 = !v23 && ((v22 & 0x7fffffffu32) == 0u32)
+    let v34 = if v10 { (if v12 { (if v14 { v32 } else { (((was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) == 0u32) && !(was_previous_tool_tips_room < 0i32)) }) } else { v32 }) } else { ((v19 || (if v20 { (if v21 { v33 } else { ((v25 & 0x7fffffffu32) == 0u32) }) } else { v33 })) && (v19 || !(if v20 { (if v21 { ((v22 & 0x80000000u32) != 0u32) } else { ((v25 & 0x80000000u32) != 0u32) }) } else { ((v22 & 0x80000000u32) != 0u32) }))) }
+    let v35 = if ((v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { this.previous_tool_tips_data }
+    let v36 = if v9 { (if v31 { (if v34 { this.previous_tool_tips_data } else { v35 }) } else { v35 }) } else { this.previous_tool_tips_data }
+    let v37 = (this.previous_tool_tips.get_cloned(was_previous_tool_tips_count.to_i64().to_u64()) ?? TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {}).object_index
+    let v38 = v36.wrapping_add((was_previous_tool_tips_count.to_i64().to_u64() << 3u64))
+    let v39 = v38 == 0u64
+    let v40 = v9 && (this.previous_tool_tips_data != 0u64)
+    let v41 = v9 && v31
+    let v42 = v41 && !v34
+    let v43 = v41 && v34
+    let v44 = (this.previous_tool_tips.get_cloned(was_previous_tool_tips_count.to_i64().to_u64()) ?? TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {}).object_serial_number
+    if was_b_using_tooltip {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 844))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v7 {
+            heard.call(">folded%5bTArray<TWeakObjectPtr<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::Emplace<TWeakObjectPtr<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e %3e/+22%5d(${heard.thing(ark_place(1, 1168))},${heard.thing(ark_place(1, 844))})")
+            heard.call(">TArray<TWeakObjectPtr<UToolTipWidget%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 1168))},${"${1i32}"})")
+            if v9 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 1168))},${"${v8.to_i32()}"},${"${was_previous_tool_tips_room}"},${"${8u64}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v8.to_i32()}"},${"${was_previous_tool_tips_room}"},${"${8u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 1168))},${"${was_previous_tool_tips_count}"},${"${(v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${8u64}"})")
+                if this.previous_tool_tips_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.previous_tool_tips_data)},${"${((v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+                } else {
+                    if !v34 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.previous_tool_tips_data)},${"${((v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+                    }
+                }
+            }
+            heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v38)})")
+        }
+        heard.call(">FWeakObjectPtr::operator%3d(${"@stack65632;"},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::operator%3d(${"@stack65600;"},${heard.thing(0u64)})")
+    }
+    let which1 = was_previous_tool_tips_count.to_i64().to_u64()
+    let left1 = if was_b_using_tooltip { (if v7 { v37 } else { (if v39 { v37 } else { (if v9 { (if v40 { was_current_tool_tip_instance_object_index } else { (if v42 { was_current_tool_tip_instance_object_index } else { (if v43 { was_current_tool_tip_instance_object_index } else { v37 }) }) }) } else { was_current_tool_tip_instance_object_index }) }) }) } else { v37 }
+    let which2 = was_previous_tool_tips_count.to_i64().to_u64()
+    let left2 = if was_b_using_tooltip { (if v7 { v44 } else { (if v39 { v44 } else { (if v9 { (if v40 { was_current_tool_tip_instance_object_serial_number } else { (if v42 { was_current_tool_tip_instance_object_serial_number } else { (if v43 { was_current_tool_tip_instance_object_serial_number } else { v44 }) }) }) } else { was_current_tool_tip_instance_object_serial_number }) }) }) } else { v44 }
+    this.b_using_tooltip = false
+    this.previous_tool_tips_room = ((if was_b_using_tooltip { (if v7 { (was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) } else { (if v9 { v26 } else { (was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) }) }) } else { (was_previous_tool_tips_room.to_u32() & 0x7fffffffu32) }) | ((if (if was_b_using_tooltip { (if v7 { (was_previous_tool_tips_room < 0i32) } else { (if v9 { v30 } else { (was_previous_tool_tips_room < 0i32) }) }) } else { (was_previous_tool_tips_room < 0i32) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if was_b_using_tooltip {
+        this.current_tool_tip_instance_object_index = (-1i32)
+        this.current_tool_tip_instance_object_serial_number = 0i32
+        this.current_tool_tip_sponsor_object_index = (-1i32)
+        this.current_tool_tip_sponsor_object_serial_number = 0i32
+        if !v7 {
+            this.previous_tool_tips_count = v8.to_i32()
+            if v9 {
+                if v31 {
+                    if !v34 {
+                        if (v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.previous_tool_tips_data = 0u64
+                        }
+                    }
+                } else {
+                    if (v26 | ((if v30 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.previous_tool_tips_data = 0u64
+                    }
+                }
+            }
+        }
+    }
+    while this.previous_tool_tips.len() <= which1 && which1 < 65536u64 { this.previous_tool_tips.push(TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {}) }
+    if which1 < this.previous_tool_tips.len() { this.previous_tool_tips[which1].object_index = left1 }
+    while this.previous_tool_tips.len() <= which2 && which2 < 65536u64 { this.previous_tool_tips.push(TWeakObjectPtr_UToolTipWidget_FWeakObjectPtr_FIndexToObject {}) }
+    if which2 < this.previous_tool_tips.len() { this.previous_tool_tips[which2].object_serial_number = left2 }
+}
+
 /// @derived ShooterGame.exe UPrimalUI::GetPC
 /// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
@@ -8847,6 +8955,159 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
     !(v19 || (((every_a_shooter_player_controller.lookup(v14) ?? AShooterPlayerController {}).controlling_dir_track_inst != 0u64) || (every_a_shooter_player_controller.lookup(v14) ?? AShooterPlayerController {}).b_force_hide_gameplay_ui))
 }
 
+/// @derived ShooterGame.exe USceneCaptureComponent::HideComponent
+/// Holds where the allocator is initialized.
+pub fn USceneCaptureComponent.hide_component(mut this: USceneCaptureComponent, arg0: u64, mut every_fu_object_item: Map<u64, FUObjectItem>, every_u_object_base: Map<u64, UObjectBase>, every_u_primitive_component: Map<u64, UPrimitiveComponent>, arg0_at: UPrimitiveComponent, mut program: ArkProgram, mut heard: Heard) {
+    let was_hidden_components_data = this.hidden_components_data
+    let was_hidden_components_count = this.hidden_components_count
+    let was_hidden_components_room = this.hidden_components_room
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.internal_index.to_u32().wrapping_add((if (arg0_at.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = (program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v4 = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).serial_number
+    let v5 = v4.to_u32() == 0u32
+    let v6 = program.gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v7 = was_hidden_components_count.to_u32().wrapping_add(1u32)
+    let v8 = was_hidden_components_room.to_u32().wrapping_sub(was_hidden_components_count.to_u32()) == 0u32
+    let v9 = v7.to_i32() < was_hidden_components_room
+    let v10 = was_hidden_components_room.to_u32().wrapping_sub(v7)
+    let v11 = (v10.to_i32().to_i64().to_u64() << 3u64) < 16384u64
+    let v12 = v7.wrapping_add(((v7 & 0x7fffffffu32) << 1u32))
+    let v13 = v12.to_i32() < was_hidden_components_room.wrapping_add(was_hidden_components_room)
+    let v14 = 64i32 < v10.to_i32()
+    let v15 = was_hidden_components_count == (-1i32)
+    let v16 = if v15 { (v7 & 0x7fffffffu32) } else { (was_hidden_components_room.to_u32() & 0x7fffffffu32) }
+    let v17 = if v14 { (v7 & 0x7fffffffu32) } else { v16 }
+    let v18 = ((v7 & 0x80000000u32) != 0u32) || v15
+    let v19 = was_hidden_components_room == 0i32
+    let v20 = 4i32 < v7.to_i32()
+    let v21 = (((v12.wrapping_add((if ((v12 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32()) >> 3u32) << 3u32).to_i32() >> 3i32).to_u32().wrapping_add(16u32).wrapping_add(v7)
+    let v22 = v21.to_i32() < v7.to_i32()
+    let v23 = if v22 { 0x7fffffffu32 } else { (v21 & 0x7fffffffu32) }
+    let v24 = was_hidden_components_room.to_u32().wrapping_add(4u32)
+    let v25 = if v9 { (if v11 { (if v13 { v17 } else { (was_hidden_components_room.to_u32() & 0x7fffffffu32) }) } else { v17 }) } else { (if v18 { 0u32 } else { (if v19 { (if v20 { v23 } else { (v24 & 0x7fffffffu32) }) } else { v23 }) }) }
+    let v26 = if v15 { ((v7 & 0x80000000u32) != 0u32) } else { (was_hidden_components_room < 0i32) }
+    let v27 = if v14 { ((v7 & 0x80000000u32) != 0u32) } else { v26 }
+    let v28 = !v22 && ((v21 & 0x80000000u32) != 0u32)
+    let v29 = if v9 { (if v11 { (if v13 { v27 } else { (was_hidden_components_room < 0i32) }) } else { v27 }) } else { (!v18 && (if v19 { (if v20 { v28 } else { ((v24 & 0x80000000u32) != 0u32) }) } else { v28 })) }
+    let v30 = was_hidden_components_data == 0u64
+    let v31 = if v14 { (((v7 & 0x7fffffffu32) == 0u32) && !((v7 & 0x80000000u32) != 0u32)) } else { ((v16 == 0u32) && !v26) }
+    let v32 = !v22 && ((v21 & 0x7fffffffu32) == 0u32)
+    let v33 = if v9 { (if v11 { (if v13 { v31 } else { (((was_hidden_components_room.to_u32() & 0x7fffffffu32) == 0u32) && !(was_hidden_components_room < 0i32)) }) } else { v31 }) } else { ((v18 || (if v19 { (if v20 { v32 } else { ((v24 & 0x7fffffffu32) == 0u32) }) } else { v32 })) && (v18 || !(if v19 { (if v20 { ((v21 & 0x80000000u32) != 0u32) } else { ((v24 & 0x80000000u32) != 0u32) }) } else { ((v21 & 0x80000000u32) != 0u32) }))) }
+    let v34 = if ((v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64) { 0u64 } else { was_hidden_components_data }
+    let v35 = if v8 { (if v30 { (if v33 { was_hidden_components_data } else { v34 }) } else { v34 }) } else { was_hidden_components_data }
+    let v36 = if v5 { v6 } else { v4.to_u32() }
+    let v37 = (this.hidden_components.get_cloned(was_hidden_components_count.to_i64().to_u64()) ?? TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}).object_index
+    let v38 = v35.wrapping_add((was_hidden_components_count.to_i64().to_u64() << 3u64))
+    let v39 = v38 == 0u64
+    let v40 = v8 && (was_hidden_components_data != 0u64)
+    let v41 = v8 && v30
+    let v42 = v41 && !v33
+    let v43 = v41 && v33
+    let v44 = (this.hidden_components.get_cloned(was_hidden_components_count.to_i64().to_u64()) ?? TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}).object_serial_number
+    let v45 = (every_fu_object_item.lookup(v3) ?? FUObjectItem {}).object
+    let v46 = (every_u_object_base.lookup(v45) ?? UObjectBase {}).object_flags
+    if arg0 != 0u64 {
+        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(ark_place(1, 0))},${"${arg0_at.internal_index}"})")
+        heard.call(">TArray<TWeakObjectPtr<UPrimitiveComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(ark_place(1, 472))},${"@stack65520;"})")
+        round1 = 0u64
+        loop {
+            let v47 = was_hidden_components_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64))
+            let v48 = round1 == was_hidden_components_count.to_i64().to_u64()
+            let v49 = (this.hidden_components.get_cloned(round1) ?? TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}).object_index
+            let v50 = v49 == arg0_at.internal_index
+            let v51 = (this.hidden_components.get_cloned(round1) ?? TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}).object_serial_number
+            let v52 = v51.to_u32() == v36
+            let v53 = v49.to_u32().wrapping_add((if ((v49.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+            let v54 = (program.gu_object_array_obj_objects_objects.get_cloned((v53 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64).wrapping_add(((v53 & 0xffffu32).to_i32().wrapping_sub((if ((v49.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+            let v55 = (every_fu_object_item.lookup(v54) ?? FUObjectItem {}).object
+            let v56 = (every_u_primitive_component.lookup(v55) ?? UPrimitiveComponent {}).object_flags
+            let v57 = !((v51.to_u32() == 0u32) || (((v49.to_u32() & 0x80000000u32) != 0u32) || (!(v49 < program.gu_object_array_obj_objects_num_elements) || (((if (v54 == v3) { v36 } else { (every_fu_object_item.lookup(v54) ?? FUObjectItem {}).serial_number.to_u32() }) != v51.to_u32()) || ((v55 != 0u64) && (((v56 & 0x100u32) != 0u32) || ((v55 != 0u64) && ((v56 & 0x4000u32) != 0u32)))))))) || !((v36 == 0u32) || (!(arg0_at.internal_index < program.gu_object_array_obj_objects_num_elements) || ((v45 != 0u64) && (((v46 & 0x100u32) != 0u32) || ((v45 != 0u64) && ((v46 & 0x4000u32) != 0u32))))))
+            let v58 = (v51.to_u32() != v36) && v57
+            let v59 = if v50 { v58 } else { v57 }
+            if round1 != was_hidden_components_count.to_i64().to_u64() {
+                heard.call(">folded%5boperator%3d%3d<APawn%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+16%5d(${heard.thing(v47)},${"@stack65520;"})")
+                if v49 != arg0_at.internal_index {
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v47)})")
+                    if (v51.to_u32() == 0u32) || (((v49.to_u32() & 0x80000000u32) != 0u32) || (!(v49 < program.gu_object_array_obj_objects_num_elements) || (((if (v54 == v3) { v36 } else { (every_fu_object_item.lookup(v54) ?? FUObjectItem {}).serial_number.to_u32() }) != v51.to_u32()) || ((v55 != 0u64) && (((v56 & 0x100u32) != 0u32) || ((v55 != 0u64) && ((v56 & 0x4000u32) != 0u32))))))) {
+                        heard.call(">FWeakObjectPtr::IsValid(${"@stack65520;"})")
+                    }
+                } else {
+                    if v51.to_u32() != v36 {
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v47)})")
+                        if (v51.to_u32() == 0u32) || (((v49.to_u32() & 0x80000000u32) != 0u32) || (!(v49 < program.gu_object_array_obj_objects_num_elements) || (((if (v54 == v3) { v36 } else { (every_fu_object_item.lookup(v54) ?? FUObjectItem {}).serial_number.to_u32() }) != v51.to_u32()) || ((v55 != 0u64) && (((v56 & 0x100u32) != 0u32) || ((v55 != 0u64) && ((v56 & 0x4000u32) != 0u32))))))) {
+                            heard.call(">FWeakObjectPtr::IsValid(${"@stack65520;"})")
+                        }
+                    }
+                }
+            }
+            way1 = if v48 { 1u8 } else if (round1 != was_hidden_components_count.to_i64().to_u64()) && !v59 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+        let v60 = was_hidden_components_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64))
+        let v61 = (way1 == 1u8) || ((v60.wrapping_sub(was_hidden_components_data) >> 3u64).to_u32() == 0xffffffffu32)
+        if v61 {
+            heard.call(">TArray<TWeakObjectPtr<UPrimitiveComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::Emplace<TWeakObjectPtr<UPrimitiveComponent%2cFWeakObjectPtr%2cFIndexToObject%3e %3e(${heard.thing(ark_place(1, 472))},${"@stack65520;"})")
+            heard.call(">TArray<TWeakObjectPtr<UPrimitiveComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 472))},${"${1i32}"})")
+            if v8 {
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::CalculateSlack(${heard.thing(ark_place(1, 472))},${"${v7.to_i32()}"},${"${was_hidden_components_room}"},${"${8u64}"})")
+                heard.call(">DefaultCalculateSlack<int%3e(${"${v7.to_i32()}"},${"${was_hidden_components_room}"},${"${8u64}"})")
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 472))},${"${was_hidden_components_count}"},${"${(v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()}"},${"${8u64}"})")
+                if was_hidden_components_data != 0u64 {
+                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_hidden_components_data)},${"${((v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+                } else {
+                    if !v33 {
+                        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(was_hidden_components_data)},${"${((v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() << 3u64)}"},${"${0u32}"})")
+                    }
+                }
+            }
+            heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(v38)})")
+        }
+    }
+    let v62 = was_hidden_components_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64))
+    let v63 = (way1 == 1u8) || ((v62.wrapping_sub(was_hidden_components_data) >> 3u64).to_u32() == 0xffffffffu32)
+    let which1 = v3
+    let left1 = if v1 { v4 } else { v36.to_i32() }
+    let which2 = was_hidden_components_count.to_i64().to_u64()
+    let left2 = if v1 { v37 } else { (if v63 { (if v39 { v37 } else { (if v8 { (if v40 { arg0_at.internal_index } else { (if v42 { arg0_at.internal_index } else { (if v43 { arg0_at.internal_index } else { v37 }) }) }) } else { arg0_at.internal_index }) }) } else { v37 }) }
+    let which3 = was_hidden_components_count.to_i64().to_u64()
+    let left3 = if v1 { v44 } else { (if v63 { (if v39 { v44 } else { (if v8 { (if v40 { v36.to_i32() } else { (if v42 { v36.to_i32() } else { (if v43 { v36.to_i32() } else { v44 }) }) }) } else { v36.to_i32() }) }) } else { v44 }) }
+    this.hidden_components_room = ((if v1 { (was_hidden_components_room.to_u32() & 0x7fffffffu32) } else { (if v63 { (if v8 { v25 } else { (was_hidden_components_room.to_u32() & 0x7fffffffu32) }) } else { (was_hidden_components_room.to_u32() & 0x7fffffffu32) }) }) | ((if (if v1 { (was_hidden_components_room < 0i32) } else { (if v63 { (if v8 { v29 } else { (was_hidden_components_room < 0i32) }) } else { (was_hidden_components_room < 0i32) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32()
+    if arg0 != 0u64 {
+        if v5 {
+            program.gu_object_array_master_serial_number_counter = v6.to_i32()
+        }
+        if v63 {
+            this.hidden_components_count = v7.to_i32()
+            if v8 {
+                if v30 {
+                    if !v33 {
+                        if (v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                            this.hidden_components_data = 0u64
+                        }
+                    }
+                } else {
+                    if (v25 | ((if v29 { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32().to_i64().to_u64() == 0u64 {
+                        this.hidden_components_data = 0u64
+                    }
+                }
+            }
+        }
+    }
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    while this.hidden_components.len() <= which2 && which2 < 65536u64 { this.hidden_components.push(TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}) }
+    if which2 < this.hidden_components.len() { this.hidden_components[which2].object_index = left2 }
+    while this.hidden_components.len() <= which3 && which3 < 65536u64 { this.hidden_components.push(TWeakObjectPtr_UPrimitiveComponent_FWeakObjectPtr_FIndexToObject {}) }
+    if which3 < this.hidden_components.len() { this.hidden_components[which3].object_serial_number = left3 }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct
 pub fn UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this: UScriptStruct_TCppStructOps_FKeyBindingItem, arg0: u64, mut arg0_at: FKeyBindingItem, mut heard: Heard) {
     let v1 = arg0 == 0u64
@@ -8914,30 +9175,12 @@ pub fn UShooterGameUserSettings.get_ambient_sound_volume(this: UShooterGameUserS
 
 /// @derived ShooterGame.exe UShooterGameUserSettings::GetCurrentFullscreenMode
 /// Holds where a `FViewport` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
 /// Holds where it runs on the game's own thread.
 /// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn UShooterGameUserSettings.get_current_fullscreen_mode(this: UShooterGameUserSettings, program: ArkProgram, program_c_var: TConsoleVariableData_int, program_g_engine: UEngine, program_g_engine_game_viewport: UGameViewportClient, program_g_engine_game_viewport_viewport: FViewport, mut heard: Heard) -> u32 {
-    let v1 = program.g_engine == 0u64
-    let v2 = program_g_engine.game_viewport == 0u64
-    let v3 = program_g_engine_game_viewport.viewport_frame == 0u64
-    let v4 = (program_g_engine_game_viewport_viewport.window_mode >> 2u32) == 0u32
-    let v5 = program_g_engine_game_viewport_viewport.window_mode == 2u32
-    let v6 = 2i32 < program_c_var.shadowed_value_0
-    if program.g_engine != 0u64 {
-        if program_g_engine.game_viewport != 0u64 {
-            if program_g_engine_game_viewport.viewport_frame != 0u64 {
-                heard.call(">UGameViewportClient::IsFullScreenViewport(${heard.thing(program_g_engine.game_viewport)})")
-                heard.call(">FViewport::IsFullscreen(${heard.thing(program_g_engine_game_viewport.viewport)})")
-                heard.call(">ShooterGameGetWindowModeType(${(if (v4 && (program_g_engine_game_viewport_viewport.window_mode != 2u32)) { "T" } else { "F" })})")
-                heard.call(">ShooterGameGetBoundFullScreenModeCVar()")
-                heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(program.c_var)})")
-                if program.g_is_game_thread_id_initialized {
-                    heard.call(">KERNEL32%21GetCurrentThreadId()")
-                }
-            }
-        }
-    }
-    (if v1 { 2u8 } else { (if v2 { 2u8 } else { (if v3 { 2u8 } else { (if (v4 && (program_g_engine_game_viewport_viewport.window_mode != 2u32)) { (if (!(program_c_var.shadowed_value_0 < 0i32) && (!v6 && (program_c_var.shadowed_value_0 == 1i32))) { 1u8 } else { (if ((program_c_var.shadowed_value_0 < 0i32) || (v6 || (program_c_var.shadowed_value_0 != 2i32))) { 0u8 } else { 1u8 }) }) } else { 2u8 }) }) }) }).to_u32()
+/// Holds where the allocator is initialized.
+pub fn UShooterGameUserSettings.get_current_fullscreen_mode(this: UShooterGameUserSettings) -> u32 {
+    2u32
 }
 
 /// @derived ShooterGame.exe UShooterGameUserSettings::GetMasterAudioVolume
@@ -9491,6 +9734,156 @@ pub fn UStatsPanelWidget_Structure.get_equipment_data_list(this: UStatsPanelWidg
 /// @derived ShooterGame.exe UStructurePaintingComponent::BeginBulkUpdates
 pub fn UStructurePaintingComponent.begin_bulk_updates(mut this: UStructurePaintingComponent) {
     this.bulk_updating_counter = this.bulk_updating_counter.wrapping_add(1i32)
+}
+
+/// @derived ShooterGame.exe UStructurePaintingComponent::GetLocalSavingPath
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UWorld` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn UStructurePaintingComponent.get_local_saving_path(mut this: UStructurePaintingComponent, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_cached_owner_outer_owning_world: UWorld, this_cached_owner_outer_owning_world_game_state: AShooterGameState, this_outer: UWorld, this_outer_game_state: AShooterGameState, this_world: UWorld, this_world_game_state: AShooterGameState, mut heard: Heard) -> FString {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u64 = 0
+    let x2: u64 = 0
+    let v1 = this.world == 0u64
+    let v2 = this.cached_owner == 0u64
+    let v3 = !was_b_has_cached_owner || v2
+    let v4 = this.outer == 0u64
+    let v5 = this_outer.class == 0u64
+    let v6 = heard.is_a(this_outer.class, "UWorld")
+    let v7 = v4 || (v5 || !v6)
+    let v8 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
+    let v9 = v8 || (this_cached_owner_outer.owning_world == 0u64)
+    let v10 = v1 && (if v3 { v7 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v7 } else { (v9 && v7) }) })
+    let v11 = this_outer.game_state == 0u64
+    let v12 = this_world.game_state == 0u64
+    let v13 = if v1 { (if v3 { v11 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v11 } else { ((if v9 { this_outer.game_state } else { this_cached_owner_outer_owning_world.game_state }) == 0u64) }) }) } else { v12 }
+    let v14 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || v9
+    let v15 = if v14 { this_outer.game_state } else { this_cached_owner_outer_owning_world.game_state }
+    let v16 = if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v11 } else { (v15 == 0u64) }
+    let v17 = this_outer_game_state.painting_cache == 0u64
+    let v18 = v10 || ((v13 || (!heard.is_a((if v1 { (if v3 { this_outer_game_state.class } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer_game_state.class } else { (if v14 { this_outer_game_state.class } else { this_cached_owner_outer_owning_world_game_state.class }) }) }) } else { this_world_game_state.class }), "AShooterGameState") || (if v1 { (if v3 { v11 } else { v16 }) } else { v12 }))) || (if v1 { (if v3 { v17 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v17 } else { ((if v14 { this_outer_game_state.painting_cache } else { this_cached_owner_outer_owning_world_game_state.painting_cache }) == 0u64) }) }) } else { (this_world_game_state.painting_cache == 0u64) }))
+    let v19 = v1 || was_b_has_cached_owner
+    let v20 = if v18 { 0u32 } else { 12u32 }
+    let v21 = if v4 { 0u64 } else { (if v5 { 0u64 } else { (if v6 { this.outer } else { 0u64 }) }) }
+    let v22 = if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v21 } else { (if v14 { v21 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v8 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }
+    let v23 = if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { this_outer.game_state } else { v15 }
+    let v24 = if v1 { (if v3 { this_outer.game_state } else { v23 }) } else { this_world.game_state }
+    let v25 = !v19 || v2
+    let v26 = v4 || (v5 || (!v6 || v4))
+    let v27 = if v1 { (if v25 { this_outer.game_state } else { v23 }) } else { this_world.game_state }
+    heard.call(">UStructurePaintingComponent::PaintingCache(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if v1 {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+        if !was_b_has_cached_owner {
+            if this.outer != 0u64 {
+                x1 = this.outer
+                loop {
+                    let v28 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                    heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                    if v28 == 0u64 { break }
+                    x1 = v28
+                }
+            }
+        }
+        if v3 {
+            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+        } else {
+            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+            } else {
+                heard.call(">AActor::GetWorld(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
+                if v14 {
+                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                }
+            }
+        }
+    }
+    heard.call(">UPaintingCache::Instance(${heard.thing((if v1 { (if v3 { v21 } else { v22 }) } else { this.world }))})")
+    if !v10 {
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(v24)})")
+        if !v13 {
+            heard.call(">AShooterGameState::StaticClass()")
+            heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v24)},${heard.thing(ark_place(5, 8))})")
+        }
+    }
+    if !v18 {
+        heard.call(">UStructurePaintingComponent::PaintingCache(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
+        if v1 {
+            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+            if !v19 {
+                if this.outer != 0u64 {
+                    x2 = this.outer
+                    loop {
+                        let v29 = (every_u_object.lookup(x2) ?? UObject {}).outer
+                        heard.call(">UObject::IsActor(${heard.thing(x2)})")
+                        if v29 == 0u64 { break }
+                        x2 = v29
+                    }
+                }
+            }
+            if v25 {
+                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+            } else {
+                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                } else {
+                    heard.call(">AActor::GetWorld(${heard.thing((if v19 { this.cached_owner } else { 0u64 }))})")
+                    if v14 {
+                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+                    }
+                }
+            }
+        }
+        heard.call(">UPaintingCache::Instance(${heard.thing((if v1 { (if v25 { v21 } else { v22 }) } else { this.world }))})")
+        if !(if v1 { (if v25 { v26 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v26 } else { (if v14 { v26 } else { v14 }) }) }) } else { v1 }) {
+            heard.call(">Cast<AShooterGameState%3e(${heard.thing(v27)})")
+            if !(if v1 { (if v25 { v11 } else { v16 }) } else { v12 }) {
+                heard.call(">AShooterGameState::StaticClass()")
+                heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v27)},${heard.thing(ark_place(5, 8))})")
+            }
+        }
+        heard.call(">UPaintingCache::GetMyPaintingsSaveDir(${"@stack65568;"})")
+        heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65872;"})")
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d(${"~"},${"${12u32}"})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack65872;"},${"${12i32}"})")
+        heard.call(">DefaultCalculateSlack<int%3e(${"${12i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65872;"},${"${0i32}"},${"${32i32}"},${"${2u64}"})")
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${64u64}"},${"${0u32}"})")
+        heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@heap;"},${"${12i32}"},${heard.thing(ark_place(3, 624))},${"${12i32}"},${"${63u16}"})")
+        heard.call(">FPaths::GameSavedDir(${"@stack65760;"})")
+        heard.call(">folded%5bFString::FString/+3%5d(${"@stack66032;"},${"@stack65760;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66032;"},${"65312"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${"@stack66032;"},${"${12i32}"})")
+        heard.call(">DefaultCalculateSlack<int%3e(${"${12i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack66032;"},${"${0i32}"},${"${32i32}"},${"${2u64}"})")
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${64u64}"},${"${0u32}"})")
+        heard.call(">folded%5bFString::FString/+3%5d(${"@stack65568;"},${"@stack66032;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65568;"},${"65040"},${"${12i32}"},${"${2u64}"})")
+        heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${24u64}"},${"${0u32}"})")
+        heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${24u64}"})")
+        heard.call(">folded%5bFString::~FString/+33%5d(${"@stack66032;"})")
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${"@heap;"})")
+        heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65760;"})")
+        heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65872;"})")
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${"@heap;"})")
+        heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${heard.thing(ark_place(2, 0))})")
+        heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65568;"})")
+    } else {
+        heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(ark_place(2, 0))})")
+    }
+    if v18 {
+        this.b_has_cached_owner = v19
+    } else {
+        this.b_has_cached_owner = (v1 || v19)
+    }
+    FString { data: (if v18 { 0u64 } else { 1u64 }), count: v20.to_i32(), room: v20.to_i32() }
 }
 
 /// @derived ShooterGame.exe UTradeItemButtonWidget::ClickedButton
@@ -15502,10 +15895,10 @@ pub fn UUI_Spawn.saved_preset_list_button_selected(this: UUI_Spawn, arg0: u64, t
 pub fn UUI_SpawnPoint.get_name_label(this: UUI_SpawnPoint, this_components_each_at: Vec<UWidget>, mut heard: Heard) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
-    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 623))},${"${1u32}"},${(if true { "T" } else { "F" })})")
-    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 623))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
+    heard.call(">FName::FName(${"@stack65552;"},${heard.thing(ark_place(3, 625))},${"${1u32}"},${(if true { "T" } else { "F" })})")
+    heard.call(">FName::Init(${"@stack65552;"},${heard.thing(ark_place(3, 625))},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
     heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::ResizeAllocation(${"@stack65992;"},${"${0i32}"},${"${10i32}"},${"${2u64}"})")
-    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${10i32}"},${heard.thing(ark_place(3, 623))},${"${10i32}"},${"~"})")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack65992;"},${"${10i32}"},${heard.thing(ark_place(3, 625))},${"${10i32}"},${"~"})")
     heard.call(">FName::Init(${"@stack65552;"},${"@stack65992;"},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
     heard.call(">FName::SplitNameWithCheck(${"@stack65992;"},${"@stack68136;"},${"${0i32}"},${"@stack69336;"})")
     heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${"@stack69320;"},${"@stack65992;"})")

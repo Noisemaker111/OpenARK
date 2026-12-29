@@ -688,6 +688,8 @@ def same(a, b):
     """a == b"""
     if a is b and not a.hole:
         return ONE
+    if a.op == b.op == "pair":
+        return both(same(a.a[0], b.a[0]), same(a.a[1], b.a[1]))
     if a.op == b.op == "const":
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
@@ -1022,7 +1024,7 @@ for k in range(16):
 CONDITIONS = {"e": "e", "z": "e", "ne": "!e", "nz": "!e", "b": "b", "c": "b", "nae": "b", "ae": "!b", "nb": "!b", "nc": "!b", "be": "be", "na": "be",
               "a": "!be", "nbe": "!be", "l": "l", "nge": "l", "ge": "!l", "nl": "!l", "le": "le", "ng": "le", "g": "!le", "nle": "!le", "s": "s",
               "ns": "!s", "p": "p", "np": "!p"}
-Meaning = namedtuple("Meaning", "sig kind building gives result writes reads calls kinds lists name")
+Meaning = namedtuple("Meaning", "sig kind building gives result writes reads calls kinds lists name grown", defaults=(frozenset(),))
 
 
 class Loop:
@@ -1621,7 +1623,7 @@ class Ways:
 def has_put(told, base, idx, leaf):
     """Whether any loop-body list write in `told` may write `(base, idx, leaf)`."""
     for c in told:
-        if len(c) == 5 and c[0] == "move" and c[1] == base:
+        if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
             return True
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if not (c[2].op == idx.op == "const" and c[2].a[0] != idx.a[0]):
@@ -1637,7 +1639,7 @@ def latest_put(told, base, idx, leaf, fallback=None):
     """Value of `(base, idx, leaf)` after `told` if every path wrote it at `idx` without a later aliasing write; else `None`."""
     for i in range(len(told) - 1, -1, -1):
         c = told[i]
-        if len(c) == 5 and c[0] == "move" and c[1] == base:
+        if len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy") and c[1] == base:
             return None
         if len(c) == 5 and c[0] == "put" and c[1] == base and c[3] == leaf:
             if is_const(same(c[2], idx), 1):
@@ -2033,6 +2035,8 @@ class Reader:
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
         s.mem, s.stack, s.flags, s.calls, s.facts = {}, {}, None, (), frozenset()
         self.allocations = {}
+        self.alloc_sizes = {}
+        self.grown = set()
         self.pointers = {}
         given = []
         if sig.member:
@@ -2105,7 +2109,7 @@ class Reader:
                         writes["result", leaf] = tv
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
-        return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), dict(self.lists), name + (variant and "#" + variant))
+        return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), dict(self.lists), name + (variant and "#" + variant), frozenset(self.grown))
 
     def is_object(self, kind):
         return kind in self.a.class_flags or kind in self.a.class_pointers
@@ -2255,6 +2259,44 @@ class Reader:
             self.forget(s)
             s.regs["rax"] = const(1, 64)
             return s
+        if rva in self.p.diverted:
+            if name == "LoadStringCacheProperty":
+                return self.string_cache(s, name)
+            if name == "FCommandLine::Get":
+                s.calls += ((">" + quoted(name), ()),)
+                self.forget(s)
+                base = f"heap{len(self.allocations)}"
+                self.allocations[base] = 2
+                s.heap[base] = {0: const(0, 8), 1: const(0, 8)}
+                s.regs["rax"] = node("ptr", 64, base, 0)
+                return s
+            if re.fullmatch(r"FPaths::(Game\w*Dir|EngineDir)", name):
+                out = self.reg(s, "rcx")
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                for off in (0, 8):
+                    self.store(s, *self.deeper(*self.reach(add(out, const(off, 64)), s), 8), const(0, 64))
+                self.forget(s)
+                s.regs["rax"] = out
+                return s
+            if name in ("UObject::Modify", "atexit") or re.fullmatch(r"FFileHelper::LoadFileTo\w+", name):
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                self.forget(s)
+                s.regs["rax"] = const(0, 64)
+                return s
+            if name in ("UObjectBaseUtility::MarkPackageDirty", "AActor::PostActorConstruction",
+                        "ATrueSkySequenceActor::SetTime", "FBodyInstance::SetCollisionProfileName"):
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                self.forget(s)
+                return s
+            if re.fullmatch(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", name):
+                sig = self.p.prototype(rva, *self.p.names[rva])
+                s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+                self.forget(s)
+                s.regs["rax"] = const(1, 64)
+                return s
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
@@ -2319,12 +2361,14 @@ class Reader:
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
 
-    def shrinking_realloc(self, ptr, count):
-        """When shrinking an existing `TArray` buffer, `Realloc` keeps the prefix intact (or returns null if zero)."""
-        if ptr.op == "leaf" and ptr.a[-1].kind == "data" and any(
-                any(k in self.p.names[r][0] for k in ("ResizeShrink", "::Shrink", "::RemoveAt", "::RemoveSwap", "::RemoveAll", "::Pop"))
-                for r in self.inside):
-            return ite(same(count, const(0, 64)), const(0, 64), ptr)
+    def caller_realloc(self, ptr, count):
+        """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
+        live, _ = self.solid(ptr)
+        if live.op == "leaf" and live.a[-1].kind == "data":
+            at = live.a[0] + live.a[-1].paths[0].replace("#data", "[]")
+            if hasattr(self, "grown"):
+                self.grown.add(at)
+            return ite(same(count, const(0, 64)), const(0, 64), live)
         return None
 
     def allocator(self, s, op, label, member=False):
@@ -2353,16 +2397,39 @@ class Reader:
         if op == "QuantizeSize":
             s.regs["rax"] = size
             return s
+        def heap_targets(v, depth=0):
+            if depth > 8:
+                return None
+            if is_const(v, 0):
+                return set()
+            if v.op == "ptr" and v.a[0] in self.allocations and not v.a[1]:
+                return {v.a[0]}
+            if v.op == "ite":
+                la, ra = heap_targets(v.a[1], depth + 1), heap_targets(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return la | ra
+            return None
+
         prior = {}
-        if old.op == "ptr" and old.a[0] in self.allocations:
-            if old.a[1] or old.a[0] not in s.heap:
+        live_old, _ = self.solid(old)
+        if op == "Free" and old.op == "ite" and (targets := heap_targets(old)):
+            live_targets = [b for b in targets if b in s.heap]
+            if not live_targets:
                 raise NotPlain("invalid temporary allocation base")
-            prior = s.heap.pop(old.a[0])
-            s.heap_copy.pop(old.a[0], None)
-            s.freed = s.freed | {old.a[0]}
+            for b in live_targets:
+                s.heap.pop(b)
+                s.heap_copy.pop(b, None)
+                s.freed = s.freed | {b}
+            return s
+        if live_old.op == "ptr" and live_old.a[0] in self.allocations:
+            if live_old.a[1] or live_old.a[0] not in s.heap:
+                raise NotPlain("invalid temporary allocation base")
+            prior = s.heap.pop(live_old.a[0])
+            s.heap_copy.pop(live_old.a[0], None)
+            s.freed = s.freed | {live_old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
-            if (shrunk := self.shrinking_realloc(old, size)) is not None:
-                s.regs["rax"] = shrunk
+            if (resized := self.caller_realloc(old, size)) is not None:
+                s.regs["rax"] = resized
                 return s
             raise NotPlain("resizes caller-owned storage")
         if op == "Free":
@@ -2375,6 +2442,8 @@ class Reader:
         base = f"heap{len(self.allocations)}"
         extent = max(1, size.a[0]) if size.op == "const" else None
         self.allocations[base] = extent
+        if hasattr(self, "alloc_sizes"):
+            self.alloc_sizes[base] = size
         s.heap[base] = {i: v for i, v in prior.items() if extent is not None and i < extent}
         result = node("ptr", 64, base, 0)
         if op == "Realloc" and extent is None:
@@ -2384,9 +2453,25 @@ class Reader:
 
     def temporary(self, s, base, off, n):
         extent = self.allocations[base]
-        if base not in s.heap or extent is None or off < 0 or off + n > extent:
+        if base not in s.heap or off < 0:
             raise NotPlain("unproven temporary allocation bounds")
-        return s.heap[base]
+        if extent is not None:
+            if off + n > extent:
+                raise NotPlain("unproven temporary allocation bounds")
+            return s.heap[base]
+        # Symbolic allocation size: allow access when `size` + `s.facts` provably cover `off + n`.
+        size = getattr(self, "alloc_sizes", {}).get(base)
+        if size is not None:
+            some, k = linear(size)
+            if len(some) == 1 and k >= 0:
+                (term, stride), = some.items()
+                if stride > 0 and (k >= off + n or (off + n <= k + stride and (
+                    no(same(term, const(0, term.w))) in s.facts
+                    or (term.op == "cat" and len(term.a) == 2 and is_const(term.a[1], 0) and no(same(term.a[0], const(0, term.a[0].w))) in s.facts)
+                    or (term.op == "sext" and no(same(term.a[0], const(0, term.a[0].w))) in s.facts)
+                ))):
+                    return s.heap[base]
+        raise NotPlain("unproven temporary allocation bounds")
 
     def gmalloc_call(self, slot, s):
         """Virtual FMalloc calls have the allocator itself in the first register."""
@@ -2404,25 +2489,101 @@ class Reader:
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
     def copy_into_heap(self, s, to, what, count):
-        """Record a symbolic-length copy of a caller TArray/FString into a fresh temporary heap block."""
+        """Record a symbolic-length copy of a caller TArray/FString/literal into a fresh temporary heap block."""
         live_to, _ = self.solid(to)
         if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
                 and not s.heap[live_to.a[0]] and live_to.a[0] not in s.heap_copy):
             return False
-        def is_data_src(v, depth=0):
+        def resolve_src(v, depth=0):
             if depth > 6:
-                return False
+                return None
             if is_const(v, 0):
-                return True
+                return v
+            if v.op == "const" and BASE <= v.a[0] < image.TRAPS:
+                return v
             if v.op in ("leaf", "elem") and v.a[-1].kind == "data":
-                return True
+                return v
+            if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
+                return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
+            if v.op == "add":
+                left = resolve_src(v.a[0], depth + 1)
+                if left is not None:
+                    return add(left, v.a[1])
             if v.op == "ite":
-                return is_data_src(v.a[1], depth + 1) and is_data_src(v.a[2], depth + 1)
+                la, ra = resolve_src(v.a[1], depth + 1), resolve_src(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return ite(v.a[0], la, ra)
+            return None
+        resolved = resolve_src(what)
+        if resolved is None:
             return False
-        if not is_data_src(what):
-            return False
-        s.heap_copy[live_to.a[0]] = (what, count)
+        s.heap_copy[live_to.a[0]] = (resolved, count)
         return True
+
+    def array_op_index(self, ptr, byte_cnt, s):
+        """Decode `(holder, at, elem_type, size, idx, elem_cnt)` for a symbolic-length `TArray` slice, or `None`."""
+        terms, off = linear(ptr)
+        holders = [x for x, k in terms.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
+        if len(holders) != 1:
+            return None
+        holder = holders[0]
+        leaf = holder.a[-1]
+        to_type = self.to_level(holder, leaf.to)
+        at = holder.a[0] + leaf.paths[0].replace("#data", "[]")
+        if not to_type or to_type == "void" or at.count("[]") != 1:
+            return None
+        try:
+            size = self.places.size(to_type)
+        except NotPlain:
+            return None
+        cnt_terms, cnt_off = linear(byte_cnt)
+        if not (size > 0 and off % size == 0 and cnt_off % size == 0
+                and all(k % size == 0 for x, k in terms.items() if x is not holder)
+                and all(k % size == 0 for k in cnt_terms.values())):
+            return None
+        def idx_of(t_map, o, skip=None):
+            out = const(o // size, 64)
+            for x, k in sorted(t_map.items(), key=lambda t: t[0].n):
+                if x is not skip:
+                    out = add(out, x if k == size else mul(x, const(k // size, 64)))
+            return out
+        return holder, at, to_type, size, idx_of(terms, off, holder), idx_of(cnt_terms, cnt_off)
+
+    def array_copy_op(self, s, to, what, byte_cnt):
+        """Return a `("move", ...)` or `("copy", ...)` call tuple for copying between `TArray`s, or `None`."""
+        dst = self.array_op_index(to, byte_cnt, s)
+        if dst is None:
+            return None
+        src = self.array_op_index(what, byte_cnt, s)
+        if src is None:
+            return None
+        h_to, at_to, t_to, _, dst_idx, elem_cnt = dst
+        h_wh, at_wh, t_wh, _, src_idx, _ = src
+        if t_to != t_wh or any(isinstance(b, tuple) and b[0] == at_to for b, _ in s.mem):
+            return None
+        if h_to is not h_wh and any(isinstance(b, tuple) and b[0] == at_wh for b, _ in s.mem):
+            return None
+        self.kinds[at_to] = t_to
+        self.lists[at_to] = h_to.a[0], h_to.a[-1]
+        if h_to is h_wh:
+            return ("move", at_to, dst_idx, src_idx, elem_cnt)
+        self.kinds[at_wh] = t_wh
+        self.lists[at_wh] = h_wh.a[0], h_wh.a[-1]
+        return ("copy", at_to, dst_idx, at_wh, src_idx, elem_cnt)
+
+    def array_zero_op(self, s, to, fill, byte_cnt):
+        """Return a `("zero", ...)` call tuple for zeroing a `TArray` slice, or `None`."""
+        if not is_const(fill, 0):
+            return None
+        dst = self.array_op_index(to, byte_cnt, s)
+        if dst is None:
+            return None
+        h_to, at_to, t_to, _, dst_idx, elem_cnt = dst
+        if any(isinstance(b, tuple) and b[0] == at_to for b, _ in s.mem):
+            return None
+        self.kinds[at_to] = t_to
+        self.lists[at_to] = h_to.a[0], h_to.a[-1]
+        return ("zero", at_to, dst_idx, elem_cnt)
 
     def fills(self, s, name):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
@@ -2434,37 +2595,17 @@ class Reader:
                     self.forget(s)
                     s.regs["rax"] = to
                     return s
-                s_to, o_to = linear(to)
-                s_wh, o_wh = linear(what)
-                h_to = [x for x, k in s_to.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
-                h_wh = [x for x, k in s_wh.items() if k == 1 and x.op == "leaf" and x.a[-1].kind == "data"]
-                if len(h_to) == 1 and len(h_wh) == 1 and h_to[0] is h_wh[0]:
-                    holder = h_to[0]
-                    leaf = holder.a[-1]
-                    to_type = self.to_level(holder, leaf.to)
-                    at = holder.a[0] + leaf.paths[0].replace("#data", "[]")
-                    if to_type and to_type != "void" and at.count("[]") == 1 and not any(isinstance(b, tuple) and b[0] == at for b, _ in s.mem):
-                        size = self.places.size(to_type)
-                        s_cnt, o_cnt = linear(count)
-                        if (size > 0 and o_to % size == 0 and o_wh % size == 0 and o_cnt % size == 0
-                                and all(k % size == 0 for x, k in s_to.items() if x is not holder)
-                                and all(k % size == 0 for x, k in s_wh.items() if x is not holder)
-                                and all(k % size == 0 for k in s_cnt.values())):
-                            def idx_of(terms, off, skip=None):
-                                out = const(off // size, 64)
-                                for x, k in sorted(terms.items(), key=lambda t: t[0].n):
-                                    if x is not skip:
-                                        out = add(out, x if k == size else mul(x, const(k // size, 64)))
-                                return out
-                            self.kinds[at] = to_type
-                            self.lists[at] = holder.a[0], leaf
-                            s.calls += (
-                                (">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))),
-                                ("move", at, idx_of(s_to, o_to, holder), idx_of(s_wh, o_wh, holder), idx_of(s_cnt, o_cnt)),
-                            )
-                            self.forget(s)
-                            s.regs["rax"] = to
-                            return s
+                if (op := self.array_copy_op(s, to, what, count)) is not None:
+                    s.calls += ((">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))), op)
+                    self.forget(s)
+                    s.regs["rax"] = to
+                    return s
+            elif name == "MSVCR120!memset":
+                if (op := self.array_zero_op(s, to, ext(what, 0, 8), count)) is not None:
+                    s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)), ("unsigned __int64", count))), op)
+                    self.forget(s)
+                    s.regs["rax"] = to
+                    return s
             raise NotPlain(f"{name} of a size it works out")
         n, filled = count.a[0], name.endswith("memset")
         s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)) if filled else ("void *", what), ("unsigned __int64", count))),)
@@ -2517,12 +2658,124 @@ class Reader:
         return s
 
     def lock(self, s, name):
-        """Critical section enter, try-enter and leave on the single game thread."""
+        """Critical section operations on the single game thread."""
         at = self.reg(s, "rcx")
-        s.calls += ((">" + quoted(name), (("void *", at),)),)
+        if name.endswith(("SetCriticalSectionSpinCount", "InitializeCriticalSectionAndSpinCount")):
+            args = (("void *", at), ("unsigned long", ext(self.reg(s, "rdx"), 0, 32)))
+        else:
+            args = (("void *", at),)
+        s.calls += ((">" + quoted(name), args),)
         self.forget(s)
-        if name.endswith("TryEnterCriticalSection"):
+        if name.endswith(("TryEnterCriticalSection", "InitializeCriticalSectionAndSpinCount")):
             s.regs["rax"] = const(1, 64)
+        return s
+
+    def no_op_outside(self, s, name):
+        if name.endswith("OutputDebugStringW"):
+            s.calls += ((">" + quoted(name), (("const wchar_t *", self.reg(s, "rcx")),)),)
+            self.forget(s)
+            return s
+        if name.endswith("!free"):
+            s.calls += ((">" + quoted(name), (("void *", self.reg(s, "rcx")),)),)
+            self.forget(s)
+            return s
+        if name.endswith("!_onexit"):
+            fn = self.reg(s, "rcx")
+            s.calls += ((">" + quoted(name), (("void *", fn),)),)
+            self.forget(s)
+            s.regs["rax"] = fn
+            return s
+        s.calls += ((">" + quoted(name), ()),)
+        self.forget(s)
+        s.regs["rax"] = const(0, 64)
+        return s
+
+    def string_cache(self, s, name):
+        """`LoadStringCacheProperty`: returns a temporary `FString` holding the key text, matching `engine_calls._text`."""
+        arg0 = self.reg(s, "rcx")
+        if arg0.op != "const" or not (BASE <= arg0.a[0] < image.TRAPS):
+            raise NotPlain(f"calls {name}")
+        key = self.a.wide(arg0.a[0]).encode("utf-16-le") + b"\0\0"
+        s.calls += ((">" + quoted(name), (("const wchar_t *", arg0),)),)
+        self.forget(s)
+        chars_base = f"heap{len(self.allocations)}"
+        self.allocations[chars_base] = len(key)
+        s.heap[chars_base] = {i: const(b, 8) for i, b in enumerate(key)}
+        out_base = f"heap{len(self.allocations)}"
+        self.allocations[out_base] = 16
+        chars_ptr = node("ptr", 64, chars_base, 0)
+        n = const(len(key) // 2, 32)
+        s.heap[out_base] = {
+            **{i: ext(chars_ptr, 8 * i, 8) for i in range(8)},
+            **{8 + i: ext(n, 8 * i, 8) for i in range(4)},
+            **{12 + i: ext(n, 8 * i, 8) for i in range(4)},
+        }
+        s.regs["rax"] = node("ptr", 64, out_base, 0)
+        return s
+
+    def wcsnicmp_call(self, s, name):
+        """`_wcsnicmp(a, b, n)` for constant `n <= 256` and constant wide strings."""
+        p1, p2, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" or count.a[0] > 256:
+            raise NotPlain(f"calls {name}")
+        n = count.a[0]
+        def read_wide(p):
+            chars = []
+            while len(chars) < n:
+                v = self.fetch(add(p, const(2 * len(chars), 64)), 2, s)
+                if v.op != "const":
+                    return None
+                c = v.a[0]
+                if c == 0:
+                    break
+                chars.append(chr(c + 32) if 65 <= c <= 90 else chr(c))
+            return "".join(chars)
+        x, y = read_wide(p1), read_wide(p2)
+        if x is None or y is None:
+            raise NotPlain(f"calls {name}")
+        s.calls += ((">" + quoted(name), (("const wchar_t *", p1), ("const wchar_t *", p2), ("unsigned __int64", count))),)
+        self.forget(s)
+        res = (x > y) - (x < y)
+        s.regs["rax"] = const(res & 0xFFFFFFFF, 64)
+        return s
+
+    def strlen_call(self, s, name):
+        """`strlen` / `wcslen` on a constant NUL-terminated string."""
+        p = self.reg(s, "rcx")
+        step = 2 if name.endswith("wcslen") else 1
+        k = 0
+        while k < 4096:
+            v = self.fetch(add(p, const(k * step, 64)), step, s)
+            if v.op != "const":
+                raise NotPlain(f"calls {name}")
+            if v.a[0] == 0:
+                break
+            k += 1
+        else:
+            raise NotPlain(f"calls {name}")
+        s.calls += ((">" + quoted(name), (("const void *", p),)),)
+        self.forget(s)
+        s.regs["rax"] = const(k, 64)
+        return s
+
+    def memcmp_call(self, s, name):
+        """`memcmp(a, b, n)` for constant `n <= 256` and constant bytes."""
+        p1, p2, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" or count.a[0] > 256:
+            raise NotPlain(f"calls {name}")
+        n = count.a[0]
+        b1, b2 = bytearray(), bytearray()
+        for i in range(n):
+            v1 = self.fetch(add(p1, const(i, 64)), 1, s)
+            v2 = self.fetch(add(p2, const(i, 64)), 1, s)
+            if v1.op != "const" or v2.op != "const":
+                raise NotPlain(f"calls {name}")
+            b1.append(v1.a[0])
+            b2.append(v2.a[0])
+        s.calls += ((">" + quoted(name), (("const void *", p1), ("const void *", p2), ("unsigned __int64", count))),)
+        self.forget(s)
+        res = (b1 > b2) - (b1 < b2)
+        s.regs["rax"] = const(res & 0xFFFFFFFF, 64)
         return s
 
     def wchar_rule(self, s, name):
@@ -2546,17 +2799,23 @@ class Reader:
         return s
 
     def strncpy_call(self, s, name):
-        """`strncpy(dst, src, n)` for constant `n <= 4096` and NUL-terminated constant bytes at `src`."""
+        """`strncpy` / `wcsncpy` for constant `n <= 4096` and NUL-terminated constant chars at `src`."""
         to, src, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        step = 2 if name.endswith("wcsncpy") else 1
         if count.op != "const" or count.a[0] > 4096:
+            if self.copy_into_heap(s, to, src, count if step == 1 else mul(count, const(step, 64))):
+                s.calls += ((">" + quoted(name), (("void *", to), ("const void *", src), ("unsigned __int64", count))),)
+                self.forget(s)
+                s.regs["rax"] = to
+                return s
             raise NotPlain(f"{name} of a size it works out")
-        n = count.a[0]
+        n = count.a[0] * step
         raw = bytearray()
         while len(raw) < n:
-            b = self.fetch(add(src, const(len(raw), 64)), 1, s)
+            b = self.fetch(add(src, const(len(raw), 64)), step, s)
             if b.op != "const":
                 raise NotPlain(f"calls {name}")
-            raw.append(b.a[0])
+            raw.extend(b.a[0].to_bytes(step, "little"))
             if b.a[0] == 0:
                 break
         if len(raw) < n:
@@ -2576,8 +2835,17 @@ class Reader:
                "KERNEL32!EnterCriticalSection": lock,
                "KERNEL32!TryEnterCriticalSection": lock,
                "KERNEL32!LeaveCriticalSection": lock,
+               "KERNEL32!InitializeCriticalSection": lock,
+               "KERNEL32!DeleteCriticalSection": lock,
+               "KERNEL32!SetCriticalSectionSpinCount": lock,
+               "KERNEL32!InitializeCriticalSectionAndSpinCount": lock,
+               "KERNEL32!IsDebuggerPresent": no_op_outside,
+               "KERNEL32!OutputDebugStringW": no_op_outside,
                **{f"MSVCR120!{n}": f for n, f in dict(
-                   memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, _isnan=odd_number, _finite=odd_number,
+                   memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, wcsncpy=strncpy_call,
+                   _wcsnicmp=wcsnicmp_call, strlen=strlen_call, wcslen=strlen_call, memcmp=memcmp_call,
+                   free=no_op_outside, _onexit=no_op_outside,
+                   _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
     @cached_property
@@ -3943,7 +4211,9 @@ class Reader:
                 data[off + i] = ext(v, 8 * i, 8)
             return
         if isinstance(base, tuple):
-            if base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1):
+            pair_ok = (base[1].op == "pair" and base[1].a[0].op != "pair" and base[1].a[1].op != "pair"
+                       and base[0] in self.lists and ((h := self.lists[base[0]][0])[0] == "*" or h.count("[]") == 1))
+            if not pair_ok and (base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1)):
                 raise NotPlain("writes into a list")
             if self.looping:
                 start = 8 * off
@@ -4368,7 +4638,7 @@ class Reader:
                     if (own := self.own_name(at, n)) is not None:
                         return own
                     return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
-                if raw_name == name and n <= 4 and (name.endswith("`local static guard'") or _LOCAL_GUARD_RE.fullmatch(name)):
+                if raw_name == name and n <= 8 and (name.endswith("`local static guard'") or _LOCAL_GUARD_RE.fullmatch(name)):
                     # A static of a function is taken as set up: it is from the second call on.
                     self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)
@@ -4420,6 +4690,37 @@ class Reader:
                         if val == 0:
                             bound = k
                             break
+                if bound is None and s.facts:
+                    # Path-proven upper bound on the index (`idx < N`, `idx <= N`, or signed `0 <= idx < N`).
+                    keys = {idx}
+                    if idx.op == "cat" and len(idx.a) == 2 and is_const(idx.a[1], 0):
+                        keys.add(idx.a[0])
+                    elif idx.op == "sext":
+                        keys.add(idx.a[0])
+                    found = None
+                    for f in s.facts:
+                        k = None
+                        if f.op == "ult" and f.a[0] in keys and f.a[1].op == "const":
+                            k = f.a[1].a[0]
+                        elif f.op == "not" and f.a[0].op == "ult" and f.a[0].a[1] in keys and f.a[0].a[0].op == "const":
+                            k = f.a[0].a[0].a[0] + 1
+                        elif f.op == "slt" and f.a[0] in keys and f.a[1].op == "const":
+                            v = f.a[1].a[0]
+                            if v < (1 << (f.a[0].w - 1)) and (
+                                no(node("slt", 1, f.a[0], const(0, f.a[0].w))) in s.facts
+                                or (idx.op == "cat" and f.a[0] is idx.a[0] and is_const(idx.a[1], 0))
+                            ):
+                                k = v
+                        elif f.op == "not" and f.a[0].op == "slt" and f.a[0].a[1] in keys and f.a[0].a[0].op == "const":
+                            v = f.a[0].a[0].a[0]
+                            if v < (1 << (f.a[0].a[1].w - 1)) and (
+                                no(node("slt", 1, f.a[0].a[1], const(0, f.a[0].a[1].w))) in s.facts
+                                or (idx.op == "cat" and f.a[0].a[1] is idx.a[0] and is_const(idx.a[1], 0))
+                            ):
+                                k = v + 1
+                        if k is not None and 0 < k <= 256:
+                            found = k if found is None else min(found, k)
+                    bound = found
                 if bound == 1 and int.from_bytes(self.a.read(off, n), "little") == 0:
                     return const(0, 8 * n)
                 if bound and off + (bound - 1) * stride + n <= hi:
@@ -4783,11 +5084,21 @@ class Reader:
         each = insn.operands[0].size
         count, to = self.reg(s, "rcx"), self.reg(s, "rdi")
         if count.op != "const" or count.a[0] * each > 1024:
+            byte_cnt = count if each == 1 else mul(count, const(each, 64))
             if "movs" in insn.mnemonic:
                 src = self.reg(s, "rsi")
-                byte_cnt = count if each == 1 else mul(count, const(each, 64))
                 if self.copy_into_heap(s, to, src, byte_cnt):
                     s.regs["rcx"], s.regs["rdi"], s.regs["rsi"] = const(0, 64), add(to, byte_cnt), add(src, byte_cnt)
+                    return
+                if (op := self.array_copy_op(s, to, src, byte_cnt)) is not None:
+                    s.calls += (op,)
+                    s.regs["rcx"], s.regs["rdi"], s.regs["rsi"] = const(0, 64), add(to, byte_cnt), add(src, byte_cnt)
+                    return
+            else:
+                fill = self.reg(s, {1: "al", 2: "ax", 4: "eax", 8: "rax"}[each])
+                if (op := self.array_zero_op(s, to, fill, byte_cnt)) is not None:
+                    s.calls += (op,)
+                    s.regs["rcx"], s.regs["rdi"] = const(0, 64), add(to, byte_cnt)
                     return
             raise NotPlain(f"{insn.mnemonic} of a size it works out")
         n = count.a[0] * each

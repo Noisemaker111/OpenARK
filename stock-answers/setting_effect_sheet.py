@@ -15,7 +15,7 @@ from server_blood import targets as actions
 from server_class_methods import bound_inputs, inputs, method_inputs
 from setting_questions import ask_one, compatible, setting_asker, subjects, targets
 from setting_readers import touched
-from setting_sites import direct
+from setting_sites import discover
 
 
 def bound_roots(bound):
@@ -37,7 +37,7 @@ def bindings(program, pairs, linked=False, members=False):
             if kind and not why and category != "script":
                 receivers.setdefault(path, set()).add(kind)
     reserved = actions(program)
-    names = [n for n, _ in direct(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
+    names = [n for n, _ in discover(program, pairs, io.StringIO()) if "#" not in n and n not in reserved]
     cache = Unread()
     cache.find(made, names)
     for i, name in enumerate(names):

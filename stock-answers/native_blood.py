@@ -557,6 +557,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 4 and c[0] == "zero":
+                    yield c[2]
+                    yield c[3]
                 elif len(c) == 5 and c[0] == "put":
                     yield c[2]
                     yield c[4]
@@ -564,6 +567,10 @@ class Function:
                     yield c[2]
                     yield c[3]
                     yield c[4]
+                elif len(c) == 6 and c[0] == "copy":
+                    yield c[2]
+                    yield c[4]
+                    yield c[5]
 
         def loops(told):
             for c in told:
@@ -575,13 +582,13 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 4, 5, 6) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
 
         def puts(told):
             for c in told:
                 if len(c) == 5 and c[0] == "put":
                     yield c[1], c[3]
-                elif len(c) == 5 and c[0] == "move":
+                elif len(c) in (4, 5, 6) and c[0] in ("move", "zero", "copy"):
                     leaves = self.made.places.of(m.kinds[c[1]])
                     if not leaves or len(leaves) > 16 or any(x.kind == "clash" for x in leaves):
                         raise NotPlain("moves a complex list element")
@@ -722,16 +729,23 @@ class Function:
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif len(c) == 4 and c[0] == "zero":
+                    _, base, dst, count = c
+                    out += self.zero_in(base, bare(w.u(dst)), bare(w.u(count)))
                 elif len(c) == 5 and c[0] == "put":
                     _, base, idx, leaf, val = c
                     if val.op == "unk" or leaf.kind == "clash":
                         raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
                     if leaf.kind in ("obj", "data") and not a_place(val):
                         raise NotPlain("makes a place out of numbers")
-                    out += self.put_into(base, leaf, bare(w.u(idx)), bare(w.as_kind(val, leaf)))
+                    which = (bare(w.u(idx.a[0])), bare(w.u(idx.a[1]))) if idx.op == "pair" else bare(w.u(idx))
+                    out += self.put_into(base, leaf, which, bare(w.as_kind(val, leaf)))
                 elif len(c) == 5 and c[0] == "move":
                     _, base, dst, src, count = c
                     out += self.move_in(base, bare(w.u(dst)), bare(w.u(src)), bare(w.u(count)))
+                elif len(c) == 6 and c[0] == "copy":
+                    _, dst_base, dst, src_base, src, count = c
+                    out += self.copy_in(dst_base, bare(w.u(dst)), src_base, bare(w.u(src)), bare(w.u(count)))
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -743,9 +757,15 @@ class Function:
         # What it leaves in things others point at is worked out before anything is put: each value is of the state it found.
         put_back = []
         for i, (((base, index), leaf), v) in enumerate(others.items()):
-            lines.append(f"let which{i + 1} = {bare(w.u(index))}")
-            lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
-            put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
+            if index.op == "pair":
+                lines.append(f"let which{i + 1}_a = {bare(w.u(index.a[0]))}")
+                lines.append(f"let which{i + 1}_b = {bare(w.u(index.a[1]))}")
+                lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
+                put_back += self.put_into(base, leaf, (f"which{i + 1}_a", f"which{i + 1}_b"), f"left{i + 1}")
+            else:
+                lines.append(f"let which{i + 1} = {bare(w.u(index))}")
+                lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
+                put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
         lines.extend(self.effects(w, {k: v for k, v in writes.items() if k[0] != "result"}))
         self.gives = None
         if m.result:
@@ -782,10 +802,15 @@ class Function:
         self.loop_puts = list(dict.fromkeys(puts(m.calls)))
         params = []
         self.params = []
+        def root_owner(b):
+            while b in m.lists:
+                b = m.lists[b][0]
+            return b
+
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists and b not in self.embedded)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) \
-                or any(b == base or m.lists.get(b, ("",))[0] == base for b, _ in self.loop_puts)
+            changed = any(b == base for b, _ in writes) or any(b == base or root_owner(b) == base for (b, _), _ in others) \
+                or any(b == base or root_owner(b) == base for b, _ in self.loop_puts)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -856,6 +881,31 @@ class Function:
         """One value put into a thing out of a table or a list, where it holds such a one."""
         self.touched[base][leaf] = True
         field = "" if simple(leaf) else "." + self.made.field(self.m.kinds[base], leaf)
+        if isinstance(which, tuple):
+            outer_idx, inner_idx = which
+            holder, held = self.m.lists[base]
+            row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
+            self.touched[holder][row] = True
+            inner_field = self.made.field(self.m.kinds[holder], row)
+            if holder in self.m.lists:
+                top, top_held = self.m.lists[holder]
+                top_row = Leaf(top_held.at, 0, f"Vec<{self.struct_of(holder)}>", (top_held.paths[0].replace("#data", "") + "[]",), holder)
+                self.touched[top][top_row] = True
+                outer = f"{self.base_name(top)}.{self.made.field(self.m.kinds[top], top_row)}"
+                return [f"if {outer_idx} < {outer}.len() && {inner_idx} < {outer}[{outer_idx}].{inner_field}.len() {{ {outer}[{outer_idx}].{inner_field}[{inner_idx}]{field} = {value} }}"]
+            if holder[0] == "*":
+                outer = self.base_name(holder)
+                return [
+                    f"if {outer}.lookup({outer_idx}) is .Some(found) {{",
+                    "    let thing = found.clone()",
+                    f"    if {inner_idx} < thing.{inner_field}.len() {{",
+                    f"        thing.{inner_field}[{inner_idx}]{field} = {value}",
+                    f"        {outer}.insert({outer_idx}, move thing)",
+                    "    }",
+                    "}",
+                ]
+            outer = self.base_name(holder)
+            return [f"if {outer_idx} < {outer}.len() && {inner_idx} < {outer}[{outer_idx}].{inner_field}.len() {{ {outer}[{outer_idx}].{inner_field}[{inner_idx}]{field} = {value} }}"]
         if base in self.m.lists:
             holder, held = self.m.lists[base]
             row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
@@ -866,10 +916,15 @@ class Function:
             return [f"if {where}.lookup({which}) is .Some(found) {{", "    let thing = found.clone()", f"    thing{field} = {value}" if field else f"    thing = {value}", f"    {where}.insert({which}, move thing)", "}"]
         else:
             where = self.base_name(base)
-        return [f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}"]
+        out = []
+        if base in self.m.grown:
+            kind = self.struct_of(base)
+            none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+            out.append(f"while {where}.len() <= {which} && {which} < 65536u64 {{ {where}.push({none}) }}")
+        out.append(f"if {which} < {where}.len() {{ {where}[{which}]{field} = {value} }}")
+        return out
 
-    def move_in(self, base, dst, src, count):
-        """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
+    def list_expr(self, base):
         leaves = self.made.places.of(self.m.kinds[base])
         for leaf in leaves:
             self.touched[base][leaf] = True
@@ -880,6 +935,52 @@ class Function:
             where = f"{self.base_name(holder)}.{self.made.field(self.m.kinds[holder], row)}"
         else:
             where = self.base_name(base)
+        return where, leaves
+
+    def zero_in(self, base, dst, count):
+        """Zeroes `count` elements in a list starting at `dst` (`TArray::AddZeroed`/`SetNumZeroed`)."""
+        where, _ = self.list_expr(base)
+        kind = self.struct_of(base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        grow = [f"    while {where}.len() <= mm_dst_{n} + mm_i_{n} {{ {where}.push({none}) }}"] if base in self.m.grown else []
+        return [
+            f"let mm_dst_{n} = {dst}",
+            f"let mm_n_{n} = {count}",
+            f"let mm_i_{n} = 0u64",
+            f"while mm_i_{n} < mm_n_{n} && mm_dst_{n} + mm_i_{n} < 65536u64 {{",
+            *grow,
+            f"    if mm_dst_{n} + mm_i_{n} < {where}.len() {{ {where}[mm_dst_{n} + mm_i_{n}] = {none} }}",
+            f"    mm_i_{n} += 1u64",
+            "}",
+        ]
+
+    def copy_in(self, dst_base, dst, src_base, src, count):
+        """Copies `count` elements from `src_base[src..]` into `dst_base[dst..]`."""
+        dst_where, leaves = self.list_expr(dst_base)
+        src_where, _ = self.list_expr(src_base)
+        kind = self.struct_of(dst_base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+        copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
+        self.moved = getattr(self, "moved", 0) + 1
+        n = self.moved
+        grow = [f"    while {dst_where}.len() <= mm_dst_{n} + mm_i_{n} {{ {dst_where}.push({none}) }}"] if dst_base in self.m.grown else []
+        return [
+            f"let mm_dst_{n} = {dst}",
+            f"let mm_src_{n} = {src}",
+            f"let mm_n_{n} = {count}",
+            f"let mm_i_{n} = 0u64",
+            f"while mm_i_{n} < mm_n_{n} && mm_src_{n} + mm_i_{n} < {src_where}.len() && mm_dst_{n} + mm_i_{n} < 65536u64 {{",
+            *grow,
+            f"    if mm_dst_{n} + mm_i_{n} < {dst_where}.len() {{ {dst_where}[mm_dst_{n} + mm_i_{n}] = {src_where}[mm_src_{n} + mm_i_{n}]{copy} }}",
+            f"    mm_i_{n} += 1u64",
+            "}",
+        ]
+
+    def move_in(self, base, dst, src, count):
+        """Shifts `count` elements within a list from `src` to `dst` (`TArray::RemoveAt`/`Insert`)."""
+        where, leaves = self.list_expr(base)
         self.moved = getattr(self, "moved", 0) + 1
         n = self.moved
         copy = "" if len(leaves) == 1 and simple(leaves[0]) else ".clone()"
@@ -1313,6 +1414,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
+        grown_done = set()
         for (b, leaf) in dict.fromkeys([(k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)] + fn.loop_puts):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
@@ -1321,11 +1423,43 @@ class Made:
             elif b in m.lists and m.lists[b][0] == base or b == base:
                 holder = base if b != base else base[:base.rindex("[]")]
                 row = name
-                path = (base + m.lists[b][1].paths[0].replace("#data", "") if b in m.lists else holder) + ".$i" + (b[b.rindex("[]") + 2:] if b not in m.lists else "")
+                list_path = base + m.lists[b][1].paths[0].replace("#data", "") if b in m.lists else holder
+                path = list_path + ".$i" + (b[b.rindex("[]") + 2:] if b not in m.lists else "")
                 if b in m.lists:
                     held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
                     row = f"{name}.{self.field(m.kinds[base], held)}"
+                if b in m.grown and simple(leaf) and list_path not in grown_done:
+                    grown_done.add(list_path)
+                    lines.append(f'f.grow_list("{list_path}", {row}.len())')
                 lines += [f"for i in 0..{row}.len() {{", "    " + self.put(path, leaf, value(f"{row}[i]")), "}"]
+            elif b in m.lists and m.lists[b][0] in m.lists and m.lists[m.lists[b][0]][0] == base:
+                holder = m.lists[b][0]
+                top_held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == holder)
+                inner_held = next(x for x in fn.touched[holder] if x.kind.startswith("Vec<") and x.to == b)
+                outer_row = f"{name}.{self.field(m.kinds[base], top_held)}"
+                inner_f = self.field(m.kinds[holder], inner_held)
+                outer_path = base + m.lists[holder][1].paths[0].replace("#data", "") + ".$i"
+                inner_path = outer_path + m.lists[b][1].paths[0].replace("#data", "") + ".$j"
+                lines += [
+                    f"for i in 0..{outer_row}.len() {{",
+                    f"    for j in 0..{outer_row}[i].{inner_f}.len() {{",
+                    "        " + self.put(inner_path, leaf, value(f"{outer_row}[i].{inner_f}[j]")),
+                    "    }",
+                    "}",
+                ]
+            elif b in m.lists and m.lists[b][0] == base and base[0] == "*":
+                inner_held = next(x for x in fn.touched[base] if x.kind.startswith("Vec<") and x.to == b)
+                inner_f = self.field(m.kinds[base], inner_held)
+                inner_path = "$who" + m.lists[b][1].paths[0].replace("#data", "") + ".$j"
+                lines += [
+                    "for who in f.holders() {",
+                    f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
+                    f"        for j in 0..left.{inner_f}.len() {{",
+                    "            " + self.put(inner_path, leaf, value(f"left.{inner_f}[j]")),
+                    "        }",
+                    "    }",
+                    "}",
+                ]
         return lines
 
     def under(self, kind, face):

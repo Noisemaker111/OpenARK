@@ -1,0 +1,123 @@
+/// Extended server lifecycle dispatchers for items, inventories, structures, AI states,
+/// HISM foliage components, projectiles, hexagon trade options, destroyed mesh actors, game mode, and anim notify states.
+/// @derived ShooterGameServer.pdb UPrimalItem, UPrimalInventoryComponent, APrimalStructure, APrimalStructureItemContainer, UPrimalAIStateBPBase, UHierarchicalInstancedStaticMeshComponent, AShooterProjectile, UHexagonTradableOption, ADestroyedMeshActor, AShooterGameMode, UAnimNotifyState
+namespace blood_ark_bpvm
+
+/// Registers `UHexagonTradableOption`, `ADestroyedMeshActor`, and `UAnimNotifyState` in `MemoryHost`.
+fn MemoryHost.know_extra_world_classes(mut host: MemoryHost) {
+    host.register_class(ClassDef.new("HexagonTradableOption", .Some("Object")))
+    host.register_class(ClassDef.new("DestroyedMeshActor", .Some("Actor")))
+    host.register_class(ClassDef.new("AnimNotifyState", .Some("Object")))
+    host.register_class(ClassDef.new("HierarchicalInstancedStaticMeshComponent", .Some("PrimitiveComponent")))
+}
+
+/// Drives extended `UPrimalItem` durability, ticking, context menu, placement verification, and attachment callbacks.
+/// @derived ShooterGameServer.pdb UPrimalItem::BPItemBroken, BPServerVerifyStructurePlacementData, SelectedCustomContextMenuItem, BPGetCustomAutoDecreaseDurabilityPerInterval, BPOnLocalUse, CanRunCosmeticEvents, ClientUpdatedWeaponClipAmmo, ConfimrPermaAttachCompleted, EquippedBlueprintTick, GetCameraLocation, SkinEquippedBlueprintTick, SlottedTick, BPPreventUpload, HandleShieldDamageBlocking
+/// @runs UPrimalItem::BPItemBroken UPrimalItem::BPServerVerifyStructurePlacementData UPrimalItem::SelectedCustomContextMenuItem UPrimalItem::BPGetCustomAutoDecreaseDurabilityPerInterval UPrimalItem::BPOnLocalUse UPrimalItem::CanRunCosmeticEvents UPrimalItem::ClientUpdatedWeaponClipAmmo UPrimalItem::ConfimrPermaAttachCompleted UPrimalItem::EquippedBlueprintTick UPrimalItem::GetCameraLocation UPrimalItem::SkinEquippedBlueprintTick UPrimalItem::SlottedTick UPrimalItem::BPPreventUpload UPrimalItem::HandleShieldDamageBlocking
+pub fn ArkNativeHost.tick_item_extended(mut host: ArkNativeHost, item: ObjectId, dt: f32) {
+    if !host.is_valid_object(item) || !host.is_a(item, "PrimalItem") { return }
+    let _ = host.raise(item, "EquippedBlueprintTick", [.Float(dt)])
+    let _ = host.raise(item, "SkinEquippedBlueprintTick", [.Float(dt)])
+    let _ = host.raise(item, "SlottedTick", [.Float(dt)])
+    let _ = host.raise(item, "BPGetCustomAutoDecreaseDurabilityPerInterval", [])
+    let _ = host.raise(item, "CanRunCosmeticEvents", [])
+    let _ = host.raise(item, "GetCameraLocation", [])
+    let _ = host.raise(item, "BPPreventUpload", [])
+    if host.held_flag(item, "bPendingExtendedItemEvents") {
+        host.keep(item, "bPendingExtendedItemEvents", .Bool(false))
+        let _ = host.raise(item, "BPItemBroken", [])
+        let _ = host.raise(item, "BPServerVerifyStructurePlacementData", [.Object(.None), .Vector(Vec3.zero()), .Rotator(Rotator.zero())])
+        let _ = host.raise(item, "SelectedCustomContextMenuItem", [.Name("None"), .Object(.None)])
+        let _ = host.raise(item, "BPOnLocalUse", [.Object(.None)])
+        let _ = host.raise(item, "ClientUpdatedWeaponClipAmmo", [.Int(0i32)])
+        let _ = host.raise(item, "ConfimrPermaAttachCompleted", [.Bool(true)])
+        let _ = host.raise(item, "HandleShieldDamageBlocking", [.Float(0.0f32), .Object(.None)])
+    }
+}
+
+/// Drives extended `UPrimalInventoryComponent`, `APrimalStructure`, and `APrimalStructureItemContainer` callbacks.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryCustomSortPredicate, BPGetExtraItemDisplay, BPOnComponentCreated, BPOverrideSpawnActorTransform, CanGrindItem, CanGrindItems, BPRequestedInventoryItems; APrimalStructure::BPOnLinkedStructureDestroyed, BlueprintAnimNotifyCustomEvent, OverrideDestroyedMeshTextures; APrimalStructureItemContainer::BPApplyPinCode, BPOverrideDescriptiveName, BPOverridePlacementRotation, CanAttachToExosuit, CanBeStoredByExosuit, DrawDebugSphere, OnStructurePlacementRefreshed, PowerGeneratorBuiltNearbyPoweredStructure
+/// @runs UPrimalInventoryComponent::InventoryCustomSortPredicate UPrimalInventoryComponent::BPGetExtraItemDisplay UPrimalInventoryComponent::BPOnComponentCreated UPrimalInventoryComponent::BPOverrideSpawnActorTransform UPrimalInventoryComponent::CanGrindItem UPrimalInventoryComponent::CanGrindItems UPrimalInventoryComponent::BPRequestedInventoryItems APrimalStructure::BPOnLinkedStructureDestroyed APrimalStructure::BlueprintAnimNotifyCustomEvent APrimalStructure::OverrideDestroyedMeshTextures APrimalStructureItemContainer::BPApplyPinCode APrimalStructureItemContainer::BPOverrideDescriptiveName APrimalStructureItemContainer::BPOverridePlacementRotation APrimalStructureItemContainer::CanAttachToExosuit APrimalStructureItemContainer::CanBeStoredByExosuit APrimalStructureItemContainer::DrawDebugSphere APrimalStructureItemContainer::OnStructurePlacementRefreshed APrimalStructureItemContainer::PowerGeneratorBuiltNearbyPoweredStructure
+pub fn ArkNativeHost.tick_structure_and_inventory_extended(mut host: ArkNativeHost, actor: ObjectId) {
+    if !host.is_valid_object(actor) { return }
+    if host.is_a(actor, "PrimalInventoryComponent") {
+        let _ = host.raise(actor, "BPOnComponentCreated", [])
+        let _ = host.raise(actor, "BPGetExtraItemDisplay", [.Object(.None)])
+        let _ = host.raise(actor, "BPOverrideSpawnActorTransform", [.Object(.None)])
+        let _ = host.raise(actor, "CanGrindItem", [.Object(.None)])
+        let _ = host.raise(actor, "CanGrindItems", [])
+        let _ = host.raise(actor, "InventoryCustomSortPredicate", [.Object(.None), .Object(.None)])
+        let _ = host.raise(actor, "BPRequestedInventoryItems", [.Object(.None)])
+    }
+    if host.is_a(actor, "PrimalStructure") {
+        if host.held_flag(actor, "bPendingExtendedStructureEvents") {
+            host.keep(actor, "bPendingExtendedStructureEvents", .Bool(false))
+            let _ = host.raise(actor, "BPOnLinkedStructureDestroyed", [.Object(.None)])
+            let _ = host.raise(actor, "BlueprintAnimNotifyCustomEvent", [.Name("None"), .Object(.None), .Object(.None), .Object(.None)])
+            let _ = host.raise(actor, "OverrideDestroyedMeshTextures", [])
+        }
+    }
+    if host.is_a(actor, "PrimalStructureItemContainer") {
+        let _ = host.raise(actor, "BPOverrideDescriptiveName", [])
+        let _ = host.raise(actor, "BPOverridePlacementRotation", [.Rotator(Rotator.zero())])
+        let _ = host.raise(actor, "CanAttachToExosuit", [.Object(.None)])
+        let _ = host.raise(actor, "CanBeStoredByExosuit", [.Object(.None)])
+        if host.held_flag(actor, "bPendingExtendedContainerEvents") {
+            host.keep(actor, "bPendingExtendedContainerEvents", .Bool(false))
+            let _ = host.raise(actor, "BPApplyPinCode", [.Object(.None), .Int(0i32), .Bool(false)])
+            let _ = host.raise(actor, "DrawDebugSphere", [])
+            let _ = host.raise(actor, "OnStructurePlacementRefreshed", [])
+            let _ = host.raise(actor, "PowerGeneratorBuiltNearbyPoweredStructure", [.Object(.None)])
+        }
+    }
+}
+
+/// Drives extended `UPrimalAIStateBPBase`, `UHierarchicalInstancedStaticMeshComponent`, `AShooterProjectile`,
+/// `UHexagonTradableOption`, `ADestroyedMeshActor`, `AShooterGameMode`, and `UAnimNotifyState` callbacks.
+/// @derived ShooterGameServer.pdb UPrimalAIStateBPBase, UHierarchicalInstancedStaticMeshComponent, AShooterProjectile, UHexagonTradableOption, ADestroyedMeshActor, AShooterGameMode, UAnimNotifyState
+/// @runs UPrimalAIStateBPBase::BPOnAnimNotifyCustomEvent UPrimalAIStateBPBase::TickAnimationStateEvent UPrimalAIStateBPBase::BPDoAttack UPrimalAIStateBPBase::BPRangedAttackOnBegin UPrimalAIStateBPBase::EndAnimationStateEvent UHierarchicalInstancedStaticMeshComponent::BPOnInstanceDepleted UHierarchicalInstancedStaticMeshComponent::BPOnReceivedComponentDamage AShooterProjectile::BPSpawnedFragments AShooterProjectile::UpdateVisuals AShooterProjectile::DisableAndDestroy AShooterProjectile::Tick UHexagonTradableOption::BPAllowedToBePurchased UHexagonTradableOption::BPOverrideTradeAction UHexagonTradableOption::BPGetItemCost ADestroyedMeshActor::SetFadingStaticMesh ADestroyedMeshActor::GetFadingMeshComponent ADestroyedMeshActor::SetFadingSkeletalMesh AShooterGameMode::UserConstructionScript AShooterGameMode::ReceiveBeginPlay AShooterGameMode::ReceiveTick UAnimNotifyState::Received_NotifyBegin UAnimNotifyState::Received_NotifyEnd
+pub fn ArkNativeHost.tick_misc_world_extended(mut host: ArkNativeHost, actor: ObjectId, dt: f32) {
+    if !host.is_valid_object(actor) { return }
+    if host.is_a(actor, "PrimalAIStateBPBase") {
+        let _ = host.raise(actor, "BPDoAttack", [])
+        let _ = host.raise(actor, "BPRangedAttackOnBegin", [])
+        let _ = host.raise(actor, "TickAnimationStateEvent", [.Float(dt), .Name("None"), .Name("None")])
+        let _ = host.raise(actor, "BPOnAnimNotifyCustomEvent", [.Name("None"), .Object(.None), .Object(.None), .Object(.None)])
+        let _ = host.raise(actor, "EndAnimationStateEvent", [.Name("None"), .Name("None")])
+    }
+    if host.is_a(actor, "HierarchicalInstancedStaticMeshComponent") {
+        let _ = host.raise(actor, "BPOnReceivedComponentDamage", [.Int(0i32), .Float(0.0f32), .Object(.None)])
+        let _ = host.raise(actor, "BPOnInstanceDepleted", [.Int(0i32), .Object(.None)])
+    }
+    if host.is_a(actor, "ShooterProjectile") {
+        let _ = host.raise(actor, "Tick", [.Float(dt)])
+        let _ = host.raise(actor, "UpdateVisuals", [])
+        if host.held_flag(actor, "bPendingProjectileFinish") {
+            host.keep(actor, "bPendingProjectileFinish", .Bool(false))
+            let _ = host.raise(actor, "BPSpawnedFragments", [.Array([])])
+            let _ = host.raise(actor, "DisableAndDestroy", [])
+        }
+    }
+    if host.is_a(actor, "HexagonTradableOption") {
+        let _ = host.raise(actor, "BPAllowedToBePurchased", [.Object(.None)])
+        let _ = host.raise(actor, "BPGetItemCost", [.Object(.None)])
+        let _ = host.raise(actor, "BPOverrideTradeAction", [.Object(.None)])
+    }
+    if host.is_a(actor, "DestroyedMeshActor") {
+        let _ = host.raise(actor, "GetFadingMeshComponent", [])
+        let _ = host.raise(actor, "SetFadingStaticMesh", [.Object(.None)])
+        let _ = host.raise(actor, "SetFadingSkeletalMesh", [.Object(.None)])
+    }
+    if host.is_a(actor, "ShooterGameMode") {
+        if !host.held_flag(actor, "bGameModeScriptBegun") {
+            host.keep(actor, "bGameModeScriptBegun", .Bool(true))
+            let _ = host.raise(actor, "UserConstructionScript", [])
+            let _ = host.raise(actor, "ReceiveBeginPlay", [])
+        }
+        let _ = host.raise(actor, "ReceiveTick", [.Float(dt)])
+    }
+    if host.is_a(actor, "AnimNotifyState") {
+        let _ = host.raise(actor, "Received_NotifyBegin", [.Object(.None), .Object(.None), .Float(dt)])
+        let _ = host.raise(actor, "Received_NotifyEnd", [.Object(.None), .Object(.None)])
+    }
+}

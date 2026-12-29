@@ -1298,8 +1298,8 @@ pub fn call_primal_thunk(
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
             .Some(.Vector(rotator_axes(rot).0))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), AActor::BPOverrideUILocation (0x029fc370)
-        // @runs APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation AActor::BPOverrideUILocation
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPOverrideFPVViewLocation (0x0139e0e0), BPGetFPVViewLocation (0x0139cfb0), APrimalDinoCharacter::BPOverrideFloatingHUDLocation (0x013a61e0), APrimalStructure::BPOverrideTargetLocation (0x013870d0), AActor::BPOverrideUILocation (0x029fc370)
+        // @runs APrimalCharacter::BPOverrideFPVViewLocation APrimalCharacter::BPGetFPVViewLocation APrimalDinoCharacter::BPOverrideFloatingHUDLocation APrimalStructure::BPOverrideTargetLocation AActor::BPOverrideUILocation
         "getviewlocation" => {
             let loc = match target {
                 .Some(id) => {
@@ -1311,6 +1311,9 @@ pub fn call_primal_thunk(
                     }
                     if host.is_a(id, "PrimalDinoCharacter") {
                         let _ = host.raise_if(id, "bUseBPOverrideFloatingHUDLocation", "BPOverrideFloatingHUDLocation", [])
+                    }
+                    if host.is_a(id, "PrimalStructure") {
+                        if host.raise(id, "BPOverrideTargetLocation", [.Vector(base)]) is .Some(.Vector(v)) { base = v }
                     }
                     let _ = host.raise(id, "BPOverrideUILocation", [.Object(.None)])
                     base
@@ -1483,11 +1486,12 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080)
-        // @runs APrimalBuff_Companion::CanPlayCompanionReaction
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::AddCompanionReaction_Internal (0x45c080), OnCompanionReactionPlayed (0x01397310)
+        // @runs APrimalBuff_Companion::CanPlayCompanionReaction APrimalBuff_Companion::OnCompanionReactionPlayed
         "addcompanionreaction" => {
             if target is .Some(id) && host.is_a(id, "PrimalBuff_Companion") {
                 let _ = host.raise(id, "CanPlayCompanionReaction", [arg_at(args, 0)])
+                let _ = host.raise(id, "OnCompanionReactionPlayed", [arg_at(args, 0), .Int(0i32)])
             }
             .None
         }

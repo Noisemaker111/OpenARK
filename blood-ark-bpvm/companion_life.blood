@@ -1,0 +1,76 @@
+/// Companion buff lifecycle (`APrimalBuff_Companion`, e.g. HLNA) as ARK's server runs it:
+/// player binding, reaction/monologue state machine, crafting/crop-plot/mission/death notifications.
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer, Tick_UpdateCompanionState, OnPlayerDeath, OnMyPlayerMissionComplete
+namespace blood_ark_bpvm
+
+/// Binds a companion buff to its owning player controller and starts its companion state.
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion::OnSpawnedForPlayer, FocusOnRemoteTarget, PlayLinkedCompanionReactionsByExplorerNoteIndex
+/// @runs APrimalBuff_Companion::OnSpawnedForPlayer APrimalBuff_Companion::FocusOnRemoteTarget APrimalBuff_Companion::PlayLinkedCompanionReactionsByExplorerNoteIndex
+pub fn ArkNativeHost.spawn_companion_for_player(mut host: ArkNativeHost, buff: ObjectId, player_controller: Option<ObjectId>) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Companion") { return }
+    if player_controller is .Some(pc) {
+        host.keep(buff, "MyPC", .Object(.Some(pc)))
+        let _ = host.raise(buff, "OnSpawnedForPlayer", [.Object(.Some(pc))])
+    }
+    if host.held(buff, "RemoteFocusTarget").as_object() is .Some(target) && host.is_valid_object(target) {
+        let _ = host.raise(buff, "FocusOnRemoteTarget", [.Object(.Some(target)), .Float(0.0f32)])
+    }
+    let note_idx = host.held(buff, "PendingExplorerNoteIndex").as_i32()
+    if note_idx > 0i32 {
+        host.keep(buff, "PendingExplorerNoteIndex", .Int(0i32))
+        let _ = host.raise(buff, "PlayLinkedCompanionReactionsByExplorerNoteIndex", [.Int(note_idx)])
+    }
+}
+
+/// Advances one server tick of the companion buff's state, monologue readiness, and active events.
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion::Tick_UpdateCompanionState, IsCompanionReadyToMonologue, IsCompanionAbleToMonologue, CanStartCompanionEvent, OnCompanionEventStarted, StopCompanionEvent, OnCompanionReactionPlayed, OnCompanionReactionStopped, BPAnimNotifyCustomEvent
+/// @runs APrimalBuff_Companion::Tick_UpdateCompanionState APrimalBuff_Companion::IsCompanionReadyToMonologue APrimalBuff_Companion::IsCompanionAbleToMonologue APrimalBuff_Companion::CanStartCompanionEvent APrimalBuff_Companion::OnCompanionEventStarted APrimalBuff_Companion::StopCompanionEvent APrimalBuff_Companion::OnCompanionReactionPlayed APrimalBuff_Companion::OnCompanionReactionStopped APrimalBuff_Companion::BPAnimNotifyCustomEvent
+pub fn ArkNativeHost.tick_companion_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Companion") { return }
+    let _ = host.raise(buff, "Tick_UpdateCompanionState", [.Float(dt)])
+    let able = match host.raise(buff, "IsCompanionAbleToMonologue", []) { .Some(v) => v.as_bool(), .None => true }
+    let ready = if able { match host.raise(buff, "IsCompanionReadyToMonologue", []) { .Some(v) => v.as_bool(), .None => false } } else { false }
+    if ready {
+        let ev = host.held(buff, "PendingCompanionEvent")
+        if !(ev is .None) {
+            if host.raise(buff, "CanStartCompanionEvent", [.Name("None"), ev.clone()]) is .Some(ok) && ok.as_bool() {
+                host.keep(buff, "PendingCompanionEvent", .None)
+                let _ = host.raise(buff, "OnCompanionEventStarted", [.Name("None"), ev])
+            }
+        }
+    }
+    if host.held_flag(buff, "bStopCurrentCompanionEvent") {
+        host.keep(buff, "bStopCurrentCompanionEvent", .Bool(false))
+        let _ = host.raise(buff, "StopCompanionEvent", [])
+    }
+    let pending_reaction = host.held(buff, "PendingReactionData")
+    if !(pending_reaction is .None) {
+        host.keep(buff, "PendingReactionData", .None)
+        let _ = host.raise(buff, "OnCompanionReactionPlayed", [pending_reaction.clone(), .Int(0i32)])
+        let _ = host.raise(buff, "OnCompanionReactionStopped", [pending_reaction, .Int(0i32)])
+    }
+    let anim_notify = host.held(buff, "PendingAnimNotifyName").as_str_value()
+    if !anim_notify.is_empty() {
+        host.keep(buff, "PendingAnimNotifyName", .Name(""))
+        let _ = host.raise(buff, "BPAnimNotifyCustomEvent", [.Name(anim_notify), .Object(.None), .Object(.None), .Object(.None)])
+    }
+}
+
+/// Dispatches gameplay notifications to a player's active companion buff (death, animation, mission, crafting, crop plot, PoI).
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion::OnPlayerDeath, OnPlayerPlayAnimation, OnMyPlayerMissionComplete, NotifyItemCrafted, NotifyItemAddedToCropPlot, OnFoundPoI
+/// @runs APrimalBuff_Companion::OnPlayerDeath APrimalBuff_Companion::OnPlayerPlayAnimation APrimalBuff_Companion::OnMyPlayerMissionComplete APrimalBuff_Companion::NotifyItemCrafted APrimalBuff_Companion::NotifyItemAddedToCropPlot APrimalBuff_Companion::OnFoundPoI
+pub fn ArkNativeHost.notify_companion_event(mut host: ArkNativeHost, player: ObjectId, kind: str, payload: Value) {
+    let buffs = host.active_buff_actors(player)
+    for i in 0..buffs.len() {
+        if !host.is_a(buffs[i], "PrimalBuff_Companion") { continue }
+        match kind {
+            "death" => { let _ = host.raise(buffs[i], "OnPlayerDeath", []) }
+            "anim" => { let _ = host.raise(buffs[i], "OnPlayerPlayAnimation", [payload.clone()]) }
+            "mission_complete" => { let _ = host.raise(buffs[i], "OnMyPlayerMissionComplete", [payload.clone(), .Bool(true)]) }
+            "crafted" => { let _ = host.raise(buffs[i], "NotifyItemCrafted", [payload.clone()]) }
+            "crop_plot" => { let _ = host.raise(buffs[i], "NotifyItemAddedToCropPlot", [payload.clone(), .Object(.None)]) }
+            "poi" => { let _ = host.raise(buffs[i], "OnFoundPoI", [payload.clone()]) }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,96 @@
+/// Grapple tether buff lifecycle (`APrimalBuff_Grappled`) as ARK's server runs it:
+/// tether attachment, tension/velocity simulation, state transitions, break checks, and release.
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled::GrappleTick, AddGrappleTether, BreakGrappleTether, EndGrapple
+namespace blood_ark_bpvm
+
+/// Adds a grapple tether to the buff and notifies its Blueprint listeners.
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappleTetherAdded, OnGrappledPrimalChar, CanBeGrappledAgainstSurface
+/// @runs APrimalBuff_Grappled::OnGrappleTetherAdded APrimalBuff_Grappled::OnGrappledPrimalChar APrimalBuff_Grappled::CanBeGrappledAgainstSurface
+pub fn ArkNativeHost.add_grapple_tether(mut host: ArkNativeHost, buff: ObjectId, tether: Value, target_char: Option<ObjectId>) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Grappled") { return }
+    let list: Vec<Value> = match host.held(buff, "CurrentGrappleTethers") { .Array(a) => a, _ => [] }
+    let idx = list.len().to_i32()
+    list.push(tether.clone())
+    host.keep(buff, "CurrentGrappleTethers", .Array(move list))
+    host.keep(buff, "bHasValidTether", .Bool(true))
+    let _ = host.raise(buff, "CanBeGrappledAgainstSurface", [.Vector(Vec3.zero()), .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32))])
+    let _ = host.raise(buff, "OnGrappleTetherAdded", [tether.clone(), .Int(idx)])
+    if target_char is .Some(tc) && host.is_valid_object(tc) {
+        let _ = host.raise(buff, "OnGrappledPrimalChar", [.Object(.Some(tc))])
+    }
+}
+
+/// Removes a grapple tether by index and notifies Blueprint listeners.
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled::OnGrappleTetherRemoved, OnReleasedPrimalChar, OnGrappledCharDeath
+/// @runs APrimalBuff_Grappled::OnGrappleTetherRemoved APrimalBuff_Grappled::OnReleasedPrimalChar APrimalBuff_Grappled::OnGrappledCharDeath
+pub fn ArkNativeHost.remove_grapple_tether(mut host: ArkNativeHost, buff: ObjectId, idx: i32, released_char: Option<ObjectId>, char_died: bool) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Grappled") { return }
+    let removed = Value.None
+    if host.held(buff, "CurrentGrappleTethers") is .Array(arr) && idx >= 0i32 && idx.to_u64() < arr.len() {
+        removed = arr[idx.to_u64()].clone()
+        let next: Vec<Value> = []
+        for i in 0..arr.len() { if i != idx.to_u64() { next.push(arr[i].clone()) } }
+        host.keep(buff, "bHasValidTether", .Bool(!next.is_empty()))
+        host.keep(buff, "CurrentGrappleTethers", .Array(move next))
+    }
+    let _ = host.raise(buff, "OnGrappleTetherRemoved", [removed, .Int(idx)])
+    if released_char is .Some(rc) {
+        let _ = host.raise(buff, "OnReleasedPrimalChar", [.Object(.Some(rc))])
+        if char_died { let _ = host.raise(buff, "OnGrappledCharDeath", [.Object(.Some(rc))]) }
+    }
+}
+
+/// Advances one server frame of grapple tether state, break checks, and velocity simulation.
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled::GrappleTick, SimulateTautTetherForces, ModifyOverriddenCharVelocity, ApplyTetherMoveVelocity, ModifyTetherMoveVelocity, ClampGrappleVelocity, ShouldTetherBreak, CheckForAutoBreakTether, GetCurrentGrappleState, GetCurrentTetherMoveDir, GetGrappleVelocityDampingRate, GetGrappleTetherPullAcceleration, GetGrappleTetherPullMaxVelocity, GetGrappleTetherReleaseMaxVelocity, GetMaxTetherLength, GetTetherBreakLimit_OwnerPastCurrentLengthDelta, CanOwnerGrappleSwing, CanSyncGrappleTetherLengths, CanUpdateTetherLength, ShouldReplicateOwnerInputs, ShouldReturnToIdleGrappleState, ShouldUseDynamicTetherTension, ShouldForceOwnerIntoFallingState, UpdateOwnerMovementSpeed, OnGrappleStateChangedNotify, DisplayGrappleSystemHudNotification
+/// @runs APrimalBuff_Grappled::GetCurrentGrappleState APrimalBuff_Grappled::ShouldReplicateOwnerInputs APrimalBuff_Grappled::ShouldReturnToIdleGrappleState APrimalBuff_Grappled::ShouldUseDynamicTetherTension APrimalBuff_Grappled::ShouldForceOwnerIntoFallingState APrimalBuff_Grappled::CanOwnerGrappleSwing APrimalBuff_Grappled::CanSyncGrappleTetherLengths APrimalBuff_Grappled::CanUpdateTetherLength APrimalBuff_Grappled::GetMaxTetherLength APrimalBuff_Grappled::GetTetherBreakLimit_OwnerPastCurrentLengthDelta APrimalBuff_Grappled::GetGrappleTetherPullAcceleration APrimalBuff_Grappled::GetGrappleTetherPullMaxVelocity APrimalBuff_Grappled::GetGrappleTetherReleaseMaxVelocity APrimalBuff_Grappled::GetGrappleVelocityDampingRate APrimalBuff_Grappled::GetCurrentTetherMoveDir APrimalBuff_Grappled::CheckForAutoBreakTether APrimalBuff_Grappled::ShouldTetherBreak APrimalBuff_Grappled::SimulateTautTetherForces APrimalBuff_Grappled::ApplyTetherMoveVelocity APrimalBuff_Grappled::ModifyTetherMoveVelocity APrimalBuff_Grappled::ModifyOverriddenCharVelocity APrimalBuff_Grappled::ClampGrappleVelocity APrimalBuff_Grappled::UpdateOwnerMovementSpeed APrimalBuff_Grappled::OnGrappleStateChangedNotify APrimalBuff_Grappled::DisplayGrappleSystemHudNotification
+pub fn ArkNativeHost.tick_grappled_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Grappled") { return }
+    let prev_state = host.held(buff, "GrappleState_Current").as_u8()
+    let cur_state = match host.raise(buff, "GetCurrentGrappleState", []) { .Some(v) => v.as_u8(), .None => prev_state }
+    let _ = host.raise(buff, "ShouldReplicateOwnerInputs", [])
+    let _ = host.raise(buff, "ShouldUseDynamicTetherTension", [])
+    let _ = host.raise(buff, "ShouldForceOwnerIntoFallingState", [])
+    let _ = host.raise(buff, "CanOwnerGrappleSwing", [])
+    let _ = host.raise(buff, "CanSyncGrappleTetherLengths", [])
+    let _ = host.raise(buff, "GetMaxTetherLength", [])
+    let _ = host.raise(buff, "GetTetherBreakLimit_OwnerPastCurrentLengthDelta", [])
+    let _ = host.raise(buff, "GetGrappleTetherPullAcceleration", [])
+    let _ = host.raise(buff, "GetGrappleTetherPullMaxVelocity", [])
+    let _ = host.raise(buff, "GetGrappleTetherReleaseMaxVelocity", [])
+    let _ = host.raise(buff, "GetGrappleVelocityDampingRate", [])
+    let _ = host.raise(buff, "GetCurrentTetherMoveDir", [])
+    let tethers: Vec<Value> = match host.held(buff, "CurrentGrappleTethers") { .Array(a) => a, _ => [] }
+    let sample_tether = if !tethers.is_empty() { tethers[0].clone() } else { Value.None }
+    let _ = host.raise(buff, "CanUpdateTetherLength", [sample_tether.clone(), .Float(dt)])
+    let _ = host.raise(buff, "CheckForAutoBreakTether", [sample_tether.clone()])
+    if host.raise(buff, "ShouldTetherBreak", [sample_tether.clone()]) is .Some(brk) && brk.as_bool() && !tethers.is_empty() {
+        host.remove_grapple_tether(buff, 0i32, .None, false)
+    }
+    let vel = match host.wearer(buff) { .Some(w) => host.get_actor_velocity(w), .None => Vec3.zero() }
+    let _ = host.raise(buff, "SimulateTautTetherForces", [.Float(dt)])
+    let _ = host.raise(buff, "ApplyTetherMoveVelocity", [.Vector(vel), .Float(dt)])
+    let _ = host.raise(buff, "ModifyTetherMoveVelocity", [.Vector(vel), .Float(dt)])
+    let _ = host.raise(buff, "ModifyOverriddenCharVelocity", [.Vector(vel), .Float(dt)])
+    let _ = host.raise(buff, "ClampGrappleVelocity", [.Vector(vel)])
+    let _ = host.raise(buff, "UpdateOwnerMovementSpeed", [])
+    if host.raise(buff, "ShouldReturnToIdleGrappleState", []) is .Some(idle) && idle.as_bool() {
+        cur_state = 0u8
+    }
+    if cur_state != prev_state {
+        host.keep(buff, "GrappleState_Current", .Byte(cur_state))
+        let _ = host.raise(buff, "OnGrappleStateChangedNotify", [.Byte(prev_state), .Byte(cur_state)])
+        let _ = host.raise(buff, "DisplayGrappleSystemHudNotification", [.Str(""), .Float(0.0f32)])
+    }
+}
+
+/// Ends the grapple buff and resets owner movement/replication state.
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled::EndGrapple, ResetOwnerVars, ResetOwnerClientPositionErrorTolerance
+/// @runs APrimalBuff_Grappled::EndGrapple APrimalBuff_Grappled::ResetOwnerVars APrimalBuff_Grappled::ResetOwnerClientPositionErrorTolerance
+pub fn ArkNativeHost.end_grappled_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.is_valid_object(buff) || !host.is_a(buff, "PrimalBuff_Grappled") { return }
+    let _ = host.raise(buff, "EndGrapple", [])
+    let _ = host.raise(buff, "ResetOwnerVars", [])
+    let _ = host.raise(buff, "ResetOwnerClientPositionErrorTolerance", [])
+    host.keep(buff, "CurrentGrappleTethers", .Array([]))
+    host.keep(buff, "bHasValidTether", .Bool(false))
+}

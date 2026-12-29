@@ -71,15 +71,17 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), APrimalStructureSeating::BPSeatedPlayer (0x013a9320)
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalStructureSeating::BPSeatedPlayer
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), BPGetPassengerDinoAdditionalOffset (0x013a4b40), BPGetOtherActorToIgnore (0x013a4ae0), BPCanAutodrag (0x013a3990), BPNotifyIfPassengerLaunchShoulderMount (0x013a5a00), BPPrepareForLaunchFromShoulder (0x013a6800), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240), BPHandleSitterPoop (0x013a9120)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetPassengerDinoAdditionalOffset APrimalDinoCharacter::BPGetOtherActorToIgnore APrimalDinoCharacter::BPCanAutodrag APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount APrimalDinoCharacter::BPPrepareForLaunchFromShoulder APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalStructureSeating::BPHandleSitterPoop
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     if host.is_a(who, "PrimalStructureSeating") {
         if on {
             host.keep(who, "SeatedCharacter", .Object(.Some(rider)))
             let _ = host.raise(who, "BPSeatedPlayer", [.Object(.Some(rider)), .Int(0i32)])
+            let _ = host.raise(who, "BPHandleSitterPoop", [.Object(.Some(rider))])
         } else {
+            if host.raise(who, "BPPreventReleaseSeatingStructure", [.Object(.Some(rider))]) is .Some(no) && no.as_bool() { return }
             host.keep(who, "SeatedCharacter", .Object(.None))
             let _ = host.raise(who, "BPReleasedPlayer", [.Object(.Some(rider)), .Int(0i32)])
         }
@@ -87,8 +89,17 @@ pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rid
     }
     host.keep(who, "Rider", .Object(if on { .Some(rider) } else { .None }))
     host.keep(rider, "RidingDino", .Object(if on { .Some(who) } else { .None }))
-    if on { let _ = host.raise(who, "BPGetRiderSocket", []) }
-    if !on { host.keep(who, "PreviousRider", .Object(.Some(rider))) }
+    if on {
+        let _ = host.raise(who, "BPGetRiderSocket", [])
+        let _ = host.raise(who, "BPGetPassengerDinoAdditionalOffset", [.Object(.Some(who))])
+        let _ = host.raise(who, "BPGetOtherActorToIgnore", [])
+        let _ = host.raise(who, "BPCanAutodrag", [.Object(.Some(rider))])
+    }
+    if !on {
+        host.keep(who, "PreviousRider", .Object(.Some(rider)))
+        let _ = host.raise(who, "BPNotifyIfPassengerLaunchShoulderMount", [.Object(.Some(rider))])
+        let _ = host.raise(who, "BPPrepareForLaunchFromShoulder", [.Vector(host.get_actor_location(who)), .Vector(Vec3.zero())])
+    }
     let _ = host.raise(who, if on { "BPNotifySetRider" } else { "BPNotifyClearRider" }, [.Object(.Some(rider))])
     // The buffs hear last, and only while it is still so.
     if host.object_prop(who, "Rider").is_some() != on { return }
@@ -110,17 +121,23 @@ pub fn ArkNativeHost.buffs_hold_rider(mut host: ArkNativeHost, rider: ObjectId, 
 }
 
 /// It has just been tamed, or stands in the world tamed as it starts.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed
-/// @runs APrimalDinoCharacter::BPSetupTamed
-pub fn ArkNativeHost.creature_tamed(mut host: ArkNativeHost, who: ObjectId, just_now: bool) { let _ = host.raise(who, "BPSetupTamed", [.Bool(just_now)]) }
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed, BPNotifyClaimed (0x013a58f0), BPAllowClaiming (0x013a3790), BPOverrideTamingDescriptionLabel (0x013a6660)
+/// @runs APrimalDinoCharacter::BPSetupTamed APrimalDinoCharacter::BPNotifyClaimed APrimalDinoCharacter::BPAllowClaiming APrimalDinoCharacter::BPOverrideTamingDescriptionLabel
+pub fn ArkNativeHost.creature_tamed(mut host: ArkNativeHost, who: ObjectId, just_now: bool) {
+    let _ = host.raise(who, "BPAllowClaiming", [.Object(.None)])
+    let _ = host.raise(who, "BPSetupTamed", [.Bool(just_now)])
+    if just_now { let _ = host.raise(who, "BPNotifyClaimed", []) }
+    let _ = host.raise(who, "BPOverrideTamingDescriptionLabel", [.Struct { type_name: "SlateColor", fields: [] }])
+}
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::OnPrimalCharacterSleeped (0x004f2a40), OnPrimalCharacterUnsleeped (0x004f2a60)
 /// @runs APrimalCharacter::BPCharacterSleeped APrimalCharacter::BPCharacterUnsleeped
 pub fn ArkNativeHost.creature_sleeps(mut host: ArkNativeHost, who: ObjectId, asleep: bool) { let _ = host.raise(who, if asleep { "BPCharacterSleeped" } else { "BPCharacterUnsleeped" }, []) }
 
-/// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify, ACharacter::BPAcknowledgeServerCorrection (0x02bc3e70)
-/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify ACharacter::BPAcknowledgeServerCorrection
+/// @derived ShooterGameServer.pdb ACharacter::OnMovementModeChanged (0x024aed00), APrimalCharacter::OnMovementModeChanged bUseBPOnMovementModeChangedNotify, ACharacter::BPAcknowledgeServerCorrection (0x02bc3e70), APrimalDinoCharacter::BPDesiredRotationIsLocalSpace (0x013a3fd0)
+/// @runs ACharacter::K2_OnMovementModeChanged APrimalCharacter::BPOnMovementModeChangedNotify ACharacter::BPAcknowledgeServerCorrection APrimalDinoCharacter::BPDesiredRotationIsLocalSpace
 pub fn ArkNativeHost.creature_moves_anew(mut host: ArkNativeHost, who: ObjectId, was: u8, now: u8) {
+    if host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPDesiredRotationIsLocalSpace", []) }
     if host.mover_of(who) is .Some(mv) && host.held_flag(mv, "bUseBPAcknowledgeServerCorrection") {
         let _ = host.raise(who, "BPAcknowledgeServerCorrection", [.Float(host.world_time.to_f32()), .Vector(host.get_actor_location(who)), .Vector(Vec3.zero()), .Object(.None), .Name("None"), .Bool(false), .Bool(false), .Byte(now)])
     }
@@ -157,13 +174,14 @@ pub fn ArkNativeHost.apply_network_mode(mut host: ArkNativeHost, who: ObjectId, 
 }
 
 /// Nobody is near it any more, or somebody is again.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
-/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bTriggerBPStasis, APrimalDinoCharacter::HandleUnstasised bTriggerBPUnstasis, BPUnstasisConsumeFood (0x013a6ef0), APrimalStructure::Stasis (0x956780), APrimalStructure::Unstasis (0x958460)
+/// @runs APrimalCharacter::BPTriggerStasisEvent APrimalDinoCharacter::BPUnstasis APrimalDinoCharacter::BPUnstasisConsumeFood APrimalStructure::BPTriggerStasisEvent APrimalStructure::BPUnstasis APrimalStructure::BPPreventStasis
 pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
     if rests && host.creature_stays_awake(who) { return }
     host.keep(who, "bStasised", .Bool(rests))
     if host.get_controller_of(who) is .Some(mind) { host.keep(mind, "bStasised", .Bool(rests)) }
     let _ = if rests { host.raise_if(who, "bTriggerBPStasis", "BPTriggerStasisEvent", []) } else { host.raise_if(who, "bTriggerBPUnstasis", "BPUnstasis", []) }
+    if !rests && host.is_a(who, "PrimalDinoCharacter") { let _ = host.raise(who, "BPUnstasisConsumeFood", [.Float(0.0f32)]) }
     host.buffs_rest(who, rests)
 }
 
@@ -192,17 +210,24 @@ pub fn ArkNativeHost.creature_takes_rider(mut host: ArkNativeHost, who: ObjectId
 pub fn ArkNativeHost.creature_takes_cryo(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> bool { match host.raise_if(who, "bUseBPCanCryo", "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true } }
 
 /// Whether its class lets its rider make attack `attack` now.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30) AttackInfos bUseBlueprintCanRiderAttack
-/// @runs APrimalDinoCharacter::BlueprintCanRiderAttack
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30) AttackInfos bUseBlueprintCanRiderAttack, APrimalBuff::BPPreventInstigatorAttack (0x01394a90)
+/// @runs APrimalDinoCharacter::BlueprintCanRiderAttack APrimalBuff::BPPreventInstigatorAttack
 pub fn ArkNativeHost.rider_may_attack(mut host: ArkNativeHost, who: ObjectId, attack: i32) -> bool {
+    let buffs = host.active_buff_actors(who)
+    for i in 0..buffs.len() {
+        if host.raise(buffs[i], "BPPreventInstigatorAttack", [.Int(attack)]) is .Some(no) && no.as_bool() { return false }
+    }
     let .Array(attacks) = host.held(who, "AttackInfos") else { return true }
     if attack < 0i32 || attack.to_u64() >= attacks.len() || !attacks[attack.to_u64()].get_struct_field("bUseBlueprintCanRiderAttack").as_bool() { return true }
     match host.raise(who, "BlueprintCanRiderAttack", [.Int(attack)]) { .Some(v) => v.as_bool(), .None => true }
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack
-/// @runs APrimalDinoCharacter::BPDoAttack
-pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) { let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)]) }
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack, BPHandleControllerInitiatedAttack (0x013a4f60)
+/// @runs APrimalDinoCharacter::BPDoAttack APrimalDinoCharacter::BPHandleControllerInitiatedAttack
+pub fn ArkNativeHost.creature_attacks(mut host: ArkNativeHost, who: ObjectId, attack: i32) {
+    let _ = host.raise(who, "BPHandleControllerInitiatedAttack", [.Int(attack)])
+    let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
+}
 
 /// A replicated sleep change broadcasts before testing whether the character is alive.
 /// Only authority notifies the buffs of sleep.

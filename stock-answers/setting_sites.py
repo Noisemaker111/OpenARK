@@ -1,4 +1,4 @@
-"""Rank direct setting loads, including methods the shared Blood reader cannot yet finish."""
+"""Rank setting loads on the receiver and in calls on that same receiver, including methods the shared Blood reader cannot yet finish."""
 import argparse
 from collections import defaultdict
 from functools import lru_cache
@@ -26,7 +26,7 @@ def mask(insn):
     return 0
 
 
-def sites(code, start, fields):
+def sites(code, start, fields, calls=None):
     """Follow the incoming receiver through copies and spills along paths inside this symbol.
 
     The first path to an instruction is enough for ranking. A later different path, a
@@ -52,6 +52,15 @@ def sites(code, start, fields):
             if not op or op.is_invalid:
                 break
             ip = op.next_ip
+            if calls is not None and pointers.get(R.RCX) == 0:
+                # A tail jump can pass the very same receiver on to a base method.
+                if (op.flow_control in (Flow.CALL, Flow.UNCONDITIONAL_BRANCH, Flow.CONDITIONAL_BRANCH)
+                        and op.op0_kind == Op.NEAR_BRANCH64 and not start <= op.near_branch_target < start + len(code)):
+                    calls.add(("direct", op.near_branch_target))
+                if (op.flow_control in (Flow.INDIRECT_CALL, Flow.INDIRECT_BRANCH)
+                        and op.op0_kind == Op.MEMORY and not op.memory_index
+                        and loaded.get(op.memory_base) == (0, 8, 0) and op.memory_displacement % 8 == 0):
+                    calls.add(("virtual", op.memory_displacement))
             if op.flow_control in (Flow.CALL, Flow.INDIRECT_CALL):
                 for reg in VOLATILE:
                     pointers.pop(reg, None)
@@ -91,9 +100,11 @@ def sites(code, start, fields):
                 at = pointers[op.memory_base] + op.memory_displacement
                 if op.mnemonic == M.LEA and RegisterExt.is_gpr64(op.op0_register):
                     pointer = at
-                elif at in fields and any(m.access in READ for m in effect.used_memory()):
+                elif (at in fields or calls is not None and at == 0) and any(m.access in READ for m in effect.used_memory()):
                     width = MemorySizeExt.size(op.memory_size)
                     if width:
+                        # Track the primary method table at zero even when no
+                        # setting lives there. A call can use it later.
                         note(at, width, mask(op))
                         if op.mnemonic in LOADS and RegisterExt.is_gpr(op.op0_register):
                             load = (at, width, 0)
@@ -150,10 +161,60 @@ def index(layouts, settings):
     return fields
 
 
+def inherited_reads(rows, bases):
+    """Walk calls backwards until no caller learns of another candidate.
+
+    A compiler can give unrelated methods one address. Only pass a setting
+    up an edge to a receiver that actually inherits the called class.
+    """
+    targets = defaultdict(list)
+    for name, (addr, owner, _, _) in rows.items():
+        targets[addr].append((name, owner))
+    callers = defaultdict(set)
+    found = {}
+    for name, (_, owner, keys, calls) in rows.items():
+        if keys:
+            found[name] = set(keys)
+        for dest in calls:
+            for callee, declared in targets.get(dest, ()):
+                if declared == owner or declared in bases(owner):
+                    callers[callee].add(name)
+    todo = list(found)
+    while todo:
+        callee = todo.pop()
+        for caller in callers.get(callee, ()):
+            keys = found.setdefault(caller, set())
+            if not found[callee] <= keys:
+                keys.update(found[callee])
+                todo.append(caller)
+    return found
+
+
 def direct(p, pairs, why):
+    """The original direct-only scan for consumers that request just loads."""
+    yield from discover(p, pairs, why, callers=False)
+
+
+def discover(p, pairs, why, *, callers=True):
     fields = index(p.a.layouts, pairs)
     # Include methods of subclasses that declare no setting of their own.
     owners = {c for c in p.a.class_flags if fields(c)}
+    rows = {}
+
+    @lru_cache(None)
+    def bases(owner):
+        return {base for off, base in p.a.layouts.of(owner)[2] if off == 0}
+
+    @lru_cache(None)
+    def virtual(owner, slot):
+        # Only slots declared by the receiver or a primary base can belong to it.
+        if not any((kind, slot) in p.virtual_slots for kind in (owner, *bases(owner))):
+            return None
+        try:
+            return p.a.u64(image.BASE + p.a.table_of(owner) + slot)
+        except (KeyError, image.Unanswered):
+            return None
+
     for key in candidates(p, pairs, None, owners):
         name, _, variant = key.partition("#")
         try:
@@ -169,16 +230,31 @@ def direct(p, pairs, why):
         layout = fields(sig.owner or owner)
         if layout:
             addr = image.BASE + rva
-            keys = sites(p.a.read(addr, size), addr, layout)
-            if keys:
+            calls = set() if callers else None
+            keys = sites(p.a.read(addr, size), addr, layout, calls)
+            if callers:
+                cls = sig.owner or owner
+                destinations = {n if kind == "direct" else virtual(cls, n) for kind, n in calls}
+                destinations.discard(None)
+                rows[key] = addr, cls, keys, destinations
+            elif keys:
                 yield key, keys
+    if callers:
+        found = inherited_reads(rows, bases)
+        # Keep existing method names stable when the generator resolves
+        # collisions. Append the newly discovered callers in program order.
+        for has_direct in (True, False):
+            for key, (_, _, keys, _) in rows.items():
+                if bool(keys) == has_direct and key in found:
+                    yield key, found[key]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("table", type=Path)
+    parser.add_argument("--callers", action="store_true", help="include calls and tail jumps on the same receiver")
     parser.add_argument("--why", type=Path, required=True)
     args = parser.parse_args()
     pairs, present = inputs(args.table)
     with args.why.open("w") as why:
-        print_rank(direct(Program(image.Ark()), pairs, why), pairs, present)
+        print_rank(discover(Program(image.Ark()), pairs, why, callers=args.callers), pairs, present)

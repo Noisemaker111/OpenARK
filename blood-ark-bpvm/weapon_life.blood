@@ -33,14 +33,22 @@ pub fn ArkNativeHost.weapon_ticks(host: ArkNativeHost, weapon: ObjectId) -> bool
 }
 
 /// Makes the weapon of `class` that `item` is, in the hands of `by`, and lets its scripts start.
-/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify, APrimalDinoCharacter::BP_ForceAllowMountedWeapon
+/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify, BPOverrideRootRotationOffset (0x013c5640), BPOverrideFPVMasterPoseComponent (0x013c55e0), BPGetTPVCameraOffset (0x013c5080), BPGetSeatingAnimation (0x013c4f10), UPrimalItem::BPPreventWeaponEquip (0x01366d30), APrimalBuff::BPOverrideWeaponBob (0x01394650), APrimalDinoCharacter::BP_ForceAllowMountedWeapon, BP_OnRiderChangeWeapons (0x013a2f00)
 /// @runs AShooterWeapon::UserConstructionScript AShooterWeapon::BPPreInitializeComponents AShooterWeapon::BPPostInitializeComponents AShooterWeapon::ReceiveBeginPlay
-/// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify APrimalDinoCharacter::BP_ForceAllowMountedWeapon
+/// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify AShooterWeapon::BPOverrideRootRotationOffset AShooterWeapon::BPOverrideFPVMasterPoseComponent AShooterWeapon::BPGetTPVCameraOffset AShooterWeapon::BPGetSeatingAnimation UPrimalItem::BPPreventWeaponEquip APrimalBuff::BPOverrideWeaponBob APrimalDinoCharacter::BP_ForceAllowMountedWeapon APrimalDinoCharacter::BP_OnRiderChangeWeapons
 pub fn ArkNativeHost.wield_weapon(mut host: ArkNativeHost, class: str, at: Vec3, by: ObjectId, item: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
+    let _ = host.raise(item, "BPPreventWeaponEquip", [])
     if host.held(by, "RidingDino").as_object() is .Some(mount) {
         let _ = host.raise(mount, "BP_ForceAllowMountedWeapon", [.Object(.Some(item))])
+        let _ = host.raise(mount, "BP_OnRiderChangeWeapons", [.Object(.Some(by)), .Object(.Some(item))])
     }
+    let buffs = host.active_buff_actors(by)
+    for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPOverrideWeaponBob", [.Vector(Vec3.zero())]) }
     let weapon = host.spawn_actor_at(class, at, .Some(by))
+    let _ = host.raise(weapon, "BPOverrideRootRotationOffset", [.Rotator(Rotator.zero())])
+    let _ = host.raise(weapon, "BPOverrideFPVMasterPoseComponent", [])
+    let _ = host.raise(weapon, "BPGetTPVCameraOffset", [])
+    let _ = host.raise(weapon, "BPGetSeatingAnimation", [])
     host.keep(weapon, "Instigator", .Object(.Some(by)))
     host.keep(weapon, "MyPawn", .Object(.Some(by)))
     host.keep(weapon, "AssociatedPrimalItem", .Object(.Some(item)))
@@ -93,9 +101,20 @@ pub fn ArkNativeHost.tick_weapon(mut host: ArkNativeHost, weapon: ObjectId, dt: 
 }
 
 /// Whether the weapon's script lets it fire.
-/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) bBPUseWeaponCanFire
-/// @runs AShooterWeapon::BPWeaponCanFire
-pub fn ArkNativeHost.weapon_may_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool { match host.raise_if(weapon, "bBPUseWeaponCanFire", "BPWeaponCanFire", []) { .Some(v) => v.as_bool(), .None => true } }
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) bBPUseWeaponCanFire, BPTryFireWeapon (0x013c5a50), BPAllowNativeFireWeapon (0x013c4ad0), APrimalWeaponBow::BPCanStartFire (0x013cd690), APrimalBuff::BPOnPreventedFiringDisabledWeapon (0x01394010)
+/// @runs AShooterWeapon::BPWeaponCanFire AShooterWeapon::BPTryFireWeapon AShooterWeapon::BPAllowNativeFireWeapon APrimalWeaponBow::BPCanStartFire APrimalBuff::BPOnPreventedFiringDisabledWeapon
+pub fn ArkNativeHost.weapon_may_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    if host.is_a(weapon, "PrimalWeaponBow") && host.raise(weapon, "BPCanStartFire", []) is .Some(v) && !v.as_bool() { return false }
+    if host.raise(weapon, "BPAllowNativeFireWeapon", []) is .Some(v) && !v.as_bool() { return false }
+    if host.raise(weapon, "BPTryFireWeapon", []) is .Some(v) && !v.as_bool() {
+        if host.held(weapon, "MyPawn").as_object() is .Some(by) {
+            let buffs = host.active_buff_actors(by)
+            for i in 0..buffs.len() { let _ = host.raise(buffs[i], "BPOnPreventedFiringDisabledWeapon", [.Object(.Some(weapon)), .Name("None")]) }
+        }
+        return false
+    }
+    match host.raise_if(weapon, "bBPUseWeaponCanFire", "BPWeaponCanFire", []) { .Some(v) => v.as_bool(), .None => true }
+}
 
 /// How many rounds the next shot takes, where its class would take `usual`.
 /// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) bUseBPAdjustAmmoPerShot, never under 1
@@ -106,11 +125,16 @@ pub fn ArkNativeHost.weapon_rounds_per_shot(mut host: ArkNativeHost, weapon: Obj
 }
 
 /// Tells the weapon it fired.
-/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20), BPFireWeapon (0x013c4df0)
-/// @runs AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGlobalFireWeapon AShooterWeapon::BPFireWeapon
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20), BPFireWeapon (0x013c4df0), BPPostSpawnMuzzleEffect (0x013c56d0), APrimalWeaponGrenade::BPGetProjectileSpeed (0x013cd950), AShooterWeapon_Projectile::BPSelectProjectileToFire (0x013c6770), AShooterWeapon_Placer::BPPrefireAction (0x013cd290), AShooterWeapon_Activated::BPPreFireEvent (0x013cbf80)
+/// @runs AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGlobalFireWeapon AShooterWeapon::BPFireWeapon AShooterWeapon::BPPostSpawnMuzzleEffect APrimalWeaponGrenade::BPGetProjectileSpeed AShooterWeapon_Projectile::BPSelectProjectileToFire AShooterWeapon_Placer::BPPrefireAction AShooterWeapon_Activated::BPPreFireEvent
 pub fn ArkNativeHost.weapon_fired(mut host: ArkNativeHost, weapon: ObjectId) {
     host.keep(weapon, "LastFireTime", .Double(host.world_time))
+    if host.is_a(weapon, "PrimalWeaponGrenade") { let _ = host.raise(weapon, "BPGetProjectileSpeed", []) }
+    if host.is_a(weapon, "ShooterWeapon_Projectile") { let _ = host.raise(weapon, "BPSelectProjectileToFire", [.Class(.None), .Object(.None), .Bool(false), .Float(0.0f32)]) }
+    if host.is_a(weapon, "ShooterWeapon_Placer") { let _ = host.raise(weapon, "BPPrefireAction", []) }
+    if host.is_a(weapon, "ShooterWeapon_Activated") { let _ = host.raise(weapon, "BPPreFireEvent", [.Vector(host.get_actor_location(weapon)), .Vector(Vec3.zero())]) }
     let _ = host.raise(weapon, "BPFireWeapon", [])
+    let _ = host.raise(weapon, "BPPostSpawnMuzzleEffect", [.Object(.None)])
     let _ = host.raise(weapon, "BPFiredWeapon", [])
     let _ = host.raise(weapon, "BPGlobalFireWeapon", [])
 }
@@ -146,9 +170,11 @@ pub fn ArkNativeHost.release_weapon_trigger(mut host: ArkNativeHost, weapon: Obj
 pub fn ArkNativeHost.weapon_sees_shot(mut host: ArkNativeHost, weapon: ObjectId, shot: ObjectId) { let _ = host.raise(weapon, "BPOnSpawnedProjectile", [.Object(.Some(shot))]) }
 
 /// Lets the weapon's script do its own swing. False when it has none, and swings as any weapon does.
-/// @derived ShooterGameServer.pdb AShooterWeapon::CheckForMeleeAttack (0x00f4a460) bBPHandleMeleeAttack
-/// @runs AShooterWeapon::BPHandleMeleeAttack
+/// @derived ShooterGameServer.pdb AShooterWeapon::CheckForMeleeAttack (0x00f4a460) bBPHandleMeleeAttack, BPMeleeAttackStarted (0x013c51e0), BPSpawnMeleeEffects (0x013c5890)
+/// @runs AShooterWeapon::BPHandleMeleeAttack AShooterWeapon::BPMeleeAttackStarted AShooterWeapon::BPSpawnMeleeEffects
 pub fn ArkNativeHost.weapon_swings_itself(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    let _ = host.raise(weapon, "BPMeleeAttackStarted", [])
+    let _ = host.raise(weapon, "BPSpawnMeleeEffects", [.Vector(host.get_actor_location(weapon)), .Vector(Vec3.zero())])
     if !host.held_flag(weapon, "bBPHandleMeleeAttack") { return false }
     let _ = host.raise(weapon, "BPHandleMeleeAttack", [])
     true
@@ -159,18 +185,26 @@ pub fn ArkNativeHost.weapon_swings_itself(mut host: ArkNativeHost, weapon: Objec
 pub fn ArkNativeHost.weapon_stops_swinging(mut host: ArkNativeHost, weapon: ObjectId) { let _ = host.raise_if(weapon, "bBPHandleMeleeAttack", "BPStopMeleeAttack", []) }
 
 /// What the weapon does to `victim`, where it would do `usual`; nothing when its script spares them.
-/// @derived ShooterGameServer.pdb AShooterWeapon::ShouldDealDamage (0x00f5de20) bUseBPShouldDealDamage, AShooterWeapon::DealDamage bUseBPWeaponDealDamage: whole points
-/// @runs AShooterWeapon::BPShouldDealDamage AShooterWeapon::BPWeaponDealDamage
+/// @derived ShooterGameServer.pdb AShooterWeapon::ShouldDealDamage (0x00f5de20) bUseBPShouldDealDamage, AShooterWeapon::DealDamage bUseBPWeaponDealDamage: whole points, AShooterWeapon_Instant::BPKillImpactEffects (0x013cb3a0), AShooterWeapon_InstantPenetrating::BPStopPenetratingAtHit (0x013cc3d0), AShooterWeapon_FlameThrower::BPSpawnHarvestEffects (0x013cbb00)
+/// @runs AShooterWeapon::BPShouldDealDamage AShooterWeapon::BPWeaponDealDamage AShooterWeapon_Instant::BPKillImpactEffects AShooterWeapon_InstantPenetrating::BPStopPenetratingAtHit AShooterWeapon_FlameThrower::BPSpawnHarvestEffects
 pub fn ArkNativeHost.weapon_damage(mut host: ArkNativeHost, weapon: ObjectId, victim: ObjectId, hit: PhysicsHitResult, way: Vec3, usual: f32, kind: str, impulse: f32) -> Option<f32> {
+    if host.is_a(weapon, "ShooterWeapon_Instant") { let _ = host.raise(weapon, "BPKillImpactEffects", []) }
+    if host.is_a(weapon, "ShooterWeapon_InstantPenetrating") {
+        let _ = host.raise(weapon, "BPStopPenetratingAtHit", [make_hit_result_value(hit, .Some(victim)), .Bool(false), .Float(usual), .Float(0.0f32)])
+    }
+    if host.is_a(weapon, "ShooterWeapon_FlameThrower") {
+        let _ = host.raise(weapon, "BPSpawnHarvestEffects", [.Array([.Vector(hit.location)])])
+    }
     if host.raise_if(weapon, "bUseBPShouldDealDamage", "BPShouldDealDamage", [.Object(.Some(victim))]) is .Some(v) { if !v.as_bool() { return .None } }
     let asked: Vec<Value> = [make_hit_result_value(hit, .Some(victim)), .Vector(way), .Int(usual.to_i32()), .Class(.Some(kind.clone())), .Float(impulse)]
     .Some(match host.raise_if(weapon, "bUseBPWeaponDealDamage", "BPWeaponDealDamage", move asked) { .Some(v) => v.as_i32().to_f32(), .None => usual })
 }
 
 /// The weapon's second button.
-/// @derived ShooterGameServer.pdb AShooterWeapon::StartSecondaryAction (0x00f46ef0) bSecondaryActionStopsFire
-/// @runs AShooterWeapon::StartSecondaryActionEvent
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartSecondaryAction (0x00f46ef0) bSecondaryActionStopsFire, AShooterWeapon_Placer::BPSecondaryAction (0x013cd2e0)
+/// @runs AShooterWeapon::StartSecondaryActionEvent AShooterWeapon_Placer::BPSecondaryAction
 pub fn ArkNativeHost.weapon_second_action(mut host: ArkNativeHost, weapon: ObjectId) {
+    if host.is_a(weapon, "ShooterWeapon_Placer") { let _ = host.raise(weapon, "BPSecondaryAction", []) }
     let _ = host.raise(weapon, "StartSecondaryActionEvent", [])
     if host.held_flag(weapon, "bSecondaryActionStopsFire") { host.release_weapon_trigger(weapon) }
 }
@@ -191,11 +225,12 @@ pub fn ArkNativeHost.weapon_accessory_switched(mut host: ArkNativeHost, weapon: 
     let _ = host.raise(weapon, "BPToggleAccessory", [])
 }
 
-/// @derived ShooterGameServer.pdb AShooterWeapon::OnStartTargeting (0x00f46f50), AllowTargeting (0x013c4940), BPWeaponZoom (0x013c5c10), OnStopTargeting bBPUseTargetingEvents
-/// @runs AShooterWeapon::AllowTargeting AShooterWeapon::BPWeaponZoom AShooterWeapon::BPOnStartTargeting AShooterWeapon::BPOnStopTargeting
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnStartTargeting (0x00f46f50), AllowTargeting (0x013c4940), BPWeaponZoom (0x013c5c10), BPModifyFOV (0x0139d6a0), OnStopTargeting bBPUseTargetingEvents
+/// @runs AShooterWeapon::AllowTargeting AShooterWeapon::BPWeaponZoom AShooterWeapon::BPModifyFOV AShooterWeapon::BPOnStartTargeting AShooterWeapon::BPOnStopTargeting
 pub fn ArkNativeHost.weapon_aimed(mut host: ArkNativeHost, weapon: ObjectId, aims: bool) {
     if aims && host.raise(weapon, "AllowTargeting", []) is .Some(v) && !v.as_bool() { return }
     let _ = host.raise(weapon, "BPWeaponZoom", [.Bool(aims)])
+    let _ = host.raise(weapon, "BPModifyFOV", [.Float(90.0f32)])
     let _ = host.raise_if(weapon, "bBPUseTargetingEvents", if aims { "BPOnStartTargeting" } else { "BPOnStopTargeting" }, [.Bool(false)])
 }
 

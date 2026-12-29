@@ -12,6 +12,8 @@ fn ArkNativeHost.rift_info(host: ArkNativeHost, id: ObjectId) -> Value {
     host.held(tier, "RiftTierInfo")
 }
 
+/// @derived ShooterGameServer.pdb ADayCycleManager::GreaterRiftActivated, GreaterRiftDeactivated, GreaterRiftStartedCharging
+/// @runs ADayCycleManager::GreaterRiftActivated ADayCycleManager::GreaterRiftDeactivated ADayCycleManager::GreaterRiftStartedCharging
 priv fn ArkNativeHost.greater_notice(mut host: ArkNativeHost, id: ObjectId, event: str) {
     if host.greater_rift(id) && host.singleton_day_cycle.id != 0u64 { let _ = host.raise(host.singleton_day_cycle, event, [.Object(.Some(id))]) }
 }
