@@ -375,9 +375,12 @@ priv fn call_ark_ext4_dino_status_item(
         }
         // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer, UPrimalItem::BPServerHandleItemNetExecCommand
         // @runs UPrimalItem::BPServerHandleItemNetExecCommand
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ClientSendItemNetExecCommandToServer
         "clientsenditemnetexeccommandtoserver" => {
             if arg_at(args, 0).as_object() is .Some(item_obj) {
-                let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+                if !host.lists_nobody || host.held(item_obj, "OwnerInventory").as_object().is_some() {
+                    let _ = host.raise(item_obj, "BPServerHandleItemNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+                }
             }
             .None
         }

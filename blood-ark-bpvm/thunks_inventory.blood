@@ -327,7 +327,23 @@ pub fn call_inventory_thunk(
             }
             .Some(.Object(.Some(new_obj)))
         }
-        "bpdropinventorydeposit" | "inventoryrefresh" => .None
+        "bpdropinventorydeposit" => .None
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x7805a0)
+        // @runs UPrimalInventoryComponent::BPInventoryRefresh
+        "inventoryrefresh" => {
+            if target is .Some(id) {
+                let owner_role = match host.held(id, "Owner").as_object() {
+                    .Some(own) => match host_get_prop_opt(host, own, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                    .None => match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                }
+                if owner_role >= 3i32 {
+                    host.keep(id, "LastInventoryRefreshTime", .Double(host.world_time))
+                    let _ = host.raise_if(id, "bUseBPInventoryRefresh", "BPInventoryRefresh", [])
+                    host.keep(id, "LastRefreshCheckItemTime", .Double(host.world_time))
+                }
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem, UPrimalItem::InitializeItem bUseBPInitializeItem
         // @runs UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem
         "updateditem" => {
