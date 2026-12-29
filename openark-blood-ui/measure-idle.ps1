@@ -26,14 +26,30 @@ $managed = (Get-ChildItem $win64 -Recurse -File | Measure-Object Length -Sum).Su
 $log = Join-Path $win64 'ark-render-diag.jsonl'
 $beat = '{"kind":"heartbeat","map":"TheIsland","frame_ms":16.4,"loading":false,"in_body":true,"pad":"' + ('x' * 160) + '"}'
 [IO.File]::WriteAllText($log, (($beat + "`n") * 16000))
+$backlog = (Get-Item $log).Length
 $ark = Start-Process (Join-Path $win64 'ShooterGame.exe') -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
 $writer = Start-Job { param($log, $beat) while ($true) { [IO.File]::AppendAllText($log, $beat + "`n"); Start-Sleep 1 } } -ArgumentList $log, $beat
 $p = Start-Process $app -PassThru
 function Counters { $c = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"; if (-not $c) { throw 'OpenARK.exe closed' }; $c }
-Start-Sleep $SettleSeconds
+# Start the full observation as soon as the window responds, the writer
+# is adding heartbeats and diagnostics has consumed the seeded log. Never
+# condition readiness on low CPU or low disk usage.
+$setup = [Diagnostics.Stopwatch]::StartNew()
+do {
+  $p.Refresh()
+  if ($p.HasExited -or $ark.HasExited -or $writer.State -eq 'Failed') { throw 'Idle fixture exited during startup' }
+  $state = Get-Content "$root\local\OpenARK\diagnostics.json" -Raw | ConvertFrom-Json
+  $ready = $p.MainWindowHandle -ne 0 -and $p.Responding -and (Get-Item $log).Length -gt $backlog -and
+    $state.enabled -and $state.cursors -and ($state.cursors.PSObject.Properties | Where-Object { $_.Value -ge $backlog })
+  if ($ready) { break }
+  if ($setup.Elapsed.TotalSeconds -ge $SettleSeconds) { throw 'Window, heartbeat writer or diagnostics never became ready' }
+  Start-Sleep -Milliseconds 200
+} while ($true)
+Write-Host "Idle proof ready in $($setup.ElapsedMilliseconds) ms"
 $a = Counters; $t = [Diagnostics.Stopwatch]::StartNew()
 Start-Sleep $Seconds
 $b = Counters; $s = $t.Elapsed.TotalSeconds
+if ($ark.HasExited -or $writer.State -ne 'Running') { throw 'Idle workload ended during measurement' }
 $cpu = (($b.KernelModeTime + $b.UserModeTime) - ($a.KernelModeTime + $a.UserModeTime)) / 1e7
 [ordered]@{
   exe = (Split-Path $Exe -Leaf); seconds = [math]::Round($s, 1); managed_files_mb = [math]::Round($managed / 1MB, 1)
