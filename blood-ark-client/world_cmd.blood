@@ -33,6 +33,7 @@ const WORLD_USAGE: str = "steps:
   put:<item>=<creature id>[=on] (moves it there; `on` also puts it on, as a saddle)
   press:<key> and click:left or click:right (what a mod does with them, as with a book in hand)
   choices (aimed actor menu)    choose:<actor guid>=<use index>
+  placement:<item>=<forward>,<right> (ask its building script about a point on the ground)
   get:mod (what it shows: its pages, its remarks, its sounds)
   say:<mod line> (what a mod's own keys and buttons send)    hear:<text> (waits for the mod to answer that)
   server:<question> (anything a mod may ask the server, as in `server:each|creatures|@id|TamedName`)
@@ -430,6 +431,28 @@ $index $state $text"
     }
 }
 
+priv fn LocalWorld.placement_step(w: LocalWorld, mut sess: LiveUdpSession, rest: str) -> Result<str, str> needs { std.sys.Fs } {
+    let parts = rest.split("=")
+    if parts.len() != 2u64 || parts[0].is_empty() { return .Err("placement needs an item and two distances") }
+    let .Some((forward, right)) = world_pair(parts[1]) else { return .Err("expected forward,right") }
+    if !std.f32.is_finite(forward) || !std.f32.is_finite(right) { return .Err("invalid placement distance") }
+    let want = parts[0].lower()
+    let found: Option<ReplicatedInventoryItem> = .None
+    for it in sess.rpc_events.inventory_items {
+        if it.quantity == 0u32 || !drive_item_label(it.class_name).lower().contains(want) { continue }
+        if found is .Some(old) && old.class_name != it.class_name { return .Err("more than one item matches") }
+        found = .Some(it.clone())
+    }
+    let .Some(item) = found else { return .Err("no matching item in inventory") }
+    let r = w.yaw * (std.f32.PI / 180.0f32)
+    let x = w.at.x + std.f32.cos(r) * forward - std.f32.sin(r) * right
+    let y = w.at.y + std.f32.sin(r) * forward + std.f32.cos(r) * right
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) { return .Err("invalid placement coordinates") }
+    let pose = BuildPose { x, y, z: w.ground_at(x, y), yaw_deg: w.yaw, snapped: false }
+    let .Some(reason) = sess.check_placement(item, pose, false) else { return .Err("no placement script answered") }
+    .Ok("placement script returned $reason")
+}
+
 priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe } {
     let colon = for i in 0u64..line.len() {
         if line.byte(i) == 58u8 { break i }
@@ -439,6 +462,7 @@ priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: st
     let head = line[0u64..colon].clone()
     let rest = if colon < line.len() { line[(colon + 1u64)..line.len()].clone() } else { "" }
     if head == "choices" || head == "choose" { return w.menu_step(mut sess, head == "choose", rest) }
+    if head == "placement" { return w.placement_step(mut sess, rest) }
     if head == "give" { return w.give(mut sess, rest) }
     if head == "use" { return w.use_item(mut sess, rest) }
     if head == "put" { return w.put(mut sess, rest) }

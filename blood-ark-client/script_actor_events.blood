@@ -53,14 +53,19 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
 
 fn ClientScripts.enabled_handler(s: ClientScripts, obj: blood_ark_bpvm.ObjectId, class: str, flag: str, event: str, mut out: Vec<(str, str)>) {
     if !s.host.held(obj, flag).as_bool() { return }
+    if s.actor_handler(class, event) is .Some(key) { out.push((flag.clone(), key)) }
+}
+
+fn ClientScripts.actor_handler(s: ClientScripts, class: str, event: str) -> Option<str> {
     let at = class.lower()
     for _ in 0..64u64 {
-        let c = s.host.memory.classes.get_view(at) ?? return
+        let c = s.host.memory.classes.get_view(at) ?? return .None
         let package = c.path.split(".")[0].clone()
-        if !mounted_blueprint(package) { return }
-        if c.functions.contains(event.lower()) { out.push((flag.clone(), "$package::$event")); return }
-        at = (c.super_class.clone() ?? return).lower()
+        if !mounted_blueprint(package) { return .None }
+        if c.functions.contains(event.lower()) { return .Some("$package::$event") }
+        at = (c.super_class.clone() ?? return .None).lower()
     }
+    .None
 }
 
 fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -81,6 +86,14 @@ fn cmd_script_actor_events(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Std
         let s = ClientScripts.new("")
         let files = drop_content(args[i])
         for package in packages.lines() {
+            if package.starts_with("item\t") {
+                if seen.contains(package) { continue }
+                let item = package[5u64..package.len()].clone()
+                let row = s.placement_binding(files, item) ?? continue
+                let _ = seen.insert(package.clone())
+                rows.push(move row)
+                continue
+            }
             if seen.contains(package) || !mounted_blueprint(package) { continue }
             let class = s.load_class(files, package) ?? continue
             let _ = seen.insert(package.clone())

@@ -170,6 +170,18 @@ selection. The client checks the target and its current offer again before actin
 request separately from a local action. The cone uses actor origins, so it can differ from the
 game’s collision trace. The full radial menu, timed activation and component replies remain open.
 
+Mod Studio's local world accepts `placement:<item>=<forward>,<right>`. It finds a single matching
+item class in the survivor's inventory and checks the terrain at those offsets in Unreal units.
+The item's inherited StructureToBuild names the piece to construct. The client asks its ordinary
+or extended placement script, reports the reason it returned and removes the preview actor. This
+doesn't spend the item or request a build. The window also consults the script when confirming
+a piece in its building palette. A nonpositive reply leaves the preview in place.
+
+Both checks start from an accepted ground position. The server still checks collisions, ownership
+and range. The local command uses an unsnapped position. The window supplies its snap flag but
+doesn't yet identify a parent actor or snap point to the script. Item skins that change the piece
+and scripts that move the preview through output parameters remain open.
+
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
