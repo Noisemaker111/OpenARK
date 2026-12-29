@@ -1393,10 +1393,40 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
         return 0.0f32
     }
     let st = host.take_or_init_status(victim)
-    let next_hp = st.current_values[STAT_HEALTH] - dmg
-    st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
+    let cur_hp = if host.lists_nobody {
+        match host.held(victim, "MyCharacterStatusComponent").as_object() {
+            .Some(sc) => match host.held(sc, "CurrentStatusValues") {
+                .Array(rows) => if !rows.is_empty() { rows[0].as_f32() } else { st.current_values[STAT_HEALTH] }
+                _ => st.current_values[STAT_HEALTH]
+            }
+            .None => st.current_values[STAT_HEALTH]
+        }
+    } else {
+        st.current_values[STAT_HEALTH]
+    }
+    let next_hp = cur_hp - dmg
+    let clamped_hp = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
+    st.current_values[STAT_HEALTH] = clamped_hp
     host.statuses.insert(victim.id, move st)
+    if host.lists_nobody {
+        if host.held(victim, "MyCharacterStatusComponent").as_object() is .Some(sc) {
+            if host.held(sc, "CurrentStatusValues") is .Array(rows) {
+                if !rows.is_empty() {
+                    let next_rows = rows.clone()
+                    next_rows[0] = .Float(clamped_hp)
+                    host_set_prop_quiet(mut host, sc, "CurrentStatusValues", .Array(move next_rows))
+                }
+            }
+        }
+    }
     host.buffs_feel_blow(victim, dmg, blow)
+    if next_hp <= 0.0f32 && dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && !host.held_flag(victim, "bIsDead") {
+        let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+        if role == 3i32 {
+            host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
+            host.creature_dies(victim)
+        }
+    }
     dmg
 }
 

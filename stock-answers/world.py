@@ -87,6 +87,14 @@ class World:
         a.set_global("GIsOfficialServer", b"\0")
         a.set_global("GIsGarbageCollecting", b"\0")
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
+        # UObject::execLet assigns through None into a static zero-initialized scratch buffer
+        # (`lea rax, [rip+disp32]`), only zeroing its first 16 bytes; zero the whole buffer
+        # so struct copy ops (FSlateBrush, FSlateColor, FProgressBarStyle) never read unfilled .bss.
+        let_rva, let_size, *_ = a.by_name["UObject::execLet"][0]
+        let_code = a.read(BASE + let_rva, let_size)
+        let_pos = let_code.rfind(b"\x48\x8d\x05")
+        if let_pos >= 0:
+            a.write(BASE + let_rva + let_pos + 7 + struct.unpack_from("<i", let_code, let_pos + 3)[0], bytes(1024))
         # What the game mode's start reads when no settings line names another.
         a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
         # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
