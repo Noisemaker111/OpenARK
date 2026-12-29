@@ -771,7 +771,12 @@ pub fn call_inventory_thunk(
                 match target {
                     .Some(id) => match host.lookup_item(id) {
                         .Some(it) => it.stat_modifier(stat_u8.to_u64())
-                        .None => 0.0f32
+                        .None => {
+                            let idx = stat_u8.to_u64()
+                            if host.held(id, "ItemStatInfos") is .Array(infos) && idx < infos.len() {
+                                infos[idx].get_struct_field("InitialValueConstant").as_f32()
+                            } else { 0.0f32 }
+                        }
                     }
                     .None => 0.0f32
                 }
