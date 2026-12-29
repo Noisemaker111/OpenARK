@@ -158,8 +158,8 @@ fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: Drop
     }
 }
 
-/// @derived ShooterGame.pdb UPrimalUI::AddedToViewport, UPrimalUI::RemovedFromViewport, UUserWidget::RemoveFromParent, UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
-/// @runs UPrimalUI::AddedToViewport UPrimalUI::RemovedFromViewport UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
+/// @derived ShooterGame.pdb UUserWidget::NativeConstruct, UUserWidget::Construct, UUserWidget::NativeDestruct, UUserWidget::Destruct, UPrimalUI::AddedToViewport, UPrimalUI::RemovedFromViewport, UUserWidget::RemoveFromParent, UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
+/// @runs UUserWidget::Construct UUserWidget::Destruct UPrimalUI::AddedToViewport UPrimalUI::RemovedFromViewport UHUDPointOfInterestWidget::DestroyPointOfInterestWidget
 fn ScreenTree.close(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost) {
     if !tree.opened { return }
     for member in tree.members {
@@ -167,8 +167,11 @@ fn ScreenTree.close(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost
             if host.is_a(member.id, "HUDPointOfInterestWidget") {
                 let _ = host.raise(member.id, "DestroyPointOfInterestWidget", [])
             }
-            let _ = host.raise(member.id, "RemovedFromViewport", [])
-            host.destroy_actor(member.id)
+            let _ = host.raise(member.id, "Destruct", [])
+            if host.is_valid_object(member.id) {
+                let _ = host.raise(member.id, "RemovedFromViewport", [])
+                host.destroy_actor(member.id)
+            }
         }
     }
     for slot in tree.slots { host.destroy_actor(slot.id) }
@@ -297,8 +300,8 @@ fn ScreenTree.text_committed(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativ
 }
 
 /// Query a UPrimalItem's custom inventory tile text, text colour, and icon material for DataListEntryButton_PrimalItem overlays.
-/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem, BPPreUseItem, BlueprintOwnerPosssessed
-/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem UPrimalItem::BPPreUseItem UPrimalItem::BlueprintOwnerPosssessed
+/// @derived ShooterGame.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc, UPrimalItem::GetMiscInfoString, UPrimalItem::BPInitIconMaterial, BPGetSkinnedCustomInventoryWidgetText, BPPreInitializeItem, BPPostInitializeItem, BPPreUseItem, BlueprintOwnerPosssessed, BPGetItemName, BPGetItemDescription, BPCanUse, BPAllowCrafting
+/// @runs UPrimalItem::BPGetCustomInventoryWidgetText UPrimalItem::BPGetCustomInventoryWidgetTextColor UPrimalItem::BPInitIconMaterial UPrimalItem::BPGetSkinnedCustomInventoryWidgetText UPrimalItem::BPPreInitializeItem UPrimalItem::BPPostInitializeItem UPrimalItem::BPPreUseItem UPrimalItem::BlueprintOwnerPosssessed UPrimalItem::BPGetItemName UPrimalItem::BPGetItemDescription UPrimalItem::BPCanUse UPrimalItem::BPAllowCrafting
 fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ark_bpvm.ObjectId) -> (str, Option<blood_ark_bpvm.Value>) {
     if !host.is_valid_object(item_id) || !host.is_a(item_id, "PrimalItem") { return ("", .None) }
     let _ = host.raise(item_id, "BPPreInitializeItem", [.Object(.None)])
