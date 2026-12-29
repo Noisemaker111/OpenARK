@@ -62,6 +62,9 @@ PYTHON
   blood run blood-ark-client -- script-actor-events "$work/bound-packages" "$@" >"$work/script-actor-events.tsv"
   test -s "$work/script-actor-events.tsv"
   mv "$work/script-actor-events.tsv" ark-client-list/script-actor-events.tsv
+  blood run blood-ark-client -- script-calls "$work/bound-packages" "$@" >"$work/script-calls.tsv"
+  test -s "$work/script-calls.tsv"
+  mv "$work/script-calls.tsv" ark-client-list/script-calls.tsv
   blood run blood-ark-client -- script-fields "$work/bound-packages" "$@" >"$work/bound-fields"
   awk -F '\t' 'NR == FNR { if (/^@/) p = substr($1,2); else if ($3 == "e") event[p,$1] = 1; next } ($1,$3) in event' \
     ark-client-list/scripts.tsv "$work/bound-fields" >"$work/script-bindings.tsv"

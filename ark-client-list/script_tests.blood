@@ -274,3 +274,24 @@ test "jump and movement starts require the input or wearer path, the matching fl
     let _ = runs.insert("not APrimalDinoCharacter::InputDelegateBinding")
     assert(actor_starts(client, runs, rows).len() == 3u64)
 }
+
+test "an incoming script needs a real actor channel, exact package, network slot and event" {
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        client_entry("/Game/A::Glow", "ALamp", true), client_entry("/Game/B::Glow", "ALamp", true),
+        client_entry("/Game/A::Helper", "ALamp", false), client_entry("/Game/C::Glow", "UWidget", true),
+        client_entry("/Game/A::TooFar", "ALamp", true), client_entry("/Game/A::Bad", "ALamp", true),
+    ] }
+    client.bases.insert("ALamp", "AActor")
+    let rows = "/Game/A\t3\t4\tGlow\n/Game/A\t1\t4\tHelper\n/Game/C\t2\t4\tGlow\n/Game/A\t4\t4\tTooFar\n/Game/A\t?\t4\tBad"
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("AActor::UserConstructionScript")
+    assert(network_starts(client, runs, rows).is_empty())
+    let _ = runs.insert("AActor::NetClientFunction")
+    let starts = network_starts(client, runs, rows)
+    assert(starts.len() == 1u64 && starts.contains("/Game/A::Glow"))
+    let _ = runs.insert("not ALamp::NetClientFunction")
+    assert(network_starts(client, runs, rows).is_empty())
+    let _ = runs.remove("not ALamp::NetClientFunction")
+    let _ = runs.remove("AActor::UserConstructionScript")
+    assert(network_starts(client, runs, rows).is_empty())
+}
