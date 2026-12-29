@@ -232,8 +232,8 @@ fn ScriptControls.jump(mut c: ScriptControls, mut host: blood_ark_bpvm.ArkNative
 }
 
 /// Check whether any active buff blocks a client input type, and let a ridden dino intercept movement axes.
-/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput
-/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput
+/// @derived ShooterGame.pdb APrimalBuff::BPCheckPreventInput, APrimalBuff::BPOnInputEvent, APrimalDinoCharacter::BP_InterceptMoveForward, BP_InterceptMoveRight, APrimalCharacter::BPShouldLimitForwardDirection, BPModifyForwardDirectionInput, BPShouldLimitRightDirection, BPModifyRightDirectionInput
+/// @runs APrimalBuff::BPCheckPreventInput APrimalBuff::BPOnInputEvent APrimalDinoCharacter::BP_InterceptMoveForward APrimalDinoCharacter::BP_InterceptMoveRight APrimalCharacter::BPShouldLimitForwardDirection APrimalCharacter::BPModifyForwardDirectionInput APrimalCharacter::BPShouldLimitRightDirection APrimalCharacter::BPModifyRightDirectionInput
 fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_ark_bpvm.ObjectId,
                             input_type: u8, forward: f32, right: f32) -> (bool, bool) {
     if !host.is_valid_object(who) { return (true, true) }
@@ -244,9 +244,15 @@ fn ScriptControls.move_axes(mut host: blood_ark_bpvm.ArkNativeHost, who: blood_a
             return (true, true)
         }
     }
-    if host.is_a(who, "PrimalCharacter") && forward != 0.0f32 {
-        let _ = host.raise(who, "BPShouldLimitForwardDirection", [])
-        let _ = host.raise(who, "BPModifyForwardDirectionInput", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
+    if host.is_a(who, "PrimalCharacter") {
+        if forward != 0.0f32 {
+            let _ = host.raise(who, "BPShouldLimitForwardDirection", [])
+            let _ = host.raise(who, "BPModifyForwardDirectionInput", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
+        }
+        if right != 0.0f32 {
+            let _ = host.raise(who, "BPShouldLimitRightDirection", [])
+            let _ = host.raise(who, "BPModifyRightDirectionInput", [.Vector(blood_ark_bpvm.Vec3.new(forward, right, 0.0f32))])
+        }
     }
     if !host.is_a(who, "PrimalDinoCharacter") { return (false, false) }
     let block_fwd = forward != 0.0f32 && match host.raise(who, "BP_InterceptMoveForward", [.Float(forward)]) {

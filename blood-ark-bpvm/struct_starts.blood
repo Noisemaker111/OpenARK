@@ -1006,6 +1006,11 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "teamid" => .Some(.Byte(255u8))
             _ => .None
         }
+        // @derived ShooterGame.pdb FGeometry::FGeometry (0x142394210): Scale = 1.0f
+        "geometry" => match field {
+            "scale" => .Some(.Float(1.0f32))
+            _ => .None
+        }
         "grappleanchor" => match field {
             "anchoreditemindex" => .Some(.Int(-1i32))
             "anchoredbonename" => .Some(.Str("NONE"))

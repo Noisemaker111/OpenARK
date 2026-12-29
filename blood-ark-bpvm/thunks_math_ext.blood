@@ -64,7 +64,7 @@ pub fn has_math_ext_thunk(lower_name: str) -> bool {
         | "texttrimpreceding" | "texttrimtrailing" | "texttrimprecedingandtrailing"
         | "findtextinlocalizationtable"
         // KismetInputLibrary & KismetNodeHelperLibrary
-        | "equalequal_keykey" | "notequal_keykey" | "getkey" | "key_isvalid"
+        | "equalequal_keykey" | "notequal_keykey" | "getkey" | "controllerevent_geteffectingbutton" | "key_isvalid"
         | "getvalidindex" | "getenumeratorvaluefromindex" | "getenumeratorname"
         | "getenumeratoruserfriendlyname"
         // Additional bitwise / shift / date-time / misc math
@@ -979,9 +979,11 @@ pub fn call_math_ext_thunk(
         // --- KismetInputLibrary & KismetNodeHelperLibrary ---
         "equalequal_keykey" => .Some(.Bool(eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
         "notequal_keykey" => .Some(.Bool(!eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
-        // @derived ShooterGameServer.pdb UKismetInputLibrary::GetKey (0x25ab850), FKeyboardEvent default Key = SpaceBar
-        "getkey" => {
-            let k = arg_at(args, 0).get_struct_field("Key")
+        // @derived ShooterGame.pdb UKismetInputLibrary::execGetKey / execControllerEvent_GetEffectingButton (0x1430a5b00)
+        "getkey" | "controllerevent_geteffectingbutton" => {
+            let ev = arg_at(args, 0)
+            let k0 = ev.get_struct_field("Key")
+            let k = if k0 is .None { ev.get_struct_field("EffectingButton") } else { k0 }
             if k is .None {
                 .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("SpaceBar") }] })
             } else {
@@ -1022,6 +1024,7 @@ pub fn call_math_ext_thunk(
             let ticks = (arg_at(args, 0).as_f32().to_f64() * 10_000_000.0).to_i64()
             .Some(.Struct { type_name: "Timespan", fields: [StructFieldEntry { name: "Ticks", val: .Int64(ticks) }] })
         }
+        // @derived ShooterGame.pdb FText::AsTimespan (0x142201ce0): L"{Hours}:{Minutes}:{Seconds}" with 2-digit M/S
         "astimespan_timespan" => {
             let ticks = arg_at(args, 0).get_struct_field("Ticks").as_i64()
             let neg = ticks < 0i64
@@ -1031,11 +1034,7 @@ pub fn call_math_ext_thunk(
             let m = (total_secs % 3600) / 60
             let s = total_secs % 60
             let pfx = if neg { "-" } else { "" }
-            let txt = if h > 0 {
-                "${pfx}${fmt_two_digits(h)}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
-            } else {
-                "${pfx}${fmt_two_digits(m)}:${fmt_two_digits(s)}"
-            }
+            let txt = "${pfx}${h}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
             .Some(.Text(FText.from_string(txt)))
         }
         "gettotalseconds" => {
