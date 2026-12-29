@@ -1,8 +1,8 @@
-# OpenARK server: 707 of 811 recorded features match
+# OpenARK server: 704 of 811 recorded features match
 
 # OpenARK client: 10653 of 13885 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`9195c3e23`](https://github.com/Noisemaker111/OpenARK/commit/9195c3e23df46a983846428d15f2a19c1ae52543), 2026-12-29 21:03 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`1d48a8749`](https://github.com/Noisemaker111/OpenARK/commit/1d48a8749ac6c182966fdcfd7170805e6ab7c664), 2026-12-29 21:07 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -11,9 +11,9 @@ Written by the merge queue from the locked scorer's own output at [`9195c3e23`](
 | joining | 11 of 17 |
 | makes | 2 of 2 |
 | mentions | 15 of 15 |
-| sends | 11 of 15 |
-| shows | 93 of 113 |
-| state | 425 of 478 |
+| sends | 10 of 15 |
+| shows | 92 of 113 |
+| state | 424 of 478 |
 | walks | 6 of 15 |
 
 Trunk is missing, and still expected to have:
@@ -23,6 +23,7 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.USceneComponent::GetAllSocketNames, truth-pack/score.ts: functions.ADayCycleManager::BPGetAdditionalMapMarkers, truth-pack/score.ts: functions.APrimalBuff::GetEnabledGestationMonitoringTargets, since a merge that is being looked for
 - truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 71 more, since a merge that is being looked for
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge nobody can name
+- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -34,4 +35,4 @@ Trunk is missing, and still expected to have:
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
 - state Iguanodon_Character_BP_C, since a merge nobody can name
-- tests: the Blood tests that read the game's files, since #542
+- sends nothing unreadable (building), shows BionicRaptor_Character_BP_C, state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, since a merge that is being looked for
