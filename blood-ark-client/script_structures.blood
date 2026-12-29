@@ -1,0 +1,92 @@
+/// Client-bound structure messages run against the object that owns this actor channel.
+namespace blood_ark_client
+
+fn structure_message(name: str) -> bool {
+    name == "NetSetContainerActive" || name == "BPNetRefreshStructureColors" || name == "MultiRefreshVariantSettings"
+}
+
+/// @derived ShooterGame.pdb APrimalStructureItemContainer::NetSetContainerActive_Implementation, SetContainerActive
+/// @runs APrimalStructureItemContainer::NetSetContainerActive
+fn ClientScripts.container_active(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache,
+                                 id: blood_ark_bpvm.ObjectId, h: WireHeard) needs { std.sys.Fs } {
+    if !s.host.is_a(id, "PrimalStructureItemContainer") || s.host.held(id, "Role").as_i32() >= 3i32 { return }
+    let fuel = "NetReplicatedFuelItemClass"
+    let i = h.call.at(fuel)
+    if i >= h.words.len() { return }
+    let ty = h.call.words[i].ty
+    let word = h.words[i].clone()
+    s.resolve_classes(files, cache, ty, mut word)
+    let .Some(item) = s.value(ty, word) else {
+        let _ = s.faults.insert("NetSetContainerActive  unresolved fuel class")
+        return
+    }
+    let colour = h.word("NetReplicatedFuelItemColorIndex").n.to_u16().to_i16().to_i32()
+    s.host.keep(id, "ReplicatedFuelItemClass", move item)
+    s.host.keep(id, "ReplicatedFuelItemColorIndex", .Int(colour))
+    s.host.keep(id, "LastActiveStateChangeTime", .Double(s.host.world_time))
+    let active = h.word("bSetActive").n != 0u64
+    if active == s.host.held(id, "bContainerActivated").as_bool() { return }
+    s.host.keep(id, "bContainerActivated", .Bool(active))
+    if !s.host.held(id, "bReplicateLastActivatedTime").as_bool() {
+        let field = if active { "LastActivatedTime" } else { "LastDeactivatedTime" }
+        s.host.keep(id, field, .Double(s.host.world_time))
+    }
+    let event = if active { "BPContainerActivated" } else { "BPContainerDeactivated" }
+    let _ = s.host.raise_if(id, "bUseBPActivated", event, [])
+}
+
+/// @derived ShooterGame.pdb APrimalStructure::APrimalStructure
+fn structure_defaults(mut memory: blood_ark_bpvm.MemoryHost) {
+    let def = memory.classes.lookup("primalstructure") ?? blood_ark_bpvm.ClassDef.new("PrimalStructure", blood_ark_bpvm.native_super_class("primalstructure"))
+    def.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bAllowStructureColors", val: .Bool(true) })
+    def.defaults.push(blood_ark_bpvm.PropertyEntry { name: "CurrentVariant", val: .Int(-1i32) })
+    memory.register_class(move def)
+}
+
+/// Cooked classes may derive through native classes with no package of their own.
+/// Join those parents so scripts and notifications see the same inherited defaults.
+fn ClientScripts.inherit_structure_defaults(mut s: ClientScripts, class: str) {
+    let at = class.lower()
+    for _ in 0..64u64 {
+        if at == "primalstructure" { return }
+        if s.host.memory.classes.get_view(at) is .Some(def) {
+            at = (def.super_class.clone() ?? return).lower()
+        } else {
+            let parent = blood_ark_bpvm.native_super_class(at) ?? return
+            s.host.memory.register_class(blood_ark_bpvm.ClassDef.new(at, .Some(parent.clone())))
+            at = move parent
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb APrimalStructure::OnRep_StructureColors, RefreshStructureColors, OnRep_CurrentVariant, RefreshVariantSettings
+fn ClientScripts.refresh_structure(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, field: str) {
+    if !s.host.is_a(id, "PrimalStructure") { return }
+    if field == "StructureColors" {
+        if !s.host.held(id, "bUsingStructureColors").as_bool() || !s.host.held(id, "bAllowStructureColors").as_bool() { return }
+        let _ = s.host.raise_if(id, "bUseBPRefreshedStructureColors", "BPRefreshedStructureColors", [])
+    } else if field == "CurrentVariant" {
+        let index = s.host.held(id, field).as_i32()
+        if index == -1i32 && s.host.held(id, "bPreventDefaultVariant").as_bool() { return }
+        let _ = s.host.raise_if(id, "bUseBPOnVariantSwitch", "BPOnVariantSwitch", [.Int(index)])
+    }
+}
+
+/// @derived ShooterGame.pdb APrimalStructure::BPNetRefreshStructureColors_Implementation, MultiRefreshVariantSettings_Implementation
+/// @runs APrimalStructure::BPNetRefreshStructureColors APrimalStructure::MultiRefreshVariantSettings
+fn ClientScripts.structure_call(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache,
+                                id: blood_ark_bpvm.ObjectId, h: WireHeard) needs { std.sys.Fs } {
+    if !s.host.is_a(id, "PrimalStructure") { return }
+    match h.call.name {
+        "NetSetContainerActive" => s.container_active(files, cache, id, h)
+        "BPNetRefreshStructureColors" => {
+            s.host.keep(id, "bUsingStructureColors", .Bool(h.word("bUseColors").n != 0u64))
+            s.refresh_structure(id, "StructureColors")
+        }
+        "MultiRefreshVariantSettings" => {
+            s.host.keep(id, "CurrentVariant", .Int(h.word("NewVariantIndex").i32()))
+            s.refresh_structure(id, "CurrentVariant")
+        }
+        _ => {}
+    }
+}

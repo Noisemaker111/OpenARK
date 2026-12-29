@@ -1,0 +1,140 @@
+namespace blood_ark_client
+
+test "container activation hears fuel first and fires only on a changed bit of a remote object" {
+    provide { std.sys.Host } {
+        let nil = drop_content("")
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructureItemContainer")))
+        for event in ["BPContainerActivated", "BPContainerDeactivated"] { copy_on(mut s, event, "ReplicatedFuelItemColorIndex") }
+        let id = s.host.memory.spawn_object("Box", "Parent")
+        let layout = wire_class("APrimalStructureItemContainer")
+        s.actor_calls.insert("Parent", layout.clone())
+        s.host.keep(id, "Role", .Byte(1u8))
+        s.host.keep(id, "bUseBPActivated", .Bool(true))
+        let cache = ClientNetGuidCache.new()
+        for n in 0..6u64 {
+            s.host.world_time = (n + 1u64).to_f64()
+            let activate = n != 2u64 && n != 3u64
+            if n == 2u64 { s.host.keep(id, "Role", .Byte(3u8)) }
+            if n == 3u64 {
+                s.host.keep(id, "Role", .Byte(1u8))
+                s.host.keep(id, "bReplicateLastActivatedTime", .Bool(true))
+                s.host.keep(id, "LastDeactivatedTime", .Double(0.5f64))
+            }
+            if n == 4u64 { s.host.keep(id, "bUseBPActivated", .Bool(false)) }
+            let fuel = if n == 5u64 { 13u32 } else { 0u32 }
+            let w = actor_request(layout, "NetSetContainerActive", [wire_bit(activate), wire_object(fuel), wire_whole(n.to_i32() - 1i32)])?
+            s.actor_message(nil, id, false, cache, w.num_bits, w.buf.view_of())
+            assert(s.host.held(id, "bContainerActivated") == .Bool(n != 3u64))
+            assert(s.host.held(id, "BPContainerActivated") == .Int(-1i32))
+            if n == 2u64 { assert(s.host.held(id, "ReplicatedFuelItemColorIndex") == .Int(0i32)) }
+            if n == 3u64 { assert(s.host.held(id, "BPContainerDeactivated") == .Int(2i32)) }
+        }
+        assert(s.host.held(id, "ReplicatedFuelItemColorIndex") == .Int(3i32))
+        assert(s.host.held(id, "LastActivatedTime") == .Double(1.0f64))
+        assert(s.host.held(id, "LastDeactivatedTime") == .Double(0.5f64))
+        assert(s.host.held(id, "LastActiveStateChangeTime") == .Double(5.0f64))
+        assert(s.faults.contains("NetSetContainerActive  unresolved fuel class"))
+    }
+}
+
+test "structure colours and variant scripts see the end of the update and respect class flags" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("")
+        s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("PrimalStructure")))
+        copy_on(mut s, "BPRefreshedStructureColors", "CurrentVariant")
+        copy_on(mut s, "BPOnVariantSwitch", "bUsingStructureColors")
+        let id = s.host.memory.spawn_object("Wall", "Parent")
+        let layout = wire_class("APrimalStructure")
+        s.actor_calls.insert("Parent", layout.clone())
+        assert(s.host.held(id, "CurrentVariant") == .Int(-1i32))
+        assert(s.host.held(id, "bAllowStructureColors") == .Bool(true))
+        s.host.keep(id, "bAllowStructureColors", .Bool(false))
+        s.host.keep(id, "bUseBPRefreshedStructureColors", .Bool(true))
+        s.host.keep(id, "bUseBPOnVariantSwitch", .Bool(true))
+        s.host.keep(id, "bPreventDefaultVariant", .Bool(true))
+        let cache = ClientNetGuidCache.new()
+        let nil = drop_content("")
+        let w = actor_request(layout, "MultiRefreshVariantSettings", [wire_whole(-1i32)])?
+        s.actor_message(nil, id, false, cache, w.num_bits, w.buf.view_of())
+        assert(s.host.held(id, "CurrentVariant") == .Int(-1i32))
+        assert(!s.host.has_run("Parent", "BPOnVariantSwitch"))
+        let paint = actor_request(layout, "BPNetRefreshStructureColors", [wire_bit(true)])?
+        s.actor_message(nil, id, false, cache, paint.num_bits, paint.buf.view_of())
+        assert(!s.host.has_run("Parent", "BPRefreshedStructureColors"))
+        s.host.keep(id, "bAllowStructureColors", .Bool(true))
+        let said = WireSaid.new()
+        let items = WireItems.none()
+        let wire = values_said_by_server("APrimalStructure", [
+            ("CurrentVariant", 0u32, wire_whole(7i32)), ("StructureColors", 0u32, wire_whole(20i32)), ("StructureColors", 2u32, wire_whole(6i32))])
+        let r = ClientBitReader.new(wire.num_bits)
+        let news = said.hear(12u32, "APrimalStructure", mut r, wire.buf.view_of(), mut items)?
+        s.apply(id, said, news)
+        assert(s.host.held(id, "BPOnVariantSwitch") == .Bool(true))
+        assert(s.host.held(id, "BPRefreshedStructureColors") == .Int(7i32))
+        s.host.keep(id, "BPRefreshedStructureColors", .Int(19i32))
+        s.apply(id, said, news)
+        assert(s.host.held(id, "BPRefreshedStructureColors") == .Int(19i32))
+        s.host.keep(id, "CurrentVariant", .Int(8i32))
+        s.actor_message(nil, id, false, cache, paint.num_bits, paint.buf.view_of())
+        assert(s.host.held(id, "BPRefreshedStructureColors") == .Int(8i32))
+    }
+}
+
+@tag("game-files")
+test "a cooked Tek generator handles activation messages with its own actor layout" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let package = "/Game/PrimalEarth/Structures/StorageBox_TekGenerator"
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        assert(!s.enabled_handlers(class).contains(("bUseBPActivated", "$package::BPContainerActivated")))
+        s.prepare_meshes(files, package, class)
+        let handlers = s.enabled_handlers(class)
+        assert(handlers.contains(("bUseBPActivated", "$package::BPContainerActivated")))
+        assert(handlers.contains(("bUseBPActivated", "$package::BPContainerDeactivated")))
+        let spawn = sample_spawn("$package.Default__$class")
+        s.open_actor(spawn, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(spawn.guid) else { assert false; return }
+        let .Some(layout) = s.actor_calls.lookup(class) else { assert false; return }
+        let cache = ClientNetGuidCache.new()
+        assert(s.host.held(id, "bAllowStructureColors") is .Bool(_))
+        let fuel = "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element"
+        cache.paths.insert(19u32, "$fuel.PrimalItemResource_Element_C")
+        for active in [true, false] {
+            let guid = if active { 19u32 } else { 0u32 }
+            let w = actor_request(layout, "NetSetContainerActive", [wire_bit(active), wire_object(guid), wire_whole(-1i32)])?
+            s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+            let item = s.host.held(id, "ReplicatedFuelItemClass")
+            if active { assert(item == .Class(.Some(s.host.memory.class_of_package(fuel)))) }
+            else { assert(item == .Class(.None)) }
+            assert(s.host.held(id, "bContainerActivated") == .Bool(active))
+            assert(s.host.has_run(class, if active { "BPContainerActivated" } else { "BPContainerDeactivated" }))
+        }
+    }
+}
+
+@tag("game-files")
+test "a cooked lantern handles colour refresh and a floor receives its variant" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let cache = ClientNetGuidCache.new()
+        for colours in [true, false] {
+            let package = if colours { "/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge" }
+                else { "/Game/ScorchedEarth/Structures/Adobe/Blueprints/SM_AdobeFloor_BP" }
+            let .Some(class) = s.load_class(files, package) else { assert false; return }
+            s.prepare_actor_calls(files, package, class)
+            let event = if colours { "BPRefreshedStructureColors" } else { "BPOnVariantSwitch" }
+            assert(s.enabled_handlers(class).contains(("bUse$event", "$package::$event")))
+            let id = s.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .None)
+            let .Some(layout) = s.actor_calls.lookup(class) else { assert false; return }
+            let call = if colours { "BPNetRefreshStructureColors" } else { "MultiRefreshVariantSettings" }
+            let w = actor_request(layout, call, [if colours { wire_bit(true) } else { wire_whole(0i32) }])?
+            s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+            assert(s.host.has_run(class, event))
+        }
+    }
+}
