@@ -2791,8 +2791,8 @@ class Reader:
         if kind == "UObjectBase" and (own := self.weak(p)) and kind in self.p.above(own):
             kind = own
         self.told = {}
-        for fact in (*held, *(s.facts if s else ())):
-            for one, is_a in self.tests(fact):
+        for fact in (*held, *(sorted(s.facts, key=lambda f: -f.n) if s else ())):
+            for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
                 if one is p and is_a != kind and kind in self.p.above(is_a):
                     kind = is_a
         return kind

@@ -827,9 +827,10 @@ class Function:
         return [*out, "loop {", *("    " + x for x in body), "}"]
 
     def heard(self, w, name, args):
+        escaped = name.replace("$", "$$")
         if not args and name.endswith(")"):
-            return f'heard.call("{name}")'
-        return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
+            return f'heard.call("{escaped}")'
+        return f'heard.call("{escaped}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
 
     def event(self, n):
         events = self.made.reader.events
