@@ -46,7 +46,7 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "getaggroentriescount" | "getaggroentriesattackeratindex"
         | "getanimassetplayertimefromendfraction"
         // VictoryCore / JsonObject / UMG / HUD / Canvas
-        | "getscreenpercentage" | "registercomponentbp" | "bpformatastime"
+        | "getscreenpercentage" | "bpgetscreenresolution" | "registercomponentbp" | "bpformatastime" | "simplereplaceunicodewithsupportedalternatives"
         | "playmusic" | "vtracespherebp" | "createjsonobject"
         | "setstringarrayfield" | "getlinearcolorvalue" | "touobject"
         | "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
@@ -112,19 +112,25 @@ priv fn pad2_i32(n: i32, pad: bool) -> str {
 
 /// @derived UVictoryCore::FormatAsTime (0x1284610)
 priv fn format_ark_time(in_time: i32, use_leading_zero: bool, force_hour: bool, show_seconds: bool) -> str {
-    let t = if in_time < 0i32 { 0i32 } else { in_time }
-    let hours = t / 3600i32
-    let mins = (t % 3600i32) / 60i32
-    let secs = t % 60i32
-    let show_h = hours > 0i32 || force_hour
-    if show_h && show_seconds {
-        "${pad2_i32(hours, use_leading_zero)}:${pad2_i32(mins, true)}:${pad2_i32(secs, true)}"
-    } else if show_h {
-        "${pad2_i32(hours, use_leading_zero)}:${pad2_i32(mins, true)}"
-    } else if show_seconds {
-        "${pad2_i32(mins, use_leading_zero)}:${pad2_i32(secs, true)}"
+    let hours = in_time / 3600i32
+    let mins = (in_time % 3600i32) / 60i32
+    let secs = (in_time % 3600i32) % 60i32
+    let out = ""
+    if hours < 1i32 {
+        if force_hour { out = "00:" }
     } else {
-        "${pad2_i32(mins, use_leading_zero)}"
+        if hours >= 24i32 {
+            let days = hours / 24i32
+            out = "${pad2_i32(days, use_leading_zero)}:"
+            hours -= days * 24i32
+        }
+        out = "${out}${pad2_i32(hours, use_leading_zero)}:"
+    }
+    let min_str = if mins < 10i32 && !out.is_empty() { "0${mins}" } else { "${mins}" }
+    if show_seconds {
+        "${out}${min_str}:${pad2_i32(secs, true)}"
+    } else {
+        "${out}${min_str}"
     }
 }
 
@@ -502,10 +508,25 @@ priv fn call_ark_ext2_game_ai_ui(
         }
         "getattachedcomponentsnum" => .Some(.Int(0i32))
         "getitemdyecolors" => .Some(.Array([]))
+        // @derived ShooterGameServer.pdb UPrimalItem::StaticGetItemNameAndIcon (0x7c3790)
         "staticgetitemnameandicon" => {
             if args.len() > 1 { args[1] = .Str("") }
             if args.len() > 2 { args[2] = .Object(.None) }
-            .None
+            let cls = class_arg_name(arg_at(args, 0))
+            if cls.is_empty() { return .Some(.Some(.Bool(false))) }
+            let cdo = host.default_object(cls)
+            if !host.is_a(cdo, "PrimalItem") { return .Some(.Some(.Bool(false))) }
+            let b_short = if args.len() > 3 { arg_at(args, 3).as_bool() } else { false }
+            let icon = host.held(cdo, "ItemIcon").as_object()
+            let item_name = if b_short {
+                let s = host.held(cdo, "ShortName").as_str_value()
+                if !s.is_empty() { s } else { host.held(cdo, "DescriptiveNameBase").as_str_value() }
+            } else {
+                host.held(cdo, "DescriptiveNameBase").as_str_value()
+            }
+            if args.len() > 1 { args[1] = .Str(move item_name) }
+            if args.len() > 2 { args[2] = .Object(icon) }
+            .Some(.Bool(true))
         }
         "localispermapexplorernoteunlocked" | "localisglobalexplorernoteunlocked" => .Some(.Bool(false))
         "getphysicsvolumeatlocation" => .Some(.Object(.None))
@@ -566,6 +587,22 @@ priv fn call_ark_ext2_game_ai_ui(
 
         // --- VictoryCore / JsonObject / UMG / HUD / Canvas ---
         "getscreenpercentage" => .Some(.Float(100.0f32))
+        // @derived ShooterGameServer.pdb UShooterGameUserSettings::BPGetScreenResolution (0xdabf10)
+        "bpgetscreenresolution" => {
+            let rx = 1280i32
+            let ry = 720i32
+            if target is .Some(id) {
+                if host_get_prop_opt(host, id, "ResolutionSizeX") is .Some(v) { rx = v.as_i32() }
+                if host_get_prop_opt(host, id, "ResolutionSizeY") is .Some(v) { ry = v.as_i32() }
+            }
+            .Some(.Struct {
+                type_name: "IntPoint",
+                fields: [
+                    StructFieldEntry { name: "X", val: .Int(rx) },
+                    StructFieldEntry { name: "Y", val: .Int(ry) },
+                ],
+            })
+        }
         "registercomponentbp" => .Some(.Bool(true))
         // @derived ShooterGameServer.pdb UVictoryCore::BPFormatAsTime (0x12845b0)
         "bpformatastime" => {
@@ -575,6 +612,23 @@ priv fn call_ark_ext2_game_ai_ui(
                 arg_at(args, 2).as_bool(),
                 if args.len() > 3 { arg_at(args, 3).as_bool() } else { true },
             )
+            .Some(.Str(move s))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SimpleReplaceUnicodeWithSupportedAlternatives (0x12e2ff0)
+        "simplereplaceunicodewithsupportedalternatives" => {
+            let s = arg_at(args, 0).as_str_value()
+            let s = s.replace("…", "...").replace("’", "'").replace("ʺ", "\"").replace("ǀ", "|").replace("ǃ", "!")
+                .replace("ʹ", "'").replace("ʼ", "'").replace("˄", "^").replace("ˆ", "^").replace("ˈ", "'")
+                .replace("ˋ", "'").replace("ˍ", "_").replace("˜", "~").replace("‐", "-").replace("‑", "-")
+                .replace("‒", "-").replace("–", "-").replace("—", "-").replace("―", "-").replace("‖", "||")
+                .replace("‗", "_").replace("‘", "'").replace("‚", ",").replace("‛", "'").replace("“", "\"")
+                .replace("”", "\"").replace("„", ",,").replace("‟", "\"").replace("′", "'").replace("″", "\"")
+                .replace("‴", "\"").replace("‵", "'").replace("‶", "\"").replace("‷", "\"").replace("‸", "^")
+                .replace("‹", "<").replace("›", ">").replace("⁄", "/").replace("⁎", "*").replace("⁓", "~")
+                .replace("−", "-").replace("∕", "/").replace("∖", "\\").replace("∗", "*").replace("∣", "|")
+                .replace("∶", ":").replace("∼", "~").replace("⌃", "^").replace("〈", "<").replace("〉", ">")
+                .replace("❘", "|").replace("⟨", "<").replace("⟩", ">").replace("〃", "\"").replace("〈", "<")
+                .replace("〉", ">").replace("〜", "!").replace("〝", "\"").replace("〞", "\"")
             .Some(.Str(move s))
         }
         "playmusic" => .None

@@ -444,20 +444,22 @@ def _list_object(a, obj, index):
 
 
 def _object_list(a):
-    a.object_slots = a.alloc(16 * OBJECT_SLOTS, note="the list of all objects", keep=True)
+    # One full 64K chunk: 0..OBJECT_SLOTS-1 for our objects/classes, OBJECT_SLOTS..65535 for StaticAllocateObject.
+    a.object_slots = a.alloc(16 * 65536, note="the list of all objects", keep=True)
     chunks = a.alloc(8, note="the list of all objects")
     a.write(chunks, struct.pack("<Q", a.object_slots))
-    at = a.rva("GUObjectArray") + BASE + a.layouts.field("FUObjectArray", "ObjObjects")[0]
+    base = a.rva("GUObjectArray") + BASE
+    a.write(base, bytes(a.layouts.size("FUObjectArray")))
+    at = base + a.layouts.field("FUObjectArray", "ObjObjects")[0]
     kind = "FChunkedFixedUObjectArray"
-    a.write(at, bytes(a.layouts.size(kind)))
     a.set(at, kind, "Objects", chunks)
     # The single chunk above holds every slot. Weak references check the chunk count.
     for count in ("NumChunks", "MaxChunks"):
         a.set(at, kind, count, 1)
     a.set(at, kind, "NumElements", OBJECT_SLOTS)
-    a.set(at, kind, "MaxElements", OBJECT_SLOTS)
+    a.set(at, kind, "MaxElements", 65536)
     # What nobody pointed at weakly so far gets the next number, far from those given here.
-    a.set(at - a.layouts.field("FUObjectArray", "ObjObjects")[0], "FUObjectArray", "MasterSerialNumber", 1 << 20)
+    a.set(base, "FUObjectArray", "MasterSerialNumber", 1 << 20)
 
 
 def construct(a, kind, more=0, before=None):
@@ -580,8 +582,28 @@ def _event(a):
 
 
 def _no_text(a):
-    a.write(a.arg(0), bytes(a.layouts.size("FText")))
-    return a.arg(0)
+    # Initialize a real FText (DisplayString TSharedRef<FString> must never be null).
+    out = a.arg(0)
+    lit = a.arg(1)
+    said = a.alloc(16, "FString", "a text")
+    if lit:
+        text = a.wide(lit)
+        raw = (text + "\0").encode("utf-16-le")
+        buf = a.alloc(len(raw), note="text literal")
+        a.write(buf, raw)
+        a.write(said, struct.pack("<Qii", buf, len(text) + 1, len(text) + 1))
+    else:
+        a.write(said, bytes(16))
+    a.call("FText::FromString", out, said)
+    return out
+
+
+def _co_create_guid(a):
+    """`ole32!CoCreateGuid`: deterministic non-zero GUID."""
+    n = getattr(a, "_guid_seq", 0) + 1
+    a._guid_seq = n
+    a.write(a.arg(0), struct.pack("<4I", n, 0x4B52414F, 0x40000000, 0x80000000))
+    return 0
 
 
 def _no_string(a):
@@ -655,6 +677,7 @@ def install(a):
         a._divert(rva, "LoadStringCacheProperty", _text)
     a.answer("FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText", _no_text)
     a.handlers["KERNEL32!GetSystemTime"] = _new_year
+    a.handlers["ole32!CoCreateGuid"] = _co_create_guid
     # Collision profiles come from an ini file and decide nothing a number is made of.
     a.answer("FBodyInstance::LoadProfileData", lambda a: None)
     # Numbers every material shares: only drawing reads them.

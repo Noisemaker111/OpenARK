@@ -559,7 +559,13 @@ class Blueprints:
             raise Unanswered(f"{path} is a {decl}")
         count = re.search(r"\[(\d+)\]$", decl)
         count = int(count[1]) if count else 1
-        struct_of = lambda decl, what: "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
+        def struct_of(d, w):
+            if w != "StructProperty":
+                return ""
+            m = re.match(r"(?:struct\s+)?F(\w+)", d)
+            if not m:
+                raise Unanswered(f"struct {d}")
+            return "/Script/CoreUObject.Object." + m[1]
         at = self.things[path] = self.property(path, name, what, count, 0, struct_of(decl, what))
         of = element_type(decl) if what == "ArrayProperty" else None
         inner = member_kind(of, a.layouts) if of else None

@@ -75,37 +75,37 @@ pub fn call_inventory_thunk(
             }
             .Some(.Int(qty.to_i32()))
         }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity returns remaining unapplied amount
         "bpincrementitemtemplatequantity" => {
             let cls = class_arg_name(arg_at(args, 0))
             let delta = arg_at(args, 1).as_i32()
             let is_bp = if args.len() > 3 { args[3].as_bool() } else { false }
             let result_qty = 0i32
-            if target is .Some(inv_id) {
-                let inv = host.take_or_init_inventory(inv_id)
-                if delta > 0i32 {
-                    let item = PrimalItemEntry.resource(0u64, cls, delta.to_u32(), 100u32, 0.1f32)
-                    item.is_blueprint = is_bp
-                    let leftover = inv.add_item(move item)
-                    let added = if delta.to_u32() >= leftover { delta.to_u32() - leftover } else { 0u32 }
-                    result_qty = added.to_i32()
-                } else if delta < 0i32 {
-                    let to_rem = (-delta.to_i64()).to_u32()
-                    let removed = 0u32
-                    let kept: Vec<PrimalItemEntry> = []
-                    for i in 0..inv.items.len() {
-                        let it = inv.items[i].clone()
-                        if eq_ignore_ascii_case(it.class_name, cls) && to_rem > 0u32 {
-                            let take = if it.quantity < to_rem { it.quantity } else { to_rem }
-                            it.quantity -= take
-                            to_rem -= take
-                            removed += take
+            if !cls.is_empty() && delta != 0i32 {
+                if target is .Some(inv_id) {
+                    let inv = host.take_or_init_inventory(inv_id)
+                    if delta > 0i32 {
+                        let item = PrimalItemEntry.resource(0u64, cls, delta.to_u32(), 100u32, 0.1f32)
+                        item.is_blueprint = is_bp
+                        let leftover = inv.add_item(move item)
+                        result_qty = leftover.to_i32()
+                    } else {
+                        let to_rem = (-delta.to_i64()).to_u32()
+                        let kept: Vec<PrimalItemEntry> = []
+                        for i in 0..inv.items.len() {
+                            let it = inv.items[i].clone()
+                            if eq_ignore_ascii_case(it.class_name, cls) && to_rem > 0u32 {
+                                let take = if it.quantity < to_rem { it.quantity } else { to_rem }
+                                it.quantity -= take
+                                to_rem -= take
+                            }
+                            if it.quantity > 0u32 { kept.push(move it) }
                         }
-                        if it.quantity > 0u32 { kept.push(move it) }
+                        inv.items = move kept
+                        result_qty = -(to_rem.to_i32())
                     }
-                    inv.items = move kept
-                    result_qty = -(removed.to_i32())
+                    host.inventories.insert(inv_id.id, move inv)
                 }
-                host.inventories.insert(inv_id.id, move inv)
             }
             .Some(.Int(result_qty))
         }

@@ -1618,6 +1618,9 @@ priv fn build_struct_value(host: ArkNativeHost, struct_name: str, vals: Vec<Valu
     if eq_ignore_ascii_case(struct_name, "Quat") && vals.len() == 4 {
         return .Quat(Quat.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32(), vals[3].as_f32()))
     }
+    if eq_ignore_ascii_case(struct_name, "Key") && vals.len() == 1 {
+        return .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: vals[0].clone() }] }
+    }
     if eq_ignore_ascii_case(struct_name, "Transform") && vals.len() == 3 {
         return .Transform(Transform {
             rotation: vals[0].as_quat(),

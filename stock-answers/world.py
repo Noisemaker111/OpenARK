@@ -62,7 +62,7 @@ class World:
         self.cooked.read([GAME_DATA])
         self.data = construct(a, "UPrimalGameData")
         apply(a, self.data, "UPrimalGameData", self.cooked.defaults(GAME_DATA))
-        shared = a.alloc(a.layouts.size("UPrimalGlobals"), "UPrimalGlobals", zero=False)
+        shared = a.alloc(a.layouts.size("UPrimalGlobals"), "UPrimalGlobals")
         a.set(shared, "UPrimalGlobals", "PrimalGameData", self.data)
         a.set(shared, "UPrimalGlobals", "PrimalGameDataOverride", 0)
         engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False)
@@ -81,10 +81,12 @@ class World:
         self.mode = construct(a, "AShooterGameMode")
         # Nor is there a line in its settings files, so whoever asks for one keeps what they had.
         a.set_global("GConfig", struct.pack("<Q", a.alloc(8, note="the settings files")))
-        for kind in ("Float", "Int", "Bool", "String"):
+        a.set_global("GGameUserSettingsIni", bytes(16))
+        for kind in ("Float", "Int", "Bool", "String", "Array"):
             a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
         a.set_global("GIsOfficialServer", b"\0")
         a.set_global("GIsGarbageCollecting", b"\0")
+        a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
         # What the game mode's start reads when no settings line names another.
         a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
         # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
@@ -103,6 +105,9 @@ class World:
         register(a, self.world)
         # Nobody is connected, so there is nobody to tell what a script tells the players.
         a.set(self.world, "UWorld", "NetDriver", 0)
+        self.engine = engine
+        self.viewport = construct(a, "UShooterGameViewportClient")
+        a.set(self.viewport, "UGameViewportClient", "World", self.world)
         set_world_time(a, self.world)
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
         for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
