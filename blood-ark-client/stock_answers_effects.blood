@@ -342,13 +342,46 @@ fn ParticleMemory.gist(m: ParticleMemory, tiles: [u32]) -> [f32; 8] needs { Wgpu
     out
 }
 
+/// Headless CPU simulation fallback for `FFXSystem::SimulateGPUParticles` when no GPU/shader cache is present.
+fn effect_on_cpu(k: ParticleKinds, path: str, n: Vec<f32>, home: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
+    let fields = Vec.new<Option<ParticleForces>>()
+    for i in 0u64..p.show.flows.len() {
+        let name = if p.e.emitters[i].card is .Some(c) { c.field.asset.clone() } else { "" }
+        if name == "" { fields.push(.None); continue }
+        let bytes = std.sys.Fs.read("$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset")?
+        let field = try { ParticleForces.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
+        fields.push(.Some(move field))
+    }
+    let m = CpuParticleMemory.new()
+    let seats = Vec.new<Option<u64>>()
+    for i in 0u64..p.show.flows.len() {
+        if p.e.emitters[i].card is .Some(c) { seats.push(.Some(m.seat(c.sheet, fields[i].clone()))) } else { seats.push(.None) }
+    }
+    let out = Vec.new<f32>()
+    for t in 0u64..EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64] {
+        p.tick(t)
+        let mine = Vec.new<u32>()
+        for i in 0u64..p.show.flows.len() {
+            let .Some(at) = seats[i] else { continue }
+            if p.show.flows[i].hand_over(p.e, mut p.show.stage) is .Some(h) {
+                m.hand(at, h, p.show.flows[i].card.tiles)
+                for x in p.show.flows[i].card.tiles { mine.push(x) }
+            }
+        }
+        m.frame()
+        for taken in EFFECT_TAKEN { if taken == t + 1u64 { for x in m.gist(mine) { out.push(x) } } }
+    }
+    out
+}
+
 /// The same effect with its particles moved by the card, in the client's own memory for them and by the shaders in the game's own
-/// file. Nothing where there is no card, or not that file.
+/// file. Falls back to the pure-Blood headless simulator when no GPU or shader cache is present.
 fn effect_on_card(k: ParticleKinds, mut card: EffectCard, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env, WgpuFfi } fails { std.sys.IoError } {
     let home = std.sys.Env.var("HOME") ?? ""
     card.start(home)?
     if card.kept.lookup(path) is .Some(said) { return said.split(" ").map { x => answer_number(x) } }
-    if card.memory.is_none() { return [] }
+    if card.memory.is_none() { return effect_on_cpu(k, path, n, home)? }
     let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {

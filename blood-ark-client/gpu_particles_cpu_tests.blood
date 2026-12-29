@@ -1,0 +1,72 @@
+/// Unit tests for pure-Blood headless GPU particle simulator (`gpu_particles_cpu.blood`).
+namespace blood_ark_client
+
+test "cpu_particle inject, accelerate, and gist" {
+    let m = CpuParticleMemory.new()
+    let none4: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let sheet = ParticleSheet {
+        color: ParticleSamples { scale: none4, bias: none4, packed: [] },
+        misc: ParticleSamples { scale: none4, bias: none4, packed: [] },
+        moves: ParticleSamples { scale: none4, bias: [1.0f32, 1.0f32, 1.0f32, 1.0f32], packed: [] },
+        image_size: [1.0f32, 1.0f32, 1.0f32, 1.0f32],
+        size_by_speed: none4,
+        acceleration: particle_vec(0.0f32, 0.0f32, -10.0f32),
+        orbit_base: PARTICLE_ZERO, orbit_range: PARTICLE_ZERO,
+        turns_base: PARTICLE_ZERO, turns_range: PARTICLE_ZERO,
+        phase_base: PARTICLE_ZERO, phase_range: PARTICLE_ZERO,
+        world_field_scale: 0.0f32, world_field_tightness: -1.0f32,
+        field_scale: 0.0f32, field_bias: 1.0f32,
+        drag_scale: 0.0f32, drag_bias: 0.0f32,
+        bounce_scale: 0.0f32, bounce_bias: 0.0f32,
+        collision_radius_scale: 0.0f32, collision_radius_bias: 0.0f32,
+        collision_time: 0.0f32, slides: 0.0f32, spin_scale: 0.0f32, blur: 0.0f32,
+        alignment: 0u8, lock: 0u8, pivot: [0.0f32, 0.0f32],
+    }
+    let seat = m.seat(sheet, .None)
+    let p0 = ParticleNew {
+        place: particle_vec(10.0f32, 20.0f32, 30.0f32),
+        age: 0.0f32,
+        velocity: particle_vec(2.0f32, 0.0f32, 0.0f32),
+        one_over_life: 0.5f32,
+        size: [1.0f32, 1.0f32],
+        rotation: 0.0f32, spin: 0.0f32,
+        drag: 0.0f32, field_pull: 0.0f32, bounce: 0.0f32, orbit: 0.0f32,
+        spot: [0.0f32, 0.0f32],
+        tile: 0u64,
+    }
+    let h1 = ParticleHanded {
+        born: [p0], wipe: [],
+        field_to_world: ParticleFrame.same(), field_intensity: 0.0f32, field_tightness: 0.0f32,
+        attractor: PARTICLE_ZERO, attractor_square: 0.0f32, pull: 0.0f32,
+        size: [1.0f32, 1.0f32], seconds: 0.5f32,
+        right: none4, up: none4, color: none4, sort: 0u8, local: false, tiled: [false, false, false],
+    }
+    m.hand(seat, h1, [0u32])
+    m.frame()
+    let g1 = m.gist([0u32])
+    assert(g1[0u64] == 1.0f32)
+    assert(g1[1u64] == 10.0f32)
+    assert(g1[3u64] == 30.0f32)
+    assert(g1[4u64] == 2.0f32)
+
+    // Next frame advances particle with Verlet integration: vz = -5, dz = (0 + -5)/2 * 0.5 = -1.25
+    let h2 = ParticleHanded {
+        born: [], wipe: [],
+        field_to_world: ParticleFrame.same(), field_intensity: 0.0f32, field_tightness: 0.0f32,
+        attractor: PARTICLE_ZERO, attractor_square: 0.0f32, pull: 0.0f32,
+        size: [1.0f32, 1.0f32], seconds: 0.5f32,
+        right: none4, up: none4, color: none4, sort: 0u8, local: false, tiled: [false, false, false],
+    }
+    m.hand(seat, h2, [0u32])
+    m.frame()
+    let g2 = m.gist([0u32])
+    assert(g2[0u64] == 1.0f32)
+    assert(g2[1u64] == 11.0f32)
+    assert(g2[3u64] == 28.75f32)
+    assert(g2[6u64] == -5.0f32)
+}
+
+test "cpu_particle f16 overflow clamps to max finite half" {
+    assert(cpu_gpu_quant_f16(100000.0f32) == 65504.0f32)
+    assert(cpu_gpu_quant_f16(-100000.0f32) == -65504.0f32)
+}
