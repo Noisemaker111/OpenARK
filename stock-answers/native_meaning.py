@@ -2266,19 +2266,48 @@ class Reader:
                 return self.merge(c, rest, out)
             at = meet
 
-    def slot(self, insn, s):
-        """The class table a call goes through and the place in it."""
+    def vtable_slot(self, insn, s, allow_upgrade=False):
+        """The class vtable RVA and slot offset for an indirect call, upgrading to a unique subclass if the slot overruns the base vtable."""
         op = insn.operands[0]
         if op.type != x86.X86_OP_MEM or not op.mem.base or op.mem.index or op.mem.disp < 0 or op.mem.disp % 8 or insn.reg_name(op.mem.base) in ("rsp", "rip"):
             return None
         table = self.reg(s, insn.reg_name(op.mem.base))
-        return (table.a[0] - BASE, op.mem.disp) if table.op == "const" and table.a[0] - BASE in self.a.names else None
+        if table.op != "const" or table.a[0] - BASE not in self.a.names:
+            return None
+        va, disp = table.a[0], op.mem.disp
+        sym = self.a.name_of(va)
+        if not sym.endswith("::`vftable'"):
+            return (va - BASE, disp)
+        if re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(va + disp)) == sym:
+            return (va - BASE, disp)
+        kind = sym.removesuffix("::`vftable'")
+        some = [k for k in self.p.below(kind) if (tv := self.table_of(k)) is not None and re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(tv + disp)) == self.a.name_of(tv)]
+        top = [k for k in some if all(k in self.p.above(other) for other in some)]
+        if top:
+            tv = self.table_of(top[0])
+            if allow_upgrade:
+                self.assumed.add(f"a `{top[0]}` is taken to be of that class itself: one of a class made from it may do something else")
+            return (tv - BASE, disp)
+        if allow_upgrade:
+            raise NotPlain("calls what a table says")
+        return None
+
+    def slot(self, insn, s):
+        """The class table a call goes through and the place in it."""
+        return self.vtable_slot(insn, s, allow_upgrade=False)
 
     def target(self, insn, s, why):
         """Where a call goes. A virtual one goes to the version of the class the pointer names."""
         op = insn.operands[0]
         if op.type == x86.X86_OP_IMM:
             return op.imm
+        if (vt := self.vtable_slot(insn, s, allow_upgrade=True)) is not None:
+            table = self.reg(s, insn.reg_name(op.mem.base))
+            if BASE + vt[0] != table.a[0]:
+                v = self.fetch(const(BASE + vt[0] + vt[1], 64), 8, s)
+                if v.op != "const" or not v.a[0]:
+                    raise NotPlain(why)
+                return v.a[0]
         v = self.value(op, insn, s, 64)
         if v.op == "gmalloc_fn":
             return ("gmalloc", v.a[0])
@@ -2595,13 +2624,8 @@ class Reader:
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
 
-    def table(self, base):
-        """The virtual functions of a thing's class, taken to be the class its pointer names."""
-        kind = self.kinds[base]
-        self.receiver_dependent |= base == "this"
-        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
-        # A class with interfaces has a table for each. Its own, at its start, bears its engine parent's name; where that one is
-        # there, the table without a name is a later part's.
+    def table_of(self, kind):
+        """Primary vtable virtual address for `kind`, or `None` if unavailable."""
         if kind not in self.tables:
             head = f"??_7{kind}@@6B"
             if not self.table_names:
@@ -2615,9 +2639,17 @@ class Reader:
                     own.append(rva)
         own = self.tables[kind]
         try:
-            return const(BASE + (own[0] if len(own) == 1 else self.a.table_of(kind)), 64)
+            return BASE + (own[0] if len(own) == 1 else self.a.table_of(kind))
         except (KeyError, Unanswered):
-            return node("unk", 64)
+            return None
+
+    def table(self, base):
+        """The virtual functions of a thing's class, taken to be the class its pointer names."""
+        kind = self.kinds[base]
+        self.receiver_dependent |= base == "this"
+        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
+        va = self.table_of(kind)
+        return const(va, 64) if va is not None else node("unk", 64)
 
     def store(self, s, base, off, v):
         n = v.w // 8
@@ -3037,11 +3069,13 @@ class Reader:
             # even if that pointer was itself chosen on several paths.
             check, left, right = base_p.a
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
-                return self.fetch(add(right, more), n, self.where(s, no(check)))
-            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
-                self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
-                self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
+            if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
+                if not pointee(base_p):
+                    self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
+                    self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))
+                    return
             if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
                 live, fact = (base_p.a[2], no(base_p.a[0])) if is_const(base_p.a[1], 0) else (base_p.a[1], base_p.a[0])
                 self.write_at(add(live, more), v, self.where(s, fact), guard)
