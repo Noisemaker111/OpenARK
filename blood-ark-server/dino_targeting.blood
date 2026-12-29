@@ -11,6 +11,7 @@ priv fn middle_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, shapes: Vec<Cha
 /// Nothing is a target with the world between: stock traces a line to 80 over its middle, and passes it by on a hit.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheckTraces (on unless cooked off), LineTraceSingle ECC_GameTraceChannel11
 fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
+    if !gp.ai[i].mind.use_overlap_traces { return true }
     let from = middle_of(actors, gp, shapes, i)
     let to = middle_of(actors, gp, shapes, j).add(Vec3.new(0.0f32, 0.0f32, 80.0f32))
     collision.sweep_sphere(from, to.sub(from), 1.0f32, 1.0f32).is_none()
@@ -95,7 +96,8 @@ fn water_refuses(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: Colli
 @budget(max_heap_allocs: 0)
 pub fn tame_reach(gp: ActorGameplay.SoA, i: u64) -> f32 {
     let level = gp.targeting_range[i].to_u64()
-    gp.ai[i].tamed_range * (if level < TAMED_REACH.len() { TAMED_REACH[level] } else { 1.0f32 })
+    let mults = gp.ai[i].mind.tamed_range_mults
+    gp.ai[i].tamed_range * (if level < 4u64 { mults[level] } else { 1.0f32 })
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) TamedAITargetingRangeMultipliers

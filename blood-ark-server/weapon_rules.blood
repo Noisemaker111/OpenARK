@@ -1,0 +1,276 @@
+/// Weapon firing permissions, equip timing, passive durability drain, multi-trace/penetration,
+/// bow draw limits, placer structure templates and weapon metadata read from cooked `AShooterWeapon`
+/// and subclass chains.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AShooterWeapon, AShooterWeapon::CanFire, AShooterWeapon_Instant::FireWeapon, APrimalWeaponBow::CanFire
+namespace blood_ark_server
+
+/// Per-weapon cooked firing, durability, targeting and attachment rules.
+@derive(Copy, Eq, Show)
+pub struct WeaponRules {
+    /// Firing environment & permission flags.
+    pub spawned_by_mission: bool
+    pub allow_submerged_firing: bool
+    pub disable_on_electric_storm: bool
+    pub use_ammo_on_firing: bool
+    pub cuts_enemy_grappling_cable: bool
+    pub prevent_item_colors: bool
+    pub melee_harvest_usable_components: bool
+    pub allow_targeting: bool
+    pub hide_fpv_while_targeting: bool
+    pub use_bp_crosshair_color: bool
+    /// Equip, bow pull, instant traces & penetration.
+    pub equip_time: f32
+    pub min_pull_time_to_fire: f32
+    pub num_traces_per_shot: i32
+    pub max_penetration_trace_dist: f32
+    /// Passive durability drain.
+    pub passive_durability_interval: f32
+    pub passive_durability_cost: f32
+    pub passive_durability_only_when_accessory: bool
+    /// GPS specialization.
+    pub use_compass_instead_of_gps: bool
+    /// FPV/camera & visibility component flags read across weapons.
+    pub only_owner_see: bool
+    pub owner_no_see: bool
+    pub light_attachments_as_group: bool
+    pub fixed_skel_bounds: bool
+    pub can_character_step_up_on: i32
+    pub fpv_look_at_interp_speed: f32
+    pub fpv_look_at_speed_base: f32
+    pub fpv_look_at_interp_speed_targeting: f32
+    pub fpv_look_at_speed_base_targeting: f32
+    pub fpv_enter_targeting_interp: f32
+    pub fpv_exit_targeting_interp: f32
+    pub global_fire_shake_scale: f32
+    pub global_fire_shake_scale_targeting: f32
+    /// Bow arrow speed multipliers, boomerang/melee break chances, spread and firing movement.
+    pub damage_factor_slow_arrows: f32
+    pub damage_factor_fast_arrows: f32
+    pub melee_hit_break_chance: f32
+    pub boomerang_break_chance: f32
+    pub exec_spread: bool
+    pub server_fire_update_aim_actors: bool
+    pub allow_running_while_firing: bool
+    pub target_untarget_with_click: bool
+    pub direct_targeting_to_secondary: bool
+    pub force_targeting_on_dino: bool
+    pub force_simulated_tick: bool
+    pub use_tpv_melee_sockets: bool
+    pub use_post_update_fpv_particles: bool
+    pub hide_fpv_mesh: bool
+    pub use_targeting_fire_anim: bool
+    pub toggle_accessory_alt_fire_sound: bool
+    pub tpv_force_play_anim: bool
+    pub fire_shake_spread_mult: f32
+    pub fire_shake_spread_exp: f32
+    pub fire_shake_spread_mult_lt: f32
+    pub fire_shake_spread_exp_lt: f32
+}
+
+/// Native defaults for `AShooterWeapon` and subclasses.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AShooterWeapon
+pub fn WeaponRules.native() -> WeaponRules {
+    WeaponRules {
+        spawned_by_mission: false,
+        allow_submerged_firing: false,
+        disable_on_electric_storm: false,
+        use_ammo_on_firing: true,
+        cuts_enemy_grappling_cable: false,
+        prevent_item_colors: false,
+        melee_harvest_usable_components: false,
+        allow_targeting: true,
+        hide_fpv_while_targeting: false,
+        use_bp_crosshair_color: false,
+        equip_time: 0.5f32,
+        min_pull_time_to_fire: 0.0f32,
+        num_traces_per_shot: 1i32,
+        max_penetration_trace_dist: 0.0f32,
+        passive_durability_interval: 0.0f32,
+        passive_durability_cost: 0.0f32,
+        passive_durability_only_when_accessory: false,
+        use_compass_instead_of_gps: false,
+        only_owner_see: false,
+        owner_no_see: false,
+        light_attachments_as_group: false,
+        fixed_skel_bounds: false,
+        can_character_step_up_on: 1i32,
+        fpv_look_at_interp_speed: 0.0f32,
+        fpv_look_at_speed_base: 0.0f32,
+        fpv_look_at_interp_speed_targeting: 0.0f32,
+        fpv_look_at_speed_base_targeting: 0.0f32,
+        fpv_enter_targeting_interp: 0.0f32,
+        fpv_exit_targeting_interp: 0.0f32,
+        global_fire_shake_scale: 1.0f32,
+        global_fire_shake_scale_targeting: 1.0f32,
+        damage_factor_slow_arrows: 1.0f32,
+        damage_factor_fast_arrows: 1.0f32,
+        melee_hit_break_chance: 0.0f32,
+        boomerang_break_chance: 0.0f32,
+        exec_spread: false,
+        server_fire_update_aim_actors: false,
+        allow_running_while_firing: false,
+        target_untarget_with_click: false,
+        direct_targeting_to_secondary: false,
+        force_targeting_on_dino: false,
+        force_simulated_tick: false,
+        use_tpv_melee_sockets: false,
+        use_post_update_fpv_particles: false,
+        hide_fpv_mesh: false,
+        use_targeting_fire_anim: false,
+        toggle_accessory_alt_fire_sound: false,
+        tpv_force_play_anim: false,
+        fire_shake_spread_mult: 1.0f32,
+        fire_shake_spread_exp: 1.0f32,
+        fire_shake_spread_mult_lt: 1.0f32,
+        fire_shake_spread_exp_lt: 1.0f32,
+    }
+}
+
+/// Asset, animation and transform references of a cooked weapon class.
+pub struct WeaponAssetRefs {
+    pub structure_to_place: str
+    pub arrow_attach_point_1p: str
+    pub equip_anim: str
+    pub unequip_anim: str
+    pub shield_hit_anim: str
+    pub fire_anim: str
+    pub targeting_fire_anim: str
+    pub reload_anim_3p: str
+    pub override_pawn_tpv_anim_bp: str
+    pub fire_camera_shake: str
+    pub melee_camera_shake: str
+    pub melee_hit_camera_shake: str
+    pub melee_hit_camera_shake_mobile: str
+    pub reload_camera_shake: str
+    pub secondary_icon: str
+    pub fpv_relative_location: Vec3
+    pub fpv_relative_location_targeting: Vec3
+    pub fpv_immobilized_offset: Vec3
+    pub has_fpv_rotation: bool
+    pub has_fpv_rotation_targeting: bool
+    pub has_fpv_look_at_max: bool
+    pub has_fpv_look_at_max_targeting: bool
+    pub override_jump_anim: str
+    pub targeting_reload_anim: str
+    pub harvest_anim: str
+    pub override_tpv_shield_anim: str
+    pub targeting_tooltip_widget: str
+    pub max_pull_camera_shake: str
+    pub trail_target_param: str
+    pub has_fpv_immobilized_rot: bool
+}
+
+/// Loads `WeaponRules` from a cooked `AShooterWeapon` class chain.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AShooterWeapon, AShooterWeapon::CanFire
+pub fn read_weapon_rules(chain: Vec<ChainLink>) -> WeaponRules {
+    let n = WeaponRules.native()
+    if chain.is_empty() { return n }
+    WeaponRules {
+        spawned_by_mission: chain_mark(chain, "bSpawnedByMission", n.spawned_by_mission),
+        allow_submerged_firing: chain_mark(chain, "bAllowSubmergedFiring", n.allow_submerged_firing),
+        disable_on_electric_storm: chain_mark(chain, "bDisableShooterOnElectricStorm", n.disable_on_electric_storm),
+        use_ammo_on_firing: chain_mark(chain, "bUseAmmoOnFiring", n.use_ammo_on_firing),
+        cuts_enemy_grappling_cable: chain_mark(chain, "bCutsEnemyGrapplingCable", n.cuts_enemy_grappling_cable),
+        prevent_item_colors: chain_mark(chain, "bPreventItemColors", n.prevent_item_colors),
+        melee_harvest_usable_components: chain_mark(chain, "bMeleeAttackHarvetUsableComponents", n.melee_harvest_usable_components),
+        allow_targeting: chain_mark(chain, "bAllowTargeting", n.allow_targeting),
+        hide_fpv_while_targeting: chain_mark(chain, "bHideFPVMeshWhileTargeting", n.hide_fpv_while_targeting),
+        use_bp_crosshair_color: chain_mark(chain, "bUseBPGetCrosshairColor", n.use_bp_crosshair_color),
+        equip_time: chain_f32(chain, "EquipTime", 0i32, n.equip_time),
+        min_pull_time_to_fire: chain_f32(chain, "MinimumPullingTimeToFire", 0i32, n.min_pull_time_to_fire),
+        num_traces_per_shot: chain_count(chain, "NumTracesPerShot", n.num_traces_per_shot),
+        max_penetration_trace_dist: chain_f32(chain, "MaxPenetrationTraceDistance", 0i32, n.max_penetration_trace_dist),
+        passive_durability_interval: chain_f32(chain, "PassiveDurabilityCostInterval", 0i32, n.passive_durability_interval),
+        passive_durability_cost: chain_f32(chain, "PassiveDurabilityCostPerInterval", 0i32, n.passive_durability_cost),
+        passive_durability_only_when_accessory: chain_mark(chain, "bOnlyPassiveDurabilityWhenAccessoryActive", n.passive_durability_only_when_accessory),
+        use_compass_instead_of_gps: chain_mark(chain, "bUseCompassInsteadOfGPS", n.use_compass_instead_of_gps),
+        only_owner_see: chain_mark(chain, "bOnlyOwnerSee", n.only_owner_see),
+        owner_no_see: chain_mark(chain, "bOwnerNoSee", n.owner_no_see),
+        light_attachments_as_group: chain_mark(chain, "bLightAttachmentsAsGroup", n.light_attachments_as_group),
+        fixed_skel_bounds: chain_mark(chain, "bComponentUseFixedSkelBounds", n.fixed_skel_bounds),
+        can_character_step_up_on: chain_count(chain, "CanCharacterStepUpOn", n.can_character_step_up_on),
+        fpv_look_at_interp_speed: chain_f32(chain, "FPVLookAtInterpSpeed", 0i32, n.fpv_look_at_interp_speed),
+        fpv_look_at_speed_base: chain_f32(chain, "FPVLookAtSpeedBase", 0i32, n.fpv_look_at_speed_base),
+        fpv_look_at_interp_speed_targeting: chain_f32(chain, "FPVLookAtInterpSpeed_Targeting", 0i32, n.fpv_look_at_interp_speed_targeting),
+        fpv_look_at_speed_base_targeting: chain_f32(chain, "FPVLookAtSpeedBase_Targeting", 0i32, n.fpv_look_at_speed_base_targeting),
+        fpv_enter_targeting_interp: chain_f32(chain, "FPVEnterTargetingInterpSpeed", 0i32, n.fpv_enter_targeting_interp),
+        fpv_exit_targeting_interp: chain_f32(chain, "FPVExitTargetingInterpSpeed", 0i32, n.fpv_exit_targeting_interp),
+        global_fire_shake_scale: chain_f32(chain, "GlobalFireCameraShakeScale", 0i32, n.global_fire_shake_scale),
+        global_fire_shake_scale_targeting: chain_f32(chain, "GlobalFireCameraShakeScaleTargeting", 0i32, n.global_fire_shake_scale_targeting),
+        damage_factor_slow_arrows: chain_f32(chain, "DamageFactorForSlowArrows", 0i32, n.damage_factor_slow_arrows),
+        damage_factor_fast_arrows: chain_f32(chain, "DamageFactorForFastArrows", 0i32, n.damage_factor_fast_arrows),
+        melee_hit_break_chance: chain_f32(chain, "MeleeHitRandomChanceToDestroyItem", 0i32, n.melee_hit_break_chance),
+        boomerang_break_chance: chain_f32(chain, "chanceToBreak", 0i32, n.boomerang_break_chance),
+        exec_spread: chain_mark(chain, "bExecSpread", n.exec_spread),
+        server_fire_update_aim_actors: chain_mark(chain, "bServerFireProjectileForceUpdateAimActors", n.server_fire_update_aim_actors),
+        allow_running_while_firing: chain_mark(chain, "bAllowRunningWhileFiring", n.allow_running_while_firing),
+        target_untarget_with_click: chain_mark(chain, "bTargetUnTargetWithClick", n.target_untarget_with_click),
+        direct_targeting_to_secondary: chain_mark(chain, "bDirectTargetingToSecondaryAction", n.direct_targeting_to_secondary),
+        force_targeting_on_dino: chain_mark(chain, "bForceTargetingOnDino", n.force_targeting_on_dino),
+        force_simulated_tick: chain_mark(chain, "bFoceSimulatedTick", n.force_simulated_tick),
+        use_tpv_melee_sockets: chain_mark(chain, "bUseTPVWeaponMeshMeleeSockets", n.use_tpv_melee_sockets),
+        use_post_update_fpv_particles: chain_mark(chain, "bUsePostUpdateTickForFPVParticles", n.use_post_update_fpv_particles),
+        hide_fpv_mesh: chain_mark(chain, "bHideFPVMesh", n.hide_fpv_mesh),
+        use_targeting_fire_anim: chain_mark(chain, "bUseTargetingFireAnim", n.use_targeting_fire_anim),
+        toggle_accessory_alt_fire_sound: chain_mark(chain, "bToggleAccessoryUseAltFireSound", n.toggle_accessory_alt_fire_sound),
+        tpv_force_play_anim: chain_mark(chain, "TPVForcePlayAnim", n.tpv_force_play_anim),
+        fire_shake_spread_mult: chain_f32(chain, "FireCameraShakeSpreadScaleMultiplier", 0i32, n.fire_shake_spread_mult),
+        fire_shake_spread_exp: chain_f32(chain, "FireCameraShakeSpreadScaleExponent", 0i32, n.fire_shake_spread_exp),
+        fire_shake_spread_mult_lt: chain_f32(chain, "FireCameraShakeSpreadScaleMultiplierLessThan", 0i32, n.fire_shake_spread_mult_lt),
+        fire_shake_spread_exp_lt: chain_f32(chain, "FireCameraShakeSpreadScaleExponentLessThan", 0i32, n.fire_shake_spread_exp_lt),
+    }
+}
+
+/// Loads asset and animation references from a cooked `AShooterWeapon` class chain.
+pub fn read_weapon_asset_refs(chain: Vec<ChainLink>) -> WeaponAssetRefs {
+    WeaponAssetRefs {
+        structure_to_place: chain_object(chain, "StructureToPlace"),
+        arrow_attach_point_1p: match chain_value(chain, "ArrowAttachPoint1P", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        equip_anim: chain_object(chain, "EquipAnim"),
+        unequip_anim: chain_object(chain, "UnequipAnim"),
+        shield_hit_anim: chain_object(chain, "ShieldHitAnim"),
+        fire_anim: chain_object(chain, "FireAnim"),
+        targeting_fire_anim: chain_object(chain, "TargetingFireAnim"),
+        reload_anim_3p: chain_object(chain, "WeaponMesh3PReloadAnim"),
+        override_pawn_tpv_anim_bp: chain_object(chain, "OverridePawnTPVAnimBlueprint"),
+        fire_camera_shake: chain_object(chain, "FireCameraShake"),
+        melee_camera_shake: chain_object(chain, "MeleeCameraShake"),
+        melee_hit_camera_shake: chain_object(chain, "MeleeHitTargetCameraShake"),
+        melee_hit_camera_shake_mobile: chain_object(chain, "MeleeHitTargetCameraShakeMobile"),
+        reload_camera_shake: chain_object(chain, "ReloadCameraShake"),
+        secondary_icon: chain_object(chain, "SecondaryIcon"),
+        fpv_relative_location: chain_vec3(chain, "FPVRelativeLocation"),
+        fpv_relative_location_targeting: chain_vec3(chain, "FPVRelativeLocation_Targeting"),
+        fpv_immobilized_offset: chain_vec3(chain, "FPVImmobilizedLocationOffset"),
+        has_fpv_rotation: chain_value(chain, "FPVRelativeRotation", 0i32).is_some(),
+        has_fpv_rotation_targeting: chain_value(chain, "FPVRelativeRotation_Targeting", 0i32).is_some(),
+        has_fpv_look_at_max: chain_value(chain, "FPVLookAtMaximumOffset", 0i32).is_some(),
+        has_fpv_look_at_max_targeting: chain_value(chain, "FPVLookAtMaximumOffset_Targeting", 0i32).is_some(),
+        override_jump_anim: chain_object(chain, "OverrideJumpAnim"),
+        targeting_reload_anim: chain_object(chain, "TargetingReloadAnim"),
+        harvest_anim: chain_object(chain, "HarvestAnim"),
+        override_tpv_shield_anim: chain_object(chain, "OverrideTPVShieldAnimation"),
+        targeting_tooltip_widget: chain_object(chain, "TargetingInfoToolTipWidget"),
+        max_pull_camera_shake: chain_object(chain, "MaxPullCameraShake"),
+        trail_target_param: match chain_value(chain, "TrailTargetParam", 0i32) { .Some((c, .Name { v })) => chain[c].pkg.name(v), _ => "" },
+        has_fpv_immobilized_rot: chain_value(chain, "FPVImmobilizedRotationOffset", 0i32).is_some(),
+    }
+}
+
+/// Whether the weapon is allowed to fire under current water and electric-storm conditions.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire bAllowSubmergedFiring, bDisableShooterOnElectricStorm
+@budget(max_heap_allocs: 0)
+pub fn WeaponRules.can_fire_in(r: WeaponRules, submerged: bool, in_electric_storm: bool) -> bool {
+    if submerged && !r.allow_submerged_firing { return false }
+    if in_electric_storm && r.disable_on_electric_storm { return false }
+    true
+}
+
+/// Passive durability cost over `dt` seconds while equipped (returns 0 if inactive or no drain).
+/// @derived ShooterGameServer.pdb AShooterWeapon::Tick PassiveDurabilityCostInterval, PassiveDurabilityCostPerInterval, bOnlyPassiveDurabilityWhenAccessoryActive
+@budget(max_heap_allocs: 0)
+pub fn WeaponRules.passive_durability_drain(r: WeaponRules, dt: f32, accessory_active: bool) -> f32 {
+    if r.passive_durability_interval <= 0.0f32 || r.passive_durability_cost <= 0.0f32 { return 0.0f32 }
+    if r.passive_durability_only_when_accessory && !accessory_active { return 0.0f32 }
+    r.passive_durability_cost * (dt / r.passive_durability_interval)
+}

@@ -1,0 +1,212 @@
+/// Buff lifecycle, movement/fall/swim overrides, immobilize-rider protection, emitter spawnable
+/// rules and timeline metadata read from cooked `APrimalBuff`, `AEmitter`, `APrimalEmitterSpawnable`
+/// and `UTimelineTemplate` class chains.
+/// @derived ShooterGameServer.pdb APrimalBuff::APrimalBuff, APrimalBuff::BeginPlay, APrimalBuff::Tick, APrimalEmitterSpawnable::APrimalEmitterSpawnable
+namespace blood_ark_server
+
+/// Per-buff cooked movement-override, immobilize, BP-hook and emitter rules.
+@derive(Copy, Eq, Show)
+pub struct BuffExtraRules {
+    /// Movement, jump, immobilize and flee overrides.
+    pub deactivate_on_jump: bool
+    pub prevent_clear_rider_on_immobilize: bool
+    pub force_override_fall_velocity: bool
+    pub force_override_swim_velocity: bool
+    pub override_character_landing: bool
+    pub remote_forced_flee: bool
+    /// Gameplay BP hooks & server-side toggles.
+    pub use_bp_prevent_tek_armor: bool
+    pub use_bp_prevent_instigator_attack: bool
+    pub use_bp_override_is_net_relevant: bool
+    pub use_bp_override_talker: bool
+    pub use_bp_valid_unstasis: bool
+    pub use_bp_dino_refresh_color: bool
+    pub use_bp_camera_shake_scalar: bool
+    pub use_bp_on_dino_deal_damage: bool
+    pub use_bp_on_capsule_hit: bool
+    pub use_bp_hud_elements: bool
+    pub use_bp_override_camera_view: bool
+    pub use_bp_force_camera_style: bool
+    pub use_consolidated_multi_use: bool
+    pub listen_for_input: bool
+    pub only_tick_when_visible: bool
+    pub custom_depth_ignore_health: bool
+    pub complete_custom_depth_override: bool
+    pub disable_footsteps_particles: bool
+    pub dont_play_active_sound_on_dino: bool
+    pub use_activate_sound_fade_in: bool
+    pub instigator_sound_fade_in: f32
+    /// Emitter spawnable & sound fade rules.
+    pub force_on_dedi_server: bool
+    pub shallow_emitter: bool
+    pub shallow_override_inactive: f32
+    pub activate_sound_fade_in: f32
+    pub deactivate_sound_fade_out: f32
+    pub camera_shake_scale_mult: f32
+    pub camera_shake_outer_radius: f32
+    /// Shared actor & component flags on buffs and emitters.
+    pub attach_rep_use_net_parent: bool
+    pub only_rep_on_forced_update: bool
+    pub net_use_client_relevancy: bool
+    pub use_bp_inventory_item_used: bool
+    pub auto_register: bool
+    pub use_attach_parent_bound: bool
+    pub receives_decals: bool
+    pub use_internal_octree_client: bool
+    pub always_create_physics_state: bool
+    pub force_tick_pose_in_range: bool
+    /// Timeline template summary.
+    pub timeline_length: f32
+    pub timeline_validated_wired: bool
+}
+
+/// Native defaults for `APrimalBuff` and `APrimalEmitterSpawnable`.
+/// @derived ShooterGameServer.pdb APrimalBuff::APrimalBuff, APrimalEmitterSpawnable::APrimalEmitterSpawnable
+pub fn BuffExtraRules.native() -> BuffExtraRules {
+    BuffExtraRules {
+        deactivate_on_jump: false,
+        prevent_clear_rider_on_immobilize: false,
+        force_override_fall_velocity: false,
+        force_override_swim_velocity: false,
+        override_character_landing: false,
+        remote_forced_flee: false,
+        use_bp_prevent_tek_armor: false,
+        use_bp_prevent_instigator_attack: false,
+        use_bp_override_is_net_relevant: false,
+        use_bp_override_talker: false,
+        use_bp_valid_unstasis: false,
+        use_bp_dino_refresh_color: false,
+        use_bp_camera_shake_scalar: false,
+        use_bp_on_dino_deal_damage: false,
+        use_bp_on_capsule_hit: false,
+        use_bp_hud_elements: false,
+        use_bp_override_camera_view: false,
+        use_bp_force_camera_style: false,
+        use_consolidated_multi_use: false,
+        listen_for_input: false,
+        only_tick_when_visible: false,
+        custom_depth_ignore_health: false,
+        complete_custom_depth_override: false,
+        disable_footsteps_particles: false,
+        dont_play_active_sound_on_dino: false,
+        use_activate_sound_fade_in: false,
+        instigator_sound_fade_in: 0.0f32,
+        force_on_dedi_server: false,
+        shallow_emitter: false,
+        shallow_override_inactive: 0.0f32,
+        activate_sound_fade_in: 0.0f32,
+        deactivate_sound_fade_out: 0.0f32,
+        camera_shake_scale_mult: 1.0f32,
+        camera_shake_outer_radius: 0.0f32,
+        attach_rep_use_net_parent: false,
+        only_rep_on_forced_update: false,
+        net_use_client_relevancy: false,
+        use_bp_inventory_item_used: false,
+        auto_register: true,
+        use_attach_parent_bound: false,
+        receives_decals: true,
+        use_internal_octree_client: false,
+        always_create_physics_state: false,
+        force_tick_pose_in_range: false,
+        timeline_length: 0.0f32,
+        timeline_validated_wired: false,
+    }
+}
+
+/// Asset and array references of a cooked buff or emitter class.
+pub struct BuffAssetRefs {
+    pub default_grappled_buff: str
+    pub camera_shake: str
+    pub weight_mult_overrides_count: u64
+    pub input_key_bindings_count: u64
+    pub input_axis_bindings_count: u64
+    pub float_tracks_count: u64
+    pub linear_color_tracks_count: u64
+    pub has_timeline_guid: bool
+}
+
+/// Loads `BuffExtraRules` from a cooked `APrimalBuff` / `APrimalEmitterSpawnable` class chain.
+/// @derived ShooterGameServer.pdb APrimalBuff::APrimalBuff, APrimalBuff::BeginPlay
+pub fn read_buff_extra_rules(chain: Vec<ChainLink>) -> BuffExtraRules {
+    let n = BuffExtraRules.native()
+    if chain.is_empty() { return n }
+    BuffExtraRules {
+        deactivate_on_jump: chain_mark(chain, "bDeactivateOnJump", n.deactivate_on_jump),
+        prevent_clear_rider_on_immobilize: chain_mark(chain, "bPreventClearRiderOnDinoImmobilize", n.prevent_clear_rider_on_immobilize),
+        force_override_fall_velocity: chain_mark(chain, "bForceOverrideCharacterNewFallVelocity", n.force_override_fall_velocity),
+        force_override_swim_velocity: chain_mark(chain, "bForceOverrideCharacterSwimmingVelocity", n.force_override_swim_velocity),
+        override_character_landing: chain_mark(chain, "bOverrideCharacterLanding", n.override_character_landing),
+        remote_forced_flee: chain_mark(chain, "bRemoteForcedFlee", n.remote_forced_flee),
+        use_bp_prevent_tek_armor: chain_mark(chain, "bUseBPPreventTekArmorBuffs", n.use_bp_prevent_tek_armor),
+        use_bp_prevent_instigator_attack: chain_mark(chain, "bUseBPPreventInstigatorAttack", n.use_bp_prevent_instigator_attack),
+        use_bp_override_is_net_relevant: chain_mark(chain, "bUseBPOverrideIsNetRelevantFor", n.use_bp_override_is_net_relevant),
+        use_bp_override_talker: chain_mark(chain, "bUseBPOverrideTalkerCharacter", n.use_bp_override_talker),
+        use_bp_valid_unstasis: chain_mark(chain, "bUseBPIsValidUnstasisActor", n.use_bp_valid_unstasis),
+        use_bp_dino_refresh_color: chain_mark(chain, "bUseBPDinoRefreshColorization", n.use_bp_dino_refresh_color),
+        use_bp_camera_shake_scalar: chain_mark(chain, "bUseBPGetCameraShakeScalar", n.use_bp_camera_shake_scalar),
+        use_bp_on_dino_deal_damage: chain_mark(chain, "bUseBPOnDinoDealDamage", n.use_bp_on_dino_deal_damage),
+        use_bp_on_capsule_hit: chain_mark(chain, "bUseBPOnInstigatorCapsuleComponentHit", n.use_bp_on_capsule_hit),
+        use_bp_hud_elements: chain_mark(chain, "bUseBPGetHUDElements", n.use_bp_hud_elements),
+        use_bp_override_camera_view: chain_mark(chain, "bUseBPOverrideCameraViewTarget", n.use_bp_override_camera_view),
+        use_bp_force_camera_style: chain_mark(chain, "bUseBPForceCameraStyle", n.use_bp_force_camera_style),
+        use_consolidated_multi_use: chain_mark(chain, "bUseConsolidatedMultiUseWheel", n.use_consolidated_multi_use),
+        listen_for_input: chain_mark(chain, "bListenForInput", n.listen_for_input),
+        only_tick_when_visible: chain_mark(chain, "bOnlyTickWhenVisible", n.only_tick_when_visible),
+        custom_depth_ignore_health: chain_mark(chain, "bCustomDepthStencilIgnoreHealth", n.custom_depth_ignore_health),
+        complete_custom_depth_override: chain_mark(chain, "bCompleteCustomDepthStencilOverride", n.complete_custom_depth_override),
+        disable_footsteps_particles: chain_mark(chain, "bDisableFootstepsParticles", n.disable_footsteps_particles),
+        dont_play_active_sound_on_dino: chain_mark(chain, "bDontPlayInstigatorActiveSoundOnDino", n.dont_play_active_sound_on_dino),
+        use_activate_sound_fade_in: chain_mark(chain, "bUseActivateSoundFadeInDuration", n.use_activate_sound_fade_in),
+        instigator_sound_fade_in: chain_f32(chain, "OnlyForInstigatorSoundFadeInTime", 0i32, n.instigator_sound_fade_in),
+        force_on_dedi_server: chain_mark(chain, "bForceOnDediServer", n.force_on_dedi_server),
+        shallow_emitter: chain_mark(chain, "bShallowEmitterSpawnable", n.shallow_emitter),
+        shallow_override_inactive: chain_f32(chain, "ShallowEmitterOverrideSecondsBeforeInactive", 0i32, n.shallow_override_inactive),
+        activate_sound_fade_in: chain_f32(chain, "ActivateSoundFadeInDuration", 0i32, n.activate_sound_fade_in),
+        deactivate_sound_fade_out: chain_f32(chain, "DeactivateSoundFadeOutDuration", 0i32, n.deactivate_sound_fade_out),
+        camera_shake_scale_mult: chain_f32(chain, "CameraShakeScaleMultiplier", 0i32, n.camera_shake_scale_mult),
+        camera_shake_outer_radius: chain_f32(chain, "CameraShakeOuterRadius", 0i32, n.camera_shake_outer_radius),
+        attach_rep_use_net_parent: chain_mark(chain, "bAttachmentReplicationUseNetworkParent", n.attach_rep_use_net_parent),
+        only_rep_on_forced_update: chain_mark(chain, "bOnlyReplicateOnNetForcedUpdate", n.only_rep_on_forced_update),
+        net_use_client_relevancy: chain_mark(chain, "bNetUseClientRelevancy", n.net_use_client_relevancy),
+        use_bp_inventory_item_used: chain_mark(chain, "bUseBPInventoryItemUsed", n.use_bp_inventory_item_used),
+        auto_register: chain_mark(chain, "bAutoRegister", n.auto_register),
+        use_attach_parent_bound: chain_mark(chain, "bUseAttachParentBound", n.use_attach_parent_bound),
+        receives_decals: chain_mark(chain, "bReceivesDecals", n.receives_decals),
+        use_internal_octree_client: chain_mark(chain, "bUseInternalOctreeOnClient", n.use_internal_octree_client),
+        always_create_physics_state: chain_mark(chain, "bAlwaysCreatePhysicsState", n.always_create_physics_state),
+        force_tick_pose_in_range: chain_mark(chain, "bForceTickPoseWithinRange", n.force_tick_pose_in_range),
+        timeline_length: chain_f32(chain, "TimelineLength", 0i32, n.timeline_length),
+        timeline_validated_wired: chain_mark(chain, "bValidatedAsWired", n.timeline_validated_wired),
+    }
+}
+
+/// Loads asset/array references from a cooked buff or emitter class chain.
+pub fn read_buff_asset_refs(chain: Vec<ChainLink>) -> BuffAssetRefs {
+    let wmo = match chain_value(chain, "OverrideInventoryItemClassWeightMultipliers", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let ikb = match chain_value(chain, "InputKeyDelegateBindings", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let iab = match chain_value(chain, "InputAxisDelegateBindings", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let ft = match chain_value(chain, "FloatTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    let lct = match chain_value(chain, "LinearColorTracks", 0i32) { .Some((_, .Array { items })) => items.len(), _ => 0u64 }
+    BuffAssetRefs {
+        default_grappled_buff: chain_object(chain, "DefaultGrappledBuffClass"),
+        camera_shake: chain_object(chain, "CameraShake"),
+        weight_mult_overrides_count: wmo,
+        input_key_bindings_count: ikb,
+        input_axis_bindings_count: iab,
+        float_tracks_count: ft,
+        linear_color_tracks_count: lct,
+        has_timeline_guid: chain_value(chain, "TimelineGuid", 0i32).is_some(),
+    }
+}
+
+/// Whether immobilizing a ridden dino clears its rider under this buff's rules.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay bPreventClearRiderOnDinoImmobilize
+@budget(max_heap_allocs: 0)
+pub fn BuffExtraRules.clears_rider_on_immobilize(r: BuffExtraRules, immobilizes_target: bool) -> bool {
+    immobilizes_target && !r.prevent_clear_rider_on_immobilize
+}
+
+/// Whether this buff should deactivate when its wearer jumps.
+/// @derived ShooterGameServer.pdb APrimalBuff bDeactivateOnJump
+@budget(max_heap_allocs: 0)
+pub fn BuffExtraRules.ends_on_jump(r: BuffExtraRules) -> bool { r.deactivate_on_jump }
