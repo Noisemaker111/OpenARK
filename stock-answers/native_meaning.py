@@ -3220,7 +3220,7 @@ class Reader:
         self.lists[at_to] = h_to.a[0], h_to.a[-1]
         return ("zero", at_to, dst_idx, elem_cnt)
 
-    def fills(self, s, name):
+    def fills(self, s, name, depth=0):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
         max_const = 8192 if name.endswith("memset") else 4096
@@ -3236,6 +3236,13 @@ class Reader:
                     self.forget(s)
                     s.regs["rax"] = to
                     return s
+                if depth < 4 and what.op == "ite" and self.array_op_index(to, count, s) is not None:
+                    c, wa, wb = what.a
+                    s1 = self.where(s.copy(), c)
+                    s1.regs["rdx"] = wa
+                    s2 = self.where(s.copy(), no(c))
+                    s2.regs["rdx"] = wb
+                    return self.join(c, self.fills(s1, name, depth + 1), self.fills(s2, name, depth + 1))
             elif name == "MSVCR120!memset":
                 if (op := self.array_zero_op(s, to, ext(what, 0, 8), count)) is not None:
                     s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)), ("unsigned __int64", count))), op)
@@ -5450,6 +5457,17 @@ class Reader:
             for one, is_a in sorted(self.tests(fact), key=lambda t: t[1]):
                 if one is p and is_a != kind and kind in self.p.above(is_a):
                     kind = is_a
+        if p.op == "var" and p.a[0].ends:
+            nn = add_fact(frozenset(), no(same(p, const(0, p.w))))
+            live_ends = [e for e in p.a[0].ends if not is_const(given_facts(e, nn), 0)]
+            if live_ends:
+                common = None
+                for e in live_ends:
+                    cs = {is_a for one, is_a in self.tests(e) if one is p}
+                    common = cs if common is None else (common & cs)
+                for is_a in sorted(common or ()):
+                    if is_a != kind and kind in self.p.above(is_a):
+                        kind = is_a
         return kind
 
     def deeper(self, base, off, n):

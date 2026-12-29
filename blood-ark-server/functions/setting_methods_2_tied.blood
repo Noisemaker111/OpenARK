@@ -1867,8 +1867,8 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureSeatingMusic_self0" => {
-            let this = APrimalStructureSeatingMusic { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
+        "APrimalStructure::PreventCharacterBasing@APrimalStructureSeating_DriverSeat_self0" => {
+            let this = APrimalStructureSeating_DriverSeat { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
@@ -1879,9 +1879,9 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
             }
-            let every_a_primal_structure_seating_music: Map<u64, APrimalStructureSeatingMusic> = Map.new()
+            let every_a_primal_structure_seating_driver_seat: Map<u64, APrimalStructureSeating_DriverSeat> = Map.new()
             for who in f.holders() {
-                every_a_primal_structure_seating_music.insert(f.holder(who), APrimalStructureSeatingMusic { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+                every_a_primal_structure_seating_driver_seat.insert(f.holder(who), APrimalStructureSeating_DriverSeat { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -1892,7 +1892,7 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureSeatingMusic.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_seating_music, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = APrimalStructureSeating_DriverSeat.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_seating_driver_seat, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             for who in f.holders() {
                 if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.SerialNumber"], "${left.serial_number}")
@@ -1900,8 +1900,8 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureUnderwaterBubble_self0" => {
-            let this = APrimalStructureUnderwaterBubble { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
+        "APrimalStructure::PreventCharacterBasing@APrimalStructureWaterPipe_self0" => {
+            let this = APrimalStructureWaterPipe { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
@@ -1912,9 +1912,9 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
             }
-            let every_a_primal_structure_underwater_bubble: Map<u64, APrimalStructureUnderwaterBubble> = Map.new()
+            let every_a_primal_structure_water_pipe: Map<u64, APrimalStructureWaterPipe> = Map.new()
             for who in f.holders() {
-                every_a_primal_structure_underwater_bubble.insert(f.holder(who), APrimalStructureUnderwaterBubble { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+                every_a_primal_structure_water_pipe.insert(f.holder(who), APrimalStructureWaterPipe { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
@@ -1925,7 +1925,7 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureUnderwaterBubble.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_underwater_bubble, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = APrimalStructureWaterPipe.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_water_pipe, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             for who in f.holders() {
                 if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.SerialNumber"], "${left.serial_number}")
@@ -1933,55 +1933,52 @@ priv fn setting_methods_2_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterProjectile::IgnoreRadialDamageToActor@APrimalProjectileFlare_self0" => {
-            let this = APrimalProjectileFlare { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_ignore_radial_damage_victim: f.bool(["this.bUseBPIgnoreRadialDamageVictim"]) }
+        "AShooterProjectile::IgnoreRadialDamageToActor@APrimalProjectileDilo_self0" => {
+            let this = APrimalProjectileDilo { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_ignore_radial_damage_victim: f.bool(["this.bUseBPIgnoreRadialDamageVictim"]) }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalProjectileFlare.ignore_radial_damage_to_actor_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = APrimalProjectileDilo.ignore_radial_damage_to_actor_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterProjectile::IgnoreRadialDamageToActor@AShooterProjectile_Swarm_self0" => {
-            let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_ignore_radial_damage_victim: f.bool(["this.bUseBPIgnoreRadialDamageVictim"]) }
+        "AShooterProjectile::IgnoreRadialDamageToActor@APrimalProjectileNetGun_self0" => {
+            let this = APrimalProjectileNetGun { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_ignore_radial_damage_victim: f.bool(["this.bUseBPIgnoreRadialDamageVictim"]) }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = AShooterProjectile_Swarm.ignore_radial_damage_to_actor_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = APrimalProjectileNetGun.ignore_radial_damage_to_actor_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterWeapon::ShouldDealDamage@APrimalWeaponGrapplingHook_self0" => {
-            let this = APrimalWeaponGrapplingHook { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]) }
+        "AShooterWeapon::ShouldDealDamage@APrimalWeaponGrenade_self0" => {
+            let this = APrimalWeaponGrenade { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]) }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalWeaponGrapplingHook.should_deal_damage_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = APrimalWeaponGrenade.should_deal_damage_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterWeapon::ShouldDealDamage@AShooterWeapon_InstantCharging_self0" => {
-            let this = AShooterWeapon_InstantCharging { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]) }
+        "AShooterWeapon::ShouldDealDamage@AShooterWeapon_InstantPenetrating_self0" => {
+            let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]) }
             let arg0 = f.thing(["arg0"])
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = AShooterWeapon_InstantCharging.should_deal_damage_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let given = AShooterWeapon_InstantPenetrating.should_deal_damage_self_0(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterWeapon_Activated::ShouldDealDamage@AShooterWeapon_Activated_self0" => {
-            let this = AShooterWeapon_Activated { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]), b_damage_pawns: f.bool(["this.bDamagePawns"]) }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = AShooterWeapon_Activated.should_deal_damage_self_0_(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
+        "USceneComponent::CalcNewComponentToWorld@USceneComponent_self1" => {
+            let this = USceneComponent { component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.ComponentToWorld.Translation.W"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.ComponentToWorld.Scale3D.W"]), b_absolute_location: f.bool(["this.bAbsoluteLocation"]), b_absolute_rotation: f.bool(["this.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.bAbsoluteScale"]), attach_socket_name: f.name(["this.AttachSocketName"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), translation_w: f.f32(["arg0.Translation.W"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = f.thing(["arg1"])
+            let given = USceneComponent.calc_new_component_to_world_self_1(this, arg0, arg1, mut f.heard)
+            f.give("(Transform Rotation=(Quat X=${f.heard.f32(given.rotation_x)},Y=${f.heard.f32(given.rotation_y)},Z=${f.heard.f32(given.rotation_z)},W=${f.heard.f32(given.rotation_w)}),Translation=(Vector X=${f.heard.f32(given.translation_x)},Y=${f.heard.f32(given.translation_y)},Z=${f.heard.f32(given.translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.scale3_d_x)},Y=${f.heard.f32(given.scale3_d_y)},Z=${f.heard.f32(given.scale3_d_z)}))")
         }
         _ => return false
     }

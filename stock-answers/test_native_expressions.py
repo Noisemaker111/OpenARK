@@ -643,3 +643,18 @@ class Wave6Simplifications(TestCase):
             self.assertIs(r.temporary(s, "heap0", 8, 8), s.heap["heap0"])
             with self.assertRaises(nm.NotPlain):
                 r.temporary(s, "heap0", 16, 8)
+
+    def test_really_narrows_var_from_non_null_loop_exits(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.p = mock.Mock()
+            r.p.above.side_effect = lambda k: {"UField", "UObject"} if k == "UProperty" else set()
+            r.is_object = lambda k: k in ("UField", "UProperty")
+            r.told = {}
+            loop = nm.Loop(0x100)
+            v = nm.node("var", 64, loop, ("stack", (-8, 8)), 0)
+            loop.ends = [
+                nm.same(v, nm.const(0, 64)),
+                nm.both(nm.no(nm.same(v, nm.const(0, 64))), nm.node("isa", 1, v, "UProperty")),
+            ]
+            self.assertEqual(r.really(v, "UField", (), None), "UProperty")

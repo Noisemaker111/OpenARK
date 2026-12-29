@@ -683,7 +683,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                             heard.call(">APrimalBuff::BPGetBabyImprintingSpeedMultiplier(${heard.thing(v78)})")
                             heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${"@stack65752;"})")
                             heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v78)},${heard.name(0x80000092u64)})")
-                            setting_trace_163(mut heard)
+                            setting_trace_172(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(v78)},${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${"@stack65752;{}"})")
                             heard.call(">AActor::GetWorld(${heard.thing(v78)})")
                             if !v82 {
@@ -701,7 +701,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                                     }
                                     heard.call(">__chkstk(32)")
                                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(v78)},${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalBuff::BPGetBabyImprintingSpeedMultiplier.ReturnValue;"})")
-                                    setting_trace_164(mut heard)
+                                    setting_trace_173(mut heard)
                                     heard.call(">UFunction::Invoke(${"@function APrimalBuff::BPGetBabyImprintingSpeedMultiplier;"},${heard.thing(v78)},${"@stack66040;"},${"@stack65752;"})")
                                     heard.call(">APrimalBuff::execBPGetBabyImprintingSpeedMultiplier(${heard.thing(v78)},${"@stack66040;"},${"@stack65752;"})")
                                     heard.call(">folded%5bAShooterWeapon::GetWeaponAttackPlayRate/+5%5d(${heard.thing(v78)})")
@@ -720,7 +720,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                 setting_trace_1(mut heard)
                 heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                 if this_outer_owning_world.authority_game_mode != 0u64 {
-                    setting_trace_126(mut heard)
+                    setting_trace_48(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                 }
             }
@@ -746,9 +746,9 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     if !program.g_allow_actor_script_execution_in_editor {
                         setting_trace_1(mut heard)
                         if !v3 {
-                            setting_trace_19(mut heard)
+                            setting_trace_20(mut heard)
                             if !((this.object_flags & 0x4000u32) != 0u32) {
-                                setting_trace_127(mut heard)
+                                setting_trace_174(mut heard)
                             }
                         }
                     }
@@ -758,10 +758,10 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     }
                     heard.call(">__chkstk(32)")
                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::AddedImprintingQuality;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::AddedImprintingQuality.Amount;"})")
-                    setting_trace_165(mut heard)
+                    setting_trace_175(mut heard)
                     heard.call(">MSVCR120%21memcpy(${"@stack69528;"},${"@stack66080;"},${"${4u64}"})")
                     heard.call(">APrimalDinoCharacter::AddedImprintingQuality_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(v88)})")
-                    setting_trace_166(mut heard)
+                    setting_trace_176(mut heard)
                 }
                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             }
@@ -784,9 +784,9 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     if !program.g_allow_actor_script_execution_in_editor {
                         setting_trace_1(mut heard)
                         if !v3 {
-                            setting_trace_19(mut heard)
+                            setting_trace_20(mut heard)
                             if !((this.object_flags & 0x4000u32) != 0u32) {
-                                setting_trace_127(mut heard)
+                                setting_trace_174(mut heard)
                             }
                         }
                     }
@@ -796,7 +796,7 @@ pub fn APrimalDinoCharacter.increment_imprinting_quality(this: APrimalDinoCharac
                     }
                     heard.call(">__chkstk(32)")
                     heard.call(">FFrame::FFrame(${"@stack66040;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::UpdateImprintingQuality;"},${"@stack66080;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::UpdateImprintingQuality.NewImprintingQuality;"})")
-                    setting_trace_167(mut heard)
+                    setting_trace_177(mut heard)
                     heard.call(">MSVCR120%21memcpy(${"@stack69528;"},${"@stack66080;"},${"${4u64}"})")
                     heard.call(">APrimalDinoCharacter::UpdateImprintingQuality_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(v87)})")
                     if this.my_character_status_component != 0u64 {
@@ -2292,7 +2292,7 @@ pub fn APrimalCharacter.get_gravity_z_scale(this: APrimalCharacter, program: Ark
             setting_trace_1(mut heard)
         }
         if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
-            setting_trace_158(mut heard)
+            setting_trace_178(mut heard)
         }
     }
     x1 = 0u32
@@ -2313,7 +2313,7 @@ pub fn APrimalCharacter.get_gravity_z_scale(this: APrimalCharacter, program: Ark
                     heard.call(">APrimalBuff::BPGetGravityZScale(${heard.thing(v5)},${heard.f32(std.f32.from_bits(((x2.to_u32() << 16u32) | (x3.to_u32() << 24u32))))})")
                     heard.call(">folded%5bShooterWeapon_eventBPModifyFOV_Parms::ShooterWeapon_eventBPModifyFOV_Parms/+15%5d(${"@stack65704;"})")
                     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v5)},${heard.name(0x800000b4u64)})")
-                    setting_trace_159(mut heard)
+                    setting_trace_179(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v5)},${"@function APrimalBuff::BPGetGravityZScale;"},${"@stack65704;{CurrentScale=${heard.f32(std.f32.from_bits(((x2.to_u32() << 16u32) | (x3.to_u32() << 24u32))))}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v5)})")
                     if !v8 {
@@ -2384,22 +2384,22 @@ pub fn APrimalCharacter.on_stop_jump(mut this: APrimalCharacter, program: ArkPro
             if !program.g_allow_actor_script_execution_in_editor {
                 setting_trace_1(mut heard)
                 if !v1 {
-                    setting_trace_19(mut heard)
+                    setting_trace_20(mut heard)
                 }
             }
             heard.call(">__chkstk(32)")
             heard.call(">FFrame::FFrame(${"@stack65992;"},${heard.thing(ark_place(1, 0))},${"@function APawn::InterceptInputEvent;"},${"@stack66032;"},${heard.thing(0u64)},${"@property APawn::InterceptInputEvent.InputName;"})")
-            setting_trace_186(mut heard)
+            setting_trace_180(mut heard)
             heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal(${"@property APawn::InterceptInputEvent.InputName;"},${"@stack69520;"},${"@stack66032;"},${"${1i32}"})")
             heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${"@stack69520;"},${"@stack66032;"})")
             heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack69520;"},${"${0i32}"},${"${13i32}"},${"${2u64}"})")
             heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(0u64)},${"${26u64}"},${"${0u32}"})")
             heard.call(">MSVCR120%21memcpy(${"@heap;"},${"@heap;"},${"${26u64}"})")
-            setting_trace_187(mut heard)
+            setting_trace_181(mut heard)
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    setting_trace_188(mut heard)
+    setting_trace_182(mut heard)
     if this.b_use_blueprint_jump_input_events {
         heard.call(">APrimalCharacter::BP_OnJumpReleased(${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000cau64)})")
@@ -2460,20 +2460,20 @@ pub fn APrimalCharacter.should_deal_damage_to(this: APrimalCharacter, arg0: u64,
     let v20 = this_outer_owning_world_authority_game_mode.tribe_allies_pairs_hash_secondary_data_data == 0u64
     let v21 = this_outer_owning_world_authority_game_mode.tribe_allies_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     if arg0 != 0u64 {
-        setting_trace_21(mut heard)
+        setting_trace_46(mut heard)
         if !this.b_is_dead {
             heard.call(">APrimalCharacter::IsAlive(${heard.thing(arg0.wrapping_add(1752u64))})")
             heard.call(">APrimalCharacter::IsDead(${heard.thing(arg0)})")
             if !arg0_at.b_is_dead {
                 if ark_place(1, 0) != arg0 {
-                    setting_trace_178(mut heard)
+                    setting_trace_47(mut heard)
                     heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(program.g_engine)},${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
                     setting_trace_1(mut heard)
                     if !v5 {
                         heard.call(">UWorld::GetAuthGameMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v4 { 0u64 } else { this_outer.owning_world }) }))})")
                         heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                         if this_outer_owning_world.authority_game_mode != 0u64 {
-                            setting_trace_126(mut heard)
+                            setting_trace_48(mut heard)
                             heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                         }
                         if v7 {
@@ -2801,7 +2801,7 @@ pub fn APrimalStructure.prevent_character_basing(this: APrimalStructure, arg0: u
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                setting_trace_189(mut heard)
+                setting_trace_116(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v43 {
@@ -2828,7 +2828,7 @@ pub fn APrimalStructure.prevent_character_basing(this: APrimalStructure, arg0: u
                 }
                 if v33 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_189(mut heard)
+                    setting_trace_116(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -2855,7 +2855,7 @@ pub fn APrimalStructure.prevent_character_basing(this: APrimalStructure, arg0: u
                 }
                 if v42 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_189(mut heard)
+                    setting_trace_116(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -2997,7 +2997,7 @@ pub fn UInstancedStaticMeshComponent.should_create_physics_state(this: UInstance
     let v19 = v18 == 0u64
     if this.b_registered {
         if !this.b_always_create_physics_state {
-            setting_trace_190(mut heard)
+            setting_trace_183(mut heard)
             if this.body_instance_owner_component_object_serial_number != 0i32 {
                 if !(this.body_instance_owner_component_object_index < 0i32) {
                     if v7 {
@@ -3077,7 +3077,7 @@ pub fn APrimalDinoCharacter.can_whistle(this: APrimalDinoCharacter, program: Ark
     let v3 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v4 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v3 }
     if this.b_allow_whistle_through_remote_dino {
-        setting_trace_43(mut heard)
+        setting_trace_184(mut heard)
         if !this.b_force_valid_unstasis_caster {
             if !this.b_use_bp_is_valid_un_stasis_caster {
                 if this.controller != 0u64 {
@@ -3275,7 +3275,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                 heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                 if this.b_use_bp_should_deal_damage {
                     heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_191(mut heard)
+                    setting_trace_185(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v3 {
@@ -3298,7 +3298,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                     if this.b_use_bp_should_deal_damage {
                         heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_191(mut heard)
+                        setting_trace_185(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v3 {
@@ -3321,7 +3321,7 @@ pub fn AShooterWeapon_Activated.should_deal_damage(this: AShooterWeapon_Activate
                     heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
                     if this.b_use_bp_should_deal_damage {
                         heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_191(mut heard)
+                        setting_trace_185(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v3 {
@@ -3394,7 +3394,7 @@ pub fn UPrimalItem.anim_notify_custom_state_begin(this: UPrimalItem, arg0: u64, 
     if this.b_use_blueprint_anim_notifications {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg4)})")
         if arg4 != 0u64 {
-            setting_trace_62(mut heard)
+            setting_trace_138(mut heard)
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v1 || (!heard.is_a(arg4_at.class, "UAnimNotifyState_Custom") || v1)) {
@@ -3761,7 +3761,7 @@ pub fn APrimalCharacter.override_terminal_velocity(this: APrimalCharacter, progr
             heard.call(">APrimalBuff::BP_OverrideTerminalVelocity(${heard.thing(v12)})")
             heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${"@stack65640;"})")
             heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v12)},${heard.name(0x800000f5u64)})")
-            setting_trace_160(mut heard)
+            setting_trace_186(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v12)},${"@function APrimalBuff::BP_OverrideTerminalVelocity;"},${"@stack65640;{}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v12)})")
             if !v8 {
@@ -3779,11 +3779,11 @@ pub fn APrimalCharacter.override_terminal_velocity(this: APrimalCharacter, progr
                     }
                     heard.call(">__chkstk(32)")
                     heard.call(">FFrame::FFrame(${"@stack65928;"},${heard.thing(v12)},${"@function APrimalBuff::BP_OverrideTerminalVelocity;"},${"@stack65968;"},${heard.thing(0u64)},${"@property APrimalBuff::BP_OverrideTerminalVelocity.ReturnValue;"})")
-                    setting_trace_161(mut heard)
+                    setting_trace_187(mut heard)
                     heard.call(">UFunction::Invoke(${"@function APrimalBuff::BP_OverrideTerminalVelocity;"},${heard.thing(v12)},${"@stack65928;"},${"@stack65640;"})")
                     heard.call(">APrimalBuff::execBP_OverrideTerminalVelocity(${heard.thing(v12)},${"@stack65928;"},${"@stack65640;"})")
                     heard.call(">APrimalBuff::BP_OverrideTerminalVelocity_Implementation(${heard.thing(v12)})")
-                    setting_trace_36(mut heard)
+                    setting_trace_105(mut heard)
                 }
                 heard.call(">__security_check_cookie(@symbol __security_cookie;)")
             }
@@ -3803,7 +3803,7 @@ pub fn APrimalCharacter.override_terminal_velocity(this: APrimalCharacter, progr
             setting_trace_1(mut heard)
         }
         if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
-            setting_trace_162(mut heard)
+            setting_trace_188(mut heard)
         }
     }
     let v13 = way1 == 1u8
@@ -4010,13 +4010,13 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
             heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
             heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
             if arg0 != 0u64 {
-                setting_trace_42(mut heard)
+                setting_trace_82(mut heard)
                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
             }
             if !v4 {
                 heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                 if arg0_at.player_state != 0u64 {
-                    setting_trace_58(mut heard)
+                    setting_trace_83(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                 }
                 heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -4069,7 +4069,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                                         let v41 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                         let v42 = v41.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                         if (way2 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v40 && v42)) {
-                                            setting_trace_59(mut heard)
+                                            setting_trace_84(mut heard)
                                         }
                                     }
                                 }
@@ -4078,7 +4078,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                     }
                 } else {
                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v27)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    setting_trace_192(mut heard)
+                    setting_trace_189(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65704;{ForPC=${heard.thing(v27)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                     setting_trace_1(mut heard)
                     if !v32 {
@@ -4098,13 +4098,13 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                 heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                 heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                 if arg0 != 0u64 {
-                    setting_trace_42(mut heard)
+                    setting_trace_82(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                 }
                 if !v4 {
                     heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                     if arg0_at.player_state != 0u64 {
-                        setting_trace_58(mut heard)
+                        setting_trace_83(mut heard)
                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                     }
                     heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -4157,7 +4157,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                                             let v48 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round4 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                             let v49 = v48.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                             if (way4 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round4 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v47 && v49)) {
-                                                setting_trace_59(mut heard)
+                                                setting_trace_84(mut heard)
                                             }
                                         }
                                     }
@@ -4166,7 +4166,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                         }
                     } else {
                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v27)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                        setting_trace_192(mut heard)
+                        setting_trace_189(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65704;{ForPC=${heard.thing(v27)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                         setting_trace_1(mut heard)
                         if !v32 {
@@ -4206,13 +4206,13 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                     heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                     heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                     if arg0 != 0u64 {
-                        setting_trace_42(mut heard)
+                        setting_trace_82(mut heard)
                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                     }
                     if !v4 {
                         heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                         if arg0_at.player_state != 0u64 {
-                            setting_trace_58(mut heard)
+                            setting_trace_83(mut heard)
                             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                         }
                         heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -4265,7 +4265,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                                                 let v55 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                                 let v56 = v55.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                                 if (way6 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v54 && v56)) {
-                                                    setting_trace_59(mut heard)
+                                                    setting_trace_84(mut heard)
                                                 }
                                             }
                                         }
@@ -4274,7 +4274,7 @@ pub fn APrimalStructureItemContainer.can_open(this: APrimalStructureItemContaine
                             }
                         } else {
                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v27)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                            setting_trace_192(mut heard)
+                            setting_trace_189(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65704;{ForPC=${heard.thing(v27)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                             setting_trace_1(mut heard)
                             if !v32 {
@@ -4413,7 +4413,7 @@ pub fn APrimalDinoCharacter.anim_notify_custom_state_begin(this: APrimalDinoChar
         heard.call(">UPrimalAIState::StartAnimationState(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
         heard.call(">UPrimalAIState::StartAnimationStateEvent(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v1)},${heard.name(0x80000102u64)})")
-        setting_trace_193(mut heard)
+        setting_trace_190(mut heard)
         heard.call(">UObject::ProcessEvent(${heard.thing(v1)},${"@function UPrimalAIState::StartAnimationStateEvent;"},${"@stack65736;{CustomEventName=${heard.name(arg0)},Role=${this.role}}"})")
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
@@ -4421,7 +4421,7 @@ pub fn APrimalDinoCharacter.anim_notify_custom_state_begin(this: APrimalDinoChar
     if this.b_use_blueprint_anim_notify_custom_state {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg4)})")
         if arg4 != 0u64 {
-            setting_trace_62(mut heard)
+            setting_trace_138(mut heard)
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg4)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v2 || (!heard.is_a(arg4_at.class, "UAnimNotifyState_Custom") || v2)) {
@@ -4494,7 +4494,7 @@ pub fn AShooterCharacter.get_overriden_montage(this: AShooterCharacter, arg0: u6
     let v35 = ark_row_APrimalWorldSettings(this_outer_owning_world_persistent_level_actors_items_data_each_at, 0u64).human_male_anim_montage_overrides_pairs_hash_secondary_data_data
     let v36 = v3.to_u32().wrapping_add(0xffffffffu32)
     if !this.b_is_female {
-        setting_trace_32(mut heard)
+        setting_trace_69(mut heard)
         heard.call(">TSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4520u64))},${"@stack65660;"},${heard.thing(arg0)})")
         if v3.to_u32() != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
@@ -4508,7 +4508,7 @@ pub fn AShooterCharacter.get_overriden_montage(this: AShooterCharacter, arg0: u6
             }
         }
     } else {
-        setting_trace_32(mut heard)
+        setting_trace_69(mut heard)
         heard.call(">TSet<TPair<UAnimMontage *%2cUAnimMontage *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cUAnimMontage *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v6.wrapping_add(4360u64))},${"@stack65652;"},${heard.thing(arg0)})")
         if v1.to_u32() != 0u32 {
             heard.call(">GetTypeHash(${heard.thing(arg0)})")
@@ -4595,7 +4595,7 @@ pub fn APrimalStructure.allow_snapping_with(this: APrimalStructure, arg0: u64, a
     let v35 = if v32 { v33 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v34 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v34 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v34 }) }) }) }
     if !this.b_bp_override_allow_snapping_with {
         if arg0_at.snap_structure_class_class != 0u64 {
-            setting_trace_129(mut heard)
+            setting_trace_153(mut heard)
             heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.snap_structure_class_class)},${heard.thing(ark_place(5, 17))})")
         }
         if v3 {
@@ -4799,7 +4799,7 @@ pub fn APrimalStructure.allow_snapping_with(this: APrimalStructure, arg0: u64, a
             }
         } else {
             if arg0_at.snap_structure_class_class != 0u64 {
-                setting_trace_129(mut heard)
+                setting_trace_153(mut heard)
                 heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.snap_structure_class_class)},${heard.thing(ark_place(5, 17))})")
             }
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(v31)})")
@@ -5018,7 +5018,7 @@ pub fn APrimalStructure.allow_snapping_with(this: APrimalStructure, arg0: u64, a
     } else {
         if this.b_bp_override_allow_snapping_with_but_also_call_super {
             heard.call(">APrimalStructure::BPAllowSnappingWith(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-            setting_trace_194(mut heard)
+            setting_trace_191(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowSnappingWith;"},${"@stack65672;{OtherStructure=${heard.thing(arg0)},ForPC=${heard.thing(arg1)}}"})")
             setting_trace_1(mut heard)
             if !v32 {
@@ -5030,7 +5030,7 @@ pub fn APrimalStructure.allow_snapping_with(this: APrimalStructure, arg0: u64, a
             }
         } else {
             heard.call(">APrimalStructure::BPAllowSnappingWith(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-            setting_trace_194(mut heard)
+            setting_trace_191(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowSnappingWith;"},${"@stack65672;{OtherStructure=${heard.thing(arg0)},ForPC=${heard.thing(arg1)}}"})")
             setting_trace_1(mut heard)
             if !v32 {
@@ -5336,7 +5336,7 @@ pub fn AShooterCharacter.is_running(mut this: AShooterCharacter, every_a_primal_
     heard.call(">APrimalCharacter::IsSimulated(${heard.thing(ark_place(1, 0))})")
     if this.role != 1u8 {
         if this.b_can_run {
-            setting_trace_44(mut heard)
+            setting_trace_36(mut heard)
             if !this.b_is_dragging {
                 heard.call(">AShooterCharacter::IsCarryingSomething(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
                 heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 3008))},${heard.thing(0u64)})")
@@ -5363,7 +5363,7 @@ pub fn AShooterCharacter.is_running(mut this: AShooterCharacter, every_a_primal_
                                 heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(this.my_character_status_component)},${"${8u32}"})")
                             }
                             if v19 {
-                                setting_trace_72(mut heard)
+                                setting_trace_37(mut heard)
                                 if if this.b_is_targeting { (this.current_weapon != 0u64) } else { ((this.current_weapon != 0u64) && (if this_current_weapon.b_force_targeting { (this.current_weapon != 0u64) } else { (this_current_weapon.b_force_targeting_on_dino && (this.b_is_riding && (this.current_weapon != 0u64))) })) } {
                                     heard.call(">AShooterWeapon::CanTarget(${heard.thing(this.current_weapon)})")
                                     if this_current_weapon.b_allow_targeting {
@@ -5662,7 +5662,7 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
     let v81 = v72.wrapping_add(1216u64)
     let v82 = v74.wrapping_add(1216u64)
     if arg0 {
-        setting_trace_195(mut heard)
+        setting_trace_124(mut heard)
         if v66 {
             setting_trace_3(mut heard)
             heard.call(">UStruct::IsChildOf(${heard.thing(this.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 15))})")
@@ -5671,9 +5671,9 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
             if this.b_allow_repair {
                 if !this.b_is_blueprint {
                     if this.crafting_resource_requirements_count != 0i32 {
-                        setting_trace_196(mut heard)
+                        setting_trace_164(mut heard)
                         if this.b_use_bp_get_item_durability_percentage {
-                            setting_trace_197(mut heard)
+                            setting_trace_192(mut heard)
                         } else {
                             if v5 {
                                 heard.call(">UPrimalItem::GetItemStatModifier(${heard.thing(ark_place(1, 0))},${"${2u32}"})")
@@ -5768,9 +5768,9 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                     } else {
                         if this.b_override_repairing_requirements {
                             if this.override_repairing_requirements_count != 0i32 {
-                                setting_trace_196(mut heard)
+                                setting_trace_164(mut heard)
                                 if this.b_use_bp_get_item_durability_percentage {
-                                    setting_trace_197(mut heard)
+                                    setting_trace_192(mut heard)
                                 } else {
                                     if v5 {
                                         heard.call(">UPrimalItem::GetItemStatModifier(${heard.thing(ark_place(1, 0))},${"${2u32}"})")
@@ -5916,13 +5916,13 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                         let v96 = if v93 { 0u64 } else { (if v94 { v92 } else { 0u64 }) }
                         if x9.to_i32() != this.crafting_requires_inventory_component_count {
                             if v92 != 0u64 {
-                                setting_trace_49(mut heard)
+                                setting_trace_166(mut heard)
                                 heard.call(">UStruct::IsChildOf(${heard.thing(v92)},${heard.thing(ark_place(5, 28))})")
                             }
                             if (x9.to_i32() != this.crafting_requires_inventory_component_count) && (v95 || (((v76 != 0u64) && (way1 == 1u8)) || (!v27 && ((v78.to_u32() != 0u32) && !((way2 == 1u8) || ((v80.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(v80) >> 3u64).to_u32() == 0xffffffffu32)))))) {
                                 if !v95 {
                                     if v92 != 0u64 {
-                                        setting_trace_49(mut heard)
+                                        setting_trace_166(mut heard)
                                         heard.call(">UStruct::IsChildOf(${heard.thing(v92)},${heard.thing(ark_place(5, 28))})")
                                     }
                                     heard.call(">UStruct::IsChildOf(${heard.thing(v76)},${heard.thing(v96)})")
@@ -5948,11 +5948,11 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                             let v102 = v101 == 0u64
                                             if round1 != v78.to_i64().to_u64() {
                                                 if v101 != 0u64 {
-                                                    setting_trace_49(mut heard)
+                                                    setting_trace_166(mut heard)
                                                     heard.call(">UStruct::IsChildOf(${heard.thing(v101)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                                 if v92 != 0u64 {
-                                                    setting_trace_49(mut heard)
+                                                    setting_trace_166(mut heard)
                                                     heard.call(">UStruct::IsChildOf(${heard.thing(v92)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                             }
@@ -5964,7 +5964,7 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                 }
                             } else {
                                 if v92 != 0u64 {
-                                    setting_trace_49(mut heard)
+                                    setting_trace_166(mut heard)
                                     heard.call(">UStruct::IsChildOf(${heard.thing(v92)},${heard.thing(ark_place(5, 28))})")
                                 }
                                 heard.call(">UStruct::IsChildOf(${heard.thing(v76)},${heard.thing(v96)})")
@@ -5990,11 +5990,11 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                             let v107 = v106 == 0u64
                                             if round1 != v78.to_i64().to_u64() {
                                                 if v106 != 0u64 {
-                                                    setting_trace_49(mut heard)
+                                                    setting_trace_166(mut heard)
                                                     heard.call(">UStruct::IsChildOf(${heard.thing(v106)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                                 if v92 != 0u64 {
-                                                    setting_trace_49(mut heard)
+                                                    setting_trace_166(mut heard)
                                                     heard.call(">UStruct::IsChildOf(${heard.thing(v92)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                             }
@@ -6042,7 +6042,7 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                 }
             }
             if v41 {
-                setting_trace_195(mut heard)
+                setting_trace_124(mut heard)
                 if v66 {
                     setting_trace_3(mut heard)
                     heard.call(">UStruct::IsChildOf(${heard.thing(this.egg_dino_class_to_spawn_class)},${heard.thing(ark_place(5, 15))})")
@@ -6051,9 +6051,9 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                     if this.b_allow_repair {
                         if !this.b_is_blueprint {
                             if this.crafting_resource_requirements_count != 0i32 {
-                                setting_trace_196(mut heard)
+                                setting_trace_164(mut heard)
                                 if this.b_use_bp_get_item_durability_percentage {
-                                    setting_trace_197(mut heard)
+                                    setting_trace_192(mut heard)
                                 } else {
                                     if v5 {
                                         heard.call(">UPrimalItem::GetItemStatModifier(${heard.thing(ark_place(1, 0))},${"${2u32}"})")
@@ -6159,9 +6159,9 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                             } else {
                                 if this.b_override_repairing_requirements {
                                     if this.override_repairing_requirements_count != 0i32 {
-                                        setting_trace_196(mut heard)
+                                        setting_trace_164(mut heard)
                                         if this.b_use_bp_get_item_durability_percentage {
-                                            setting_trace_197(mut heard)
+                                            setting_trace_192(mut heard)
                                         } else {
                                             if v5 {
                                                 heard.call(">UPrimalItem::GetItemStatModifier(${heard.thing(ark_place(1, 0))},${"${2u32}"})")
@@ -6318,13 +6318,13 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                 let v126 = if v123 { 0u64 } else { (if v124 { v122 } else { 0u64 }) }
                                 if x22.to_i32() != this.crafting_requires_inventory_component_count {
                                     if v122 != 0u64 {
-                                        setting_trace_49(mut heard)
+                                        setting_trace_166(mut heard)
                                         heard.call(">UStruct::IsChildOf(${heard.thing(v122)},${heard.thing(ark_place(5, 28))})")
                                     }
                                     if (x22.to_i32() != this.crafting_requires_inventory_component_count) && (v125 || (((v76 != 0u64) && (way4 == 1u8)) || (!v27 && ((v78.to_u32() != 0u32) && !((way5 == 1u8) || ((v80.wrapping_add(((round2 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(v80) >> 3u64).to_u32() == 0xffffffffu32)))))) {
                                         if !v125 {
                                             if v122 != 0u64 {
-                                                setting_trace_49(mut heard)
+                                                setting_trace_166(mut heard)
                                                 heard.call(">UStruct::IsChildOf(${heard.thing(v122)},${heard.thing(ark_place(5, 28))})")
                                             }
                                             heard.call(">UStruct::IsChildOf(${heard.thing(v76)},${heard.thing(v126)})")
@@ -6350,11 +6350,11 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                                     let v132 = v131 == 0u64
                                                     if round2 != v78.to_i64().to_u64() {
                                                         if v131 != 0u64 {
-                                                            setting_trace_49(mut heard)
+                                                            setting_trace_166(mut heard)
                                                             heard.call(">UStruct::IsChildOf(${heard.thing(v131)},${heard.thing(ark_place(5, 28))})")
                                                         }
                                                         if v122 != 0u64 {
-                                                            setting_trace_49(mut heard)
+                                                            setting_trace_166(mut heard)
                                                             heard.call(">UStruct::IsChildOf(${heard.thing(v122)},${heard.thing(ark_place(5, 28))})")
                                                         }
                                                     }
@@ -6366,7 +6366,7 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                         }
                                     } else {
                                         if v122 != 0u64 {
-                                            setting_trace_49(mut heard)
+                                            setting_trace_166(mut heard)
                                             heard.call(">UStruct::IsChildOf(${heard.thing(v122)},${heard.thing(ark_place(5, 28))})")
                                         }
                                         heard.call(">UStruct::IsChildOf(${heard.thing(v76)},${heard.thing(v126)})")
@@ -6392,11 +6392,11 @@ pub fn UPrimalItem.can_repair(this: UPrimalItem, arg0: bool, every_fu_object_ite
                                                     let v137 = v136 == 0u64
                                                     if round2 != v78.to_i64().to_u64() {
                                                         if v136 != 0u64 {
-                                                            setting_trace_49(mut heard)
+                                                            setting_trace_166(mut heard)
                                                             heard.call(">UStruct::IsChildOf(${heard.thing(v136)},${heard.thing(ark_place(5, 28))})")
                                                         }
                                                         if v122 != 0u64 {
-                                                            setting_trace_49(mut heard)
+                                                            setting_trace_166(mut heard)
                                                             heard.call(">UStruct::IsChildOf(${heard.thing(v122)},${heard.thing(ark_place(5, 28))})")
                                                         }
                                                     }
@@ -6449,7 +6449,7 @@ pub fn UExponentialHeightFogComponent.add_fog_if_needed(mut this: UExponentialHe
     let v8 = this_outer.world_type == 1u8
     heard.call(">USceneComponent::ShouldComponentAddToScene(${heard.thing(ark_place(1, 0))})")
     if !v1 {
-        setting_trace_54(mut heard)
+        setting_trace_135(mut heard)
         if !this.b_has_cached_owner {
             if this.outer != 0u64 {
                 x1 = this.outer
@@ -6550,7 +6550,7 @@ pub fn UPrimalItem.set_attached_meshes_material_scalar_param_value(this: UPrimal
             if v13 {
                 heard.call(">UPrimalItem::GetAttachedComponent(${heard.thing(ark_place(1, 0))},${"${x1.to_i32()}"},${heard.thing(0u64)})")
                 if this.item_attachment_infos != 0u64 {
-                    setting_trace_198(mut heard)
+                    setting_trace_141(mut heard)
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                     if !v10 {
                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 728))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
@@ -6710,7 +6710,7 @@ pub fn UPrimalItem.get_repairing_percent(this: UPrimalItem, every_a_actor: Map<u
                 setting_trace_16(mut heard)
                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(v50)},${heard.thing(ark_place(5, 11))})")
             }
-            setting_trace_196(mut heard)
+            setting_trace_164(mut heard)
             if this.b_use_bp_get_item_durability_percentage {
                 heard.call(">UPrimalItem::BPGetItemDurabilityPercentage(${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${"@stack65896;"})")
@@ -6833,7 +6833,7 @@ pub fn UPrimalItem.get_repairing_percent(this: UPrimalItem, every_a_actor: Map<u
                         }
                     }
                     if !v26 {
-                        setting_trace_65(mut heard)
+                        setting_trace_55(mut heard)
                         heard.call(">UActorComponent::GetOwner(${heard.thing(v48)})")
                         if !v27 {
                             if v31 != 0u64 {
@@ -7021,14 +7021,14 @@ pub fn APrimalCharacter.is_hostile_to(this: APrimalCharacter, arg0: u64, arg1: b
     let v29 = if v26 { this_outer_owning_world_authority_game_mode.tribe_allies_pairs_hash_inline_data_0.to_u32() } else { ark_row_FSetElementId(this_outer_owning_world_authority_game_mode.tribe_allies_pairs_hash_secondary_data_data_, (arg0_at.targeting_team.to_u32() & v27).to_i32().to_i64().to_u64()).index.to_u32() }
     if arg0 != 0u64 {
         if arg1 {
-            setting_trace_178(mut heard)
+            setting_trace_47(mut heard)
             heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(program.g_engine)},${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
             setting_trace_1(mut heard)
             if !v3 {
                 heard.call(">UWorld::GetAuthGameMode(${heard.thing(v20)})")
                 heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                 if this_outer_owning_world.authority_game_mode != 0u64 {
-                    setting_trace_126(mut heard)
+                    setting_trace_48(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                 }
                 if v9 {
@@ -7175,25 +7175,25 @@ pub fn APrimalCharacter.is_hostile_to(this: APrimalCharacter, arg0: u64, arg1: b
                     }
                 }
             } else {
-                setting_trace_179(mut heard)
+                setting_trace_193(mut heard)
                 if !v18 {
                     heard.call(">APrimalCharacter::IsWildSlow(${heard.thing(arg0)})")
                 }
             }
         } else {
-            setting_trace_21(mut heard)
+            setting_trace_46(mut heard)
             if !this.b_is_dead {
                 heard.call(">APrimalCharacter::IsAlive(${heard.thing(arg0.wrapping_add(1752u64))})")
                 heard.call(">APrimalCharacter::IsDead(${heard.thing(arg0)})")
                 if !arg0_at.b_is_dead {
-                    setting_trace_178(mut heard)
+                    setting_trace_47(mut heard)
                     heard.call(">UEngine::GetWorldFromContextObject(${heard.thing(program.g_engine)},${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
                     setting_trace_1(mut heard)
                     if !v3 {
                         heard.call(">UWorld::GetAuthGameMode(${heard.thing(v20)})")
                         heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                         if this_outer_owning_world.authority_game_mode != 0u64 {
-                            setting_trace_126(mut heard)
+                            setting_trace_48(mut heard)
                             heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                         }
                         if v9 {
@@ -7340,7 +7340,7 @@ pub fn APrimalCharacter.is_hostile_to(this: APrimalCharacter, arg0: u64, arg1: b
                             }
                         }
                     } else {
-                        setting_trace_179(mut heard)
+                        setting_trace_193(mut heard)
                         if !v18 {
                             heard.call(">APrimalCharacter::IsWildSlow(${heard.thing(arg0)})")
                         }
@@ -7526,7 +7526,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v52)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                     if v17 {
                         heard.call(">APrimalStructure::DoAnyTribePermissionsRestrict(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_153(mut heard)
+                        setting_trace_194(mut heard)
                         heard.call(">AShooterPlayerController::AllowTribeGroupPermission(${heard.thing(arg0)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
                         if arg0_at.player_state != 0u64 {
                             heard.call(">AShooterPlayerState::AllowTribeGroupPermission(${heard.thing(arg0_at.player_state)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
@@ -7566,7 +7566,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                         let v71 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                         let v72 = v71.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                         if (way2 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v70 && v72)) {
-                                            setting_trace_59(mut heard)
+                                            setting_trace_84(mut heard)
                                         }
                                     }
                                 }
@@ -7622,7 +7622,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v52)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                         if this.owning_player_id.to_i64().to_u64() != v23 {
                             heard.call(">APrimalStructure::DoAnyTribePermissionsRestrict(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_153(mut heard)
+                            setting_trace_194(mut heard)
                             heard.call(">AShooterPlayerController::AllowTribeGroupPermission(${heard.thing(arg0)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
                             if arg0_at.player_state != 0u64 {
                                 heard.call(">AShooterPlayerState::AllowTribeGroupPermission(${heard.thing(arg0_at.player_state)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
@@ -7662,7 +7662,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                             let v86 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                             let v87 = v86.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                             if (way6 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v85 && v87)) {
-                                                setting_trace_59(mut heard)
+                                                setting_trace_84(mut heard)
                                             }
                                         }
                                     }
@@ -7739,7 +7739,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         if !this.b_pickup_give_item_requires_access {
                             if this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_199(mut heard)
+                                setting_trace_195(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v38 {
@@ -7754,13 +7754,13 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                             heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                             if arg0 != 0u64 {
-                                setting_trace_42(mut heard)
+                                setting_trace_82(mut heard)
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                             }
                             if !v26 {
                                 heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                                 if arg0_at.player_state != 0u64 {
-                                    setting_trace_58(mut heard)
+                                    setting_trace_83(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                                 }
                                 heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -7813,7 +7813,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                                         let v119 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round10 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                                         let v120 = v119.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                                         if (way10 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round10 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v118 && v120)) {
-                                                            setting_trace_59(mut heard)
+                                                            setting_trace_84(mut heard)
                                                         }
                                                     }
                                                 }
@@ -7822,7 +7822,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v4 && (v27 || !(if v29 { v32 } else { v34 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_200(mut heard)
+                                    setting_trace_196(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65768;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v4 && (v27 || !(if v29 { v32 } else { v34 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -7842,7 +7842,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             let v126 = (v18 || !(v19 || (!(v19 || (v21 && ((way9 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round9 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))) || (v22 || (v121 || (v122 || (!v123 || (!v125 || (!heard.is_a(this.class, "APrimalStructure") || ((this.targeting_team != arg0_at_player_state.targeting_team) || !(ark_row_FTribeRankGroup(arg0_at_player_state.my_tribe_data_tribe_rank_groups, v124.to_u64()).structure_activation_rank.to_u32().to_i32() < this.tribe_group_structure_rank.to_u32().to_i32()))))))))))) || v36
                             if !(v26 || (this.b_bp_override_allow_structure_access || (if v36 { v36 } else { v126 }))) && this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_199(mut heard)
+                                setting_trace_195(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v38 {
@@ -7856,7 +7856,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         }
                     }
                 } else {
-                    setting_trace_156(mut heard)
+                    setting_trace_197(mut heard)
                     if v63 {
                         setting_trace_1(mut heard)
                         if !v38 {
@@ -7870,7 +7870,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 setting_trace_1(mut heard)
                                 heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                                 if this_outer_owning_world.authority_game_mode != 0u64 {
-                                    setting_trace_126(mut heard)
+                                    setting_trace_48(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                                 }
                             }
@@ -7891,7 +7891,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             if !this.b_pickup_give_item_requires_access {
                                 if this.b_use_bp_allow_pickup_give_item {
                                     heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                    setting_trace_199(mut heard)
+                                    setting_trace_195(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -7906,13 +7906,13 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                                 heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                                 if arg0 != 0u64 {
-                                    setting_trace_42(mut heard)
+                                    setting_trace_82(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                                 }
                                 if !v26 {
                                     heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                                     if arg0_at.player_state != 0u64 {
-                                        setting_trace_58(mut heard)
+                                        setting_trace_83(mut heard)
                                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                                     }
                                     heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -7965,7 +7965,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                                             let v132 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round12 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                                             let v133 = v132.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                                             if (way12 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round12 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v131 && v133)) {
-                                                                setting_trace_59(mut heard)
+                                                                setting_trace_84(mut heard)
                                                             }
                                                         }
                                                     }
@@ -7974,7 +7974,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                         }
                                     } else {
                                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v4 && (v27 || !(if v49 { v32 } else { v34 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                        setting_trace_200(mut heard)
+                                        setting_trace_196(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65768;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v4 && (v27 || !(if v49 { v32 } else { v34 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                         setting_trace_1(mut heard)
                                         if !v38 {
@@ -7994,7 +7994,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 let v139 = (v18 || !(v19 || (!(v19 || (v21 && ((way11 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round11 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))) || (v22 || (v134 || (v135 || (!v136 || (!v138 || (!heard.is_a(this.class, "APrimalStructure") || ((this.targeting_team != arg0_at_player_state.targeting_team) || !(ark_row_FTribeRankGroup(arg0_at_player_state.my_tribe_data_tribe_rank_groups, v137.to_u64()).structure_activation_rank.to_u32().to_i32() < this.tribe_group_structure_rank.to_u32().to_i32()))))))))))) || v51
                                 if !(v26 || (this.b_bp_override_allow_structure_access || (if v51 { v51 } else { v139 }))) && this.b_use_bp_allow_pickup_give_item {
                                     heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                    setting_trace_199(mut heard)
+                                    setting_trace_195(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -8016,7 +8016,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v52)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                     if v17 {
                         heard.call(">APrimalStructure::DoAnyTribePermissionsRestrict(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_153(mut heard)
+                        setting_trace_194(mut heard)
                         heard.call(">AShooterPlayerController::AllowTribeGroupPermission(${heard.thing(arg0)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
                         if arg0_at.player_state != 0u64 {
                             heard.call(">AShooterPlayerState::AllowTribeGroupPermission(${heard.thing(arg0_at.player_state)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
@@ -8056,7 +8056,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                         let v145 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round14 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                         let v146 = v145.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                         if (way14 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round14 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v144 && v146)) {
-                                            setting_trace_59(mut heard)
+                                            setting_trace_84(mut heard)
                                         }
                                     }
                                 }
@@ -8112,7 +8112,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v52)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
                         if this.owning_player_id.to_i64().to_u64() != v23 {
                             heard.call(">APrimalStructure::DoAnyTribePermissionsRestrict(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                            setting_trace_153(mut heard)
+                            setting_trace_194(mut heard)
                             heard.call(">AShooterPlayerController::AllowTribeGroupPermission(${heard.thing(arg0)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
                             if arg0_at.player_state != 0u64 {
                                 heard.call(">AShooterPlayerState::AllowTribeGroupPermission(${heard.thing(arg0_at.player_state)},${"${0u32}"},${heard.thing(ark_place(1, 0))})")
@@ -8152,7 +8152,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                             let v160 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round18 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                             let v161 = v160.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                             if (way18 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round18 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v159 && v161)) {
-                                                setting_trace_59(mut heard)
+                                                setting_trace_84(mut heard)
                                             }
                                         }
                                     }
@@ -8229,7 +8229,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         if !this.b_pickup_give_item_requires_access {
                             if this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_199(mut heard)
+                                setting_trace_195(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v38 {
@@ -8244,13 +8244,13 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                             heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                             if arg0 != 0u64 {
-                                setting_trace_42(mut heard)
+                                setting_trace_82(mut heard)
                                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                             }
                             if !v26 {
                                 heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                                 if arg0_at.player_state != 0u64 {
-                                    setting_trace_58(mut heard)
+                                    setting_trace_83(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                                 }
                                 heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -8303,7 +8303,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                                         let v193 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round22 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                                         let v194 = v193.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                                         if (way22 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round22 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v192 && v194)) {
-                                                            setting_trace_59(mut heard)
+                                                            setting_trace_84(mut heard)
                                                         }
                                                     }
                                                 }
@@ -8312,7 +8312,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                     }
                                 } else {
                                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v4 && (v27 || !(if v29 { v32 } else { v34 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                    setting_trace_200(mut heard)
+                                    setting_trace_196(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65768;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v4 && (v27 || !(if v29 { v32 } else { v34 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -8332,7 +8332,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             let v200 = (v18 || !(v19 || (!(v19 || (v21 && ((way21 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round21 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))) || (v22 || (v195 || (v196 || (!v197 || (!v199 || (!heard.is_a(this.class, "APrimalStructure") || ((this.targeting_team != arg0_at_player_state.targeting_team) || !(ark_row_FTribeRankGroup(arg0_at_player_state.my_tribe_data_tribe_rank_groups, v198.to_u64()).structure_activation_rank.to_u32().to_i32() < this.tribe_group_structure_rank.to_u32().to_i32()))))))))))) || v36
                             if !(v26 || (this.b_bp_override_allow_structure_access || (if v36 { v36 } else { v200 }))) && this.b_use_bp_allow_pickup_give_item {
                                 heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                setting_trace_199(mut heard)
+                                setting_trace_195(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                 setting_trace_1(mut heard)
                                 if !v38 {
@@ -8346,7 +8346,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                         }
                     }
                 } else {
-                    setting_trace_156(mut heard)
+                    setting_trace_197(mut heard)
                     if v63 {
                         setting_trace_1(mut heard)
                         if !v38 {
@@ -8360,7 +8360,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 setting_trace_1(mut heard)
                                 heard.call(">Cast<AShooterGameMode%3e(${heard.thing(this_outer_owning_world.authority_game_mode)})")
                                 if this_outer_owning_world.authority_game_mode != 0u64 {
-                                    setting_trace_126(mut heard)
+                                    setting_trace_48(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 29))})")
                                 }
                             }
@@ -8381,7 +8381,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                             if !this.b_pickup_give_item_requires_access {
                                 if this.b_use_bp_allow_pickup_give_item {
                                     heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                    setting_trace_199(mut heard)
+                                    setting_trace_195(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -8396,13 +8396,13 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                                 heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                                 if arg0 != 0u64 {
-                                    setting_trace_42(mut heard)
+                                    setting_trace_82(mut heard)
                                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                                 }
                                 if !v26 {
                                     heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                                     if arg0_at.player_state != 0u64 {
-                                        setting_trace_58(mut heard)
+                                        setting_trace_83(mut heard)
                                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                                     }
                                     heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -8455,7 +8455,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                                             let v206 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round24 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                                             let v207 = v206.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                                             if (way24 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round24 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v205 && v207)) {
-                                                                setting_trace_59(mut heard)
+                                                                setting_trace_84(mut heard)
                                                             }
                                                         }
                                                     }
@@ -8464,7 +8464,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                         }
                                     } else {
                                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v58)},${(if (v4 && (v27 || !(if v49 { v32 } else { v34 }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                                        setting_trace_200(mut heard)
+                                        setting_trace_196(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65768;{ForPC=${heard.thing(v58)},bIsAccessAllowed=${if v4 && (v27 || !(if v49 { v32 } else { v34 })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                                         setting_trace_1(mut heard)
                                         if !v38 {
@@ -8484,7 +8484,7 @@ pub fn APrimalStructureBearTrap.allow_pickup_for_item(this: APrimalStructureBear
                                 let v213 = (v18 || !(v19 || (!(v19 || (v21 && ((way23 == 1u8) || ((arg0_at_player_state.my_tribe_data_tribe_admins_data.wrapping_add(((round23 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_tribe_admins_data) >> 2u64).to_u32() == 0xffffffffu32)))) || (v22 || (v208 || (v209 || (!v210 || (!v212 || (!heard.is_a(this.class, "APrimalStructure") || ((this.targeting_team != arg0_at_player_state.targeting_team) || !(ark_row_FTribeRankGroup(arg0_at_player_state.my_tribe_data_tribe_rank_groups, v211.to_u64()).structure_activation_rank.to_u32().to_i32() < this.tribe_group_structure_rank.to_u32().to_i32()))))))))))) || v51
                                 if !(v26 || (this.b_bp_override_allow_structure_access || (if v51 { v51 } else { v213 }))) && this.b_use_bp_allow_pickup_give_item {
                                     heard.call(">APrimalStructure::BPAllowPickupGiveItem(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                                    setting_trace_199(mut heard)
+                                    setting_trace_195(mut heard)
                                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPAllowPickupGiveItem;"},${"@stack65688;{ForPC=${heard.thing(arg0)}}"})")
                                     setting_trace_1(mut heard)
                                     if !v38 {
@@ -8591,7 +8591,7 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
     let v17 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v16 }
     heard.call(">Cast<APrimalCharacter%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
-        setting_trace_65(mut heard)
+        setting_trace_55(mut heard)
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 14))})")
     }
     if v3 {
@@ -8599,7 +8599,7 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
             if v1 {
                 if this.b_use_bp_can_be_base_for_character {
                     heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_201(mut heard)
+                    setting_trace_198(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v9 {
@@ -8611,11 +8611,11 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
                     }
                 }
             } else {
-                setting_trace_67(mut heard)
+                setting_trace_57(mut heard)
                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 51))})")
                 if v13 {
                     heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                    setting_trace_201(mut heard)
+                    setting_trace_198(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                     setting_trace_1(mut heard)
                     if !v9 {
@@ -8634,7 +8634,7 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
                 if v1 {
                     if this.b_use_bp_can_be_base_for_character {
                         heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_201(mut heard)
+                        setting_trace_198(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v9 {
@@ -8646,11 +8646,11 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
                         }
                     }
                 } else {
-                    setting_trace_67(mut heard)
+                    setting_trace_57(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 51))})")
                     if v13 {
                         heard.call(">APrimalCharacter::BPCanBeBaseForCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
-                        setting_trace_201(mut heard)
+                        setting_trace_198(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65624;{Pawn=${heard.thing(arg0)}}"})")
                         setting_trace_1(mut heard)
                         if !v9 {
@@ -8665,9 +8665,9 @@ pub fn APrimalShip.can_be_base_for_character(this: APrimalShip, arg0: u64, arg0_
             }
         } else {
             heard.call(">APrimalCharacter::BPCanBaseOnCharacter(${heard.thing(v14)},${heard.thing(ark_place(1, 0))})")
-            setting_trace_68(mut heard)
+            setting_trace_58(mut heard)
             heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v14)},${heard.name(0x800000c6u64)})")
-            setting_trace_69(mut heard)
+            setting_trace_59(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v14)},${"@function APrimalCharacter::BPCanBaseOnCharacter;"},${"@stack65624;{BaseCharacter=${heard.thing(ark_place(1, 0))}}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v14)})")
             if !v15 {
@@ -8779,7 +8779,7 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
     let v84 = if v7 { (!this.b_prevent_running_while_walking || v83) } else { v83 }
     let v85 = ((this_root_component.component_to_world_rotation_w * this_root_component.component_to_world_rotation_x) + (this_root_component.component_to_world_rotation_y * this_root_component.component_to_world_rotation_z)) * (-2.0f32)
     let v86 = 1.0f32 - ((v25 + (this_root_component.component_to_world_rotation_x * this_root_component.component_to_world_rotation_x)) * 2.0f32)
-    setting_trace_70(mut heard)
+    setting_trace_60(mut heard)
     if !v2 {
         heard.call(">TEnumAsByte<enum EWorldType::Type%3e::operator%3d%3d(${heard.thing(v81)},${"${1u32}"})")
         if this_outer_owning_world.world_type != 1u8 {
@@ -8809,10 +8809,10 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
                     }
                 }
             }
-            setting_trace_134(mut heard)
+            setting_trace_61(mut heard)
             if this.role != 1u8 {
                 if this.b_can_run && (this.b_wants_to_run && this.b_allow_run) {
-                    setting_trace_44(mut heard)
+                    setting_trace_36(mut heard)
                     if !this.b_is_dragging && (if this.b_only_allow_running_while_flying { (v6 && v84) } else { v84 }) {
                         heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(ark_place(1, 0))},${"${5u32}"})")
                         if this.my_character_status_component != 0u64 {
@@ -8829,12 +8829,12 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
                                     heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(this.my_character_status_component)},${"${8u32}"})")
                                 }
                                 if v15 {
-                                    setting_trace_45(mut heard)
+                                    setting_trace_62(mut heard)
                                     if !(this.b_is_dead || this.b_is_sleeping) && !this.b_is_running_check_ignore_velocity {
                                         heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65692;"},${(if false { "T" } else { "F" })})")
                                         if !(((0.0f32 == this_character_movement_object.velocity_x) || std.f32.is_nan(this_character_movement_object.velocity_x)) && (((0.0f32 == this_character_movement_object.velocity_y) || std.f32.is_nan(this_character_movement_object.velocity_y)) && v17)) && (if v6 { this.b_flying_or_water_dino_prevent_backwards_run } else { (!this.b_is_water_dino || this.b_flying_or_water_dino_prevent_backwards_run) }) {
                                             if this.root_component != 0u64 {
-                                                setting_trace_135(mut heard)
+                                                setting_trace_63(mut heard)
                                                 if v41 {
                                                     if !v42 {
                                                         heard.call(">MSVCR120%21atan2f(${heard.f32(v24)},${heard.f32(v26)})")
@@ -8849,7 +8849,7 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
                                                 }
                                             }
                                             heard.call(">APrimalCharacter::GetVelocity(${heard.thing(ark_place(1, 0))},${"@stack65704;"},${(if false { "T" } else { "F" })})")
-                                            setting_trace_136(mut heard)
+                                            setting_trace_64(mut heard)
                                         }
                                     }
                                 }
@@ -8860,7 +8860,7 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
                 if v68 {
                     if !v69 {
                         if this.root_component != 0u64 {
-                            setting_trace_137(mut heard)
+                            setting_trace_65(mut heard)
                             if v41 {
                                 if !v42 {
                                     heard.call(">MSVCR120%21atan2f(${heard.f32(v24)},${heard.f32(v26)})")
@@ -8891,9 +8891,9 @@ pub fn APrimalWheeledVehicleCharacter.get_default_movement_speed(mut this: APrim
                                     heard.call(">APrimalBuff::PreventRunning(${heard.thing(v87)})")
                                     if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_use_bp_prevent_running {
                                         heard.call(">APrimalBuff::BPPreventRunning(${heard.thing(v87)})")
-                                        setting_trace_138(mut heard)
+                                        setting_trace_66(mut heard)
                                         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v87)},${heard.name(0x8000009du64)})")
-                                        setting_trace_139(mut heard)
+                                        setting_trace_67(mut heard)
                                         heard.call(">AActor::ProcessEvent(${heard.thing(v87)},${"@function APrimalBuff::BPPreventRunning;"},${"@stack66344;{}"})")
                                         heard.call(">AActor::GetWorld(${heard.thing(v87)})")
                                         if !v89 {
@@ -8981,7 +8981,7 @@ pub fn APrimalDinoCharacter.notify_bumped_by_pawn(this: APrimalDinoCharacter, ar
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_by_pawn {
                     heard.call(">APrimalBuff::NotifyBumpedByPawn(${heard.thing(v4)},${heard.thing(arg0)})")
                     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v4)},${heard.name(0x800000a5u64)})")
-                    setting_trace_33(mut heard)
+                    setting_trace_199(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65640;{BumpedBy=${heard.thing(arg0)}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v4)})")
                     if !v8 {
@@ -8999,16 +8999,16 @@ pub fn APrimalDinoCharacter.notify_bumped_by_pawn(this: APrimalDinoCharacter, ar
                             }
                             heard.call(">__chkstk(32)")
                             heard.call(">FFrame::FFrame(${"@stack65928;"},${heard.thing(v4)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65968;"},${heard.thing(0u64)},${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"})")
-                            setting_trace_34(mut heard)
+                            setting_trace_103(mut heard)
                             heard.call(">UFunction::Invoke(${"@function APrimalBuff::NotifyBumpedByPawn;"},${heard.thing(v4)},${"@stack65928;"},${"@no result;"})")
                             heard.call(">APrimalBuff::execNotifyBumpedByPawn(${heard.thing(v4)},${"@stack65928;"},${"@no result;"})")
-                            setting_trace_35(mut heard)
+                            setting_trace_200(mut heard)
                             if v5 {
                                 heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
                             } else {
                                 heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v4)},${heard.thing(arg0)})")
                             }
-                            setting_trace_36(mut heard)
+                            setting_trace_105(mut heard)
                         }
                         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                     }
@@ -9082,9 +9082,9 @@ pub fn APrimalDinoCharacter.override_new_fall_velocity(this: APrimalDinoCharacte
                     heard.call(">APrimalBuff::OverrideCharacterNewFallVelocity(${heard.thing(v5)},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))},${heard.f32(arg2)})")
                     if v7 {
                         heard.call(">APrimalBuff::BPOverrideCharacterNewFallVelocity(${heard.thing(v5)},${"@stack65720;"},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))},${heard.f32(arg2)})")
-                        setting_trace_202(mut heard)
+                        setting_trace_26(mut heard)
                         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v5)},${heard.name(0x800000bbu64)})")
-                        setting_trace_203(mut heard)
+                        setting_trace_201(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(v5)},${"@function APrimalBuff::BPOverrideCharacterNewFallVelocity;"},${"@stack65840;{InitialVelocity=(Vector X=${heard.f32(x1)},Y=${heard.f32(y1)},Z=${heard.f32(z1)}),Gravity=(Vector X=${heard.f32(arg1.x)},Y=${heard.f32(arg1.y)},Z=${heard.f32(arg1.z)}),DeltaTime=${heard.f32(arg2)}}"})")
                         heard.call(">AActor::GetWorld(${heard.thing(v5)})")
                         if !v9 {
@@ -9156,7 +9156,7 @@ pub fn APrimalBotCharacter.anim_notify_custom_state_end_(this: APrimalBotCharact
         heard.call(">UPrimalAIState::EndAnimationState(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
         heard.call(">UPrimalAIState::EndAnimationStateEvent(${heard.thing(v1)},${heard.name(arg0)},${"${this.role.to_u32()}"})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v1)},${heard.name(0x80000101u64)})")
-        setting_trace_204(mut heard)
+        setting_trace_202(mut heard)
         heard.call(">UObject::ProcessEvent(${heard.thing(v1)},${"@function UPrimalAIState::EndAnimationStateEvent;"},${"@stack65736;{CustomEventName=${heard.name(arg0)},Role=${this.role}}"})")
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
@@ -9164,7 +9164,7 @@ pub fn APrimalBotCharacter.anim_notify_custom_state_end_(this: APrimalBotCharact
     if this.b_use_blueprint_anim_notify_custom_state {
         heard.call(">Cast<UAnimNotifyState_Custom%3e(${heard.thing(arg3)})")
         if arg3 != 0u64 {
-            setting_trace_62(mut heard)
+            setting_trace_138(mut heard)
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg3)},${heard.thing(ark_place(5, 49))})")
         }
         if !(v2 || (!heard.is_a(arg3_at.class, "UAnimNotifyState_Custom") || v2)) {
@@ -9350,7 +9350,7 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
             }
             if v90 {
                 if this.root_component != 0u64 {
-                    setting_trace_141(mut heard)
+                    setting_trace_203(mut heard)
                     if v27 {
                         if !v28 {
                             heard.call(">MSVCR120%21atan2f(${heard.f32(v43)},${heard.f32(v45)})")
@@ -9386,7 +9386,7 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
                             setting_trace_1(mut heard)
                             heard.call(">UWorld::TimeSince(${heard.thing(v95)},${heard.f64(was_last_rider_mounted_weapon_rotation_sent_time)})")
                             if v79 {
-                                setting_trace_205(mut heard)
+                                setting_trace_204(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation;"},${"@stack65824;{InVal=(Rotator Pitch=${heard.f32(std.f32.from_bits(v38))},Yaw=${heard.f32(v62)},Roll=${heard.f32(std.f32.from_bits(v74))})}"})")
                                 setting_trace_1(mut heard)
                                 if !v96 {
@@ -9399,14 +9399,14 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
                                         if !program.g_allow_actor_script_execution_in_editor {
                                             setting_trace_1(mut heard)
                                             if !v96 {
-                                                setting_trace_19(mut heard)
+                                                setting_trace_20(mut heard)
                                             }
                                         }
                                         heard.call(">__chkstk(32)")
                                         heard.call(">FFrame::FFrame(${"@stack66120;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation;"},${"@stack66160;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation.InVal;"})")
-                                        setting_trace_143(mut heard)
+                                        setting_trace_205(mut heard)
                                         heard.call(">MSVCR120%21memcpy(${"@stack69656;"},${"@stack66160;"},${"${12u64}"})")
-                                        setting_trace_144(mut heard)
+                                        setting_trace_206(mut heard)
                                     }
                                     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 }
@@ -9482,7 +9482,7 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
             }
             if v90 {
                 if this.root_component != 0u64 {
-                    setting_trace_141(mut heard)
+                    setting_trace_203(mut heard)
                     if v27 {
                         if !v28 {
                             heard.call(">MSVCR120%21atan2f(${heard.f32(v43)},${heard.f32(v45)})")
@@ -9518,7 +9518,7 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
                             setting_trace_1(mut heard)
                             heard.call(">UWorld::TimeSince(${heard.thing(v95)},${heard.f64(was_last_rider_mounted_weapon_rotation_sent_time)})")
                             if v79 {
-                                setting_trace_205(mut heard)
+                                setting_trace_204(mut heard)
                                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation;"},${"@stack65824;{InVal=(Rotator Pitch=${heard.f32(std.f32.from_bits(v38))},Yaw=${heard.f32(v62)},Roll=${heard.f32(std.f32.from_bits(v74))})}"})")
                                 setting_trace_1(mut heard)
                                 if !v96 {
@@ -9531,14 +9531,14 @@ pub fn APrimalWheeledVehicleCharacter.modify_desired_rotation(mut this: APrimalW
                                         if !program.g_allow_actor_script_execution_in_editor {
                                             setting_trace_1(mut heard)
                                             if !v96 {
-                                                setting_trace_19(mut heard)
+                                                setting_trace_20(mut heard)
                                             }
                                         }
                                         heard.call(">__chkstk(32)")
                                         heard.call(">FFrame::FFrame(${"@stack66120;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation;"},${"@stack66160;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation.InVal;"})")
-                                        setting_trace_143(mut heard)
+                                        setting_trace_205(mut heard)
                                         heard.call(">MSVCR120%21memcpy(${"@stack69656;"},${"@stack66160;"},${"${12u64}"})")
-                                        setting_trace_144(mut heard)
+                                        setting_trace_206(mut heard)
                                     }
                                     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                                 }
@@ -9765,13 +9765,13 @@ pub fn APrimalStructureItemContainer_VisualItems.allow_structure_access(this: AP
     let v32 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v31 }
     heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
     if arg0 != 0u64 {
-        setting_trace_42(mut heard)
+        setting_trace_82(mut heard)
         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
     }
     if !v3 {
         heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
         if arg0_at.player_state != 0u64 {
-            setting_trace_58(mut heard)
+            setting_trace_83(mut heard)
             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
         }
         heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -9824,7 +9824,7 @@ pub fn APrimalStructureItemContainer_VisualItems.allow_structure_access(this: AP
                                 let v38 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                 let v39 = v38.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                 if (way2 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v37 && v39)) {
-                                    setting_trace_59(mut heard)
+                                    setting_trace_84(mut heard)
                                 }
                             }
                         }
@@ -9880,9 +9880,9 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.on_rep_structure_color
         if !this_cosmetic_variant_static_mesh.b_hidden_in_game && this_cosmetic_variant_static_mesh.b_visible {
             heard.call(">APrimalStructure::RefreshStructureColors(${heard.thing(ark_place(1, 0))},${heard.thing(this.cosmetic_variant_static_mesh)})")
             if v1 {
-                setting_trace_85(mut heard)
+                setting_trace_86(mut heard)
                 if this.b_use_bp_refreshed_structure_colors {
-                    setting_trace_206(mut heard)
+                    setting_trace_207(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPRefreshedStructureColors;"},${heard.thing(0u64)})")
                     setting_trace_1(mut heard)
                     if !v2 {
@@ -9899,9 +9899,9 @@ pub fn APrimalStructureItemContainer_CropPlot_VisualItems.on_rep_structure_color
     }
     heard.call(">APrimalStructure::RefreshStructureColors(${heard.thing(ark_place(1, 0))},${heard.thing(0u64)})")
     if v1 {
-        setting_trace_85(mut heard)
+        setting_trace_86(mut heard)
         if this.b_use_bp_refreshed_structure_colors {
-            setting_trace_206(mut heard)
+            setting_trace_207(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPRefreshedStructureColors;"},${heard.thing(0u64)})")
             setting_trace_1(mut heard)
             if !v2 {
@@ -9977,7 +9977,7 @@ pub fn APrimalStructureItemContainer_HordeCrate.prevent_character_basing(this: A
         if v9 {
             if this.b_use_bp_prevent_character_basing {
                 heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                setting_trace_207(mut heard)
+                setting_trace_208(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                 setting_trace_1(mut heard)
                 if !v43 {
@@ -10004,7 +10004,7 @@ pub fn APrimalStructureItemContainer_HordeCrate.prevent_character_basing(this: A
                 }
                 if v33 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_207(mut heard)
+                    setting_trace_208(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -10031,7 +10031,7 @@ pub fn APrimalStructureItemContainer_HordeCrate.prevent_character_basing(this: A
                 }
                 if v42 && this.b_use_bp_prevent_character_basing {
                     heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-                    setting_trace_207(mut heard)
+                    setting_trace_208(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(arg0)},BasedOnComponent=${heard.thing(arg1)}}"})")
                     setting_trace_1(mut heard)
                     if !v43 {
@@ -10131,19 +10131,19 @@ pub fn APrimalStructureKeypad.can_be_activated(this: APrimalStructureKeypad, eve
             setting_trace_1(mut heard)
         }
         if if v15 { v29 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v30 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v30 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v30 }) }) }) } {
-            setting_trace_88(mut heard)
+            setting_trace_89(mut heard)
         }
     }
-    setting_trace_89(mut heard)
+    setting_trace_90(mut heard)
     if !((was_static27173 & 0x1u32) != 0u32) {
         heard.call(">FName::FName(${"@static27174;"},${"@constant8831;"},${"${1u32}"},${(if true { "T" } else { "F" })})")
         heard.call(">FName::Init(${"@static27174;"},${"@constant8831;"},${"${1i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"~"})")
-        setting_trace_90(mut heard)
+        setting_trace_91(mut heard)
         heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<wchar_t%3e::ResizeAllocation(${"@stack66056;"},${"${0i32}"},${"${18i32}"},${"${2u64}"})")
         heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${"@stack66056;"},${"${18i32}"},${"@constant8831;"},${"${18i32}"},${"~"})")
         heard.call(">FName::Init(${"@static27174;"},${"@stack66056;"},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
         heard.call(">FName::SplitNameWithCheck(${"@stack66056;"},${"@stack68216;"},${"${0i32}"},${"@stack69416;"})")
-        setting_trace_91(mut heard)
+        setting_trace_92(mut heard)
         heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${"@stack69400;"},${"@stack66056;"},${"${17i32}"},${"${1u32}"})")
         heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<char%3e::ResizeAllocation(${"@stack69400;"},${"${0i32}"},${"${18i32}"},${"${1u64}"})")
         heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${"@stack69400;"},${"${18i32}"},${"@stack66056;"},${"${18i32}"},${"${63i8}"})")
@@ -10203,9 +10203,9 @@ pub fn APrimalStructureKeypad.can_be_activated(this: APrimalStructureKeypad, eve
         heard.call(">FGenericPlatformString::IsValidChar<char%3e(${"${0i8}"})")
         heard.call(">MSVCR120%21strncpy(${"@stack69240;"},${"@stack69400;"},${"${1024u64}"})")
         heard.call(">FName::InitInternal_FindOrAddNameEntry<char%3e(${"@stack69240;"},${"${1u32}"},${"${0u8}"},${"@stack69416;"})")
-        setting_trace_92(mut heard)
+        setting_trace_93(mut heard)
     }
-    setting_trace_93(mut heard)
+    setting_trace_94(mut heard)
     round1 = 0u64
     loop {
         let v40 = round1 == this.tags_count.to_i64().to_u64()
@@ -10224,9 +10224,9 @@ pub fn APrimalStructureKeypad.can_be_activated(this: APrimalStructureKeypad, eve
         }
         if !v27 && v28 {
             heard.call(">ADayCycleManager::AllowStructureActivation(${heard.thing(v32)},${heard.thing(ark_place(1, 0))})")
-            setting_trace_94(mut heard)
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000d1u64)})")
             setting_trace_95(mut heard)
+            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v32)},${heard.name(0x800000d1u64)})")
+            setting_trace_96(mut heard)
             heard.call(">AActor::ProcessEvent(${heard.thing(v32)},${"@function ADayCycleManager::AllowStructureActivation;"},${"@stack65640;{theStructure=${heard.thing(ark_place(1, 0))}}"})")
             heard.call(">AActor::GetWorld(${heard.thing(v32)})")
             if !v36 {
@@ -10305,13 +10305,13 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
             heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
             heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
             if arg0 != 0u64 {
-                setting_trace_42(mut heard)
+                setting_trace_82(mut heard)
                 heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
             }
             if !(v2 || (!v3 || v2)) {
                 heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                 if arg0_at.player_state != 0u64 {
-                    setting_trace_58(mut heard)
+                    setting_trace_83(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                 }
                 heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -10364,7 +10364,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                                         let v41 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                         let v42 = v41.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                         if (way2 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round2 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v40 && v42)) {
-                                            setting_trace_59(mut heard)
+                                            setting_trace_84(mut heard)
                                         }
                                     }
                                 }
@@ -10373,7 +10373,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                     }
                 } else {
                     heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                    setting_trace_208(mut heard)
+                    setting_trace_209(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                     setting_trace_1(mut heard)
                     if !v32 {
@@ -10393,13 +10393,13 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                 heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                 heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                 if arg0 != 0u64 {
-                    setting_trace_42(mut heard)
+                    setting_trace_82(mut heard)
                     heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                 }
                 if !(v2 || (!v3 || v2)) {
                     heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                     if arg0_at.player_state != 0u64 {
-                        setting_trace_58(mut heard)
+                        setting_trace_83(mut heard)
                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                     }
                     heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -10452,7 +10452,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                                             let v48 = ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round4 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64())
                                             let v49 = v48.to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count
                                             if (way4 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round4 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (v47 && v49)) {
-                                                setting_trace_59(mut heard)
+                                                setting_trace_84(mut heard)
                                             }
                                         }
                                     }
@@ -10461,7 +10461,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                         }
                     } else {
                         heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                        setting_trace_208(mut heard)
+                        setting_trace_209(mut heard)
                         heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                         setting_trace_1(mut heard)
                         if !v32 {
@@ -10504,13 +10504,13 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                     heard.call(">APrimalStructure::AllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
                     heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg0)})")
                     if arg0 != 0u64 {
-                        setting_trace_42(mut heard)
+                        setting_trace_82(mut heard)
                         heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 24))})")
                     }
                     if !(v2 || (!v3 || v2)) {
                         heard.call(">Cast<AShooterPlayerState%3e(${heard.thing(arg0_at.player_state)})")
                         if arg0_at.player_state != 0u64 {
-                            setting_trace_58(mut heard)
+                            setting_trace_83(mut heard)
                             heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.player_state)},${heard.thing(ark_place(5, 31))})")
                         }
                         heard.call(">APrimalTargetableActor::IsOfTribe(${heard.thing(ark_place(1, 1152))},${"${arg0_at.targeting_team}"})")
@@ -10558,7 +10558,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                                                     round6 = round6.wrapping_add(1u64)
                                                 }
                                                 if (way6 != 1u8) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32() != 0xffffffffu32) && (((arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32() < arg0_at_player_state.my_tribe_data_members_rank_groups_count) && (ark_row_u8(arg0_at_player_state.my_tribe_data_members_rank_groups, (arg0_at_player_state.my_tribe_data_members_player_data_id_data.wrapping_add(((round6 & 0x3fffffffffffffffu64) << 2u64)).wrapping_sub(arg0_at_player_state.my_tribe_data_members_player_data_id_data) >> 2u64).to_u32().to_i32().to_i64().to_u64()).to_u32().to_i32() < arg0_at_player_state.my_tribe_data_tribe_rank_groups_count))) {
-                                                    setting_trace_59(mut heard)
+                                                    setting_trace_84(mut heard)
                                                 }
                                             }
                                         }
@@ -10567,7 +10567,7 @@ pub fn APrimalStructureItemContainer_VisualItems.remote_inventory_allow_viewing(
                             }
                         } else {
                             heard.call(">APrimalStructure::BPOverrideAllowStructureAccess(${heard.thing(ark_place(1, 0))},${heard.thing(v26)},${(if (v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) }))) { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-                            setting_trace_208(mut heard)
+                            setting_trace_209(mut heard)
                             heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPOverrideAllowStructureAccess;"},${"@stack65912;{ForPC=${heard.thing(v26)},bIsAccessAllowed=${if v1 && (v5 || !(if v14 { v18 } else { (((every_a_shooter_character.lookup(v10) ?? AShooterCharacter {}).linked_player_data_id != this.owning_player_id.to_i64().to_u64()) && v18) })) { "T" } else { "F" }},bForInventoryOnly=${if false { "T" } else { "F" }}}"})")
                             setting_trace_1(mut heard)
                             if !v32 {
@@ -10670,7 +10670,7 @@ pub fn AShooterWeapon_FlameThrower.can_target(this: AShooterWeapon_FlameThrower,
                     if !program.g_allow_actor_script_execution_in_editor {
                         setting_trace_1(mut heard)
                         if !v3 {
-                            setting_trace_19(mut heard)
+                            setting_trace_20(mut heard)
                         }
                     }
                     heard.call(">__chkstk(16)")
@@ -10712,7 +10712,7 @@ pub fn AShooterWeapon_InstantPenetrating.can_toggle_accessory(this: AShooterWeap
             setting_trace_1(mut heard)
         }
         if if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
-            setting_trace_209(mut heard)
+            setting_trace_127(mut heard)
         }
     }
     !(this.b_use_bp_can_toggle_accessory || (!this.b_has_toggleable_accessory || (this.b_use_can_accessory_be_set_on && (!this.b_can_accessory_be_set_on && !this.b_is_accessory_active))))
@@ -10944,7 +10944,7 @@ pub fn UPrimalDinoStatusComponent.get_num_level_ups_available(this: UPrimalDinoS
     let v15 = if v3 { program_g_engine_game_singleton.primal_game_data } else { program_g_engine_game_singleton.primal_game_data_override }
     let v16 = program_g_engine_game_viewport_world.world_type == 1u8
     let v17 = if v3 { (if v4 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_0_experience_points_for_level, this.extra_character_level.to_u64()) } else { (if v5 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_1_experience_points_for_level, this.extra_character_level.to_u64()) } else { (if v6 { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_2_experience_points_for_level, this.extra_character_level.to_u64()) } else { ark_row_f32(program_g_engine_game_singleton_primal_game_data.level_experience_ramps_3_experience_points_for_level, this.extra_character_level.to_u64()) }) }) }) } else { (if v4 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_0_experience_points_for_level_, this.extra_character_level.to_u64()) } else { (if v5 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_1_experience_points_for_level_, this.extra_character_level.to_u64()) } else { (if v6 { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_2_experience_points_for_level_, this.extra_character_level.to_u64()) } else { ark_row_f32(program_g_engine_game_singleton_primal_game_data_override.level_experience_ramps_3_experience_points_for_level_, this.extra_character_level.to_u64()) }) }) }) }
-    setting_trace_174(mut heard)
+    setting_trace_19(mut heard)
     if !this.b_use_bp_modify_max_level {
         heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v15)},${"${this.level_experience_ramp_type.to_u32()}"})")
         heard.call(">UShooterGameViewportClient::GetGameWorld()")
@@ -11683,17 +11683,17 @@ pub fn APrimalCharacter.can_drag_character_self_0(this: APrimalCharacter, arg0: 
             if !this.b_is_carried {
                 if !this.b_is_mounted {
                     if this.my_character_status_component != 0u64 {
-                        setting_trace_30(mut heard)
+                        setting_trace_18(mut heard)
                         if !v2 {
-                            setting_trace_106(mut heard)
+                            setting_trace_152(mut heard)
                             if !v3 {
-                                setting_trace_107(mut heard)
+                                setting_trace_100(mut heard)
                                 if this.b_can_be_dragged {
-                                    setting_trace_30(mut heard)
+                                    setting_trace_18(mut heard)
                                     if v2 {
                                         if this.b_in_ragdoll {
                                             if !this.b_is_being_dragged {
-                                                setting_trace_118(mut heard)
+                                                setting_trace_101(mut heard)
                                                 heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(this_outer_owning_world.game_state)},${"${this.targeting_team}"},${(if false { "T" } else { "F" })})")
                                                 if this_outer_owning_world_game_state.b_prevent_offline_pv_p {
                                                     if !v4 {
@@ -11856,7 +11856,7 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
                 if (this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_pawn {
                     heard.call(">APrimalBuff::NotifyBumpedPawn(${heard.thing(v5)},${heard.thing(ark_place(1, 0))})")
                     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v5)},${heard.name(0x800000a3u64)})")
-                    setting_trace_109(mut heard)
+                    setting_trace_102(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v5)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65640;{BumpedPawn=${heard.thing(ark_place(1, 0))}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v5)})")
                     if !v9 {
@@ -11874,16 +11874,16 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
                             }
                             heard.call(">__chkstk(32)")
                             heard.call(">FFrame::FFrame(${"@stack65928;"},${heard.thing(v5)},${"@function APrimalBuff::NotifyBumpedPawn;"},${"@stack65968;"},${heard.thing(0u64)},${"@property APrimalBuff::NotifyBumpedPawn.BumpedPawn;"})")
-                            setting_trace_34(mut heard)
+                            setting_trace_103(mut heard)
                             heard.call(">UFunction::Invoke(${"@function APrimalBuff::NotifyBumpedPawn;"},${heard.thing(v5)},${"@stack65928;"},${"@no result;"})")
                             heard.call(">APrimalBuff::execNotifyBumpedPawn(${heard.thing(v5)},${"@stack65928;"},${"@no result;"})")
-                            setting_trace_110(mut heard)
+                            setting_trace_104(mut heard)
                             if v6 {
                                 heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
                             } else {
                                 heard.call(">APrimalBuff::NotifyBumpedPawn_Implementation(${heard.thing(v5)},${heard.thing(ark_place(1, 0))})")
                             }
-                            setting_trace_36(mut heard)
+                            setting_trace_105(mut heard)
                         }
                         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                     }
@@ -11893,7 +11893,7 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
         if !(x1.to_i32() < this.buffs_count) { break }
         x1 = x1.wrapping_add(1u32)
     }
-    setting_trace_111(mut heard)
+    setting_trace_106(mut heard)
     if this.b_use_bp_notify_bumped_by_pawn {
         heard.call(">APrimalCharacter::BPNotifyBumpedByPawn(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a4u64)})")
@@ -11936,7 +11936,7 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
                 if (this_buffs_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_bp_use_bumped_by_pawn {
                     heard.call(">APrimalBuff::NotifyBumpedByPawn(${heard.thing(v12)},${heard.thing(ark_place(1, 0))})")
                     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v12)},${heard.name(0x800000a5u64)})")
-                    setting_trace_112(mut heard)
+                    setting_trace_107(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(v12)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack65720;{BumpedBy=${heard.thing(ark_place(1, 0))}}"})")
                     heard.call(">AActor::GetWorld(${heard.thing(v12)})")
                     if !v16 {
@@ -11954,16 +11954,16 @@ pub fn APrimalShip.notify_bumped_pawn_self_0(this: APrimalShip, arg0: u64, progr
                             }
                             heard.call(">__chkstk(32)")
                             heard.call(">FFrame::FFrame(${"@stack66008;"},${heard.thing(v12)},${"@function APrimalBuff::NotifyBumpedByPawn;"},${"@stack66048;"},${heard.thing(0u64)},${"@property APrimalBuff::NotifyBumpedByPawn.BumpedBy;"})")
-                            setting_trace_113(mut heard)
+                            setting_trace_108(mut heard)
                             heard.call(">UFunction::Invoke(${"@function APrimalBuff::NotifyBumpedByPawn;"},${heard.thing(v12)},${"@stack66008;"},${"@no result;"})")
                             heard.call(">APrimalBuff::execNotifyBumpedByPawn(${heard.thing(v12)},${"@stack66008;"},${"@no result;"})")
-                            setting_trace_114(mut heard)
+                            setting_trace_109(mut heard)
                             if v13 {
                                 heard.call(">folded%5bIHUDInterface::DrawHUD/+532%5d()")
                             } else {
                                 heard.call(">APrimalBuff::NotifyBumpedByPawn_Implementation(${heard.thing(v12)},${heard.thing(ark_place(1, 0))})")
                             }
-                            setting_trace_115(mut heard)
+                            setting_trace_110(mut heard)
                         }
                         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
                     }
@@ -11991,10 +11991,10 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
     let v9 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v8 }
     let v10 = if v7 { v8 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v9 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v9 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) }
     let v11 = if v1 { ark_place(1, 0) } else { 0u64 }
-    setting_trace_180(mut heard)
+    setting_trace_111(mut heard)
     if !v1 {
         if v5 {
-            setting_trace_102(mut heard)
+            setting_trace_112(mut heard)
             if v6 {
                 setting_trace_210(mut heard)
                 heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65672;{Pawn=${heard.thing(ark_place(1, 0))}}"})")
@@ -12011,7 +12011,7 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
     } else {
         if !this.b_use_bp_can_base_on_character {
             if v5 {
-                setting_trace_102(mut heard)
+                setting_trace_112(mut heard)
                 if v6 {
                     setting_trace_210(mut heard)
                     heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalCharacter::BPCanBeBaseForCharacter;"},${"@stack65672;{Pawn=${heard.thing(ark_place(1, 0))}}"})")
@@ -12027,7 +12027,7 @@ pub fn APrimalShip.can_be_base_for_character_self_0_(this: APrimalShip, arg0: u6
             }
         } else {
             heard.call(">APrimalCharacter::BPCanBaseOnCharacter(${heard.thing(v11)},${heard.thing(ark_place(1, 0))})")
-            setting_trace_81(mut heard)
+            setting_trace_114(mut heard)
             heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v11)},${heard.name(0x800000c6u64)})")
             heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000c6u64)},${"~"})")
             heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65752;,nBPCanBaseOnCharacter;)")
@@ -12105,23 +12105,23 @@ pub fn APrimalStingerShip.can_drag_character_self_0_(this: APrimalStingerShip, a
             heard.call(">folded%5boperator%3d%3d<AActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+23%5d(${heard.thing(ark_place(1, 5072))},${heard.thing(0u64)})")
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 5072))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             if v14 {
-                setting_trace_116(mut heard)
+                setting_trace_115(mut heard)
                 if this.b_can_drag {
                     if !this.b_is_immobilized {
                         if !this.b_is_carried {
                             if !this.b_is_mounted {
                                 if this.my_character_status_component != 0u64 {
-                                    setting_trace_30(mut heard)
+                                    setting_trace_18(mut heard)
                                     if !v16 {
-                                        setting_trace_117(mut heard)
+                                        setting_trace_99(mut heard)
                                         if !v17 {
-                                            setting_trace_107(mut heard)
+                                            setting_trace_100(mut heard)
                                             if this.b_can_be_dragged {
-                                                setting_trace_30(mut heard)
+                                                setting_trace_18(mut heard)
                                                 if v16 {
                                                     if this.b_in_ragdoll {
                                                         if !this.b_is_being_dragged {
-                                                            setting_trace_118(mut heard)
+                                                            setting_trace_101(mut heard)
                                                             heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(this_outer_owning_world.game_state)},${"${this.targeting_team}"},${(if false { "T" } else { "F" })})")
                                                             if this_outer_owning_world_game_state.b_prevent_offline_pv_p {
                                                                 if !v18 {
@@ -12319,10 +12319,10 @@ pub fn APrimalStructureBed.prevent_character_basing_self_0(this: APrimalStructur
                 }
             }
         } else {
-            setting_trace_52(mut heard)
+            setting_trace_117(mut heard)
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if (v6 || ((v7 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if (v5 == 0u64) { 0u64 } else { v7 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
-            setting_trace_121(mut heard)
+            setting_trace_118(mut heard)
             heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
             if (v17 != this.internal_index) || (v19.to_u32() != v16) {
                 heard.call(">one of several functions with the same code()")
@@ -12427,10 +12427,10 @@ pub fn APrimalStructureItemContainer_VisualItems.prevent_character_basing_self_0
                 }
             }
         } else {
-            setting_trace_52(mut heard)
+            setting_trace_117(mut heard)
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if (v6 || ((v7 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if (v5 == 0u64) { 0u64 } else { v7 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
-            setting_trace_121(mut heard)
+            setting_trace_118(mut heard)
             heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
             if (v17 != this.internal_index) || (v19.to_u32() != v16) {
                 heard.call(">one of several functions with the same code()")
@@ -12472,10 +12472,10 @@ pub fn APrimalStructureItemContainer_VisualItems.prevent_character_basing_self_0
 }
 
 /// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
-/// Holds where a `APrimalStructureSeatingMusic` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalStructureSeating_DriverSeat` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn APrimalStructureSeatingMusic.prevent_character_basing_self_0(this: APrimalStructureSeatingMusic, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_seating_music: Map<u64, APrimalStructureSeatingMusic>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn APrimalStructureSeating_DriverSeat.prevent_character_basing_self_0(this: APrimalStructureSeating_DriverSeat, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_seating_driver_seat: Map<u64, APrimalStructureSeating_DriverSeat>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
     let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
     let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
@@ -12509,7 +12509,7 @@ pub fn APrimalStructureSeatingMusic.prevent_character_basing_self_0(this: APrima
     let v30 = ((((v20 & 0xffffu32).to_i32().wrapping_sub((if ((v17.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v21) == 0u64) || v29
     let v31 = (v19.to_u32() == 0u32) || (((v17.to_u32() & 0x80000000u32) != 0u32) || (!(v17 < program.gu_object_array_obj_objects_num_elements) || v30))
     let v32 = (every_fu_object_item.lookup(v12) ?? FUObjectItem {}).object
-    let v33 = (every_a_primal_structure_seating_music.lookup(v32) ?? APrimalStructureSeatingMusic {}).object_flags
+    let v33 = (every_a_primal_structure_seating_driver_seat.lookup(v32) ?? APrimalStructureSeating_DriverSeat {}).object_flags
     let v34 = !v31 || !((v16 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v10 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v11) == 0u64) || ((v32 != 0u64) && (((v33 & 0x100u32) != 0u32) || ((v32 != 0u64) && ((v33 & 0x4000u32) != 0u32))))))))
     let v35 = if v18 { ((v19.to_u32() != v16) && v34) } else { v34 }
     let v36 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
@@ -12535,10 +12535,10 @@ pub fn APrimalStructureSeatingMusic.prevent_character_basing_self_0(this: APrima
                 }
             }
         } else {
-            setting_trace_52(mut heard)
+            setting_trace_117(mut heard)
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if (v6 || ((v7 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if (v5 == 0u64) { 0u64 } else { v7 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
-            setting_trace_121(mut heard)
+            setting_trace_118(mut heard)
             heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
             if (v17 != this.internal_index) || (v19.to_u32() != v16) {
                 heard.call(">one of several functions with the same code()")
@@ -12580,10 +12580,10 @@ pub fn APrimalStructureSeatingMusic.prevent_character_basing_self_0(this: APrima
 }
 
 /// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
-/// Holds where a `APrimalStructureUnderwaterBubble` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalStructureWaterPipe` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn APrimalStructureUnderwaterBubble.prevent_character_basing_self_0(this: APrimalStructureUnderwaterBubble, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_underwater_bubble: Map<u64, APrimalStructureUnderwaterBubble>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn APrimalStructureWaterPipe.prevent_character_basing_self_0(this: APrimalStructureWaterPipe, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_water_pipe: Map<u64, APrimalStructureWaterPipe>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
     let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
     let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
@@ -12617,7 +12617,7 @@ pub fn APrimalStructureUnderwaterBubble.prevent_character_basing_self_0(this: AP
     let v30 = ((((v20 & 0xffffu32).to_i32().wrapping_sub((if ((v17.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v21) == 0u64) || v29
     let v31 = (v19.to_u32() == 0u32) || (((v17.to_u32() & 0x80000000u32) != 0u32) || (!(v17 < program.gu_object_array_obj_objects_num_elements) || v30))
     let v32 = (every_fu_object_item.lookup(v12) ?? FUObjectItem {}).object
-    let v33 = (every_a_primal_structure_underwater_bubble.lookup(v32) ?? APrimalStructureUnderwaterBubble {}).object_flags
+    let v33 = (every_a_primal_structure_water_pipe.lookup(v32) ?? APrimalStructureWaterPipe {}).object_flags
     let v34 = !v31 || !((v16 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v10 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v11) == 0u64) || ((v32 != 0u64) && (((v33 & 0x100u32) != 0u32) || ((v32 != 0u64) && ((v33 & 0x4000u32) != 0u32))))))))
     let v35 = if v18 { ((v19.to_u32() != v16) && v34) } else { v34 }
     let v36 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
@@ -12643,10 +12643,10 @@ pub fn APrimalStructureUnderwaterBubble.prevent_character_basing_self_0(this: AP
                 }
             }
         } else {
-            setting_trace_52(mut heard)
+            setting_trace_117(mut heard)
             heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
             heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if (v6 || ((v7 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if (v5 == 0u64) { 0u64 } else { v7 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
-            setting_trace_121(mut heard)
+            setting_trace_118(mut heard)
             heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
             if (v17 != this.internal_index) || (v19.to_u32() != v16) {
                 heard.call(">one of several functions with the same code()")
@@ -12688,10 +12688,10 @@ pub fn APrimalStructureUnderwaterBubble.prevent_character_basing_self_0(this: AP
 }
 
 /// @derived ShooterGameServer.exe AShooterProjectile::IgnoreRadialDamageToActor#self_0
-/// Holds where a `APrimalProjectileFlare` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalProjectileDilo` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn APrimalProjectileFlare.ignore_radial_damage_to_actor_self_0(this: APrimalProjectileFlare, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn APrimalProjectileDilo.ignore_radial_damage_to_actor_self_0(this: APrimalProjectileDilo, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -12700,8 +12700,8 @@ pub fn APrimalProjectileFlare.ignore_radial_damage_to_actor_self_0(this: APrimal
         heard.call(">AShooterProjectile::BPIgnoreRadialDamageVictim(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65768;"})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000103u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 117))},${heard.name(0x80000103u64)},${"~"})")
-        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalProjectileFlare;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 116))},${heard.name(0x80000103u64)},${"~"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalProjectileDilo;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterProjectile;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">folded-low32(nBPIgnoreRadialDamageVictim;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterProjectile+56;)")
@@ -12720,10 +12720,10 @@ pub fn APrimalProjectileFlare.ignore_radial_damage_to_actor_self_0(this: APrimal
 }
 
 /// @derived ShooterGameServer.exe AShooterProjectile::IgnoreRadialDamageToActor#self_0
-/// Holds where a `AShooterProjectile_Swarm` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalProjectileNetGun` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn AShooterProjectile_Swarm.ignore_radial_damage_to_actor_self_0(this: AShooterProjectile_Swarm, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn APrimalProjectileNetGun.ignore_radial_damage_to_actor_self_0(this: APrimalProjectileNetGun, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -12732,10 +12732,13 @@ pub fn AShooterProjectile_Swarm.ignore_radial_damage_to_actor_self_0(this: AShoo
         heard.call(">AShooterProjectile::BPIgnoreRadialDamageVictim(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
         heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65768;"})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000103u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 121))},${heard.name(0x80000103u64)},${"~"})")
-        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterProjectile_Swarm;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 119))},${heard.name(0x80000103u64)},${"~"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalProjectileNetGun;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">folded-low32(nBPIgnoreRadialDamageVictim;)")
-        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterProjectile_Swarm+56;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalProjectileNetGun+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalProjectileArrow;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
+        heard.call(">folded-low32(nBPIgnoreRadialDamageVictim;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalProjectileArrow+56;)")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterProjectile;,@stack65848;,nBPIgnoreRadialDamageVictim;)")
         heard.call(">folded-low32(nBPIgnoreRadialDamageVictim;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterProjectile+56;)")
@@ -12754,10 +12757,10 @@ pub fn AShooterProjectile_Swarm.ignore_radial_damage_to_actor_self_0(this: AShoo
 }
 
 /// @derived ShooterGameServer.exe AShooterWeapon::ShouldDealDamage#self_0
-/// Holds where a `APrimalWeaponGrapplingHook` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalWeaponGrenade` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn APrimalWeaponGrapplingHook.should_deal_damage_self_0(this: APrimalWeaponGrapplingHook, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn APrimalWeaponGrenade.should_deal_damage_self_0(this: APrimalWeaponGrenade, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -12768,8 +12771,10 @@ pub fn APrimalWeaponGrapplingHook.should_deal_damage_self_0(this: APrimalWeaponG
                 heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
                 heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a0u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 97))},${heard.name(0x800000a0u64)},${"~"})")
-                heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponGrapplingHook;,@stack65704;,nBPShouldDealDamage;)")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 98))},${heard.name(0x800000a0u64)},${"~"})")
+                heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalWeaponGrenade;,@stack65704;,nBPShouldDealDamage;)")
+                heard.call(">folded-low32(nBPShouldDealDamage;)")
+                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalWeaponGrenade+56;)")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Projectile;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Projectile+56;)")
@@ -12788,17 +12793,17 @@ pub fn APrimalWeaponGrapplingHook.should_deal_damage_self_0(this: APrimalWeaponG
                 }
             }
         } else {
-            setting_trace_125(mut heard)
+            setting_trace_123(mut heard)
         }
     }
     (this.b_can_be_damaged && !(this.b_only_damage_pawns || this.b_use_bp_should_deal_damage))
 }
 
 /// @derived ShooterGameServer.exe AShooterWeapon::ShouldDealDamage#self_0
-/// Holds where a `AShooterWeapon_InstantCharging` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterWeapon_InstantPenetrating` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where argument 0 is the receiver itself.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn AShooterWeapon_InstantCharging.should_deal_damage_self_0(this: AShooterWeapon_InstantCharging, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+pub fn AShooterWeapon_InstantPenetrating.should_deal_damage_self_0(this: AShooterWeapon_InstantPenetrating, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
@@ -12809,10 +12814,10 @@ pub fn AShooterWeapon_InstantCharging.should_deal_damage_self_0(this: AShooterWe
                 heard.call(">AShooterWeapon::BPShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
                 heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(${"@stack65624;"})")
                 heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000a0u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 123))},${heard.name(0x800000a0u64)},${"~"})")
-                heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_InstantCharging;,@stack65704;,nBPShouldDealDamage;)")
+                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 103))},${heard.name(0x800000a0u64)},${"~"})")
+                heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_InstantPenetrating;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
-                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_InstantCharging+56;)")
+                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_InstantPenetrating+56;)")
                 heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_Instant;,@stack65704;,nBPShouldDealDamage;)")
                 heard.call(">folded-low32(nBPShouldDealDamage;)")
                 heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_Instant+56;)")
@@ -12831,64 +12836,29 @@ pub fn AShooterWeapon_InstantCharging.should_deal_damage_self_0(this: AShooterWe
                 }
             }
         } else {
-            setting_trace_125(mut heard)
+            setting_trace_123(mut heard)
         }
     }
     (this.b_can_be_damaged && !(this.b_only_damage_pawns || this.b_use_bp_should_deal_damage))
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_Activated::ShouldDealDamage#self_0
-/// Holds where a `AShooterWeapon_Activated` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where argument 0 is the receiver itself.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn AShooterWeapon_Activated.should_deal_damage_self_0_(this: AShooterWeapon_Activated, arg0: u64, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
-    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
-    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    if this.b_damage_pawns {
-        heard.call(">AShooterWeapon::ShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
-        if this.b_can_be_damaged {
-            if !this.b_only_damage_pawns {
-                heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                if this.b_use_bp_should_deal_damage {
-                    setting_trace_215(mut heard)
-                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(ark_place(1, 0))}}"})")
-                    setting_trace_1(mut heard)
-                    if !v1 {
-                        setting_trace_1(mut heard)
-                    }
-                    if v4 {
-                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(ark_place(1, 0))}}"})")
-                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                    }
-                }
-            } else {
-                setting_trace_125(mut heard)
-            }
-        }
-    } else {
-        heard.call(">AActor::IsPrimalCharacter(${heard.thing(ark_place(1, 0))})")
-        heard.call(">AShooterWeapon::ShouldDealDamage(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))})")
-        if this.b_can_be_damaged {
-            if !this.b_only_damage_pawns {
-                heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                if this.b_use_bp_should_deal_damage {
-                    setting_trace_215(mut heard)
-                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(ark_place(1, 0))}}"})")
-                    setting_trace_1(mut heard)
-                    if !v1 {
-                        setting_trace_1(mut heard)
-                    }
-                    if v4 {
-                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon::BPShouldDealDamage;"},${"@stack65672;{TestActor=${heard.thing(ark_place(1, 0))}}"})")
-                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                    }
-                }
-            } else {
-                setting_trace_125(mut heard)
-            }
-        }
-    }
-    (this.b_can_be_damaged && !(this.b_only_damage_pawns || this.b_use_bp_should_deal_damage))
+/// @derived ShooterGameServer.exe USceneComponent::CalcNewComponentToWorld#self_1
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 1 is the receiver itself.
+pub fn USceneComponent.calc_new_component_to_world_self_1(this: USceneComponent, arg0: FTransform, arg1: u64, mut heard: Heard) -> FTransform {
+    let v1 = arg0.translation_w * this.component_to_world_scale3_d_w
+    let v2 = arg0.translation_x * this.component_to_world_scale3_d_x
+    let v3 = arg0.translation_z * this.component_to_world_scale3_d_z
+    let v4 = arg0.translation_y * this.component_to_world_scale3_d_y
+    let v5 = ((((v1 * this.component_to_world_rotation_x) * 1.0f32) + (this.component_to_world_rotation_w * v2)) + ((v3 * this.component_to_world_rotation_y) * 1.0f32)) + ((v4 * this.component_to_world_rotation_z) * (-1.0f32))
+    let v6 = this.component_to_world_rotation_w * 1.0f32
+    let v7 = ((((v2 * this.component_to_world_rotation_x) * (-1.0f32)) + (this.component_to_world_rotation_w * v1)) + ((v4 * this.component_to_world_rotation_y) * (-1.0f32))) + ((v3 * this.component_to_world_rotation_z) * (-1.0f32))
+    let v8 = this.component_to_world_rotation_x * (-1.0f32)
+    let v9 = ((((v3 * this.component_to_world_rotation_x) * (-1.0f32)) + (this.component_to_world_rotation_w * v4)) + ((v1 * this.component_to_world_rotation_y) * 1.0f32)) + ((v2 * this.component_to_world_rotation_z) * 1.0f32)
+    let v10 = this.component_to_world_rotation_z * (-1.0f32)
+    let v11 = ((((v4 * this.component_to_world_rotation_x) * 1.0f32) + (this.component_to_world_rotation_w * v3)) + ((v2 * this.component_to_world_rotation_y) * (-1.0f32))) + ((v1 * this.component_to_world_rotation_z) * 1.0f32)
+    let v12 = this.component_to_world_rotation_y * (-1.0f32)
+    heard.call(">USceneComponent::GetSocketTransform(${heard.thing(ark_place(1, 0))},${"@stack65704;"},${heard.name(this.attach_socket_name)},${"${0u32}"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    FTransform { rotation_x: (if this.b_absolute_rotation { arg0.rotation_x } else { (((((arg0.rotation_w * this.component_to_world_rotation_x) * 1.0f32) + (this.component_to_world_rotation_w * arg0.rotation_x)) + ((arg0.rotation_z * this.component_to_world_rotation_y) * 1.0f32)) + ((arg0.rotation_y * this.component_to_world_rotation_z) * (-1.0f32))) }), rotation_y: (if this.b_absolute_rotation { arg0.rotation_y } else { (((((arg0.rotation_z * this.component_to_world_rotation_x) * (-1.0f32)) + (this.component_to_world_rotation_w * arg0.rotation_y)) + ((arg0.rotation_w * this.component_to_world_rotation_y) * 1.0f32)) + ((arg0.rotation_x * this.component_to_world_rotation_z) * 1.0f32)) }), rotation_z: (if this.b_absolute_rotation { arg0.rotation_z } else { (((((arg0.rotation_y * this.component_to_world_rotation_x) * 1.0f32) + (this.component_to_world_rotation_w * arg0.rotation_z)) + ((arg0.rotation_x * this.component_to_world_rotation_y) * (-1.0f32))) + ((arg0.rotation_w * this.component_to_world_rotation_z) * 1.0f32)) }), rotation_w: (if this.b_absolute_rotation { arg0.rotation_w } else { (((((arg0.rotation_x * this.component_to_world_rotation_x) * (-1.0f32)) + (this.component_to_world_rotation_w * arg0.rotation_w)) + ((arg0.rotation_y * this.component_to_world_rotation_y) * (-1.0f32))) + ((arg0.rotation_z * this.component_to_world_rotation_z) * (-1.0f32))) }), translation_x: (if this.b_absolute_location { arg0.translation_x } else { ((((((v5 * v6) * 1.0f32) + (v7 * v8)) + ((v9 * v10) * 1.0f32)) + ((v11 * v12) * (-1.0f32))) + this.component_to_world_translation_x) }), translation_y: (if this.b_absolute_location { arg0.translation_y } else { ((((((v5 * v10) * (-1.0f32)) + (v7 * v12)) + ((v9 * v6) * 1.0f32)) + ((v11 * v8) * 1.0f32)) + this.component_to_world_translation_y) }), translation_z: (if this.b_absolute_location { arg0.translation_z } else { ((((((v5 * v12) * 1.0f32) + (v7 * v10)) + ((v9 * v8) * (-1.0f32))) + ((v11 * v6) * 1.0f32)) + this.component_to_world_translation_z) }), translation_w: (if this.b_absolute_location { 0.0f32 } else { ((((((v5 * v8) * (-1.0f32)) + (v7 * v6)) + ((v9 * v12) * (-1.0f32))) + ((v11 * v10) * (-1.0f32))) + this.component_to_world_translation_w) }), scale3_d_x: (if this.b_absolute_scale { arg0.scale3_d_x } else { (arg0.scale3_d_x * this.component_to_world_scale3_d_x) }), scale3_d_y: (if this.b_absolute_scale { arg0.scale3_d_y } else { (arg0.scale3_d_y * this.component_to_world_scale3_d_y) }), scale3_d_z: (if this.b_absolute_scale { arg0.scale3_d_z } else { (arg0.scale3_d_z * this.component_to_world_scale3_d_z) }), scale3_d_w: (if this.b_absolute_scale { 0.0f32 } else { (arg0.scale3_d_w * this.component_to_world_scale3_d_w) }) }
 }
