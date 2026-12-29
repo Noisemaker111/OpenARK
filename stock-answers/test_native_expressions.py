@@ -203,6 +203,27 @@ class Wave6Simplifications(TestCase):
             joined = r.join(c, a, b)
             self.assertIn("heap0", joined.heap)
             self.assertNotIn("heap1", joined.heap)
+            self.assertIn("heap1", joined.cond_heap)
+            # Conditional heap block is restored on the live branch and dropped on the freed branch.
+            live = r.where(joined, c)
+            self.assertIn("heap1", live.heap)
+            self.assertNotIn("heap1", live.freed)
+            self.assertNotIn("heap1", live.cond_heap)
+            dead = r.where(joined, nm.no(c))
+            self.assertNotIn("heap1", dead.heap)
+            self.assertIn("heap1", dead.freed)
+            self.assertNotIn("heap1", dead.cond_heap)
+
+    def test_odd_width_sext_masks_unsigned_high_bits(self):
+        import native_blood as nb
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            bit = nm.node("named", 1, "b")
+            odd = nm.sext(bit, 23)
+            expr = nb.Writer(None)
+            expr.b = lambda n: "b"
+            self.assertEqual(expr.u(odd), "((if b { -1i32 } else { 0i32 }).to_u32() & 0x7fffffu32)")
+            even = nm.sext(bit, 32)
+            self.assertEqual(expr.u(even), "(if b { -1i32 } else { 0i32 }).to_u32()")
 
     def test_same_as_and_disjoint_write_guards(self):
         with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
@@ -549,3 +570,76 @@ class Wave6Simplifications(TestCase):
         w.as_kind.side_effect = lambda v, leaf: leaf.paths[0][1:].lower()
         got = fn.shown_struct(w, "FColor", nm.const(0x11223344, 32))
         self.assertEqual(got, '"(Color B=${b},G=${g},R=${r},A=${a})"')
+
+    def test_function_oversized_rejects_deep_let_nesting(self):
+        import native_blood as nb
+        fn = nb.Function.__new__(nb.Function)
+        fn.variables = {}
+        fn.text = "\n".join(f"let v{i} = {i}" for i in range(901))
+        self.assertTrue(fn.oversized())
+        fn.text = "\n".join(f"let v{i} = {i}" for i in range(100))
+        self.assertFalse(fn.oversized())
+
+    def test_copy_into_heap_and_array_copy_across_cond_heap_ite(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            flag = nm.node("leaf", 1, "this", nm.Leaf(0, 1, "bool", (".Flag",), ""))
+            dst = nm.ite(flag, nm.node("ptr", 64, "heap0", 0), nm.node("ptr", 64, "heap1", 0))
+            src = nm.node("leaf", 64, "this", nm.Leaf(16, 64, "data", (".Items#data",), ""))
+            n = nm.const(24, 64)
+            s = nm.State()
+            s.regs, s.mem, s.stack, s.flags, s.calls = {}, {}, {}, None, ()
+            s.freed, s.tls = frozenset(), {}
+            s.heap = {}
+            s.cond_heap = {
+                "heap0": (flag, {}, None, None),
+                "heap1": (nm.no(flag), {}, None, None),
+            }
+            s.heap_copy = {}
+            s.facts = frozenset()
+            self.assertTrue(r.copy_into_heap(s, dst, src, n))
+            self.assertEqual(s.cond_heap["heap0"][2], (src, n))
+            self.assertEqual(s.cond_heap["heap1"][2], (src, n))
+            r.kinds, r.lists = {}, {}
+            r.flush_array_mem = lambda st, at: None
+            to_arr = nm.node("leaf", 64, "this", nm.Leaf(32, 64, "data", (".Out#data",), ""))
+            r.array_op_index = lambda ptr, bc, st: (
+                (to_arr, "this.Out[]", "int", 4, nm.const(0, 32), nm.const(6, 32)) if ptr is to_arr else
+                (src, "this.Items[]", "int", 4, nm.const(0, 32), nm.const(6, 32)) if ptr is src else None
+            )
+            s.facts = frozenset({flag})
+            self.assertEqual(
+                r.array_copy_op(s, to_arr, dst, n),
+                ("copy", "this.Out[]", nm.const(0, 32), "this.Items[]", nm.const(0, 32), nm.const(6, 32)),
+            )
+
+    def test_caller_realloc_and_unwrap_handle_ite_and_elem(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {}
+            r.grown = set()
+            r.solid = lambda v: (v, ())
+            flag = nm.node("leaf", 1, "this", nm.Leaf(0, 1, "bool", (".Flag",), ""))
+            elem = nm.node("elem", 64, "program.Worlds[]*", nm.const(0, 64), nm.Leaf(16, 64, "data", (".TravelURL#data",), "wchar_t"))
+            ptr = nm.ite(flag, elem, nm.const(0, 64))
+            cnt = nm.node("leaf", 64, "this", nm.Leaf(8, 64, "u64", (".Bytes",), ""))
+            out = r.caller_realloc(ptr, cnt)
+            self.assertIsNotNone(out)
+            self.assertIn("program.Worlds[]*.TravelURL[]", r.grown)
+            self.assertIs(r.unwrap_array_ptr(out), elem)
+
+    def test_temporary_symbolic_bounds_uses_facts_lower_bound_bump(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            r = nm.Reader.__new__(nm.Reader)
+            r.allocations = {"heap0": None}
+            num = nm.node("leaf", 32, "this", nm.Leaf(0, 32, "i32", (".Items#num",), ""))
+            r.alloc_sizes = {"heap0": nm.cat(nm.const(0, 3), nm.sext(num, 61))}
+            s = nm.State()
+            s.heap = {"heap0": {}}
+            s.facts = frozenset({
+                nm.no(nm.same(num, nm.const(0, 32))),
+                nm.no(nm.same(num, nm.const(1, 32))),
+            })
+            self.assertIs(r.temporary(s, "heap0", 8, 8), s.heap["heap0"])
+            with self.assertRaises(nm.NotPlain):
+                r.temporary(s, "heap0", 16, 8)

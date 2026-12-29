@@ -462,16 +462,16 @@ def heap_text(v, n, heap, depth=0, heap_name=None):
     return None
 
 
-def dead_ptr(x, freed, depth=0):
+def dead_ptr(x, freed, cond_heap=None, depth=0):
     """True when every arm of pointer `x` is null/low-page or a freed temporary heap block."""
     if depth > 8:
         return False
     if x.op == "const" and 0 <= x.a[0] < 4096:
         return True
-    if x.op == "ptr" and x.a[0] in freed:
+    if x.op == "ptr" and x.a[0] in freed and (not cond_heap or x.a[0] not in cond_heap):
         return True
     if x.op == "ite":
-        return dead_ptr(x.a[1], freed, depth + 1) and dead_ptr(x.a[2], freed, depth + 1)
+        return dead_ptr(x.a[1], freed, cond_heap, depth + 1) and dead_ptr(x.a[2], freed, cond_heap, depth + 1)
     return False
 
 
@@ -1865,9 +1865,21 @@ class Events:
 
     def __init__(self, program):
         self.p, self.a = program, program.a
-        self.classes = image.cached("native-registered-properties", registrations)
+        registered = image.cached("native-registered-interfaces", lambda: registrations(True))
+        self.classes = registered[0]
+        self._structures = registered[1:3]
+        self._interfaces = registered[4]
         # The emulator answers these itself unless their own code is put back.
-        for name in ("UObject::FindFunctionChecked", "AActor::ProcessEvent"):
+        for name in (
+            "UObject::FindFunctionChecked",
+            "AActor::ProcessEvent",
+            "USceneComponent::UpdateBounds",
+            "UStaticMeshComponent::CalcBounds",
+            "USplineMeshComponent::CalcBounds",
+            "USkeletalMeshComponent::CalcBounds",
+            "UBillboardComponent::CalcBounds",
+            "UTextRenderComponent::CalcBounds",
+        ):
             if name in self.a.first_bytes:
                 r, first = self.a.first_bytes[name]
                 self.a.uc.mem_write(BASE + r, first[:5])
@@ -1880,7 +1892,7 @@ class Events:
 
     @cached_property
     def interfaces(self):
-        return image.cached("native-interface-order", registered_interfaces)
+        return self._interfaces
 
     def find(self, kind, name):
         """UClass::FindFunctionByName tries each class, then its own interfaces, before its parent."""
@@ -1919,7 +1931,7 @@ class Events:
 
     @cached_property
     def structures(self):
-        return image.cached("native-struct-links", lambda: registrations(True)[1:3])
+        return self._structures
 
     def registered(self, what, off, n):
         """Read a registered struct or one of its declared properties by index, never a heap address."""
@@ -1976,6 +1988,8 @@ class Events:
             if lo <= off and off + n <= lo + size:
                 v = (node("property", 64, of, at, value) if value else const(0, 64)) if key in chain else const(value, 8 * size)
                 return ext(v, 8 * (off - lo), 8 * n)
+        if (off, n) == self.a.layouts.field("UObject", "Class")[:2]:
+            return node("property_class", 64, kind)
         if kind == "UStructProperty" and (off, n) == self.a.layouts.field(kind, "Struct")[:2]:
             owner = of + "::" + self.classes[of][at][0]
             if i - 1 in self.structures[1].get(owner, {}):
@@ -1989,13 +2003,14 @@ class Events:
 
 
 class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "heap_copy", "heap_name", "tls")
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts", "heap", "freed", "cond_heap", "heap_copy", "heap_name", "tls")
 
     def __init__(self):
         # Temporary blocks are independent of stack slots and of caller-owned
         # objects. Each path owns its byte map, including which bytes it wrote.
         self.heap = {}
         self.freed = frozenset()
+        self.cond_heap = {}
         self.heap_copy = {}
         self.heap_name = {}
         self.tls = {}
@@ -2005,6 +2020,7 @@ class State:
         s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
         s.heap = {key: data.copy() for key, data in self.heap.items()}
         s.freed = self.freed
+        s.cond_heap = {key: (cond, data.copy(), hc, hn) for key, (cond, data, hc, hn) in self.cond_heap.items()}
         s.heap_copy = dict(self.heap_copy)
         s.heap_name = dict(self.heap_name)
         s.tls = dict(self.tls)
@@ -2697,11 +2713,23 @@ class Reader:
                 out.facts |= {node("isa", 1, self.solid(out.regs["rax"])[0], ret_kind)}
         return out
 
-    def caller_realloc(self, ptr, count, s=None):
+    def caller_realloc(self, ptr, count, s=None, depth=0):
         """When resizing a caller-owned `TArray`/`FString` buffer, keep its logical list identity."""
+        if depth > 12:
+            return None
         live = self.unwrap_array_ptr(self.solid(ptr)[0], s)
         if live.op == "var" and (first := live.a[0].first.get(live)) is not None and first is not live:
-            return self.caller_realloc(first, count, s)
+            return self.caller_realloc(first, count, s, depth + 1)
+        if live.op == "ite":
+            la = const(0, 64) if is_const(live.a[1], 0) else self.caller_realloc(live.a[1], count, s, depth + 1)
+            ra = const(0, 64) if is_const(live.a[2], 0) else self.caller_realloc(live.a[2], count, s, depth + 1)
+            if la is None or ra is None or (is_const(la, 0) and is_const(ra, 0)):
+                return None
+            if is_const(la, 0):
+                return ra
+            if is_const(ra, 0):
+                return la
+            return ite(live.a[0], la, ra)
         if live.op == "leaf" and (live.a[-1].kind == "data" or (live.a[-1].kind == "obj" and live.a[-1].paths[0].endswith(".Data"))):
             at = live.a[0] + (live.a[-1].paths[0].replace("#data", "[]") if live.a[-1].kind == "data" else live.a[-1].paths[0] + "[]")
             if hasattr(self, "grown"):
@@ -2756,17 +2784,19 @@ class Reader:
         prior = {}
         live_old, _ = self.solid(old)
         if op in ("Free", "Realloc") and old.op == "ite" and (targets := heap_targets(old)):
-            live_targets = [b for b in targets if b in s.heap]
+            live_targets = [b for b in targets if b in s.heap or b in s.cond_heap]
             if not live_targets:
                 if op == "Free":
                     raise NotPlain("invalid temporary allocation base")
             else:
                 if len(live_targets) == 1:
-                    prior = s.heap[live_targets[0]]
+                    b0 = live_targets[0]
+                    prior = s.heap[b0] if b0 in s.heap else s.cond_heap[b0][1]
                 for b in live_targets:
-                    s.heap.pop(b)
+                    s.heap.pop(b, None)
                     s.heap_copy.pop(b, None)
                     s.heap_name.pop(b, None)
+                    s.cond_heap.pop(b, None)
                     s.freed = s.freed | {b}
                 if op == "Free":
                     return s
@@ -2776,6 +2806,7 @@ class Reader:
             prior = s.heap.pop(live_old.a[0])
             s.heap_copy.pop(live_old.a[0], None)
             s.heap_name.pop(live_old.a[0], None)
+            s.cond_heap.pop(live_old.a[0], None)
             s.freed = s.freed | {live_old.a[0]}
         elif not is_const(old, 0) and op == "Realloc" and not is_const(size, 0):
             if (resized := self.caller_realloc(old, size, s)) is not None:
@@ -2827,18 +2858,26 @@ class Reader:
                     inner = term.a[0] if term.op == "sext" or (term.op == "cat" and len(term.a) == 2 and is_const(term.a[1], 0)) else term
                     if need <= 1 and (no(same(term, const(0, term.w))) in s.facts or no(same(inner, const(0, inner.w))) in s.facts):
                         return s.heap[base]
+                    lo = 0 if (inner.op == "leaf" and inner.a[-1].paths[0].endswith("#num")) else None
                     for f in s.facts:
                         if f.op == "slt" and f.a[1] is inner and f.a[0].op == "const":
                             m = f.a[0].a[0]
                             m = m - (1 << f.a[0].w) if m >> (f.a[0].w - 1) else m
-                            if m + 1 >= need:
-                                return s.heap[base]
+                            lo = max(lo, m + 1) if lo is not None else m + 1
                         elif f.op == "not" and f.a[0].op == "slt" and f.a[0].a[0] is inner and f.a[0].a[1].op == "const":
                             m = f.a[0].a[1].a[0]
                             m = m - (1 << f.a[0].a[1].w) if m >> (f.a[0].a[1].w - 1) else m
-                            if m >= need:
-                                return s.heap[base]
-                        elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const" and f.a[0].a[0] + 1 >= need:
+                            lo = max(lo, m) if lo is not None else m
+                        elif f.op == "ult" and f.a[1] is inner and f.a[0].op == "const":
+                            m = f.a[0].a[0]
+                            lo = max(lo, m + 1) if lo is not None else m + 1
+                        elif f.op == "not" and f.a[0].op == "ult" and f.a[0].a[0] is inner and f.a[0].a[1].op == "const":
+                            m = f.a[0].a[1].a[0]
+                            lo = max(lo, m) if lo is not None else m
+                    if lo is not None and lo >= 0:
+                        while lo < need and no(same(inner, const(lo, inner.w))) in s.facts:
+                            lo += 1
+                        if lo >= need:
                             return s.heap[base]
         raise NotPlain("unproven temporary allocation bounds")
 
@@ -2946,13 +2985,28 @@ class Reader:
         return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
 
     def copy_into_heap(self, s, to, what, count):
-        """Record a symbolic-length copy of a caller TArray/FString/literal into a fresh temporary heap block."""
-        live_to, _ = self.solid(to)
-        if not (live_to.op == "ptr" and live_to.a[0] in s.heap and live_to.a[1] == 0
-                and not s.heap[live_to.a[0]]):
+        """Record a symbolic-length copy of a caller TArray/FString/literal into fresh temporary heap block(s)."""
+        def dst_heaps(v, depth=0):
+            if depth > 12:
+                return None
+            if is_const(v, 0):
+                return set()
+            if v.op == "ptr" and v.a[1] == 0:
+                if v.a[0] in s.heap and not s.heap[v.a[0]]:
+                    return {v.a[0]}
+                if v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                    return {v.a[0]}
+                return None
+            if v.op == "ite":
+                la, ra = dst_heaps(v.a[1], depth + 1), dst_heaps(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return la | ra
+            return None
+        targets = dst_heaps(to)
+        if not targets:
             return False
         def resolve_src(v, depth=0):
-            if depth > 6:
+            if depth > 12:
                 return None
             if is_const(v, 0):
                 return v
@@ -2964,11 +3018,21 @@ class Reader:
                 return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
+            if v.op == "ptr" and v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                if s.cond_heap[v.a[0]][2] is not None:
+                    return add(s.cond_heap[v.a[0]][2][0], const(v.a[1], 64))
+                if is_const(given_facts(s.cond_heap[v.a[0]][0], s.facts), 0):
+                    return const(0, 64)
             if v.op == "add":
                 left = resolve_src(v.a[0], depth + 1)
                 if left is not None:
                     return add(left, v.a[1])
             if v.op == "ite":
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return resolve_src(v.a[1], depth + 1)
+                if is_const(cond, 0):
+                    return resolve_src(v.a[2], depth + 1)
                 la, ra = resolve_src(v.a[1], depth + 1), resolve_src(v.a[2], depth + 1)
                 if la is not None and ra is not None:
                     return ite(v.a[0], la, ra)
@@ -2976,7 +3040,12 @@ class Reader:
         resolved = resolve_src(what)
         if resolved is None:
             return False
-        s.heap_copy[live_to.a[0]] = (resolved, count)
+        for base in targets:
+            if base in s.heap:
+                s.heap_copy[base] = (resolved, count)
+            elif base in s.cond_heap:
+                lc, ldata, _, lhn = s.cond_heap[base]
+                s.cond_heap[base] = (lc, ldata, (resolved, count), lhn)
         return True
 
     def unwrap_array_ptr(self, v, s=None, depth=0):
@@ -2984,7 +3053,9 @@ class Reader:
         if depth > 6:
             return v
         def is_data_leaf(n):
-            return n.op == "leaf" and (n.a[-1].kind == "data" or (n.a[-1].kind == "obj" and n.a[-1].paths[0].endswith(".Data")))
+            return (n.op == "leaf" or (
+                n.op == "elem" and n.a[1].op != "pair" and (n.a[0][0] == "*" or n.a[0].count("[]") == 1)
+            )) and (n.a[-1].kind == "data" or (n.a[-1].kind == "obj" and n.a[-1].paths[0].endswith(".Data")))
         def grown_name(n):
             return n.a[0] + (n.a[-1].paths[0].replace("#data", "[]") if n.a[-1].kind == "data" else n.a[-1].paths[0] + "[]")
         if v.op == "var" and (first := v.a[0].first.get(v)) is not None and first is not v:
@@ -2994,6 +3065,12 @@ class Reader:
                 if nxt is None or self.unwrap_array_ptr(nxt, s, depth + 1) is u:
                     return u
         if v.op == "ite":
+            if s is not None:
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return self.unwrap_array_ptr(v.a[1], s, depth + 1)
+                if is_const(cond, 0):
+                    return self.unwrap_array_ptr(v.a[2], s, depth + 1)
             a = self.unwrap_array_ptr(v.a[1], s, depth + 1)
             b = self.unwrap_array_ptr(v.a[2], s, depth + 1)
             if a is b:
@@ -3079,9 +3156,33 @@ class Reader:
         dst = self.array_op_index(to, byte_cnt, s)
         if dst is None:
             return None
-        live_wh, _ = self.solid(what)
-        if live_wh.op == "ptr" and live_wh.a[0] in s.heap_copy and not s.heap.get(live_wh.a[0]):
-            what = add(s.heap_copy[live_wh.a[0]][0], const(live_wh.a[1], 64))
+        def resolve_heap_copy(v, depth=0):
+            if depth > 12:
+                return None
+            if is_const(v, 0):
+                return set()
+            if v.op == "ptr":
+                if v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
+                    return {add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))}
+                if v.a[0] in s.cond_heap and not s.cond_heap[v.a[0]][1]:
+                    if s.cond_heap[v.a[0]][2] is not None:
+                        return {add(s.cond_heap[v.a[0]][2][0], const(v.a[1], 64))}
+                    if is_const(given_facts(s.cond_heap[v.a[0]][0], s.facts), 0):
+                        return set()
+                return None
+            if v.op == "ite":
+                cond = given_facts(v.a[0], s.facts)
+                if is_const(cond, 1):
+                    return resolve_heap_copy(v.a[1], depth + 1)
+                if is_const(cond, 0):
+                    return resolve_heap_copy(v.a[2], depth + 1)
+                la, ra = resolve_heap_copy(v.a[1], depth + 1), resolve_heap_copy(v.a[2], depth + 1)
+                if la is not None and ra is not None:
+                    return la | ra
+            return None
+        resolved = resolve_heap_copy(what)
+        if resolved and len(resolved) == 1:
+            what = next(iter(resolved))
         src = self.array_op_index(what, byte_cnt, s)
         if src is None:
             return None
@@ -3840,7 +3941,9 @@ class Reader:
         size, taken = values["PropertiesSize"], values["ParmsSize"]
         if links["FirstPropertyToInit"] or taken and (given.op != "ptr" or given.a[0] != "stack"):
             raise NotPlain("an event with things of its own to set up")
-        for field, kind, _, data, _ in props:
+        for field, kind, _, data, chain in props:
+            if "Outer" in chain:
+                continue
             if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS | {"UStrProperty", "UArrayProperty"}:
                 raise NotPlain(f"hands an event a {kind[1:]}")
         stack = lambda off: f"@stack{0x10000 - off};"
@@ -3872,7 +3975,7 @@ class Reader:
             if field in self.a.layouts.of("FFrame")[1]:
                 self.store(on, "stack", frame + self.a.layouts.field("FFrame", field)[0], v)
         # Where an argument is handed back, each such and the result have a note of their own on the stack.
-        back = [data["PropertyFlags"] & 0x500 for _, _, _, data, _ in props if data["PropertyFlags"] & 0x100]
+        back = [data["PropertyFlags"] & 0x500 for _, _, _, data, chain in props if "Outer" not in chain and data["PropertyFlags"] & 0x100]
         low -= 0x30 * len(back) if 0x100 in back else 0
         gives = values["ReturnValueOffset"]
         result = ptr(block_at + gives) if block_at is not None else const(gives, 64)
@@ -4906,6 +5009,8 @@ class Reader:
         a_freed, b_freed = a.freed, b.freed
         s.freed = a_freed | b_freed if a_freed or b_freed else a_freed
         a_heap, b_heap = a.heap, b.heap
+        a_ch, b_ch = a.cond_heap, b.cond_heap
+        s_ch = s.cond_heap
         if a_heap or b_heap:
             s_heap = s.heap
             for key, left in a_heap.items():
@@ -4914,9 +5019,29 @@ class Reader:
                     s_heap[key] = {i: lv if lv is (rv := right[i]) else ite(c, lv, rv) for i, lv in left.items() if i in right}
                 elif key not in b_freed:
                     s_heap[key] = left.copy()
+                else:
+                    s_ch[key] = (c, left.copy(), a.heap_copy.get(key), a.heap_name.get(key))
             for key, right in b_heap.items():
-                if key not in a_heap and key not in a_freed:
-                    s_heap[key] = right.copy()
+                if key not in a_heap:
+                    if key not in a_freed:
+                        s_heap[key] = right.copy()
+                    else:
+                        s_ch[key] = (no(c), right.copy(), b.heap_copy.get(key), b.heap_name.get(key))
+        if a_ch or b_ch:
+            for key, (ac, adata, ahc, ahn) in a_ch.items():
+                if key in s.heap or key in s_ch:
+                    continue
+                if key in b_ch:
+                    bc, bdata, bhc, bhn = b_ch[key]
+                    merged = {i: lv if lv is (rv := bdata[i]) else ite(c, lv, rv) for i, lv in adata.items() if i in bdata}
+                    mhc = ahc if ahc == bhc else ((ite(c, ahc[0], bhc[0]), ite(c, ahc[1], bhc[1])) if ahc and bhc else (ahc if ahc and not bdata else (bhc if bhc and not adata else None)))
+                    mhn = ahn if ahn is bhn else (ite(c, ahn, bhn) if ahn is not None and bhn is not None else None)
+                    s_ch[key] = (ite(c, ac, bc), merged, mhc, mhn)
+                else:
+                    s_ch[key] = (both(c, ac), adata.copy(), ahc, ahn)
+            for key, (bc, bdata, bhc, bhn) in b_ch.items():
+                if key not in s.heap and key not in s_ch:
+                    s_ch[key] = (both(no(c), bc), bdata.copy(), bhc, bhn)
         a_hc, b_hc = a.heap_copy, b.heap_copy
         if a_hc or b_hc:
             s_hc = s.heap_copy
@@ -5639,6 +5764,40 @@ class Reader:
         """The same moment, where a condition is known to hold."""
         out = copy.copy(s)
         out.facts = add_fact(s.facts, fact)
+        if s.cond_heap:
+            cond_heap = dict(s.cond_heap)
+            heap = None
+            freed = s.freed
+            heap_copy = None
+            heap_name = None
+            for key, (live, data, hc, hn) in list(cond_heap.items()):
+                rem = given_facts(live, out.facts)
+                if is_const(rem, 0):
+                    del cond_heap[key]
+                elif is_const(rem, 1):
+                    del cond_heap[key]
+                    if heap is None:
+                        heap = {k: v.copy() for k, v in s.heap.items()}
+                    heap[key] = data.copy()
+                    if hc is not None:
+                        if heap_copy is None:
+                            heap_copy = dict(s.heap_copy)
+                        heap_copy[key] = hc
+                    if hn is not None:
+                        if heap_name is None:
+                            heap_name = dict(s.heap_name)
+                        heap_name[key] = hn
+                    freed = freed - {key}
+                elif rem is not live:
+                    cond_heap[key] = (rem, data, hc, hn)
+            out.cond_heap = cond_heap
+            if heap is not None:
+                out.heap = heap
+                out.freed = freed
+            if heap_copy is not None:
+                out.heap_copy = heap_copy
+            if heap_name is not None:
+                out.heap_name = heap_name
         return out
 
     @staticmethod
@@ -5714,8 +5873,8 @@ class Reader:
             check, left, right = base_p.a
             if not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            null1 = dead_ptr(left, s.freed)
-            null2 = dead_ptr(right, s.freed)
+            null1 = dead_ptr(left, s.freed, s.cond_heap)
+            null2 = dead_ptr(right, s.freed, s.cond_heap)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -5858,8 +6017,8 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            null1 = dead_ptr(left, s.freed)
-            null2 = dead_ptr(right, s.freed)
+            null1 = dead_ptr(left, s.freed, s.cond_heap)
+            null2 = dead_ptr(right, s.freed, s.cond_heap)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):

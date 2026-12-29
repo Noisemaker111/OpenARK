@@ -748,10 +748,6 @@ priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let every_u_structure_painting_component: Map<u64, UStructurePaintingComponent> = Map.new()
             for who in f.holders() {
                 every_u_structure_painting_component.insert(f.holder(who), UStructurePaintingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
@@ -763,7 +759,7 @@ priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ServerPendingJobs") {
                 this_server_pending_jobs_each_object_at.push(FPaintingStreamingJob { structure_object_index: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectSerialNumber"]).to_i32() })
             }
-            UPaintingStreamingComponent.server_request_painting_stream_implementation(this, arg0, every_fu_object_item, every_u_object_base, every_u_structure_painting_component, arg0_at, mut program, this_server_pending_jobs_each_object_at, mut f.heard)
+            UPaintingStreamingComponent.server_request_painting_stream_implementation(this, arg0, every_fu_object_item, every_u_structure_painting_component, arg0_at, mut program, this_server_pending_jobs_each_object_at, mut f.heard)
             if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
