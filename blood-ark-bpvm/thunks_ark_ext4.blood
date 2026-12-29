@@ -22,7 +22,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getaifollowstoppingdistancemultiplier"
         // PrimalItem
         | "getitembytes" | "createfrombytes" | "hascustomitemdata"
-        | "getitemstatstring"
+        | "getitemstatstring" | "serversenditemexeccommandtoplayer"
         // ShooterGameMode / ShooterGameState / ShooterPlayerController / PrimalCharacter
         | "printtoservergamelog" | "addtotribelog" | "basegetallshootercontrollers"
         | "unlockemote" | "isemoteunlocked" | "isintribe" | "istribeid" | "baseistribeid" | "isoutside"
@@ -420,6 +420,9 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::ServerSendItemExecCommandToPlayer (0x82dad0):
+        // forwards to ClientProcessItemNetExecCommandBP / UnreliableBP client RPC (no-op on dedicated server).
+        "serversenditemexeccommandtoplayer" => .None
         "unlockemote" | "startweaponswitch"
         | "resetflexpipeglobalcooldown" => .None
         // @derived ShooterGameServer.pdb AShooterPlayerController::IsEmoteUnlocked (0xeb9620): null PlayerState => true

@@ -755,11 +755,16 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
             }
             // A class somebody speaks of, with its parents: enough to tell what kind of thing it is.
-            // Dye classes carry `DyeColor` on their CDO (`UPrimalItem::StaticGetColorForItemColorID` 0x7f26f0).
+            // Dye and buff classes carry CDO defaults (`DyeColor`, `bRequireController`, etc.) read by native thunks.
             "line" => {
                 let line = c[1].split("|")
-                if line.len() >= 2u64 && eq_ignore_ascii_case(line[line.len() - 1u64], "UPrimalItem_Dye") {
-                    k.load_files([line[0].clone()])
+                if line.len() >= 2u64 {
+                    let root = line[line.len() - 1u64]
+                    if eq_ignore_ascii_case(root, "UPrimalItem_Dye") || eq_ignore_ascii_case(root, "UPrimalBuff") || eq_ignore_ascii_case(root, "APrimalBuff") {
+                        let to_load = Vec.new<str>()
+                        for j in 0..line.len() - 1u64 { to_load.push(line[j].clone()) }
+                        k.load_files(to_load)
+                    }
                 }
                 for i in 0..line.len() - 1u64 {
                     let name = class_text(line[i])
