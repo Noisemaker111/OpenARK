@@ -49,12 +49,34 @@ fn rep_bindings(text: str) -> Set<str> {
     bound
 }
 
+/// A callback enabled on a particular character, resolved by that character's cooked class.
+/// A survivor sends state marks to equipped items. A secondary mesh cannot receive a play request.
+fn character_callback(client: ark_server_list.Kept, runs: Set<str>, native: str, owner: str, event: str, flag: str) -> bool {
+    let expected = match event {
+        "BlueprintAnimNotifyCustomEvent" => "bUseBlueprintAnimNotifyCustomEvent"
+        "BPAnimNotifyCustomState_Begin" | "BPAnimNotifyCustomState_End" => "bUseBlueprintAnimNotifyCustomState"
+        "AllowPlayMontage" => "bUseBPAllowPlayMontage"
+        "BPOnAnimPlayedNotify" => "bUseBPOnAnimPlayedNotify"
+        _ => return false
+    }
+    if flag != expected || !runs.contains("APrimalCharacter::$flag") { return false }
+    let at = native.clone()
+    let defines = false
+    for _ in 0..64u64 {
+        if at == owner { defines = true }
+        if runs.contains("not $at::$flag") || runs.contains("not $at::AnimBlueprintGeneratedClass") { return false }
+        if at == "APrimalCharacter" { return defines && runs.contains("APrimalCharacter::AnimBlueprintGeneratedClass") }
+        at = client.bases.lookup(at) ?? break
+    }
+    false
+}
+
 /// A bound mesh belongs to an actor our client can construct. The application names the component,
 /// resolves the animation class and walks its parents to the package implementing the method.
 fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs: str) -> Set<str> {
     let found: Set<str> = Set.new()
     if text.is_empty() { return found }
-    let actors: Map<str, bool> = Map.new()
+    let actors: Map<str, (bool, str)> = Map.new()
     let checked: Set<str> = Set.new()
     for i in 0..client.entries.len() {
         let e = client.entries[i]
@@ -66,20 +88,26 @@ fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str, graphs
         for _ in 0..64u64 {
             if at == "APrimalCharacter" { character = true }
             if runs.contains("not $at::UserConstructionScript") { break }
-            if at == "AActor" && runs.contains("AActor::UserConstructionScript") { actors.insert(package.clone(), character); break }
+            if at == "AActor" && runs.contains("AActor::UserConstructionScript") { actors.insert(package.clone(), (character, e.native.clone())); break }
             at = client.bases.lookup(at) ?? break
         }
     }
     let attached: Set<str> = Set.new()
     for line in text.lines() {
         let c = line.split("\t")
-        if c.len() != 4u64 || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
-        let character = actors.lookup(c[0]) ?? continue
+        if (c.len() != 4u64 && c.len() != 5u64) || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
+        let (character, native) = actors.lookup(c[0]) ?? continue
         let parts = c[3].split("::")
         if parts.len() != 2u64 { continue }
         let event = parts[1]
+        let primary = character && c[1] == "CharacterMesh0"
+        if c.len() == 5u64 {
+            let (_, owner) = actors.lookup(parts[0]) ?? continue
+            if primary && character_callback(client, runs, native, owner, event, c[4]) { let _ = found.insert(c[3].clone()) }
+            continue
+        }
         if event == "BlueprintInitializeAnimation" || event == "BlueprintUpdateAnimation" ||
-            character && c[1] == "CharacterMesh0" && event.starts_with("AnimNotify_") && event.len() > 11u64 {
+            primary && event.starts_with("AnimNotify_") && event.len() > 11u64 {
             let _ = found.insert(c[3].clone())
             let _ = attached.insert(c[2].clone())
         }
