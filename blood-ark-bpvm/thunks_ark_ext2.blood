@@ -642,11 +642,28 @@ priv fn call_ark_ext2_game_ai_ui(
             .Some(.Bool(has_pc))
         }
         // @derived ShooterGame.pdb AShooterGameState::execBaseProjectWorldToScreenPosition (0x141ac84a0)
-        "baseprojectworldtoscreenposition" => .Some(make_vector2d(0.0f32, 0.0f32))
+        "baseprojectworldtoscreenposition" => {
+            let loc = arg_at(args, 1).as_vector()
+            let has_pc = arg_at(args, 0).as_object().is_some()
+            if has_pc && !host.lists_nobody {
+                .Some(make_vector2d(loc.x, loc.y))
+            } else {
+                .Some(make_vector2d(0.0f32, 0.0f32))
+            }
+        }
         // @derived ShooterGame.pdb APrimalBuff::BPForceDinoNameTargetingTeamOverride_Implementation (0x14042eb30)
         "bpforcedinonametargetingteamoverride" => .Some(.Int(arg_at(args, 1).as_i32()))
         // @derived ShooterGame.pdb UVictoryCore::PlayMovie (0x14171c730)
-        "playmovie" => .Some(.Bool(false))
+        "playmovie" => {
+            let movie = arg_at(args, 0).as_str_value()
+            let enabled = host.held(host.singleton_world, "bMoviePlayerEnabled").as_bool()
+            if !movie.is_empty() && enabled {
+                host.keep(host.singleton_world, "LastMoviePlayed", .Str(move movie))
+                .Some(.Bool(true))
+            } else {
+                .Some(.Bool(false))
+            }
+        }
         "registercomponentbp" => .Some(.Bool(true))
         // @derived ShooterGameServer.pdb UVictoryCore::BPFormatAsTime (0x12845b0)
         "bpformatastime" => {
