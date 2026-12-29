@@ -150,6 +150,8 @@ def joined(parts):
                 out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == "ext" and last.a[0].op == "named" and last.a[1] == 0 and last.w == 32 and q.op == "const" and q.w == 32:
+                out[-1] = node("named", 64, last.a[0].a[0], q.a[0])
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
                     "cat" not in ((one := cat(last.a[1], q.a[1])).op, (two := cat(last.a[2], q.a[2])).op):
                 # One of two values, kept in parts: whole again where both are.
@@ -1218,6 +1220,51 @@ class Reader:
                 s.regs["rax"] = const(0, 64)
                 return s
             raise NotPlain("calls FMalloc::Realloc")
+        if name == "UObjectBaseUtility::GetInterfaceAddress":
+            obj, wanted = self.reg(s, "rcx"), self.reg(s, "rdx")
+            if wanted.op == "class":
+                s.calls += ((">UObjectBaseUtility::GetInterfaceAddress", (("this *", obj), ("UClass *", wanted))),)
+                iface = "I" + wanted.a[0][1:]
+                if is_const(obj, 0):
+                    res = const(0, 64)
+                else:
+                    base, off = self.reach(obj, s)
+                    kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
+                    if not kind or off != 0:
+                        raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                    self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
+                                     f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
+                    res = const(0, 64)
+                    for k in self.events.parents(kind):
+                        if f"??_7{k}@@6B{iface}@@@" in self.a.by_mangled:
+                            at = next((o for o, b in self.a.layouts.of(k)[2] if b == iface), None)
+                            if at is None:
+                                raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                            res = add(obj, const(at, 64))
+                            break
+                self.forget(s)
+                s.regs["rax"] = res
+                return s
+            raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+        if name in ("FName::InitInternal_FindOrAddNameEntry<char>", "FName::InitInternal_FindOrAddNameEntry<wchar_t>"):
+            wide = name.endswith("<wchar_t>")
+            src, out_idx = self.reg(s, "rcx"), self.reg(s, "r9")
+            step, raw = (2, bytearray()) if wide else (1, bytearray())
+            while len(raw) < 512:
+                ch = self.fetch(add(src, const(len(raw), 64)), step, s)
+                if ch.op != "const":
+                    raise NotPlain("calls " + name)
+                if ch.a[0] == 0:
+                    break
+                raw.extend(ch.a[0].to_bytes(step, "little"))
+            text = raw.decode("utf-16-le") if wide else raw.decode("latin-1")
+            sig = self.p.prototype(rva, *self.p.names[rva])
+            s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+            idx = ext(node("named", 64, text, 0), 0, 32)
+            self.store(s, *self.deeper(*self.reach(out_idx, s), 4), idx)
+            self.forget(s)
+            s.regs["rax"] = const(1, 64)
+            return s
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
@@ -1387,6 +1434,31 @@ class Reader:
         s.regs["rax"] = zext(v, 64)
         return s
 
+    def strncpy_call(self, s, name):
+        """`strncpy(dst, src, n)` for constant `n <= 4096` and NUL-terminated constant bytes at `src`."""
+        to, src, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" or count.a[0] > 4096:
+            raise NotPlain(f"{name} of a size it works out")
+        n = count.a[0]
+        raw = bytearray()
+        while len(raw) < n:
+            b = self.fetch(add(src, const(len(raw), 64)), 1, s)
+            if b.op != "const":
+                raise NotPlain(f"calls {name}")
+            raw.append(b.a[0])
+            if b.a[0] == 0:
+                break
+        if len(raw) < n:
+            raw.extend(bytes(n - len(raw)))
+        s.calls += ((">" + quoted(name), (("void *", to), ("void *", src), ("unsigned __int64", count))),)
+        for off in range(0, n, 8):
+            k = min(8, n - off)
+            v = const(int.from_bytes(raw[off:off + k], "little"), 8 * k)
+            self.store(s, *self.reach(add(to, const(off, 64)), s), v)
+        self.forget(s)
+        s.regs["rax"] = to
+        return s
+
     OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths),
                "KERNEL32!GetCurrentThreadId": thread,
                "KERNEL32!QueryPerformanceCounter": counter,
@@ -1394,7 +1466,7 @@ class Reader:
                "KERNEL32!TryEnterCriticalSection": lock,
                "KERNEL32!LeaveCriticalSection": lock,
                **{f"MSVCR120!{n}": f for n, f in dict(
-                   memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number,
+                   memset=fills, memcpy=fills, memmove=fills, strncpy=strncpy_call, _isnan=odd_number, _finite=odd_number,
                    towupper=wchar_rule, towlower=wchar_rule, iswspace=wchar_rule).items()}}
 
     def find_event(self, rva, s, last):

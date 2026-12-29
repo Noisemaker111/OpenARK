@@ -842,7 +842,7 @@ class Function:
             return f"heard.thing({w.u(v)})"
         leaves = self.made.places.of(t)
         if len(leaves) != 1 or not simple(leaves[0]):
-            raise NotPlain("hands on a small struct")
+            return self.shown_struct(w, t, v)
         k = leaves[0].kind
         if k == "name":
             return f"heard.name({w.name(v)})"
@@ -851,6 +851,38 @@ class Function:
         if k == "bool":
             return f'(if {w.as_kind(v, leaves[0])} {{ "T" }} else {{ "F" }})'
         return f'"${{{w.as_kind(v, leaves[0])}}}"'
+
+    def shown_struct(self, w, t, v):
+        """A small struct passed by value in a register, formatted as `(Kind Field=value,...)`."""
+        from native_meaning import ext
+        leaves = {p: x for x in self.made.places.of(t) if x.width for p in x.paths}
+        if not leaves or any(x.kind == "clash" or x.at + x.width > v.w for x in leaves.values()):
+            raise NotPlain("hands on a small struct")
+
+        def spell(kind, path):
+            kind = re.sub(r"\bconst ", "", kind).strip()
+            if path in leaves:
+                leaf = leaves[path]
+                part = ext(v, leaf.at, leaf.width)
+                k = leaf.kind
+                if k in ("obj", "data"):
+                    return "${heard.thing(" + w.u(part) + ")}"
+                if k == "name":
+                    return "${heard.name(" + w.name(part) + ")}"
+                if k in ("f32", "f64"):
+                    return "${heard." + k + "(" + w.f(part) + ")}"
+                if k == "bool":
+                    return "${if " + bare(w.as_kind(part, leaf)) + ' { "T" } else { "F" }}'
+                return "${" + w.as_kind(part, leaf) + "}"
+            if re.fullmatch(r".+? ?(?:\[\d+\])+", kind) or kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
+                raise NotPlain("hands on a small struct")
+            fields = []
+            for name, (_, _, _, _, decl) in self.made.places.layouts.of(kind)[1].items():
+                of = decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip()
+                fields.append(name + "=" + spell(of, f"{path}.{name}"))
+            return "(" + kind.removeprefix("F") + " " + ",".join(fields) + ")"
+
+        return '"' + spell(t, "") + '"'
 
 
 def node_leaf(width):
