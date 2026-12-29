@@ -2,7 +2,7 @@
 
 # OpenARK client: 5871 of 13178 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`6b795bc3a`](https://github.com/Noisemaker111/OpenARK/commit/6b795bc3a81cd21bfeefaf5d94b3472240dd2910), 2026-12-29 18:18 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`6b795bc3a`](https://github.com/Noisemaker111/OpenARK/commit/6b795bc3a81cd21bfeefaf5d94b3472240dd2910), 2026-12-29 18:21 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -27,6 +27,7 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UPrimalInventoryComponent::ServerRequestItems, since a merge nobody can name
 - truth-pack/score.ts: functions.AShooterGameMode::OnLogout, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnRep_GrappleState, truth-pack/score.ts: functions.APrimalBuff_Grappled::OnGrappleStateChanged, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerRequestClimbMove, truth-pack/score.ts: functions.AShooterWeapon_Climb::ServerSetClimbingLeftArm, truth-pack/score.ts: functions.AShooterWeapon::ClientSpawnMeleeEffects, truth-pack/score.ts: functions.AShooterCharacter::ServerSetBallistaNewRotation, truth-pack/score.ts: functions.AShooterWeapon::ClientSetClipAmmo, truth-pack/score.ts: functions.AShooterPlayerController::ServerRemovePawnItem, truth-pack/score.ts: functions.AMissionType::OnThrottledTick and 72 more, since a merge that is being looked for
 - truth-pack/score.ts: functions.UAnimNotifyState::NotifyBegin, truth-pack/score.ts: functions.UAnimNotifyState::NotifyEnd, truth-pack/score.ts: functions.UAnimNotifyState::NotifyTick, truth-pack/score.ts: functions.UAnimNotify::Notify, truth-pack/score.ts: functions.AActor::BPConsumeUsePinCode, truth-pack/score.ts: functions.AActor::BPOverrideUILocation, since a merge nobody can name
+- a build that plays, since a merge that is being looked for
 - walks (building), since a merge that is being looked for
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
@@ -38,4 +39,3 @@ Trunk is missing, and still expected to have:
 - sends nothing unreadable (mods), sends nothing unreadable (rejoin-after), shows no creature stock never shows (rejoin-after), shows no other thing stock never shows (building), state Oviraptor_Character_BP_C, since a merge that is being looked for
 - state PlayerPawnTest_Male_C/PlayerCharacterStatus.HyperCharacterInsulationValue, state PlayerPawnTest_Male_C/PlayerCharacterStatus.HypoCharacterInsulationValue, since a merge that is being looked for
 - state Iguanodon_Character_BP_C, since a merge nobody can name
-- a build that plays, since a merge that is being looked for
