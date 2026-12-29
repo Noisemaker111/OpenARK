@@ -2160,10 +2160,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90), BP_OnBuffLifetimeUpdated (0x01391df0)
         // @runs APrimalBuff::BP_OnBuffLifetimeUpdated
+        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90)
         "netsyncbufflifetime" => {
             if target is .Some(id) {
+                let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
                 let deact = host.held(id, "DeactivateAfterTime").as_f32()
-                if deact > 0.0f32 {
+                if role == 3i32 && deact > 0.0f32 {
                     host.keep(id, "LastSyncedBuffLifetime", .Float(deact))
                     let _ = host.raise(id, "BP_OnBuffLifetimeUpdated", [])
                 }

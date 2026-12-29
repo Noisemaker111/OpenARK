@@ -1302,9 +1302,17 @@ pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
 /// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
 pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if !has_buff_thunk(lower_name) { return .None }
+    // @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x43c800): Role != ROLE_Authority && !bForceOnClient => null
     if lower_name == "staticaddbuff" {
         let given: Option<ObjectId> = match arg_at(args, 1).as_object() {
-            .Some(who) => host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
+            .Some(who) => {
+                let role = match host_get_prop_opt(host, who, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
+                if role != 3i32 && !arg_at(args, 4).as_bool() {
+                    .None
+                } else {
+                    host.add_buff(class_arg_name(arg_at(args, 0)), who, arg_at(args, 2).as_object(), arg_at(args, 3).as_object())
+                }
+            }
             .None => .None
         }
         return .Some(.Some(.Object(given)))
