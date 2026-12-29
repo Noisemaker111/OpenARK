@@ -707,8 +707,14 @@ priv fn call_ark_ext4_world_math_ui(
             if args.len() > 2u64 { args[2u64] = updated }
             .None
         }
-        // @derived ShooterGameServer.pdb AShooterHUD::BPSimulateHit (0xdd7ef0)
-        "bpsimulatehit" => .None
+        // @derived ShooterGameServer.pdb AShooterHUD::BPSimulateHit (0xdd7ef0) -> AShooterHUD::NotifyHit
+        "bpsimulatehit" => {
+            if target is .Some(id) && !host.lists_nobody {
+                host.keep(id, "LastHitDamage", .Float(arg_at(args, 0).as_f32()))
+                host.keep(id, "LastHitInstigator", arg_at(args, 2))
+            }
+            .None
+        }
         // @derived ShooterGame.pdb AShooterHUD::ForceHUDHidden
         "forcehudhidden" => {
             if target is .Some(id) { host.keep(id, "bForceHUDHidden", .Bool(arg_at(args, 0).as_bool())) }
