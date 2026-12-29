@@ -23,5 +23,31 @@ test "reflected settings keep explicit class overrides above declaring defaults"
     assert own.on("bActorEnableCollision")
     own.values.insert("bActorEnableCollision", .Flag { v: false })
     assert !own.on("bActorEnableCollision")
-    assert own.scalar("MissingProperty") == .None
+    assert own.property("MissingProperty") == .None
+}
+
+test "reflected settings supply partial weapon rows, vectors and arrays without erasing explicit zeros" {
+    let weapon = ClassSettings.known_by(["shooterweapon"])
+    weapon.values.insert("WeaponConfig", .Row { fields: [("AmmoPerClip", Setting.Whole { v: 0i32 })].to_vec() })
+    let config = weapon.property("WeaponConfig") ?? { assert false; return }
+    assert config.field("AmmoPerClip") == .Whole { v: 0i32 }
+    assert config.field("bUsesAmmo") == .Flag { v: true }
+    assert config.field("TimeBetweenShots").as_number() == 0.2f32
+    assert weapon.list("MeleeSwingSockets")[1].as_text() == "MeleeSwingSocket2"
+    weapon.values.insert("MeleeSwingSockets", .List { items: [] })
+    assert weapon.count_items("MeleeSwingSockets") == 0i32
+    let box = ClassSettings.known_by(["boxcomponent"])
+    assert box.vector("BoxExtent").x == 32.0f32
+    let dino = ClassSettings.known_by(["primaldinocharacter"])
+    assert dino.property("AllowPaintingColorRegions[5]") == .Some(.Whole { v: 0i32 })
+    assert dino.property("AllowPaintingColorRegions[6]").is_none()
+}
+
+test "reflected settings keep string and unsigned INI properties in their registered section" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    assert srv.config_scalar("ShooterGameMode", "PGMapName") == .Some(.Text { v: "PGMap" })
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nPGMapName=Test World\nNextExtinctionEventUTC=4000000000\n[/Script/Engine.GameSession]\nMaxSplitscreensPerConnection=3", true)
+    assert srv.config_scalar("ShooterGameMode", "PGMapName") == .Some(.Text { v: "Test World" })
+    assert srv.config_scalar("ShooterGameMode", "NextExtinctionEventUTC") == .Some(.Whole { v: 4000000000u32.to_i32() })
+    assert srv.config_scalar("GameSession", "MaxSplitscreensPerConnection") == .Some(.Whole { v: 3i32 })
 }

@@ -82,7 +82,7 @@ fn ArkServer.rounds_when_new(mut srv: ArkServer, kind: u16) -> u16 needs { std.s
     let weapon = srv.class_book.classes[c].text("WeaponTemplate")
     if weapon.is_empty() || !srv.class_book.classes[c].on("bNewWeaponAutoFillClipAmmo") { return 0u16 }
     let w = srv.settings_of(weapon)
-    let .Some(config) = w.value("WeaponConfig") else { return 0u16 }
+    let .Some(config) = w.property("WeaponConfig") else { return 0u16 }
     std.num.clamp(config.field("AmmoPerClip").as_whole(), 0i32, 65535i32).to_u32().to_u16()
 }
 
