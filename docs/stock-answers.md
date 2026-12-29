@@ -46,6 +46,14 @@ To regenerate the replies with the private server image, symbols and cooked clas
 cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
 ```
 
+### Class settings that change a replication layout
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/lifetime_questions.py` to rebuild the switch questions. Use `bash tools/stock-answers.sh GetLifetimeReplicatedProps` to compare them. Both steps need the cooked content.
+
+The questioner flips each listed boolean in a word that the native function reads on a creature class. A word can contain unrelated flags. Only a change in the registered properties is evidence for that flag. For every switch with at least one observed effect, the sheet retains the other tested classes too, including changes that did nothing.
+
+Both sides independently find the full set of handles added or removed by the flip. For that set, each returns the active handles in wire order under the native defaults, the cooked settings and the changed settings. A dash means none. Array elements inside a dynamic array have their own numbering and only their parent handle belongs to the class. Each element of a fixed array has its own handle. Blood reads the class from disk, checks the original bit, changes the most derived override and runs the server's class filter. The comparison checks activation. The separate sender questions check recipients and bits.
+
 ## Tick inputs
 
 The offline level constructs both the timer manager and the world's latent action manager before a tick. A fresh manager can be described as empty only while every byte matches the constructor result. A tick that adds actions still needs their contents. Weak object lookups must use the emulator's registered chunk and an intact object and serial number for a known object.

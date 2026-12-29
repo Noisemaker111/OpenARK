@@ -96,7 +96,9 @@ fn AnswerSheet.compare_queries(mut s: AnswerSheet, roots: ArkMapRoots, batch: Ve
         let subject = cells[1]
         let (same, differ) = s.subjects.lookup(subject) ?? (0u64, 0u64)
         let expected = cells[3].split(" ")
-        let reply = query_trials(roots, method, subject, cells[2].split(" "))
+        let reply = if method.starts_with("APrimalDinoCharacter::GetLifetimeReplicatedProps.") {
+            lifetime_trials(roots, subject, method, cells[2].split(" "))
+        } else { query_trials(roots, method, subject, cells[2].split(" ")) }
         let .Some(actual) = reply else {
             s.unanswered_frames += 1u64
             s.subjects.insert(subject.clone(), (same, differ + 1u64))
