@@ -179,9 +179,13 @@ fn actor_starts(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<
         if jump && !runs.contains("APawn::InputDelegateBinding") { continue }
         let attached = event == "BPPreventInstigatorMovementMode" || event == "BPOnInstigatorMovementModeChangedNotify" || event == "BPPreventOnStartJump"
         if attached && !runs.contains("APrimalBuff::bUsesInstigator") { continue }
+        let dying = event == "BlueprintPlayDying" || event == "BPInstigatorDied"
+        if dying && !runs.contains("APrimalCharacter::PlayDying") { continue }
         let (base, hook) = if event == "BuffTickClient" && flag == "bUseBuffTickClient" { ("APrimalBuff", "NextBuffTickTimeClient") }
             else if event == "BPTimerNonDedicated" && flag == "bUseBPTimerNonDedicated" { ("APrimalCharacter", "NextBPTimerNonDedicated") }
             else if (event == "BPSetupForInstigator" || event == "BPPreSetupForInstigator") && flag == "bUseBPSetupForInstigator" { ("APrimalBuff", "bUseBPSetupForInstigator") }
+            else if event == "BlueprintPlayDying" && flag == "bUseBPPlayDying" { ("APrimalDinoCharacter", flag.clone()) }
+            else if event == "BPInstigatorDied" && flag == "bUsesInstigator" { ("APrimalBuff", flag.clone()) }
             else if event == "BPDeactivated" && flag == "bUseBPDeactivated" { ("APrimalBuff", "bUseBPDeactivated") }
             else if event == "BPOnMovementModeChangedNotify" && flag == "bUseBPOnMovementModeChangedNotify" { ("APrimalCharacter", flag.clone()) }
             else if attached && flag == "bUse$event" { ("APrimalBuff", flag.clone()) }
