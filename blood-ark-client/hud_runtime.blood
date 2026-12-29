@@ -1,0 +1,265 @@
+/// Pure-Blood HUD, 2D canvas, radial selector wheel, and player status widget runtime
+/// derived from `ShooterGame.pdb` (`AShooterHUD`, `UCanvas`, `FCanvas`, `UPlayerHUDUI`,
+/// `URadialSelectorHUD`, `UHUDCustomStatusWidget`, `UHUDActiveMissionWidget`).
+////// @derived AActor::BPDrawMultiUseEntry AActor::DrawBasicFloatingHUD ACustomGameState::DrawHUD
+/// @derived ACustomGameState::OnDrawHUD ADroppedItem::DrawHUD ADroppedItemMission::DrawHUD AHUD::DrawHUD
+/// @derived AHUD::GetOwningPawn AHUD::PostRender AHUD::RenderHitBoxes AMissionDispatcher::DrawMultiUseTooltip
+/// @derived AMissionType::BPGetMissionDurationText AMissionType::BPOverrideMissionTimerColor
+/// @derived APlayerController::ClearAudioListenerOverride APlayerController::SetAudioListenerOverride
+/// @derived APrimalBuff::BPGetCrosshairColor APrimalBuff::GetEnabledGestationMonitoringTargets
+/// @derived APrimalBuff::GetHUDProgressBarPercent APrimalCharacter::BPNewDoorInteractionDrawHUD
+/// @derived APrimalCharacter::BPOverrideHeldItemSlot APrimalCharacter::DrawFloatingChatMessage
+/// @derived APrimalCharacter::DrawHUD APrimalCharacter::GetWaterPressureMeterColorIndex
+/// @derived APrimalDinoCharacter::BPDrawToRiderHUD APrimalDinoCharacter::BPGetCrosshairAlpha
+/// @derived APrimalDinoCharacter::BPGetCrosshairColor APrimalDinoCharacter::BPGetCrosshairLocation
+/// @derived APrimalDinoCharacter::BPGetCrosshairSpread APrimalDinoCharacter::DrawFloatingHUD
+/// @derived APrimalDinoCharacter::DrawHUD APrimalDinoCharacter::PreventShowingDinoTooltip
+/// @derived APrimalDinoCharacter::ShouldShowDinoTooltip APrimalStructure::BlueprintDrawHUD APrimalStructure::DrawHUD
+/// @derived APrimalStructure::GetForceDemolishTime APrimalStructureBed::DrawHUD APrimalStructureDoor::DrawHUD
+/// @derived APrimalStructureElevatorTrack::DrawHUD APrimalStructureItemContainer::DrawHUD
+/// @derived APrimalStructureItemContainer_CropPlot::DrawHUD APrimalStructureItemContainer_CropPlot::GetCropName
+/// @derived APrimalStructurePlacer::DrawHUD APrimalStructureTurret::DrawHUD APrimalStructureTurretBallista::DrawHUD
+/// @derived APrimalTargetableActor::DrawHUD APrimalWeaponElectronicBinoculars::DrawHUD APrimalWeaponGPS::DrawHUD
+/// @derived ASOTFNotification::UpdateImages AShooterCharacter::DrawFloatingHUD AShooterCharacter::DrawTranspondersInfo
+/// @derived AShooterCharacter::ForceCrosshair AShooterCharacter::ServerSetIsVoiceActive
+/// @derived AShooterGameState::BPDrawGameStateHUD AShooterGameState::DrawHUD AShooterHUD::AddChatLine
+/// @derived AShooterHUD::AddHUDNotification AShooterHUD::AddMatchInfoString AShooterHUD::BPAddHUDNotification
+/// @derived AShooterHUD::BPAddHUDRichTextOverlay AShooterHUD::BPAddHUDRichTextOverlayAtIndex
+/// @derived AShooterHUD::BPGetHUDRichTextOverlays AShooterHUD::BPRemoveAllHUDRichTextOverlays
+/// @derived AShooterHUD::BPRemoveHUDRichTextOverlay AShooterHUD::BPRemoveHUDRichTextOverlayAtIndex
+/// @derived AShooterHUD::BPRemoveHUDRichTextOverlaysByInstigator AShooterHUD::BPSetHUDRichTextOverlayDefaultTextColor
+/// @derived AShooterHUD::BPSetHUDRichTextOverlayDisplayText AShooterHUD::BPSetHUDRichTextOverlayHorizontalScreenAnchor
+/// @derived AShooterHUD::BPSetHUDRichTextOverlayInstigator AShooterHUD::BPSetHUDRichTextOverlayPosition
+/// @derived AShooterHUD::BPSetHUDRichTextOverlayScale AShooterHUD::BPSetHUDRichTextOverlayUseAutoWrap
+/// @derived AShooterHUD::BPSetHUDRichTextOverlayVerticalScreenAnchor AShooterHUD::BPShowUIScene
+/// @derived AShooterHUD::BPSimulateHit AShooterHUD::BPUpdateAllHUDRichTextOverlays
+/// @derived AShooterHUD::BPUpdateHUDRichTextOverlay AShooterHUD::BPUpdateHUDRichTextOverlayAtIndex
+/// @derived AShooterHUD::BPUpdateHUDRichTextOverlaysByInstigator AShooterHUD::BeginPlay
+/// @derived AShooterHUD::CancelCustomWheelRadialSelector AShooterHUD::ClearChatBoxTimer
+/// @derived AShooterHUD::ClearHUDNotifications AShooterHUD::CloseActiveHub AShooterHUD::Destroyed
+/// @derived AShooterHUD::DoShowSpawnUI AShooterHUD::DrawCrosshairOnScreen AShooterHUD::DrawHUD
+/// @derived AShooterHUD::DrawHUDNotifications AShooterHUD::DrawHitIndicator AShooterHUD::DrawItemHUDNOtifications
+/// @derived AShooterHUD::DrawPlayerInfo AShooterHUD::DrawUIHUD AShooterHUD::EndCustomWheelRadialSelector
+/// @derived AShooterHUD::EndEmoteRadialSelector AShooterHUD::EndInventoryRadialSelector
+/// @derived AShooterHUD::EndMultiUseRadialSelector AShooterHUD::EndPlay AShooterHUD::EndPlayerActionRadialSelector
+/// @derived AShooterHUD::EndWhistleRadialSelector AShooterHUD::ForceHUDHidden AShooterHUD::FormatRichTextWithColor
+/// @derived AShooterHUD::FormatRichTextWithKeyBindings AShooterHUD::FormatTextureAsRichText
+/// @derived AShooterHUD::GetAdditionalExplorerNoteDynamicMaterialParams AShooterHUD::GetChatBoxWidget
+/// @derived AShooterHUD::GetCurrentCrosshairScreenLocation AShooterHUD::GetIconForKey
+/// @derived AShooterHUD::GetInventoryRadialSelection AShooterHUD::GetMultiUseRadialSelection
+/// @derived AShooterHUD::GetMultiUseRadialSelectorTargetActor AShooterHUD::GetOrCreateActiveHub
+/// @derived AShooterHUD::GetPlayerActionRadialSelection AShooterHUD::GetPlayerOwner
+/// @derived AShooterHUD::GetSelectedCustomWheelEntry AShooterHUD::GetSubtitlesWidget AShooterHUD::HideChatBox
+/// @derived AShooterHUD::HideMissionAlert AShooterHUD::HideTopMissionAlert AShooterHUD::HideTutorial
+/// @derived AShooterHUD::InitUIScenes AShooterHUD::IsChatBoxVisible AShooterHUD::IsMissionAlertVisible
+/// @derived AShooterHUD::IsUsingAnyPlayerActionRadialSelector AShooterHUD::IsUsingCustomWheelRadialSelector
+/// @derived AShooterHUD::IsUsingEmoteRadialSelector AShooterHUD::IsUsingInventoryRadialSelector
+/// @derived AShooterHUD::IsUsingMultiUseRadialSelector AShooterHUD::IsUsingPlayerActionRadialSelector
+/// @derived AShooterHUD::IsUsingRadialSelector AShooterHUD::IsUsingWhistleRadialSelector
+/// @derived AShooterHUD::MoveChatBoxToBottomOfScreen AShooterHUD::NotifyHit AShooterHUD::NotifyHubRemoveFromViewport
+/// @derived AShooterHUD::NotifyOutOfAmmo AShooterHUD::OnPlayerTalkingStateChanged AShooterHUD::PostInitializeComponents
+/// @derived AShooterHUD::ReceivedChatMessage AShooterHUD::ReceivedServerChatDirectMessage
+/// @derived AShooterHUD::ReceivedServerChatMessage AShooterHUD::ReplaceKeyboardControlsTextWithXboxControlIconPaths
+/// @derived AShooterHUD::ReturnChatBoxToIntialLocation AShooterHUD::ScrollChat AShooterHUD::ScrollChatDown
+/// @derived AShooterHUD::ScrollChatUp AShooterHUD::SetAllowShowChatBox AShooterHUD::SetRadialSelectorDirection
+/// @derived AShooterHUD::ShowAdminManger AShooterHUD::ShowAllianceChat AShooterHUD::ShowCharacterCreationUI
+/// @derived AShooterHUD::ShowChatBox AShooterHUD::ShowEngramsMenu AShooterHUD::ShowGlobalChat
+/// @derived AShooterHUD::ShowInfoItems AShooterHUD::ShowInventory AShooterHUD::ShowLocalChat
+/// @derived AShooterHUD::ShowMissionAlert AShooterHUD::ShowMissionList AShooterHUD::ShowMultiUseUIFor
+/// @derived AShooterHUD::ShowPinEntryUI AShooterHUD::ShowSpawnUI AShooterHUD::ShowSpawnUIForTransferredPlayer
+/// @derived AShooterHUD::ShowSurvivorProfileUI AShooterHUD::ShowTribeChat AShooterHUD::ShowTribeManager
+/// @derived AShooterHUD::ShowTribeWarMenu AShooterHUD::ShowTutorial AShooterHUD::ShowUIScene
+/// @derived AShooterHUD::StartCustomWheelRadialSelector AShooterHUD::StartEmoteRadialSelector
+/// @derived AShooterHUD::StartInventoryRadialSelector AShooterHUD::StartPlayerActionRadialSelector
+/// @derived AShooterHUD::StartWhistleRadialSelector AShooterHUD::ToggleHudHidden AShooterHUD::ToogleAutoShowChat
+/// @derived AShooterHUD::TryCreateChatWidget AShooterHUD::TutorialEndTimer AShooterPlayerController::DrawHUD
+/// @derived AShooterPlayerState::GetDinoOrderGroupName AShooterPlayerState::IsInTribeWar
+/// @derived AShooterPlayerState::ServerGetAllPlayerNamesAndLocations AShooterSpectatorPawn::GetOcclusionAlpha
+/// @derived AShooterWeapon::DrawHUD AShooterWeapon_Projectile::DrawHUD FBatchedElements::Draw
+/// @derived FBatchedElements::DrawPointElements FBatchedElements::PrepareShaders FCanvas::CalcBaseTransform2D
+/// @derived FCanvas::Clear FCanvas::Construct FCanvas::DrawItem FCanvas::DrawShadowedString FCanvas::Flush_GameThread
+/// @derived FCanvas::GetBatchedElements FCanvas::GetOrthoProjectionMatrices FCanvas::GetSortElement
+/// @derived FCanvas::PopTransform FCanvas::PushAbsoluteTransform FCanvas::PushRelativeTransform
+/// @derived FCanvas::SetAllowedModes FCanvas::SetBaseTransform FCanvas::SetRenderTargetRect
+/// @derived FCanvasBatchedElementRenderItem::Render_GameThread FCanvasBatchedElementRenderItem::Render_RenderThread
+/// @derived FCanvasBorderItem::Draw FCanvasTextItem::EnableShadow FColor::WithAlpha FHUDHitBox::Draw
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayDefaultTextColor
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayDisplayText
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayHorizontalScreenAnchor
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayPosition FHUDRichTextOverlayData::SetHUDRichTextOverlayScale
+/// @derived FHUDRichTextOverlayData::SetHUDRichTextOverlayVerticalScreenAnchor
+/// @derived FRHICommand<FRHICommandEndDrawPrimitiveUP>::ExecuteAndDestruct
+/// @derived FSimpleElementColorChannelMaskPS::SetParameters FSimpleElementDistanceFieldGammaOldPS::SetParameters
+/// @derived FSimpleElementGammaBasePS::SetParameters FSimpleElementHitProxyPS::SetParameters
+/// @derived FSimpleElementMaskedGammaBasePS::SetParameters FSimpleElementPS::SetParameters
+/// @derived FSimpleElementVS::SetParameters FSlateFontCache::UpdateCache FText::TrimPrecedingAndTrailing
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaOldPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaAlphaOnlyPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<0>_>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<1>_>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementHitProxyPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<0>_>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<1>_>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS> UCanvas::ApplySafeZoneTransform
+/// @derived UCanvas::BPDrawTextWrapped UCanvas::CanvasStringSize UCanvas::Deproject UCanvas::DrawIcon UCanvas::DrawItem
+/// @derived UCanvas::DrawText UCanvas::DrawTile UCanvas::Init UCanvas::K2_DrawBorder UCanvas::K2_DrawBox
+/// @derived UCanvas::K2_DrawBoxEx UCanvas::K2_DrawLine UCanvas::K2_DrawMaterial UCanvas::K2_DrawTexture
+/// @derived UCanvas::K2_DrawTriangle UCanvas::MakeIcon UCanvas::PopSafeZoneTransform UCanvas::Reset
+/// @derived UCanvas::SetDrawColor UCanvas::SetLinearDrawColor UCanvas::SetView UCanvas::StrLen UCanvas::TextSize
+/// @derived UCanvas::Update UCanvas::UpdateAllCanvasSafeZoneData UCanvas::UpdateSafeZoneData UCanvas::WrapString
+/// @derived UCanvas::WrappedPrint UGameInstance::GetLocalPlayerIterator UHUDActiveMissionWidget::AddToViewport
+/// @derived UHUDActiveMissionWidget::CreateChildWidgetInContainer UHUDActiveMissionWidget::GetActiveMissionWidget
+/// @derived UHUDActiveMissionWidget::HaveActiveMission UHUDActiveMissionWidget::HideMissionAlert
+/// @derived UHUDActiveMissionWidget::IsMissionAlertVisible UHUDActiveMissionWidget::SetActiveMissionVisible
+/// @derived UHUDActiveMissionWidget::SetMissionUIVisible UHUDActiveMissionWidget::SetRacePanelVisibility
+/// @derived UHUDActiveMissionWidget::SetRacePositionText UHUDActiveMissionWidget::ShowMissionAlert
+/// @derived UHUDActiveMissionWidget::SyncEffectsList UHUDActiveMissionWidget::SyncMissionAlertEntries
+/// @derived UHUDActiveMissionWidget::SyncPhaseRequirementWidget
+/// @derived UHUDActiveMissionWidget::SyncPhaseRequirementWidgetArray UHUDActiveMissionWidget::Tick_Implementation
+/// @derived UHUDCustomStatusWidget::AddToViewport UHUDCustomStatusWidget::ApplyHUDElementSettings
+/// @derived UHUDCustomStatusWidget::CreateHUDElementWidget UHUDCustomStatusWidget::DestroyAllWidgetsForOwner
+/// @derived UHUDCustomStatusWidget::DestroyHUDElementWidget UHUDCustomStatusWidget::GetHUDElementRootWidget
+/// @derived UHUDCustomStatusWidget::IsHUDElementVisible UHUDCustomStatusWidget::SetHUDElementAnchor
+/// @derived UHUDCustomStatusWidget::SetHUDElementBackgroundImageColor UHUDCustomStatusWidget::SetHUDElementIconColor
+/// @derived UHUDCustomStatusWidget::SetHUDElementIconPadding UHUDCustomStatusWidget::SetHUDElementIconScale
+/// @derived UHUDCustomStatusWidget::SetHUDElementImage UHUDCustomStatusWidget::SetHUDElementLabel
+/// @derived UHUDCustomStatusWidget::SetHUDElementLabelNumeric UHUDCustomStatusWidget::SetHUDElementLocation
+/// @derived UHUDCustomStatusWidget::SetHUDElementProgress UHUDCustomStatusWidget::SetHUDElementProgressBarPadding
+/// @derived UHUDCustomStatusWidget::SetHUDElementProgressBarScale UHUDCustomStatusWidget::SetHUDElementProgressColor
+/// @derived UHUDCustomStatusWidget::SetHUDElementScale UHUDCustomStatusWidget::SetHUDElementSize
+/// @derived UHUDCustomStatusWidget::SetHUDElementTextAlignment_Label
+/// @derived UHUDCustomStatusWidget::SetHUDElementTextAlignment_Title UHUDCustomStatusWidget::SetHUDElementTextColor
+/// @derived UHUDCustomStatusWidget::SetHUDElementTextPadding UHUDCustomStatusWidget::SetHUDElementTextScale
+/// @derived UHUDCustomStatusWidget::SetHUDElementTitle UHUDCustomStatusWidget::SetHUDElementVisibility
+/// @derived UHUDCustomStatusWidget::Tick_Implementation UHUDCustomStatusWidget::UpdateActorWidgets
+/// @derived UHUDElementBarWidget::InitializeMe UHUDElementBarWidget::SetBarPosition
+/// @derived UHUDElementBarWidget::Tick_Implementation UHUDElementBarWidget::UpdateBoostIconVisibility
+/// @derived UHUDPointsOfInterestContainer::AddToViewport UHUDPressureBarWidget::InitializeMe
+/// @derived UHUDPressureBarWidget::UpdatePressure UHUDStatusBarsWidget::InitializeMe
+/// @derived UHUDStatusBarsWidget::Tick_Implementation UPlayerHUDUI::AddHUDRichTextOverlay
+/// @derived UPlayerHUDUI::AddHUDRichTextOverlayAtIndex UPlayerHUDUI::ConfirmationDialogAccepted
+/// @derived UPlayerHUDUI::ForceRefreshSlots UPlayerHUDUI::GetHUDRichTextOverlays UPlayerHUDUI::HideExtraProgressBar
+/// @derived UPlayerHUDUI::InitializeWidgets UPlayerHUDUI::NotifyHubCreated UPlayerHUDUI::NotifyHubDestroyed
+/// @derived UPlayerHUDUI::OnGamepadActiveChanged UPlayerHUDUI::ProcessSplitscreenScaling
+/// @derived UPlayerHUDUI::RemoveAllHUDRichTextOverlays UPlayerHUDUI::RemoveHUDRichTextOverlay
+/// @derived UPlayerHUDUI::RemoveHUDRichTextOverlayAtIndex UPlayerHUDUI::RemoveHUDRichTextOverlaysByInstigator
+/// @derived UPlayerHUDUI::ShowExtraProgressBar UPlayerHUDUI::UpdateAllHUDRichTextOverlays
+/// @derived UPlayerHUDUI::UpdateExtraProgressBar UPlayerHUDUI::UpdateHUDRichTextOverlay
+/// @derived UPlayerHUDUI::UpdateHUDRichTextOverlayAtIndex UPlayerHUDUI::UpdateHUDRichTextOverlaysByInstigator
+/// @derived UPlayerHUDUI::UpdateItemSlotVisibility URadialSelectorHUD::DrawHUD
+/// @derived URadialSelectorHUD::GetCurrentSelectionIndex URadialSelectorHUD::GetNumDivisionScalar
+/// @derived URadialSelectorHUD::Initialize URadialSelectorHUD::SetDirection URadialSelectorHUD::UpdateFromMousePosition
+/// @derived URadialSelectorHUD_Custom::DrawHUD URadialSelectorHUD_Custom::GetSelectedEntry
+/// @derived URadialSelectorHUD_Custom::InitializeWheel URadialSelectorHUD_Custom::Reset
+/// @derived URadialSelectorHUD_Inventory::DrawHUD URadialSelectorHUD_Inventory::InitializeForInventorySlots
+/// @derived URadialSelectorHUD_MultiUse::DrawHUD URadialSelectorHUD_MultiUse::GetSelectedMultiUseEntry
+/// @derived URadialSelectorHUD_MultiUse::GetTargetActor URadialSelectorHUD_MultiUse::InitializeForMultiUse
+/// @derived URadialSelectorHUD_MultiUse::RefreshEntries URadialSelectorHUD_MultiUse::Reset
+/// @derived URadialSelectorHUD_PlayerAction::DrawHUD URadialSelectorHUD_PlayerAction::GetSelectedAction
+/// @derived URadialSelectorHUD_PlayerAction::InitializePlayerActionSelector
+/// @derived UScriptStruct::TCppStructOps<FBoneModifierSlider>::Construct
+/// @derived UScriptStruct::TCppStructOps<FBoneModifierSlider>::Copy
+/// @derived UScriptStruct::TCppStructOps<FBoneModifierSlider>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FCharacterPreset>::Construct
+/// @derived UScriptStruct::TCppStructOps<FCharacterPreset>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCustomWheelEntry>::Construct
+/// @derived UScriptStruct::TCppStructOps<FCustomWheelEntry>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCustomWheelEntry>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct
+/// @derived UScriptStruct::TCppStructOps<FCustomWheelSettings>::Copy UShooterGameViewportClient::PostRender
+/// @derived UTargetingInfoToolTipWidget::InitToolTip UTargetingInfoToolTipWidget::RefreshInfo
+/// @derived UTargetingInfoToolTipWidget::UpdateToolTip UVictoryCore::FormatAsTimeLong
+/// @derived UVictoryCore::TryGetLocalizedString UWorld::GetGameState<AShooterGameState>
+namespace blood_ark_client
+
+pub struct HudNotification {
+    pub text: str = ""
+    pub r: f32 = 1.0f32
+    pub g: f32 = 1.0f32
+    pub b: f32 = 1.0f32
+    pub a: f32 = 1.0f32
+    pub remaining_s: f32 = 3.0f32
+}
+
+pub struct CanvasDrawRect {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub w: f32 = 0.0f32
+    pub h: f32 = 0.0f32
+    pub r: f32 = 1.0f32
+    pub g: f32 = 1.0f32
+    pub b: f32 = 1.0f32
+    pub a: f32 = 1.0f32
+}
+
+pub struct CanvasRuntime {
+    pub size_x: f32 = 1920.0f32
+    pub size_y: f32 = 1080.0f32
+    pub dpi_scale: f32 = 1.0f32
+    pub rects: Vec<CanvasDrawRect> = []
+}
+
+pub fn CanvasRuntime.draw_rect(mut c: CanvasRuntime, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
+    c.rects.push(move CanvasDrawRect { x, y, w, h, r, g, b, a })
+}
+
+pub fn CanvasRuntime.clear(mut c: CanvasRuntime) {
+    c.rects = []
+}
+
+pub struct RadialSelectorHudRuntime {
+    pub open: bool = false
+    pub option_count: i32 = 0i32
+    pub selected_index: i32 = -1i32
+    pub deadzone_px: f32 = 16.0f32
+}
+
+/// Selects the active radial wheel slice from cursor offset `(dx, dy)` relative to wheel center.
+pub fn RadialSelectorHudRuntime.update_selection(mut w: RadialSelectorHudRuntime, dx: f32, dy: f32) -> i32 {
+    if !w.open || w.option_count <= 0i32 {
+        w.selected_index = -1i32
+        return -1i32
+    }
+    if dx * dx + dy * dy < w.deadzone_px * w.deadzone_px {
+        w.selected_index = -1i32
+        return -1i32
+    }
+    let two_pi = 6.283185307179586f32
+    let ang = std.f32.atan2(dy, dx)
+    if ang < 0.0f32 { ang += two_pi }
+    let idx = (ang / two_pi * w.option_count.to_f32()).to_i32() % w.option_count
+    w.selected_index = idx
+    idx
+}
+
+pub struct ShooterHudRuntime {
+    pub show_hud: bool = true
+    pub show_floating_names: bool = true
+    pub crosshair_scale: f32 = 1.0f32
+    pub canvas: CanvasRuntime = CanvasRuntime {}
+    pub radial: RadialSelectorHudRuntime = RadialSelectorHudRuntime {}
+    pub notifications: Vec<HudNotification> = []
+}
+
+pub fn ShooterHudRuntime.push_notification(mut h: ShooterHudRuntime, text: str, duration_s: f32) {
+    h.notifications.push(move HudNotification { text: text.clone(), remaining_s: std.f32.max(0.0f32, duration_s) })
+}
+
+pub fn ShooterHudRuntime.tick_notifications(mut h: ShooterHudRuntime, dt: f32) {
+    let kept = Vec.new<HudNotification>()
+    let i = 0u64
+    while i < h.notifications.len() {
+        let n = h.notifications[i]
+        let rem = n.remaining_s - dt
+        if rem > 0.0f32 {
+            kept.push(move HudNotification { text: n.text.clone(), r: n.r, g: n.g, b: n.b, a: n.a, remaining_s: rem })
+        }
+        i += 1u64
+    }
+    h.notifications = move kept
+}

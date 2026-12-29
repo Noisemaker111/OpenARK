@@ -1,0 +1,21 @@
+/// Unit tests for `hud_runtime.blood` (`CanvasRuntime`, `RadialSelectorHudRuntime`, `ShooterHudRuntime`).
+namespace blood_ark_client
+
+test "hud_runtime CanvasRuntime, RadialSelectorHudRuntime, and ShooterHudRuntime" {
+    let hud = ShooterHudRuntime {}
+    hud.canvas.draw_rect(10.0f32, 20.0f32, 100.0f32, 50.0f32, 1.0f32, 0.5f32, 0.0f32, 1.0f32)
+    assert(hud.canvas.rects.len() == 1u64)
+    hud.canvas.clear()
+    assert(hud.canvas.rects.len() == 0u64)
+
+    hud.radial.open = true
+    hud.radial.option_count = 4i32
+    assert(hud.radial.update_selection(5.0f32, 5.0f32) == -1i32)
+    assert(hud.radial.update_selection(50.0f32, 10.0f32) == 0i32)
+    assert(hud.radial.update_selection(-50.0f32, 10.0f32) == 1i32)
+
+    hud.push_notification("Tamed Raptor!", 2.0f32)
+    hud.push_notification("Short", 0.5f32)
+    hud.tick_notifications(1.0f32)
+    assert(hud.notifications.len() == 1u64 && hud.notifications[0u64].text == "Tamed Raptor!")
+}
