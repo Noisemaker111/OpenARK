@@ -493,11 +493,38 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "basegetcustomactors" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport InitiatedByActor
         // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport (0xd96770): (OutData, Dest, Initiator, TeleportActors, ...)
+        // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport -> APrimalBuff::StaticAddBuff, BPOnMassTeleportEvent
+        // @runs APrimalCharacter::BPOnMassTeleportEvent
         "startmassteleport" => {
             let role = match host_get_prop_opt(host, id, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
             if role < 3i32 { return .Some(.Some(.Bool(false))) }
-            let has_actors = match arg_at(args, 3) { .Array(arr) => !arr.is_empty(), _ => false }
-            let ok = has_actors || arg_at(args, 2).as_object().is_some()
+            let initiator = arg_at(args, 2).as_object()
+            let actors: Vec<ObjectId> = []
+            if arg_at(args, 3) is .Array(arr) {
+                for i in 0..arr.len() {
+                    if arr[i].as_object() is .Some(a) { actors.push(a) }
+                }
+            }
+            let ok = !actors.is_empty() || initiator.is_some()
+            if ok {
+                let buff_cls = class_arg_name(arg_at(args, 4))
+                if initiator is .Some(init_id) && host.is_a(init_id, "PrimalCharacter") {
+                    if !buff_cls.is_empty() {
+                        let _ = host.add_buff(buff_cls, init_id, .None, initiator)
+                    }
+                    let _ = host.raise(init_id, "BPOnMassTeleportEvent", [.Byte(0u8), .Object(initiator)])
+                }
+                for i in 0..actors.len() {
+                    let a = actors[i]
+                    if initiator is .Some(init_id) && a.id == init_id.id { continue }
+                    if host.is_a(a, "PrimalCharacter") {
+                        if !buff_cls.is_empty() {
+                            let _ = host.add_buff(buff_cls, a, .None, initiator)
+                        }
+                        let _ = host.raise(a, "BPOnMassTeleportEvent", [.Byte(0u8), .Object(initiator)])
+                    }
+                }
+            }
             .Some(.Bool(ok))
         }
         // @derived ShooterGameServer.pdb AMissionType::MissionFindPathAsync UWorld NavigationSystem

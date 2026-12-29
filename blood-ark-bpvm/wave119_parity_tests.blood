@@ -1,0 +1,21 @@
+namespace blood_ark_bpvm
+
+// Wave 119 parity test: AShooterGameState::StartMassTeleport applies BuffToApply via StaticAddBuff
+// and raises BPOnMassTeleportEvent on the initiating PrimalCharacter and teleporting actors.
+
+test "wave119 start_mass_teleport_applies_buff" {
+    let host = ArkNativeHost.new()
+    let gs = host.spawn_actor_at("ShooterGameState", Vec3.zero(), .None)
+    let whale = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.memory.register_class(ClassDef.new("Buff_TestTeleport", .Some("PrimalBuff")))
+    let args: Vec<Value> = [
+        .None,
+        .None,
+        .Object(.Some(whale)),
+        .Array([]),
+        .Class(.Some("Buff_TestTeleport")),
+    ]
+    let out = host.call_native(.Some(gs), .Some("ShooterGameState"), "StartMassTeleport", mut args) catch { _ => .None }
+    assert out == .Some(.Bool(true))
+    assert host.active_buff_actors(whale).len() == 1u64
+}
