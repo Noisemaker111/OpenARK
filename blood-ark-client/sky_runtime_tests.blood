@@ -75,4 +75,20 @@ test "ADayCycleManager, ATrueSkySequenceActor, USkyLightComponent, and FogCompon
     assert(fg.add_fog_if_needed())
     fg.set_fog_over_time_indices(2i32, 3i32, 0.4f32)
     assert(fg.time_idx_0 == 2i32 && fg.time_idx_1 == 3i32 && fg.time_alpha == 0.4f32)
+
+    let plug = TrueSkyPluginRuntime { base_cloudiness: 0.6f32 }
+    plug.startup()
+    plug.force_asset("/Game/PrimalEarth/CoreBlueprints/TheIsland_LessFog_Manual")
+    assert(plug.has_valid_sequence() && plug.rendering_enabled)
+    plug.update_from_actor(ts)
+    assert(plug.get_render_float("Brightness") == 1.5f32)
+    assert(plug.cloudiness_at(300000.0f32) == 0.6f32)
+    assert(plug.cloudiness_at(50000.0f32) == 0.0f32)
+    assert(plug.cloud_line_test(0.0f32, 700000.0f32) > 0.59f32)
+
+    let mat = MatineeSkyRuntime { interp_pos: 23.5f32, interp_length: 24.0f32, play_rate: 1.0f32 }
+    mat.step_interp(1.0f32)
+    assert(mat.interp_pos > 0.49f32 && mat.interp_pos < 0.51f32)
+    mat.bind_fog_parameter("ExponentialFogParameters", 3u32)
+    assert(mat.find_fog_parameter("ExponentialFogParameters") == .Some(3u32))
 }

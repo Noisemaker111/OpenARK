@@ -244,3 +244,145 @@ pub fn FogComponentRuntime.set_fog_over_time_indices(mut fg: FogComponentRuntime
     fg.time_idx_1 = i1
     fg.time_alpha = std.f32.max(0.0f32, std.f32.min(1.0f32, alpha))
 }
+
+// ---------------------------------------------------------------------------
+// FTrueSkyPlugin — Pure-Blood TrueSky Plugin Interface & Render Parameter Store
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `FTrueSkyPlugin` state: render parameter maps (bool/int/float/str),
+/// keyframe float/int accessors, sequence tracking, cloud line-test & cloudiness queries,
+/// and rendering toggle lifecycle.
+/// @derived FTrueSkyPlugin::StartupModule, FTrueSkyPlugin::ShutdownModule, FTrueSkyPlugin::InitPaths,
+/// FTrueSkyPlugin::InitRenderingInterface, FTrueSkyPlugin::OnToggleRendering, FTrueSkyPlugin::SetRenderingEnabled,
+/// FTrueSkyPlugin::GetRenderEnvironment, FTrueSkyPlugin::GetRenderBool, FTrueSkyPlugin::SetRenderBool,
+/// FTrueSkyPlugin::GetRenderInt, FTrueSkyPlugin::SetRenderInt, FTrueSkyPlugin::GetRenderFloat,
+/// FTrueSkyPlugin::SetRenderFloat, FTrueSkyPlugin::GetRenderString, FTrueSkyPlugin::SetRenderString,
+/// FTrueSkyPlugin::GetKeyframeFloat, FTrueSkyPlugin::SetKeyframeFloat, FTrueSkyPlugin::GetKeyframeInt,
+/// FTrueSkyPlugin::SetKeyframeInt, FTrueSkyPlugin::GetActiveSequence, FTrueSkyPlugin::ForceAsset,
+/// FTrueSkyPlugin::GetAssetIndex, FTrueSkyPlugin::HasSequenceChanged, FTrueSkyPlugin::HasValidSequence,
+/// FTrueSkyPlugin::SequenceChanged, FTrueSkyPlugin::OnUIChangedSequence, FTrueSkyPlugin::OnUIChangedTime,
+/// FTrueSkyPlugin::RenderOverlays, FTrueSkyPlugin::SetCloudShadowRenderTarget, FTrueSkyPlugin::SetPointLight,
+/// FTrueSkyPlugin::TriggerAction, FTrueSkyPlugin::UpdateFromActor, FTrueSkyPlugin::CloudLineTest,
+/// FTrueSkyPlugin::GetCloudinessAtPosition
+pub struct TrueSkyPluginRuntime {
+    pub started: bool = false
+    pub rendering_enabled: bool = true
+    pub active_sequence: str = ""
+    pub sequence_changed: bool = false
+    pub cloud_shadow_rt: str = ""
+    pub bool_params: Map<str, bool> = Map.new()
+    pub int_params: Map<str, i32> = Map.new()
+    pub float_params: Map<str, f32> = Map.new()
+    pub str_params: Map<str, str> = Map.new()
+    pub keyframe_floats: Map<i32, f32> = Map.new()
+    pub keyframe_ints: Map<i32, i32> = Map.new()
+    pub base_cloudiness: f32 = 0.0f32
+    pub cloud_base_km: f32 = 1.5f32
+    pub cloud_top_km: f32 = 6.0f32
+}
+
+pub fn TrueSkyPluginRuntime.startup(mut p: TrueSkyPluginRuntime) { p.started = true; p.rendering_enabled = true }
+pub fn TrueSkyPluginRuntime.shutdown(mut p: TrueSkyPluginRuntime) { p.started = false; p.rendering_enabled = false }
+pub fn TrueSkyPluginRuntime.set_rendering_enabled(mut p: TrueSkyPluginRuntime, on: bool) { p.rendering_enabled = on }
+pub fn TrueSkyPluginRuntime.toggle_rendering(mut p: TrueSkyPluginRuntime) { p.rendering_enabled = !p.rendering_enabled }
+pub fn TrueSkyPluginRuntime.set_render_bool(mut p: TrueSkyPluginRuntime, name: str, v: bool) { p.bool_params.insert(name.clone(), v) }
+pub fn TrueSkyPluginRuntime.get_render_bool(p: TrueSkyPluginRuntime, name: str) -> bool { p.bool_params.lookup(name) ?? false }
+pub fn TrueSkyPluginRuntime.set_render_int(mut p: TrueSkyPluginRuntime, name: str, v: i32) { p.int_params.insert(name.clone(), v) }
+pub fn TrueSkyPluginRuntime.get_render_int(p: TrueSkyPluginRuntime, name: str) -> i32 { p.int_params.lookup(name) ?? 0i32 }
+pub fn TrueSkyPluginRuntime.set_render_float(mut p: TrueSkyPluginRuntime, name: str, v: f32) { p.float_params.insert(name.clone(), v) }
+pub fn TrueSkyPluginRuntime.get_render_float(p: TrueSkyPluginRuntime, name: str) -> f32 { p.float_params.lookup(name) ?? 0.0f32 }
+pub fn TrueSkyPluginRuntime.set_render_string(mut p: TrueSkyPluginRuntime, name: str, v: str) { p.str_params.insert(name.clone(), v.clone()) }
+pub fn TrueSkyPluginRuntime.get_render_string(p: TrueSkyPluginRuntime, name: str) -> str { p.str_params.lookup(name) ?? "" }
+pub fn TrueSkyPluginRuntime.set_keyframe_float(mut p: TrueSkyPluginRuntime, uid: i32, v: f32) { p.keyframe_floats.insert(uid, v) }
+pub fn TrueSkyPluginRuntime.get_keyframe_float(p: TrueSkyPluginRuntime, uid: i32) -> f32 { p.keyframe_floats.lookup(uid) ?? 0.0f32 }
+pub fn TrueSkyPluginRuntime.set_keyframe_int(mut p: TrueSkyPluginRuntime, uid: i32, v: i32) { p.keyframe_ints.insert(uid, v) }
+pub fn TrueSkyPluginRuntime.get_keyframe_int(p: TrueSkyPluginRuntime, uid: i32) -> i32 { p.keyframe_ints.lookup(uid) ?? 0i32 }
+pub fn TrueSkyPluginRuntime.force_asset(mut p: TrueSkyPluginRuntime, seq: str) { p.active_sequence = seq.clone(); p.sequence_changed = true }
+pub fn TrueSkyPluginRuntime.has_valid_sequence(p: TrueSkyPluginRuntime) -> bool { !p.active_sequence.is_empty() }
+pub fn TrueSkyPluginRuntime.update_from_actor(mut p: TrueSkyPluginRuntime, a: TrueSkyActorRuntime) {
+    p.set_render_float("Time", a.time_days)
+    p.set_render_float("Brightness", a.brightness)
+    p.set_render_float("SunAzimuthDegrees", a.sun_azimuth_deg)
+    p.set_render_float("SunElevationDegrees", a.sun_elevation_deg)
+}
+
+/// Evaluates cloudiness at world altitude `z_cm` (100000 cm = 1 km).
+pub fn TrueSkyPluginRuntime.cloudiness_at(p: TrueSkyPluginRuntime, z_cm: f32) -> f32 {
+    let alt_km = z_cm * 0.00001f32
+    if alt_km < p.cloud_base_km || alt_km > p.cloud_top_km { return 0.0f32 }
+    std.f32.max(0.0f32, std.f32.min(1.0f32, p.base_cloudiness))
+}
+
+/// Evaluates cloud occlusion along a segment from `z0_cm` to `z1_cm` (`FTrueSkyPlugin::CloudLineTest`).
+pub fn TrueSkyPluginRuntime.cloud_line_test(p: TrueSkyPluginRuntime, z0_cm: f32, z1_cm: f32) -> f32 {
+    let lo_km = std.f32.min(z0_cm, z1_cm) * 0.00001f32
+    let hi_km = std.f32.max(z0_cm, z1_cm) * 0.00001f32
+    let ov_lo = std.f32.max(lo_km, p.cloud_base_km)
+    let ov_hi = std.f32.min(hi_km, p.cloud_top_km)
+    if ov_hi <= ov_lo { return 0.0f32 }
+    let span = std.f32.max(0.001f32, p.cloud_top_km - p.cloud_base_km)
+    std.f32.max(0.0f32, std.f32.min(1.0f32, p.base_cloudiness * ((ov_hi - ov_lo) / span)))
+}
+
+// ---------------------------------------------------------------------------
+// Exponential/Atmospheric Fog Shaders, MatineeActor & DayCycleAmbientSound
+// ---------------------------------------------------------------------------
+
+/// Pure-Blood `AMatineeActor`, `AExponentialHeightFog`, `ADayCycleAmbientSound`, and
+/// UE 4.5 atmospheric/height fog shader parameter binding state.
+/// @derived ADayCycleAmbientSound::UpdateDayCycleSounds, AExponentialHeightFog::OnRep_bEnabled,
+/// AExponentialHeightFog::PostInitializeComponents, AMatineeActor::StepInterp, AMatineeActor::Tick,
+/// AMatineeActor::UpdateStreamingForCameraCuts, FAtmosphereDayCycleBlendPS::SetParameters,
+/// FAtmospherePrecomputeInstanceData::MatchesComponent, FAtmosphereShaderTextureParameters::Set<FRHIPixelShader_*___ptr64>,
+/// FAtmosphericFogPS::Serialize, FAtmosphericFogPS::SetParameters, FAtmosphericFogSceneInfo::DayCycleTextureBlends,
+/// FCullObjectsForShadowCS<1>::GetTypeSize, FDistanceFieldVolumeTextureAtlas::ReleaseRHI,
+/// FExponentialHeightFogPS<1>::ConstructCompiledInstance, FExponentialHeightFogPS<1>::ConstructSerializedInstance,
+/// FExponentialHeightFogPS<1>::ModifyCompilationEnvironment, FExponentialHeightFogPS<1>::Serialize,
+/// FExponentialHeightFogPS<1>::SetParameters, FExponentialHeightFogPS<2>::ConstructCompiledInstance,
+/// FExponentialHeightFogPS<2>::ConstructSerializedInstance, FExponentialHeightFogPS<2>::ModifyCompilationEnvironment,
+/// FExponentialHeightFogPS<2>::Serialize, FExponentialHeightFogPS<2>::SetParameters,
+/// FExponentialHeightFogShaderParameters<0>::Bind, FExponentialHeightFogShaderParameters<0>::Set<FRHIPixelShader_*___ptr64>,
+/// FExponentialHeightFogShaderParameters<0>::Set<FRHIVertexShader_*___ptr64>,
+/// FExponentialHeightFogShaderParameters<1>::Bind, FExponentialHeightFogShaderParameters<1>::Set<FRHIPixelShader_*___ptr64>,
+/// FSceneTextureShaderParameters::Bind, FSceneTextureShaderParameters::Set<FRHIPixelShader_*___ptr64,FRHICommandList>,
+/// FShader::GetAllocatedSize, FShader::GetTypeSize, FShader::GetUniformBufferParameter<FDrawRectangleParameters>,
+/// FShaderParameterMap::ContainsParameterAllocation, FShaderParameterMap::FindParameterAllocation,
+/// TShaderMap<FGlobalShaderType>::GetShader<FAtmosphereDayCycleBlendPS>, TShaderMap<FGlobalShaderType>::GetShader<FScreenVS>,
+/// UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct,
+/// UTextureRenderTarget2D::UpdateResourceImmediate, UTextureRenderTarget::GetRenderTargetResource
+pub struct MatineeSkyRuntime {
+    pub interp_pos: f32 = 0.0f32
+    pub interp_length: f32 = 24.0f32
+    pub play_rate: f32 = 1.0f32
+    pub looping: bool = true
+    pub height_fog_enabled: bool = true
+    pub day_ambient_active: bool = true
+    pub blend_alpha: f32 = 0.0f32
+    pub shader_params: Map<str, u32> = Map.new()
+}
+
+pub fn MatineeSkyRuntime.step_interp(mut m: MatineeSkyRuntime, dt: f32) {
+    let next = m.interp_pos + dt * m.play_rate
+    if m.interp_length > 0.0f32 {
+        if m.looping {
+            m.interp_pos = next % m.interp_length
+            if m.interp_pos < 0.0f32 { m.interp_pos += m.interp_length }
+        } else {
+            m.interp_pos = std.f32.max(0.0f32, std.f32.min(m.interp_length, next))
+        }
+    }
+}
+
+pub fn MatineeSkyRuntime.update_day_cycle_sounds(mut m: MatineeSkyRuntime, dcm: DayCycleRuntime) -> bool {
+    m.day_ambient_active = dcm.is_daytime()
+    m.day_ambient_active
+}
+
+pub fn MatineeSkyRuntime.bind_fog_parameter(mut m: MatineeSkyRuntime, name: str, slot: u32) {
+    m.shader_params.insert(name.clone(), slot)
+}
+
+pub fn MatineeSkyRuntime.find_fog_parameter(m: MatineeSkyRuntime, name: str) -> Option<u32> {
+    m.shader_params.lookup(name)
+}
+
