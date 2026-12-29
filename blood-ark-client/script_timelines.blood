@@ -34,6 +34,8 @@ struct ActiveTimeline {
 struct LevelVolumeBinding {
     entered_fn: str
     left_fn: str
+    overlap_begin_fn: str
+    overlap_end_fn: str
 }
 
 /// Read cooked UTimelineTemplate exports for an actor class chain.
@@ -87,9 +89,13 @@ fn read_level_volume_bindings(files: DropContent, package: str) -> Vec<LevelVolu
                 let method = drop_text(drop_prop(p, "FunctionNameToBind"))
                 if method.is_empty() { continue }
                 if delegate == "OnPostProcessVolumeEntered" {
-                    out.push(LevelVolumeBinding { entered_fn: method, left_fn: "" })
+                    out.push(LevelVolumeBinding { entered_fn: method, left_fn: "", overlap_begin_fn: "", overlap_end_fn: "" })
                 } else if delegate == "OnPostProcessVolumeLeft" {
-                    out.push(LevelVolumeBinding { entered_fn: "", left_fn: method })
+                    out.push(LevelVolumeBinding { entered_fn: "", left_fn: method, overlap_begin_fn: "", overlap_end_fn: "" })
+                } else if delegate == "OnActorBeginOverlap" {
+                    out.push(LevelVolumeBinding { entered_fn: "", left_fn: "", overlap_begin_fn: method, overlap_end_fn: "" })
+                } else if delegate == "OnActorEndOverlap" {
+                    out.push(LevelVolumeBinding { entered_fn: "", left_fn: "", overlap_begin_fn: "", overlap_end_fn: method })
                 }
             }
         }
@@ -134,7 +140,9 @@ fn ClientScripts.drop_timelines(mut s: ClientScripts, owner: blood_ark_bpvm.Obje
 /// @derived ShooterGame.pdb FTimeline::TickTimeline, FTimeline::SetPlaybackPosition
 /// @runs AActor::*__UpdateFunc AActor::*__FinishedFunc AActor::*__EventFunc
 fn ClientScripts.tick_timelines(mut s: ClientScripts, dt: f32) {
-    if dt <= 0.0f32 || s.timelines.is_empty() { return }
+    if dt <= 0.0f32 { return }
+    s.tick_matinee_controllers(dt)
+    if s.timelines.is_empty() { return }
     let list = std.mem.take(mut s.timelines)
     for i in 0u64..list.len() {
         let tl = list[i].clone()
@@ -170,18 +178,21 @@ fn ClientScripts.tick_timelines(mut s: ClientScripts, dt: f32) {
     }
 }
 
-/// Evaluate PostProcessVolume bounds at the client camera/pawn position and dispatch enter/leave
-/// delegates on the persistent ALevelScriptActor.
-/// @derived ShooterGame.pdb FSceneView::StartFinalPostprocessSettings, UActorDelegateBinding::BindDynamicDelegates
-/// @runs ALevelScriptActor::BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature ALevelScriptActor::BndEvt__*_PostprocessVolumeLeftSignature__DelegateSignature
+/// Evaluate PostProcessVolume and level trigger bounds at the client camera/pawn position and dispatch enter/leave
+/// and overlap delegates on the persistent ALevelScriptActor.
+/// @derived ShooterGame.pdb FSceneView::StartFinalPostprocessSettings, UActorDelegateBinding::BindDynamicDelegates, AActor::OnActorBeginOverlap, AActor::OnActorEndOverlap
+/// @runs ALevelScriptActor::BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature ALevelScriptActor::BndEvt__*_PostprocessVolumeLeftSignature__DelegateSignature ALevelScriptActor::BndEvt__*_ActorBeginOverlapSignature__DelegateSignature ALevelScriptActor::BndEvt__*_ActorEndOverlapSignature__DelegateSignature
 fn ClientScripts.sync_postprocess_volumes(mut s: ClientScripts, view_loc: blood_ark_bpvm.Vec3) {
     let .Some(level_id) = s.level_actor else { return }
     if !s.host.is_valid_object(level_id) || s.level_volume_bindings.is_empty() { return }
     let bindings = s.level_volume_bindings.clone()
     for g in s.actors.keys_view() {
         let .Some(vol) = s.actors.lookup(g) else { continue }
-        if !s.host.is_valid_object(vol) || !s.host.is_a(vol, "PostProcessVolume") { continue }
-        let unbounded = s.host.held(vol, "bUnbound").as_bool()
+        if !s.host.is_valid_object(vol) { continue }
+        let is_pp = s.host.is_a(vol, "PostProcessVolume")
+        let is_trig = !is_pp && s.host.is_a(vol, "Volume")
+        if !is_pp && !is_trig { continue }
+        let unbounded = is_pp && s.host.held(vol, "bUnbound").as_bool()
         let inside = if unbounded {
             true
         } else {
@@ -197,16 +208,62 @@ fn ClientScripts.sync_postprocess_volumes(mut s: ClientScripts, view_loc: blood_
         if inside {
             let _ = s.active_pp_volumes.insert(vol.id)
             for b in bindings {
-                if !b.entered_fn.is_empty() && s.host.is_valid_object(level_id) {
+                if !s.host.is_valid_object(level_id) { break }
+                if is_pp && !b.entered_fn.is_empty() {
                     let _ = s.host.raise(level_id, b.entered_fn, [.Object(.Some(vol))])
+                } else if !is_pp && !b.overlap_begin_fn.is_empty() {
+                    let _ = s.host.raise(level_id, b.overlap_begin_fn, [.Object(.Some(vol)), .Object(.None)])
                 }
             }
         } else {
             let _ = s.active_pp_volumes.remove(vol.id)
             for b in bindings {
-                if !b.left_fn.is_empty() && s.host.is_valid_object(level_id) {
+                if !s.host.is_valid_object(level_id) { break }
+                if is_pp && !b.left_fn.is_empty() {
                     let _ = s.host.raise(level_id, b.left_fn, [.Object(.Some(vol))])
+                } else if !is_pp && !b.overlap_end_fn.is_empty() {
+                    let _ = s.host.raise(level_id, b.overlap_end_fn, [.Object(.Some(vol)), .Object(.None)])
                 }
+            }
+        }
+    }
+}
+
+/// Step playing AMatineeActor instances and dispatch K2Node_MatineeController_* callbacks on ALevelScriptActor.
+/// @derived ShooterGame.pdb AMatineeActor::UpdateInterp, UK2Node_MatineeController
+/// @runs ALevelScriptActor::K2Node_MatineeController_*
+fn ClientScripts.tick_matinee_controllers(mut s: ClientScripts, dt: f32) {
+    let .Some(level_id) = s.level_actor else { return }
+    if !s.host.is_valid_object(level_id) { return }
+    let level_class = s.host.memory.get_class_name(level_id) ?? return
+    let level_def = s.host.memory.classes.get_view(level_class.lower()) ?? return
+    let matinee_fns = Vec.new<str>()
+    for fn_name in level_def.functions.keys_view() {
+        if fn_name.starts_with("k2node_matineecontroller_") { matinee_fns.push(fn_name.clone()) }
+    }
+    if matinee_fns.is_empty() { return }
+    for g in s.actors.keys_view() {
+        let .Some(mat) = s.actors.lookup(g) else { continue }
+        if !s.host.is_valid_object(mat) || !s.host.is_a(mat, "MatineeActor") { continue }
+        if !s.host.held(mat, "bIsPlaying").as_bool() { continue }
+        let pos = s.host.held_num(mat, "InterpPosition")
+        let length = s.host.held_num(mat, "InterpLength")
+        let rate = s.host.held_num(mat, "PlayRate")
+        let step_rate = if rate == 0.0f32 { 1.0f32 } else { rate }
+        let next = pos + dt * step_rate
+        let finished = length > 0.0f32 && next >= length
+        if finished {
+            s.host.keep(mat, "InterpPosition", .Float(length))
+            s.host.keep(mat, "bIsPlaying", .Bool(false))
+        } else {
+            s.host.keep(mat, "InterpPosition", .Float(next))
+        }
+        for fn_name in matinee_fns {
+            if !s.host.is_valid_object(level_id) { break }
+            if fn_name.ends_with("_finished") {
+                if finished { let _ = s.host.raise(level_id, fn_name, []) }
+            } else {
+                let _ = s.host.raise(level_id, fn_name, [])
             }
         }
     }

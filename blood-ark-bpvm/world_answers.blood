@@ -23,10 +23,10 @@ fn has_world_answer(lower: str) -> bool {
         | "calculategpscoordinates" | "staticcheckforcommand" | "sortactorsbytag" | "bpgetitemqualityindex"
         | "applyprimalitemsettingstostructure" | "setworldsplinepointsandtype" | "getfallbackseed" | "missionai_setreverspathfordino"
         | "lockemote" | "bpdestroylikedamage" | "adjustattenuation" | "getplayerviewpointnomodifiers" | "isinsideorintersectsbox"
-        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars" | "spawncustomdino"
+        | "setdynamicmobility" | "attachtodino" | "getredirectedclass" | "resetownervars"
         | "adddamagestatusvaluemodifier" | "transferallitemsofclasstoinventory" | "prepareasplacementpreview"
         | "staticdropnewitemwithinfo" | "onimpact" | "breakgrappletether"
-        | "bpcreatedropiteminventoryempty" | "allowtoggleactivation" | "setrider"
+        | "setrider"
         | "bpencompassespoint" | "unclaimdino" | "consumefuel" | "setharvestingactive"
         | "bpwatersurfacejump" | "unequipweapon" | "getdinolevelupanimation" | "staticspawnimpacteffects"
         | "setarrowcolor_new" | "bpgetelevatorplatform" | "hasdriver" | "setlastattacktimetonow"
@@ -96,7 +96,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getgestationdata" | "forcerepopulateallharvestelements"
         | "makerepairingrequirementsstring" | "generatefallbackseeds"
         | "canland" | "iswithinattackrangeandcalculatebestattack"
-        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" => true
+        | "clearbase" | "settranslucentsortpriority" | "getboxbrushxyz" | "getuntamedtargetingteam" | "multicastdrawdebugcapsule" => true
         _ => false
     }
 }
@@ -817,37 +817,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0)
-        "spawncustomdino" => {
-            if first.as_object().is_none() { return .Some(.Some(.Object(.None))) }
-            let loc = arg_at(args, 1).as_vector()
-            let rot = arg_at(args, 2).as_rotator()
-            let setup = arg_at(args, 3)
-            let owner_pc = arg_at(args, 4).as_object()
-            let use_exact = arg_at(args, 6).as_bool()
-            let rot_offset = arg_at(args, 7).as_bool()
-            let mission = arg_at(args, 10).as_object()
-            if setup.get_struct_field("bTamed").as_bool() && owner_pc.is_none() { return .Some(.Some(.Object(.None))) }
-            let dino_cls = class_arg_name(setup.get_struct_field("DinoType"))
-            if dino_cls.is_empty() { dino_cls = class_arg_name(setup.get_struct_field("DinoTypeClass")) }
-            if dino_cls.is_empty() || !host.class_is_child_of(dino_cls, "PrimalDinoCharacter") { return .Some(.Some(.Object(.None))) }
-            let spawn_loc = loc
-            if !use_exact {
-                let off = setup.get_struct_field("SpawnOffset").as_vector()
-                let delta = if rot_offset { rotate_vector_by_rotator(off, rot) } else { off }
-                spawn_loc = plus(loc, delta, 1.0f32)
-            }
-            let spawned = host.spawn_actor_at(dino_cls, spawn_loc, .None)
-            host.set_actor_rotation(spawned, rot)
-            if mission is .Some(m) {
-                host.keep(spawned, "OwnerMission", .Object(.Some(m)))
-                host.keep(spawned, "bIsMissionDino", .Bool(true))
-            }
-            if owner_pc is .Some(pc) {
-                host.keep(spawned, "TamingTeamID", .Int(actor_targeting_team(host, pc)))
-            }
-            .Some(.Object(.Some(spawned)))
-        }
         // @derived ShooterGameServer.pdb APrimalBuff::AddDamageStatusValueModifier (0x42da70)
         "adddamagestatusvaluemodifier" => {
             if target is .Some(id) {
@@ -962,38 +931,6 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 }
             }
             .Some(.Bool(broke))
-        }
-        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPCreateDropItemInventoryEmpty (0x79a7e0)
-        "bpcreatedropiteminventoryempty" => {
-            let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
-            if host.held_flag(inv_id, "bPreventDropInventory") { return .Some(.Some(.Object(.None))) }
-            let owner: Option<ObjectId> = match host.get_owner(inv_id) { .Some(o) => .Some(o), .None => host.held(inv_id, "Owner").as_object() }
-            let .Some(own) = owner else { return .Some(.Some(.Object(.None))) }
-            let ov_cls = class_arg_name(arg_at(args, 1))
-            let cls = if !ov_cls.is_empty() && host.class_is_child_of(ov_cls, "PrimalStructureItemContainer") {
-                ov_cls
-            } else {
-                let def_cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
-                if !def_cls.is_empty() { def_cls } else { "PrimalStructureItemContainer" }
-            }
-            let override_loc = arg_at(args, 6).as_bool()
-            let loc = if override_loc { arg_at(args, 7).as_vector() } else { host.get_actor_location(own) }
-            let bag = host.spawn_actor_at(cls, loc, .None)
-            host.keep(bag, "DestroyAtTime", .Double(first.as_f64()))
-            host.keep(bag, "DeadPlayerID", .Int(arg_at(args, 4).as_i32()))
-            .Some(.Object(.Some(bag)))
-        }
-        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x9ab8f0)
-        // @runs APrimalStructureItemContainer::BPOverrideAllowToggleActivation
-        "allowtoggleactivation" => {
-            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
-            if host.held(id, "bCanBeActivated") is .Bool(false) { return .Some(.Some(.Bool(false))) }
-            if host.held_flag(id, "bIsActivated") { return .Some(.Some(.Bool(true))) }
-            if host.raise(id, "BPOverrideAllowToggleActivation", [first.clone()]) is .Some(v) {
-                return .Some(.Some(.Bool(v.as_bool())))
-            }
-            let can_fuel = match host.try_native(id, "CanConsumeFuel", []) { .Some(v) => v.as_bool(), .None => true }
-            .Some(.Bool(can_fuel))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x61b850)
         // @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPOnSetMountedDino
@@ -2670,6 +2607,8 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .Some(.Int(team))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCapsule: debug draw no-op on dedicated server
+        "multicastdrawdebugcapsule" => .None
         _ => return .None
     }
     .Some(answer)
