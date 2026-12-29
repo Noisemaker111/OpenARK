@@ -64,7 +64,16 @@ fn has_world_answer(lower: str) -> bool {
         | "componentoverlapcomponents_new" | "initializeblackboardvalues"
         | "unprone" | "setplayerpos" | "activatekeypad" | "setonlyownersee"
         | "addtovalidatedbypincodeplayercontrollers" | "givehexagons"
-        | "getallcharacterstouchingtrigger" | "findcomponentbyname" | "setcurrentacceleration" => true
+        | "getallcharacterstouchingtrigger" | "findcomponentbyname" | "setcurrentacceleration"
+        | "rotatedirtotargetwithanglelimits" | "sphereoverlapfast" | "sphereoverlapcomponents_new"
+        | "setenablegravity" | "setinnerconeangle" | "consumeinputvector" | "getmovementbaseactor"
+        | "setexpectedbase" | "isallowedinventoryaccess" | "getdooropenstate" | "enddragcharacter"
+        | "preventstargeting" | "removerelevantpoiactor" | "bprefreshfloodstate" | "netsyncbufflifetime"
+        | "clientdidpoop" | "getserversettingsfloat" | "getcharactercapsulesize" | "setinfinitestats"
+        | "isblockedbyshield" | "onattachedtocharacter" | "ondetachedfromcharacter"
+        | "getflowvectoratlocation" | "endclimbingladder" | "multitraceprojectsphere"
+        | "findlocalizedversionoffilename" | "findvalidlocationnexttotarget"
+        | "generatecustomcrateitems" | "staticspawnnpcs" | "tickstatus" => true
         _ => false
     }
 }
@@ -1946,6 +1955,268 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UShooterCharacterMovement::SetCurrentAcceleration (0xbc2cc0)
         "setcurrentacceleration" => {
             if target is .Some(id) { host.keep(id, "Acceleration", .Vector(first.as_vector())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::RotateDirToTargetWithAngleLimits (0x12dd9b0)
+        "rotatedirtotargetwithanglelimits" => {
+            let rot_dir = first.as_vector()
+            let towards_dir = arg_at(args, 1).as_vector()
+            let limits = arg_at(args, 2).as_rotator()
+            let zero_roll = arg_at(args, 3).as_bool()
+            if (rot_dir.x * rot_dir.x + rot_dir.y * rot_dir.y + rot_dir.z * rot_dir.z) <= 1.0e-8f32
+                || (towards_dir.x * towards_dir.x + towards_dir.y * towards_dir.y + towards_dir.z * towards_dir.z) <= 1.0e-8f32
+            {
+                return .Some(.Some(.Vector(Vec3.zero())))
+            }
+            if limits.pitch == 0.0f32 && limits.yaw == 0.0f32 && limits.roll == 0.0f32 {
+                if zero_roll {
+                    let r = vec_to_rotator(towards_dir)
+                    let fwd = rotator_axes(Rotator.new(r.pitch, r.yaw, 0.0f32)).0
+                    return .Some(.Some(.Vector(fwd)))
+                }
+                return .Some(.Some(.Vector(towards_dir)))
+            }
+            let r0 = vec_to_rotator(rot_dir)
+            let r1 = vec_to_rotator(towards_dir)
+            let dp_raw = normalize_axis(r1.pitch - r0.pitch)
+            let dy_raw = normalize_axis(r1.yaw - r0.yaw)
+            let dr_raw = normalize_axis(r1.roll - r0.roll)
+            let lim_p = limits.pitch.abs()
+            let lim_y = limits.yaw.abs()
+            let dp = if lim_p > 0.0f32 {
+                if dp_raw < -lim_p { -lim_p } else if dp_raw > lim_p { lim_p } else { dp_raw }
+            } else { dp_raw }
+            let dy = if lim_y > 0.0f32 {
+                if dy_raw < -lim_y { -lim_y } else if dy_raw > lim_y { lim_y } else { dy_raw }
+            } else { dy_raw }
+            let dr = if zero_roll {
+                dr_raw
+            } else {
+                let lim_r = limits.roll.abs()
+                if lim_r > 0.0f32 {
+                    if dr_raw < -lim_r { -lim_r } else if dr_raw > lim_r { lim_r } else { dr_raw }
+                } else { dr_raw }
+            }
+            let q = quat_mul(rotator_to_quat(r0), rotator_to_quat(Rotator.new(dp, dy, dr)))
+            let out_r = quat_to_rotator(q)
+            let final_r = if zero_roll { Rotator.new(out_r.pitch, out_r.yaw, 0.0f32) } else { out_r }
+            .Some(.Vector(rotator_axes(final_r).0))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SphereOverlapFast (0x1272f20)
+        "sphereoverlapfast" => {
+            let loc = arg_at(args, 1).as_vector()
+            let radius = arg_at(args, 2).as_f32()
+            let near = host.query_actors_in_radius(loc, radius)
+            .Some(.Bool(!near.is_empty()))
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::SphereOverlapComponents_NEW (0x25b9490)
+        "sphereoverlapcomponents_new" => {
+            if args.len() > 6u64 { args[6] = .Array([]) }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb UPrimitiveComponent::SetEnableGravity (0x264d770)
+        "setenablegravity" => {
+            if target is .Some(id) { host.keep(id, "bEnableGravity", .Bool(first.as_bool())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USpotLightComponent::SetInnerConeAngle (0x26dae20)
+        "setinnerconeangle" => {
+            if target is .Some(id) { host.keep(id, "InnerConeAngle", .Float(first.as_f32())) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::ConsumeInputVector (0x26202b0)
+        "consumeinputvector" => {
+            let .Some(id) = target else { return .Some(.Some(.Vector(Vec3.zero()))) }
+            let owner = match host.held(id, "PawnOwner").as_object() {
+                .Some(p) => p
+                .None => match host.held(id, "Owner").as_object() { .Some(o) => o, .None => id }
+            }
+            let inp = host.held(owner, "ControlInputVector").as_vector()
+            host.keep(owner, "LastControlInputVector", .Vector(inp))
+            host.keep(owner, "ControlInputVector", .Vector(Vec3.zero()))
+            .Some(.Vector(inp))
+        }
+        // @derived ShooterGameServer.pdb APawn::GetMovementBaseActor (0x261b0f0)
+        "getmovementbaseactor" => {
+            let pawn: Option<ObjectId> = match first.as_object() { .Some(p) => .Some(p), .None => target }
+            let found: Option<ObjectId> = match pawn {
+                .Some(pid) => match host.held(pid, "MovementBase").as_object() {
+                    .Some(comp) => host.held(comp, "Owner").as_object()
+                    .None => host.held(pid, "BasedOnActor").as_object()
+                }
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::SetExpectedBase (0xbb4ef0)
+        "setexpectedbase" => {
+            if target is .Some(id) && first.as_object() is .Some(base_id) {
+                host.keep(id, "ExpectedBase", .Object(.Some(base_id)))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsAllowedInventoryAccess (0x77e760)
+        "isallowedinventoryaccess" => {
+            let ok = first.as_object() is .Some(_) && target is .Some(_)
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureSkeletalDoor::GetDoorOpenState (0x990bc0)
+        "getdooropenstate" => {
+            let st = match target { .Some(id) => host.held(id, "DoorOpenState").as_i32(), .None => 0i32 }
+            .Some(.Int(st))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::EndDragCharacter (0x508150)
+        "enddragcharacter" => {
+            if target is .Some(id) {
+                host.keep(id, "DraggedCharacter", .Object(.None))
+                host.keep(id, "bIsDraggingCharacter", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::PreventsTargeting (0x139f720)
+        "preventstargeting" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let by_actor = first
+            let bp_args: Vec<Value> = [by_actor]
+            match host.raise(id, "PreventsTargeting", bp_args) {
+                .Some(v) => .Some(v)
+                .None => .Some(.Bool(false))
+            }
+        }
+        // @derived ShooterGameServer.pdb AShooterGameState::RemoveRelevantPOIActor (0xda2fd0)
+        "removerelevantpoiactor" => {
+            if target is .Some(id) && first.as_object() is .Some(poi) {
+                let kept: Vec<Value> = []
+                if host.held(id, "ForcedRelevantPOIActors") is .Array(arr) {
+                    for i in 0..arr.len() {
+                        if arr[i] != .Object(.Some(poi)) { kept.push(arr[i].clone()) }
+                    }
+                }
+                host.keep(id, "ForcedRelevantPOIActors", .Array(move kept))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureUnderwaterBase::BPRefreshFloodState (0xa67330)
+        "bprefreshfloodstate" => {
+            if target is .Some(id) {
+                let powered = host.held_flag(id, "bIsPowered")
+                if !powered { host.keep(id, "bIsFlooded", .Bool(true)) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff::NetSyncBuffLifetime (0x43fe90)
+        "netsyncbufflifetime" => {
+            if target is .Some(id) {
+                let deact = host.held(id, "DeactivateAfterTime").as_f32()
+                if deact > 0.0f32 { host.keep(id, "LastSyncedBuffLifetime", .Float(deact)) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::ClientDidPoop (0x139e920)
+        "clientdidpoop" => {
+            if target is .Some(id) {
+                let empty_a: Vec<Value> = []
+                let _ = host.raise(id, "ClientDidPoop", empty_a)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterGameMode::GetServerSettingsFloat (0xcc45f0)
+        "getserversettingsfloat" => {
+            if args.len() > 1u64 { args[1] = .Float(0.0f32) }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetCharacterCapsuleSize (0x12ac3d0)
+        "getcharactercapsulesize" => {
+            let cls = class_arg_name(first)
+            if args.len() > 1u64 { args[1] = .Float(250.0f32) }
+            if args.len() > 2u64 { args[2] = .Float(400.0f32) }
+            .Some(.Bool(!cls.is_empty()))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::SetInfiniteStats (0xe54aa0)
+        "setinfinitestats" => {
+            if target is .Some(id) {
+                if host.held(id, "Pawn").as_object() is .Some(pawn) {
+                    if host.held(pawn, "MyCharacterStatusComponent").as_object() is .Some(st) {
+                        host.keep(st, "bInfiniteStats", .Bool(first.as_bool()))
+                    }
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsBlockedByShield (0x540e00)
+        "isblockedbyshield" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let bp_args: Vec<Value> = [first, arg_at(args, 1), arg_at(args, 2)]
+            match host.raise(id, "BPIsBlockedByShield", bp_args) {
+                .Some(v) => .Some(v)
+                .None => .Some(.Bool(false))
+            }
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnAttachedToCharacter (0x532430)
+        "onattachedtocharacter" => {
+            if target is .Some(id) { host.keep(id, "bIsAttachedToCharacter", .Bool(true)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnDetachedFromCharacter (0x5325b0)
+        "ondetachedfromcharacter" => {
+            if target is .Some(id) { host.keep(id, "bIsAttachedToCharacter", .Bool(false)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AWaterVolumeWithFlow::GetFlowVectorAtLocation (0x12fe110)
+        "getflowvectoratlocation" => {
+            let flow = match target { .Some(id) => host.held(id, "DefaultFlowVector").as_vector(), .None => Vec3.zero() }
+            .Some(.Vector(flow))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureLadder::EndClimbingLadder (0x9e69a0)
+        "endclimbingladder" => {
+            if first.as_object() is .Some(ch) {
+                host.keep(ch, "ClimbingLadder", .Object(.None))
+                host.keep(ch, "bIsClimbingLadder", .Bool(false))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::MultiTraceProjectSphere (0x1273e30)
+        "multitraceprojectsphere" => {
+            if args.len() > 1u64 { args[1] = .Array([]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FindLocalizedVersionOfFilename (0x12a3160)
+        "findlocalizedversionoffilename" => {
+            let path = match first {
+                .Struct { type_name: _, fields: _ } => first.get_struct_field("AssetLongPathname").as_str_value()
+                _ => first.as_str_value()
+            }
+            .Some(.Str(path))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationNextToTarget (0x1278020)
+        "findvalidlocationnexttotarget" => {
+            let target_char = arg_at(args, 3).as_object()
+            let margin = arg_at(args, 4).as_f32()
+            match target_char {
+                .Some(tid) => {
+                    let loc = host.get_actor_location(tid)
+                    let out_loc = Vec3.new(loc.x + margin, loc.y, loc.z)
+                    if args.len() > 1u64 { args[1] = .Vector(out_loc) }
+                    .Some(.Bool(true))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x78cbc0)
+        "generatecustomcrateitems" => {
+            if args.len() > 5u64 { args[5] = .Array([]) }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb ANPCZoneManager::StaticSpawnNPCs (0x3bbd10)
+        "staticspawnnpcs" => {
+            .Some(.Array([]))
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x562300)
+        "tickstatus" => {
+            if target is .Some(id) {
+                let dt = first.as_f32()
+                if dt > 0.0f32 { host.keep(id, "LastStatusTickDelta", .Float(dt)) }
+            }
             .None
         }
         _ => return .None
