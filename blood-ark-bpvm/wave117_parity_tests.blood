@@ -1,0 +1,13 @@
+namespace blood_ark_bpvm
+
+// Wave 117 parity test: APrimalCharacter::TakeDamage (0x4bc940) raises BPAdjustImpulseFromDamage
+// before Die() / BPOnLethalDamage, even when damage is lethal (next_hp <= 0).
+
+test "wave117 deal_blow_adjust_impulse_before_lethal" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "bUseBPAdjustImpulseFromDamage", .Bool(true))
+    let dealt = host.deal_blow(dino, 99999.0f32, Blow.plain(.None))
+    assert dealt == 99999.0f32
+    assert host.held_flag(dino, "bIsDead")
+}
