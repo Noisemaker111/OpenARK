@@ -27,6 +27,8 @@ fn mesh_classes(files: DropContent, package: str) -> Result<Vec<ClientMesh>, str
 
 fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
     if s.meshes.contains(class) { return }
+    let buff = s.host.class_is_child_of(class, "PrimalBuff")
+    if buff { s.prepare_actor_calls(files, package, class) }
     let ready = Vec.new<ClientMesh>()
     match mesh_classes(files, package) {
         .Err(e) => { let _ = s.faults.insert("$package  $e") }
@@ -40,10 +42,7 @@ fn ClientScripts.prepare_meshes(mut s: ClientScripts, files: DropContent, packag
             ready.push(move m)
         }
     }
-    if !ready.is_empty() {
-        let native = native_class_of(files, package, "", 24u32)
-        if !native.is_empty() { s.motion_calls.insert(class.clone(), motion_layout(s.host.memory, native, class)) }
-    }
+    if !ready.is_empty() && !buff { s.prepare_actor_calls(files, package, class) }
     s.meshes.insert(class.clone(), move ready)
     s.read_animations(files)
 }
@@ -86,9 +85,14 @@ fn ClientScripts.read_animations(mut s: ClientScripts, files: DropContent) needs
     }
 }
 
+fn ClientScripts.prepare_actor_calls(mut s: ClientScripts, files: DropContent, package: str, class: str) needs { std.sys.Fs } {
+    let native = native_class_of(files, package, "", 24u32)
+    if !native.is_empty() { s.actor_calls.insert(class.clone(), actor_call_layout(s.host.memory, native, class)) }
+}
+
 /// Native calls keep their numbers. The bit count also includes the fields added in Blueprint subclasses.
 /// @derived ShooterGame.pdb FClassNetCacheMgr::GetClassNetCache, FObjectReplicator::ReceivedBunch
-fn motion_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> WireClass {
+fn actor_call_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> WireClass {
     let c = wire_class(native)
     let at = class.lower()
     for _ in 0..64u64 {
@@ -99,12 +103,12 @@ fn motion_layout(memory: blood_ark_bpvm.MemoryHost, native: str, class: str) -> 
     c
 }
 
-/// Read just the animation calls. Other messages retain their own handlers.
-fn animation_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
+/// Read only actor calls with a script dispatch here. Other messages retain their own handlers.
+fn read_actor_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard> fails { ClientNetError } {
     let r = ClientBitReader.new(bits)
     let field = r.read_int_wrapped(payload, c.fields)?
     let call = c.numbered(field) ?? return .None
-    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation") { return .None }
+    if call.to_server || (call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation" && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate") { return .None }
     let count = r.read_int_packed(payload)?.to_u64()
     if count != r.bits_left() { fail ClientNetError { detail: "wrong length of ${call.name}" } }
     let words = call.read(mut r, payload, WireItems.none())?
@@ -113,14 +117,20 @@ fn animation_message(c: WireClass, bits: u64, payload: [u8]) -> Option<WireHeard
 }
 
 /// @derived ShooterGame.pdb APrimalCharacter::ClientPlayAnimation_Implementation, APrimalCharacter::ClientStopAnimation_Implementation
-fn ClientScripts.motion_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
+/// @derived ShooterGame.pdb APrimalBuff::NetDeactivate_Implementation, Deactivate
+/// @runs APrimalBuff::bUseBPDeactivated
+fn ClientScripts.actor_message(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool, cache: ClientNetGuidCache,
                                bits: u64, payload: [u8]) needs { std.sys.Fs } {
     let class = s.host.memory.get_class_name(id) ?? return
-    let layout = s.motion_calls.get_view(class) ?? return
-    let heard = animation_message(layout, bits, payload) catch {
+    let layout = s.actor_calls.get_view(class) ?? return
+    let heard = read_actor_message(layout, bits, payload) catch {
         ClientNetError { detail } => { let _ = s.faults.insert("$class  $detail"); return }
     }
     let .Some(h) = heard else { return }
+    if h.call.name == "NetDeactivate" {
+        if s.host.is_a(id, "PrimalBuff") && s.host.held(id, "Role").as_i32() != 3i32 { s.host.end_buff(id) }
+        return
+    }
     if h.call.name == "ServerToClientsPlayAttackAnimation" { s.attack_animation(id, h); return }
     let stop = h.call.name == "ClientStopAnimation"
     if s.host.held(id, "Role").as_i32() == 3i32 || local && h.word(if stop { "bStopOnOwner" } else { "bPlayOnOwner" }).n == 0u64 { return }

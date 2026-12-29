@@ -436,6 +436,11 @@ pub fn Vm.tick_world_events(
     delta_seconds: f32,
 ) -> TickDispatchReport fails { VmError } {
     let (fired_timers, completed_latents) = host.tick_world_collect(delta_seconds)
+    vm.dispatch_world_events(mut host, fired_timers, completed_latents)?
+}
+
+/// A client advances the world clock before its actors tick and delivers the collected callbacks afterwards.
+pub fn Vm.dispatch_world_events(vm: Vm, mut host: ArkNativeHost, fired_timers: Vec<FiredTimer>, completed_latents: Vec<LatentActionEntry>) -> TickDispatchReport fails { VmError } {
     let latent_resumed: u64 = 0
     let timers_fired: u64 = 0
     let total_steps: u64 = 0

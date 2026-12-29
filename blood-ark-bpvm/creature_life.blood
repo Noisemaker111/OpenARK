@@ -21,7 +21,29 @@ pub fn ArkNativeHost.creature_has_moments(host: ArkNativeHost, class: str) -> bo
 /// @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay BPTimerServerMin, BPTimerServerMax, NextBPTimerServer
 priv fn ArkNativeHost.set_creature_timer(mut host: ArkNativeHost, who: ObjectId) {
     let (least, most) = (host.held_num(who, "BPTimerServerMin"), host.held_num(who, "BPTimerServerMax"))
-    host.keep(who, "NextBPTimerServer", .Double(host.world_time + (least + (most - least) * host.chance()).to_f64()))
+    host.keep(who, "NextBPTimerServer", .Double(host.world_time + host.between(least, most).to_f64()))
+}
+
+/// Cooked classes omit unchanged constructor values. Zero is an explicit interval.
+/// @derived ShooterGame.pdb APrimalCharacter::APrimalCharacter, BeginPlay, EnableBPTimerNonDedicated
+fn ArkNativeHost.plan_character_tick(mut host: ArkNativeHost, who: ObjectId) {
+    let low = match host.held(who, "BPTimerNonDedicatedMin") { .None => 0.25f32, n => n.as_f32() }
+    let high = match host.held(who, "BPTimerNonDedicatedMax") { .None => 0.5f32, n => n.as_f32() }
+    host.keep(who, "NextBPTimerNonDedicated", .Double(host.world_time + host.between(low, high).to_f64()))
+}
+
+fn ArkNativeHost.enable_character_tick(mut host: ArkNativeHost, who: ObjectId, on: bool) {
+    if host.held_flag(who, "bUseBPTimerNonDedicated") == on { return }
+    host.keep(who, "bUseBPTimerNonDedicated", .Bool(on))
+    if on { host.plan_character_tick(who) }
+}
+
+/// The character sets the next deadline before entering the script, so a script can replace it.
+/// @derived ShooterGame.pdb APrimalCharacter::Tick NextBPTimerNonDedicated
+fn ArkNativeHost.tick_character_script(mut host: ArkNativeHost, who: ObjectId) {
+    if !host.held_flag(who, "bUseBPTimerNonDedicated") || host.world_time <= host.held_time(who, "NextBPTimerNonDedicated") { return }
+    host.plan_character_tick(who)
+    let _ = host.raise(who, "BPTimerNonDedicated", [])
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::EnableBPTimerServer (0x00541910)
