@@ -46,14 +46,16 @@ priv fn is_hex_float(cell: str) -> bool {
 
 /// A number of the file: a float's 32 bits, a decimal float, or a whole number.
 fn answer_number(cell: str) -> f32 {
-    if is_decimal_float(cell) { return (std.num.parse_f64(cell) catch { std.Malformed { .. } => 0.0f64 }).to_f32() }
-    if !is_hex_float(cell) { return (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32() }
-    let bits = 0u32
-    for i in 0..8u64 {
-        let c = cell.byte(i).to_u32()
-        bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+    if is_hex_float(cell) {
+        let bits = 0u32
+        for i in 0..8u64 {
+            let c = cell.byte(i).to_u32()
+            bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+        }
+        return std.f32.from_bits(bits)
     }
-    std.f32.from_bits(bits)
+    if is_decimal_float(cell) { return (std.num.parse_f64(cell) catch { std.Malformed { .. } => 0.0f64 }).to_f32() }
+    (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32()
 }
 
 fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
@@ -120,8 +122,9 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
         let ms_dec = s.function == "UMovieSceneColorSection::Eval"
             || s.function == "FMovieScene2DTransformTrackInstance::Update"
             || s.function == "FMovieSceneMarginTrackInstance::Update"
-        let dec = ms_dec || is_decimal_float(answers[k])
-        let flt = dec || is_hex_float(answers[k])
+        let hex_f = is_hex_float(answers[k])
+        let dec = !hex_f && (ms_dec || is_decimal_float(answers[k]))
+        let flt = hex_f || dec
         let tol = if dec { 0.00001f32 } else { 0.000001f32 }
         if flt && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * tol { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
