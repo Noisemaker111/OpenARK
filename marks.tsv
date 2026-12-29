@@ -50,6 +50,7 @@ exact	HUD	AShooterHUD::IsUsingPlayerActionRadialSelector
 exact	HUD	AShooterHUD::IsUsingRadialSelector
 exact	HUD	AShooterHUD::IsUsingWhistleRadialSelector
 exact	HUD	AShooterHUD::NotifyOutOfAmmo
+exact	HUD	AShooterHUD::ShowSpawnUI
 exact	HUD	AShooterHUD::TryCreateChatWidget
 exact	HUD	AShooterSpectatorPawn::GetOcclusionAlpha
 exact	HUD	FCanvas::DrawItem
@@ -360,6 +361,7 @@ exact	answering	AActor::AllowGrappling
 exact	answering	AActor::BPChangedActorTeam
 exact	answering	AActor::ClientMultiUse
 there	answering	AActor::Destroyed
+exact	answering	AActor::ForceDestroy
 exact	answering	AActor::GetActorScale3D
 exact	answering	AActor::GetInstigatorController
 there	answering	AActor::OnRep_ReplicatedMovement
@@ -2373,6 +2375,7 @@ exact	drawing	USceneComponent::CalcBounds
 exact	drawing	USceneComponent::CalcNewComponentToWorld
 exact	drawing	USceneComponent::CanEverRender
 exact	drawing	USceneComponent::DetachFromParent
+exact	drawing	USceneComponent::GetAllSocketNames
 exact	drawing	USceneComponent::GetAttachParent
 exact	drawing	USceneComponent::GetChildComponent
 exact	drawing	USceneComponent::GetCollisionResponseToChannels
@@ -2473,6 +2476,7 @@ exact	movement	FNetworkPredictionData_Client_Character::GetSavedMoveIndex
 exact	movement	FSavedMove_Character::GetCompressedFlags
 exact	movement	FWalkableSlopeOverride::ModifyWalkableFloorZ
 exact	movement	UCharacterMovementComponent::AddForce
+exact	movement	UCharacterMovementComponent::AddImpulse
 exact	movement	UCharacterMovementComponent::AdjustUpperHemisphereImpact
 exact	movement	UCharacterMovementComponent::BoostAirControl
 exact	movement	UCharacterMovementComponent::CanCrouchInCurrentState
@@ -2492,6 +2496,7 @@ exact	movement	UCharacterMovementComponent::DisableMovement
 exact	movement	UCharacterMovementComponent::GetImpartedMovementBaseVelocity
 exact	movement	UCharacterMovementComponent::GetJumpZVelocity
 exact	movement	UCharacterMovementComponent::GetMaxAcceleration
+exact	movement	UCharacterMovementComponent::GetMaxSpeed
 exact	movement	UCharacterMovementComponent::GetModifiedMaxAcceleration
 exact	movement	UCharacterMovementComponent::GetMovementBase
 exact	movement	UCharacterMovementComponent::GetPerchRadiusThreshold
@@ -2517,12 +2522,14 @@ exact	movement	UCharacterMovementComponent::ModifySavedMoveAcceleration_PreRep
 exact	movement	UCharacterMovementComponent::NewFallVelocity
 exact	movement	UCharacterMovementComponent::NotifyBumpedPawn
 exact	movement	UCharacterMovementComponent::NotifyJumpApex
+exact	movement	UCharacterMovementComponent::PackNetworkMovementMode
 exact	movement	UCharacterMovementComponent::PhysCustom
 there	movement	UCharacterMovementComponent::PhysFalling
 exact	movement	UCharacterMovementComponent::RequestDirectMove
 exact	movement	UCharacterMovementComponent::ScaleInputAcceleration
 there	movement	UCharacterMovementComponent::ServerMove
 exact	movement	UCharacterMovementComponent::SetBase
+exact	movement	UCharacterMovementComponent::SetMovementMode
 exact	movement	UCharacterMovementComponent::ShouldComputePerchResult
 exact	movement	UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
 exact	movement	UCharacterMovementComponent::StopActiveMovement
@@ -3170,6 +3177,7 @@ exact	player	AShooterWeapon_Climb::AllowStatusRecovery
 exact	player	AShooterWeapon_Climb::AllowUnequip_Implementation
 exact	player	AShooterWeapon_Climb::BPUpdateClimbTarget
 exact	player	AShooterWeapon_Climb::IsClimbing
+exact	player	AShooterWeapon_Climb::ReleaseClimbingAnchor
 exact	player	AShooterWeapon_Climb::ServerRequestClimbMove
 exact	player	AShooterWeapon_Climb::ServerRequestClimbMove_Implementation
 exact	player	AShooterWeapon_Climb::ServerSetClimbingLeftArm
@@ -3186,6 +3194,7 @@ exact	player	AShooterWeapon_InstantCharging::ServerSetCharging
 exact	player	AShooterWeapon_InstantCharging::ServerSetCharging_Implementation
 exact	player	AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess
 exact	player	AShooterWeapon_Melee::FireWeapon
+exact	player	AShooterWeapon_MeleeLock::PreMeleeAttackCheck
 exact	player	AShooterWeapon_MeleeLock::SetMeleeHitActor
 exact	player	AShooterWeapon_Placer::BPPrefireAction
 exact	player	AShooterWeapon_Placer::BPSecondaryAction
@@ -3266,6 +3275,7 @@ exact	player	UPrimalCharacterStatusComponent::SetLevelUpPoints
 exact	player	UPrimalCharacterStatusComponent::UpdateInventoryWeight
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
 exact	player	UPrimalGameData::GetEngramRequirementLevel
+exact	player	UPrimalInventoryComponent::AddItemObjectEx
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_AnyQuantity
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity
 exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_OnlyAddAll
@@ -3349,6 +3359,7 @@ exact	player	UPrimalInventoryComponent::IsValidCraftingResource
 exact	player	UPrimalInventoryComponent::OnGrindItem
 exact	player	UPrimalInventoryComponent::OverrideBlueprintCraftingRequirement
 exact	player	UPrimalInventoryComponent::OverrideUseItem
+exact	player	UPrimalInventoryComponent::RemoteInventoryAllowViewing
 there	player	UPrimalInventoryComponent::ServerCraftItem
 exact	player	UPrimalInventoryComponent::ServerSelectedCustomItemAction
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
@@ -3356,7 +3367,9 @@ there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
 exact	player	UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation
 exact	player	UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
 exact	player	UPrimalInventoryComponent::ShowBeforeUsingConfirmationDialog
+exact	player	UPrimalInventoryComponent::StaticDropNewItem
 exact	player	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation
+exact	player	UPrimalItem::AddNewItem
 exact	player	UPrimalItem::AddedToInventory
 exact	player	UPrimalItem::AllowInventoryItem
 exact	player	UPrimalItem::AllowRemoteAddToInventory
@@ -4644,6 +4657,7 @@ exact	shared	AActor::BPOverrideUILocation
 there	shared	AActor::EndPlay
 there	shared	AActor::ExecuteConstruction
 exact	shared	AActor::FindComponentByClass
+exact	shared	AActor::ForceReplicateNow
 exact	shared	AActor::GetActorForwardVector
 exact	shared	AActor::GetActorRightVector
 exact	shared	AActor::GetActorUpVector
@@ -4658,6 +4672,7 @@ exact	shared	AActor::GetWorldTimerManager
 exact	shared	AActor::HasAuthority
 exact	shared	AActor::IsInGameplayWorld
 exact	shared	AActor::IsPendingKillPending
+exact	shared	AActor::MulticastProperty
 there	shared	AActor::PostActorConstruction
 exact	shared	AActor::SetActorRelativeScale3D
 exact	shared	AActor::SetActorScale3D
@@ -4775,6 +4790,7 @@ exact	shared	APrimalCharacter::ServerCallStay
 exact	shared	APrimalCharacter::ServerGiveDefaultWeapon
 exact	shared	APrimalCharacter::ToggleUnderwaterWalking
 exact	shared	APrimalCharacter::TryGiveDefaultWeapon
+exact	shared	APrimalDinoAIController::AddToAggro
 exact	shared	APrimalDinoAIController::GetTarget
 exact	shared	APrimalDinoCharacter::BPAdjustAttackIndex
 exact	shared	APrimalDinoCharacter::BPBecomeAdult
@@ -4893,7 +4909,9 @@ exact	shared	AShooterCharacter::ServerPrepareMountedDinoForLaunch
 exact	shared	AShooterCharacter::SetCurrentVoiceMode
 exact	shared	AShooterCharacter::StartWeaponSwitch
 exact	shared	AShooterCharacter::StructurePlacementUseAlternateOriginActor
+exact	shared	AShooterGameMode::AddToTribeLog
 exact	shared	AShooterGameMode::AllowTaming
+exact	shared	AShooterGameMode::AreTribesAllied
 exact	shared	AShooterGameMode::IsLoginLockDisabled
 exact	shared	AShooterGameMode::PrintToServerGameLog
 exact	shared	AShooterGameSession::OnFindSessionsComplete
@@ -4943,6 +4961,7 @@ exact	shared	AShooterPlayerController::SetMissionWaypointVisible
 exact	shared	AShooterPlayerController::ShouldHideGameplayUI
 exact	shared	AShooterPlayerController::StartSurfaceCameraForPassenger
 exact	shared	AShooterPlayerController::Tick_UpdatePings
+exact	shared	AShooterPlayerController::UnlockEmote
 exact	shared	AShooterPlayerState::GetShooterController
 exact	shared	AShooterPlayerState::HasEngram
 exact	shared	AShooterPlayerState::IsDinoClassInOrderGroup
@@ -5408,6 +5427,7 @@ exact	shared	UScriptStruct::TCppStructOps<FBPNetExecParams>::Construct
 exact	shared	UScriptStruct::TCppStructOps<FCollisionImpactData>::Construct
 exact	shared	UScriptStruct::TCppStructOps<FInputActionKeyMapping>::Construct
 exact	shared	UScriptStruct::TCppStructOps<FKey>::Construct
+exact	shared	UShooterCharacterMovement::GetDefaultMaxSpeed
 exact	shared	UShooterGameInstance::GetInitialState
 exact	shared	UShooterGameInstance::GetIsOnline
 exact	shared	UShooterGameViewportClient::GetGameWorld
@@ -5429,6 +5449,7 @@ exact	shared	UStructurePaintingComponent::PaintingCache
 exact	shared	UTerrainGenerator::PostCreateTerrain
 exact	shared	UTerrainGenerator::PreGenerateTerrain
 exact	shared	UTexture2D::GetMaterialType
+exact	shared	UTexture::CleanupCachedRunningPlatformData
 exact	shared	UVerticalBoxSlot::BuildSlot
 exact	shared	UVictoryCore::CountCharactersResolvingGroundLocationInSphere
 exact	shared	UVictoryCore::DisableGCM
