@@ -202,8 +202,12 @@ def joined(parts):
                 if len(out) >= 2 and out[-2].op == "ext" and out[-2].a[0].op == "named" and out[-2].a[1] == 0 and out[-2].w == 32 and out[-1].w == 32:
                     out[-2:] = [node("named", 64, out[-2].a[0].a[0], out[-1].a[0])]
             elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
-                on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
-                out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
+                if not last.a and not q.a:
+                    out[-1] = node("unk", last.w + q.w)
+                elif last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]:
+                    out[-1] = node("unk", last.w + q.w, *last.a)
+                else:
+                    out.append(q)
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
             elif last is not None and last.op == q.op == "sext" and last.a[0] is q.a[0] and last.a[0].w == 1:
@@ -458,6 +462,19 @@ def heap_text(v, n, heap, depth=0, heap_name=None):
     return None
 
 
+def dead_ptr(x, freed, depth=0):
+    """True when every arm of pointer `x` is null/low-page or a freed temporary heap block."""
+    if depth > 8:
+        return False
+    if x.op == "const" and 0 <= x.a[0] < 4096:
+        return True
+    if x.op == "ptr" and x.a[0] in freed:
+        return True
+    if x.op == "ite":
+        return dead_ptr(x.a[1], freed, depth + 1) and dead_ptr(x.a[2], freed, depth + 1)
+    return False
+
+
 def disjoint(g, og):
     """True when `g && og` is unsatisfiable."""
     if is_const(both(g, og), 0):
@@ -618,7 +635,7 @@ def bitwise(op, a, b):
             return a if ones else b
         if not ones:
             return b
-        if w == 1:
+        if w == 1 and b.op != "unk":
             return no(b)
     if op == "xor":
         for x, y in ((a, b), (b, a)):
@@ -2828,7 +2845,7 @@ class Reader:
     @staticmethod
     def _min_size(expr, facts, depth=0):
         """Conservative non-negative lower bound on `expr` under `facts`."""
-        if depth > 6:
+        if depth > 8:
             return 0
         op = expr.op
         if op == "const":
@@ -2851,6 +2868,19 @@ class Reader:
                 parts.pop()
             if len(parts) == 1:
                 return Reader._min_size(parts[0], facts, depth + 1) << shift
+            c = next((p.a[0] for p in parts if p.op == "ite"), None)
+            if c is not None:
+                if c in facts:
+                    a = cat(*(p.a[1] if p.op == "ite" and p.a[0] is c else given_facts(p, facts) for p in parts))
+                    return Reader._min_size(a, facts, depth + 1) << shift
+                if no(c) in facts:
+                    b = cat(*(p.a[2] if p.op == "ite" and p.a[0] is c else given_facts(p, facts) for p in parts))
+                    return Reader._min_size(b, facts, depth + 1) << shift
+                fa, fb = add_fact(facts, c), add_fact(facts, no(c))
+                a = cat(*(p.a[1] if p.op == "ite" and p.a[0] is c else given_facts(p, fa) for p in parts))
+                b = cat(*(p.a[2] if p.op == "ite" and p.a[0] is c else given_facts(p, fb) for p in parts))
+                return min(Reader._min_size(a, fa, depth + 1),
+                           Reader._min_size(b, fb, depth + 1)) << shift
             return 0
         if op == "sext":
             return Reader._min_size(expr.a[0], facts, depth + 1)
@@ -4071,6 +4101,8 @@ class Reader:
                 own = [k for k in self.AT_HAND if to in self.p.above(k)]
                 if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
                     kinds = self.p.receivers(own[0], off)
+                elif to and to not in ("UObject", "AActor", "void") and self.is_object(to) and (sz := self.places.size(to)) and 0 <= off < sz:
+                    kinds = self.p.receivers(to, off)
         if not kinds and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
             at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \
@@ -5682,8 +5714,8 @@ class Reader:
             check, left, right = base_p.a
             if not left.hole and check is same(left, const(0, left.w)):
                 return self.fetch(add(right, more), n, self.where(s, no(check)))
-            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
-            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
+            null1 = dead_ptr(left, s.freed)
+            null2 = dead_ptr(right, s.freed)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -5826,8 +5858,8 @@ class Reader:
             if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
                 self.write_at(add(right, more), v, self.where(s, no(check)), guard)
                 return
-            null1 = (left.op == "const" and 0 <= left.a[0] < 4096) or (left.op == "ptr" and left.a[0] in s.freed)
-            null2 = (right.op == "const" and 0 <= right.a[0] < 4096) or (right.op == "ptr" and right.a[0] in s.freed)
+            null1 = dead_ptr(left, s.freed)
+            null2 = dead_ptr(right, s.freed)
             if not null1 and not null2:
                 resolved_c = given_facts(check, s.facts)
                 if is_const(resolved_c, 1):
@@ -6328,4 +6360,7 @@ class Reader:
         if name == "movmskps":
             a = get(1)
             return put(zext(cat(*(ext(a, 32 * i + 31, 1) for i in range(4))), 8 * ops[0].size))
+        if name == "movmskpd":
+            a = get(1)
+            return put(zext(cat(*(ext(a, 64 * i + 63, 1) for i in range(2))), 8 * ops[0].size))
         raise NotPlain("instruction " + name)

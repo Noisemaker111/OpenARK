@@ -8601,11 +8601,23 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             f.put(["this.DesiredScrollOffset"], f.heard.f32(this.desired_scroll_offset))
             f.give("-")
         }
+        "SSpinBox<float>::Snap" => {
+            let arg0 = f.f64(["arg0"])
+            let arg1 = f.f64(["arg1"])
+            let given = SSpinBox_float.snap(arg0, arg1)
+            f.give(f.heard.f64(given))
+        }
         "SSpinBox<float>::UpdateIsSpinRangeUnlimited" => {
             let this = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MaxSliderValue.Value.bIsSet"]) }
             SSpinBox_float.update_is_spin_range_unlimited(mut this, mut f.heard)
             f.put(["this.bUnlimitedSpinRange"], if this.b_unlimited_spin_range { "T" } else { "F" })
             f.give("-")
+        }
+        "SSpinBox<unsigned_char>::Snap" => {
+            let arg0 = f.f64(["arg0"])
+            let arg1 = f.f64(["arg1"])
+            let given = SSpinBox_unsigned_char.snap(arg0, arg1)
+            f.give(f.heard.f64(given))
         }
         "SSplitter::GetHandleBeingResizedFromMousePosition<0>" => {
             let arg0 = f.f32(["arg0"])
@@ -8654,6 +8666,13 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             let given = STableViewBase.on_cursor_query(this, arg0, arg1, arg1_pressed_buttons, this_scroll_bar_object_track_object, mut f.heard)
             f.give("(CursorReply bIsHandled=${if given.b_is_handled { "T" } else { "F" }},MouseCursor=${given.mouse_cursor})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
+    match function {
         "STableViewBase::OnPreviewMouseButtonDown" => {
             let this = STableViewBase { b_started_touch_interaction: f.bool(["this.bStartedTouchInteraction"]), amount_scrolled_while_right_mouse_down: f.f32(["this.AmountScrolledWhileRightMouseDown"]), inertial_scroll_manager_scroll_velocity: f.f32(["this.InertialScrollManager.ScrollVelocity"]) }
             let arg0 = FGeometry {  }
@@ -8671,13 +8690,6 @@ priv fn shared_tied_12(function: str, mut f: Frame) -> bool {
             f.put(["this.AmountScrolledWhileRightMouseDown"], f.heard.f32(this.amount_scrolled_while_right_mouse_down))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
-    match function {
         "STableViewBase::OnTouchMoved" => {
             let this = STableViewBase {  }
             let arg0 = FGeometry {  }
@@ -9292,6 +9304,13 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             let given = UGameInstance.get_first_game_player(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
+    match function {
         "UGameInstance::GetFirstLocalPlayerController" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.LocalPlayers") {
@@ -9329,13 +9348,6 @@ priv fn shared_tied_13(function: str, mut f: Frame) -> bool {
             f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
-    match function {
         "UGameViewportClient::GetViewportSize" => {
             let this = UGameViewportClient { viewport: f.thing(["this.Viewport"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -9901,6 +9913,13 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             let given = UPrimalEngramEntry.get_required_level(this, program, program_g_engine, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, program_g_engine_game_viewport, program_g_engine_game_viewport_world, program_g_engine_game_viewport_world_authority_game_mode, program_g_engine_game_viewport_world_game_state, program_g_engine_game_viewport_world_net_driver, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_this_current_world_at, program_g_engine_world_list_array_each_at_this_current_world_at_authority_game_mode_at, program_g_engine_world_list_array_each_at_this_current_world_at_game_state_at, program_g_engine_world_list_array_each_at_this_current_world_at_net_driver_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalEngramEntry::UseEngramRequirementSets" => {
             let this = UPrimalEngramEntry { my_engram_index: f.number(["this.MyEngramIndex"]).to_i32() }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -9996,13 +10015,6 @@ priv fn shared_tied_14(function: str, mut f: Frame) -> bool {
             f.put(["arg3#max"], "${arg3.room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalGameData::GetDefinitionIndexForColorName" => {
             let row1: Vec<FColorDefinition> = []
             for i in 0..f.count("this.ColorDefinitions") {
@@ -11038,6 +11050,13 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             f.put(["this.PendingState"], f.heard.name(this.pending_state))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
+    match function {
         "UShooterGameInstance::SetGenerateTerrainProgressMsg" => {
             let this = UShooterGameInstance { terrain_generation_progress_bar_msg_data: f.thing(["this.TerrainGenerationProgressBarMsg#data"]), terrain_generation_progress_bar_msg_count: f.number(["this.TerrainGenerationProgressBarMsg#num"]).to_i32(), terrain_generation_progress_bar_msg_room: f.number(["this.TerrainGenerationProgressBarMsg#max"]).to_i32() }
             let arg0 = FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
@@ -11079,13 +11098,6 @@ priv fn shared_tied_15(function: str, mut f: Frame) -> bool {
             let given = UShooterGameViewportClient.get_first_local_player(this, every_u_local_player, program, program_fake_empty_local_players_each_at, program_g_engine, program_g_engine_world_list_array_each_at, program_g_engine_world_list_array_each_at_owning_game_instance_at, this_world, this_world_net_driver, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
-    match function {
         "UShooterGameViewportClient::GetGameWorld" => {
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
             let row1: Vec<u64> = []
@@ -11827,6 +11839,13 @@ priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
             let given = UWorld.is_game_world(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_17(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::IsInSeamlessTravel" => {
             let this = UWorld {  }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
@@ -11858,13 +11877,6 @@ priv fn shared_tied_16(function: str, mut f: Frame) -> bool {
             let given = UWorld.is_paused(this, program, program_g_engine, program_g_engine_world_list_array_each_at, this_net_driver, this_persistent_level_actors_items_data_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_17(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::IsPreparingMapChange" => {
             let this = UWorld {  }
             let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }

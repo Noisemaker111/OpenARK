@@ -2418,7 +2418,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000279u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000027du64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2451,7 +2451,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000027au64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000027eu64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -4009,6 +4009,22 @@ pub struct FCanvasUVTri {
     pub v2_color_g: f32 = 0.0
     pub v2_color_b: f32 = 0.0
     pub v2_color_a: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FCharacterEvent
+pub struct FCharacterEvent {
+    pub modifier_keys_b_is_left_shift_down: bool = false
+    pub modifier_keys_b_is_right_shift_down: bool = false
+    pub modifier_keys_b_is_left_control_down: bool = false
+    pub modifier_keys_b_is_right_control_down: bool = false
+    pub modifier_keys_b_is_left_alt_down: bool = false
+    pub modifier_keys_b_is_right_alt_down: bool = false
+    pub modifier_keys_b_is_left_command_down: bool = false
+    pub modifier_keys_b_is_right_command_down: bool = false
+    pub modifier_keys_b_are_caps_locked: bool = false
+    pub b_is_repeat: bool = false
+    pub event_path: u64 = 0
+    pub character: u16 = 0
 }
 
 /// @derived ShooterGame.pdb FCharacterPreset
@@ -6247,6 +6263,45 @@ pub struct FEngramEntryOverride {
     pub engram_points_cost: i32 = 0
     pub engram_level_requirement: i32 = 0
     pub remove_engram_pre_req: bool = false
+}
+
+/// @derived ShooterGame.pdb FEventReply
+pub struct FEventReply {
+    pub native_reply_requested_mouse_pos_b_is_set: bool = false
+    pub native_reply_requested_mouse_pos_value_padding_pad_0: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_1: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_2: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_3: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_4: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_5: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_6: u8 = 0
+    pub native_reply_requested_mouse_pos_value_padding_pad_7: u8 = 0
+    pub native_reply_event_handler_object: u64 = 0
+    pub native_reply_event_handler_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_mouse_captor_object: u64 = 0
+    pub native_reply_mouse_captor_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_joystick_captor_object: u64 = 0
+    pub native_reply_joystick_captor_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_focus_recipient_object: u64 = 0
+    pub native_reply_focus_recipient_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_mouse_lock_widget_object: u64 = 0
+    pub native_reply_mouse_lock_widget_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_detect_drag_for_widget_object: u64 = 0
+    pub native_reply_detect_drag_for_widget_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_detect_drag_for_mouse_button_key_name: u64 = 0
+    pub native_reply_detect_drag_for_mouse_button_key_details_object: u64 = 0
+    pub native_reply_detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_drag_drop_content_object: u64 = 0
+    pub native_reply_drag_drop_content_shared_reference_count_reference_controller: u64 = 0
+    pub native_reply_focus_change_reason: u32 = 0
+    pub native_reply_b_is_handled: bool = false
+    pub native_reply_b_release_mouse_capture: bool = false
+    pub native_reply_b_release_joystick_capture: bool = false
+    pub native_reply_b_all_joysticks: bool = false
+    pub native_reply_b_should_release_mouse_lock: bool = false
+    pub native_reply_b_use_high_precision_mouse: bool = false
+    pub native_reply_b_prevent_throttling: bool = false
+    pub native_reply_b_end_drag_drop: bool = false
 }
 
 /// @derived ShooterGame.pdb FEventWin
@@ -8808,6 +8863,34 @@ pub struct FMotionBlurInfoData {
     pub motion_blur_infos_pairs_hash_secondary_data_data: u64 = 0
     pub motion_blur_infos_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub motion_blur_infos_pairs_hash_size: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FMotionEvent
+pub struct FMotionEvent {
+    pub modifier_keys_b_is_left_shift_down: bool = false
+    pub modifier_keys_b_is_right_shift_down: bool = false
+    pub modifier_keys_b_is_left_control_down: bool = false
+    pub modifier_keys_b_is_right_control_down: bool = false
+    pub modifier_keys_b_is_left_alt_down: bool = false
+    pub modifier_keys_b_is_right_alt_down: bool = false
+    pub modifier_keys_b_is_left_command_down: bool = false
+    pub modifier_keys_b_is_right_command_down: bool = false
+    pub modifier_keys_b_are_caps_locked: bool = false
+    pub b_is_repeat: bool = false
+    pub event_path: u64 = 0
+    pub user_index: u32 = 0
+    pub tilt_x: f32 = 0.0
+    pub tilt_y: f32 = 0.0
+    pub tilt_z: f32 = 0.0
+    pub rotation_rate_x: f32 = 0.0
+    pub rotation_rate_y: f32 = 0.0
+    pub rotation_rate_z: f32 = 0.0
+    pub gravity_x: f32 = 0.0
+    pub gravity_y: f32 = 0.0
+    pub gravity_z: f32 = 0.0
+    pub acceleration_x: f32 = 0.0
+    pub acceleration_y: f32 = 0.0
+    pub acceleration_z: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FMultiUseEntry
@@ -25267,6 +25350,7 @@ pub struct UUI_ChatBox {
     pub panel_container: u64 = 0
     pub chat_marker_default: u64 = 0
     pub chat_marker_inventory: u64 = 0
+    pub chat_editable_box: u64 = 0
     pub intial_pos_x: f32 = 0.0
     pub intial_pos_y: f32 = 0.0
 }
@@ -25725,6 +25809,9 @@ pub struct UWidget {
     pub my_gc_widget_weak_reference_count_reference_controller: u64 = 0
     pub b_design_time: bool = false
 }
+
+/// @derived ShooterGame.pdb UWidgetBlueprintLibrary
+pub struct UWidgetBlueprintLibrary {}
 
 /// @derived ShooterGame.pdb UWidgetSwitcher
 pub struct UWidgetSwitcher {

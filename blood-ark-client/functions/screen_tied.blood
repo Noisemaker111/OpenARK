@@ -4314,7 +4314,7 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "UUI_ChatBox::IsChatEditBoxVisible" => {
-            let this = UUI_ChatBox {  }
+            let this = UUI_ChatBox { chat_editable_box: f.thing(["this.ChatEditableBox"]) }
             let this_chat_editable_box = UEditableTextBox { visiblity: f.number(["this.ChatEditableBox.Visiblity"]).to_u8() }
             let given = UUI_ChatBox.is_chat_edit_box_visible(this, this_chat_editable_box, mut f.heard)
             f.give(if given { "T" } else { "F" })
