@@ -138,7 +138,13 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "getbuffsforbitmask" | "updatenextallowedmatingtime" | "updatebabycuddling"
         | "serverforceshot" | "getspawnedforcontroller" | "meetrepairingrequirements"
         | "canrepair" | "notifyclientsdurabilitychange" | "getlevelxp" | "getlevelmax"
-        | "lerpmodule" => true
+        | "lerpmodule"
+        // Wave 58: Final 17 missing native thunks across the entire ARK server list
+        | "pixelate" | "mergeobjectmaps" | "slopemodule" | "resize"
+        | "pointsamplefloatmapmodule" | "createobjectmap" | "erosion" | "selectmodule"
+        | "turbulencemodule" | "linearcurvemodule" | "deletetemporarymaps" | "floodfill"
+        | "spread" | "convertfloatmaptobytemap" | "createwater"
+        | "getlocationonlandscape" | "setvariant" => true
         _ => false
     }
 }
@@ -1091,10 +1097,29 @@ priv fn call_ark_ext4_world_math_ui(
         }
         "tofloatmap" | "multiplymodule" | "oneminusmodule" | "thresholdmodule"
         | "addmodule" | "scalebiasmodule" | "circularmaskmodule" | "perlinmodule"
-        | "constmodule" | "invertmodule" | "clampmodule" | "copy" | "lerpmodule" => {
+        | "constmodule" | "invertmodule" | "clampmodule" | "copy" | "lerpmodule"
+        | "pixelate" | "mergeobjectmaps" | "slopemodule" | "resize"
+        | "createobjectmap" | "erosion" | "selectmodule" | "turbulencemodule"
+        | "linearcurvemodule" | "floodfill" | "spread" | "convertfloatmaptobytemap" => {
             let m = host.memory.spawn_object("PGModule_${host.memory.next_id}", "Object")
             host.keep(m, "ModuleKind", .Str(lower_name.clone()))
             .Some(.Object(.Some(m)))
+        }
+        "pointsamplefloatmapmodule" => {
+            let v = match target { .Some(id) => host.held_num(id, "LastPointSampleValue"), .None => 0.0f32 }
+            .Some(.Float(v))
+        }
+        "deletetemporarymaps" | "createwater" => {
+            if target is .Some(id) { host.keep(id, "LastTerrainOpTime", .Double(host.world_time)) }
+            .None
+        }
+        "getlocationonlandscape" => {
+            let pt = arg_at(args, 0).as_vector()
+            .Some(.Vector(pt))
+        }
+        "setvariant" => {
+            if target is .Some(id) { host.keep(id, "CurrentVariantIndex", .Int(arg_at(args, 0).as_i32())) }
+            .None
         }
         // @derived ShooterGameServer.pdb server state updates for profile, sky, structures, ships, flocks, UI & audio
         "saveprofile" | "savesettings" | "saveplayerdata" => {
