@@ -175,7 +175,12 @@ animation instance or notify object. Missing animation files appear in the local
 
 `blood run blood-ark-client -- script-meshes <packages> <Content>...` reads the component bindings without
 starting an actor. Each row names the actor package, component, animation package and method with its
-defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
+defining package. Initialization, frame updates and named primary-mesh montage listeners use four columns.
+For a character's montage checks and custom notify events, a fifth column names the enabling flag
+on the class default object. The actor must receive the play request, the primary mesh must have a
+loaded animation class and a nonzero rate, and the handler must resolve on that actor. A survivor's
+custom state marks go to equipped items, so they are absent from its character rows.
+
 The animation graph keeps its own state per mesh. After BlueprintUpdateAnimation and before montage
 notifies, a visited node runs the handler in its cooked EvaluateGraphExposedInputs.BoundFunction.
 The handler writes the instance's node property. Its values select children and transitions during that

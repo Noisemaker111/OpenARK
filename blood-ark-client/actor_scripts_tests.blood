@@ -284,6 +284,7 @@ test "client scripts hear a Basilisk montage from a network call and dispatch it
         s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
         s.read_animations(files)
         assert(s.host.animated.get_view(anim.id) is .Some(after) && !after.plays.is_empty())
+        assert(s.host.has_run(class, "AllowPlayMontage"))
         assert(!s.host.has_run(class, "AnimNotify_StartBury"))
         for _ in 0..100u64 {
             s.frame(0.05f32)
@@ -642,5 +643,47 @@ test "the player controller receives a use reply without an animation graph" {
         s.actor_message(files, pc, true, ClientNetGuidCache.new(), w.num_bits, w.buf.view_of())
         assert(s.host.has_run(target, "BPClientDoMultiUse"))
         assert(!s.host.has_run(target, "BPTryMultiUse"))
+    }
+}
+
+@tag("game-files")
+test "the primary mesh sends cooked custom events and state boundaries to the actual character" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let cases: Vec<(str, str, str, str, str, Vec<str>)> = [
+            ("Aberration", "/Game/Aberration/Dinos/RockDrake", "RockDrake_Character_BP", "RockDrake-Land_Montage",
+                "bUseBlueprintAnimNotifyCustomEvent", ["BlueprintAnimNotifyCustomEvent"]),
+            ("Fjordur", "/Game/Fjordur/Boss", "Fenrir_Character_BP_Boss", "Fenrir-Attack-Bite_Boss_Montage",
+                "bUseBlueprintAnimNotifyCustomState", ["BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End"]),
+        ]
+        for (level, home, actor, motion, flag, events) in cases {
+            let package = "$home/$actor"
+            let s = ClientScripts.new(level)
+            let .Some(class) = s.load_class(files, package) else { assert false; return }
+            s.prepare_meshes(files, package, class)
+            let a = sample_spawn("$package.Default__${actor}_C")
+            s.open_actor(a, class, WireSaid.new(), [])
+            let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+            let .Some(layout) = s.actor_calls.get_view(class) else { assert false; return }
+            let cache = ClientNetGuidCache.new()
+            cache.paths.insert(5u32, "$home/Animations/$motion.$motion")
+            let w = actor_request(layout, "ClientPlayAnimation", [wire_object(5u32), wire_float(1.0f32), wire_name("None"), wire_bit(false), wire_bit(false)])?
+            let bindings = s.custom_animation_listeners(class)
+            assert(s.host.held(id, flag).as_bool())
+            for event in events {
+                assert(bindings.contains((flag.clone(), "$package::$event")))
+                assert(!s.host.has_run(class, event))
+            }
+            s.actor_message(files, id, false, cache, w.num_bits, w.buf.view_of())
+            s.read_animations(files)
+            for event in events {
+                for _ in 0..100u64 {
+                    if s.host.has_run(class, event) { break }
+                    s.frame(0.05f32)
+                }
+                assert(s.host.has_run(class, event))
+            }
+        }
     }
 }
