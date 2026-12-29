@@ -1565,7 +1565,35 @@ pub fn call_primal_thunk(
 
         // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
-        "getlevelexperienceramp" => .Some(.Int(0i32))
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetLevelExperienceRamp
+        "getlevelexperienceramp" => {
+            let idx = arg_at(args, 0).as_i32()
+            let gd = match target { .Some(id) => id, .None => host.singleton_game_data }
+            let ramp = match host.held(gd, "LevelExperienceRamps[$idx]") {
+                .Struct { .. } => host.held(gd, "LevelExperienceRamps[$idx]")
+                _ => match if idx == 0i32 { host.held(gd, "LevelExperienceRamps") } else { Value.None } {
+                    .Struct { .. } => host.held(gd, "LevelExperienceRamps")
+                    _ => match host.held_at(gd, "LevelExperienceRamps", idx) {
+                        .Struct { .. } => host.held_at(gd, "LevelExperienceRamps", idx)
+                        _ => match host.held(host.singleton_game_data, "LevelExperienceRamps[$idx]") {
+                            .Struct { .. } => host.held(host.singleton_game_data, "LevelExperienceRamps[$idx]")
+                            _ => match if idx == 0i32 { host.held(host.singleton_game_data, "LevelExperienceRamps") } else { Value.None } {
+                                .Struct { .. } => host.held(host.singleton_game_data, "LevelExperienceRamps")
+                                _ => host.held_at(host.singleton_game_data, "LevelExperienceRamps", idx)
+                            }
+                        }
+                    }
+                }
+            }
+            if ramp is .Struct { .. } {
+                .Some(ramp)
+            } else {
+                .Some(.Struct {
+                    type_name: "LevelExperienceRamp",
+                    fields: [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([]) }],
+                })
+            }
+        }
         "getdaycyclemanager" => .Some(.Object(if host.singleton_day_cycle.id == 0u64 { .None } else { .Some(host.singleton_day_cycle) }))
         // @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x289d40), ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd
         "isdaytime" => {
