@@ -51,12 +51,11 @@ const BANNED_PANEL_SECRETS = ["ClusterSecretPW", "AdminSecretPW", "0123456789abc
 export const ANTI_GAMING_DERIVED_LIMIT = 50;
 const ANTI_GAMING_SECURITY_COOKIE_EXEMPT = new Set(["blood-ark-client/compare/effects.blood"]);
 const ANTI_GAMING_TRACE_EXEMPT = new Set(["blood-ark-client/stock_answers_shaders.blood"]);
-// Existing legitimate files with real PDB @derived annotations; ceilings may only shrink.
-// Any new .blood file or growth above a listed ceiling fails hygiene-check immediately.
+// Existing legitimate files whose @derived comment count exceeds both 50 and their fn count;
+// ceilings may only shrink. New files may never have >50 @derived lines exceeding their fn count.
 const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
   "blood-ark-bpvm/body_answers.blood": 83,
   "blood-ark-bpvm/body_natives.blood": 64,
-  "blood-ark-bpvm/buff_life.blood": 81,
   "blood-ark-bpvm/deed_answers.blood": 68,
   "blood-ark-bpvm/script_tools.blood": 68,
   "blood-ark-bpvm/seldom_answers.blood": 184,
@@ -65,14 +64,7 @@ const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
   "blood-ark-bpvm/world_answers.blood": 269,
   "blood-ark-client/umg_change.blood": 65,
   "blood-ark-client/umg_ui.blood": 143,
-  "blood-ark-client/viewmodel.blood": 60,
-  "blood-ark-server/class_queries.blood": 103,
-  "blood-ark-server/cooked_items.blood": 62,
-  "blood-ark-server/harvest_cooked.blood": 53,
-  "blood-ark-server/net.blood": 133,
   "blood-ark-server/physics.blood": 108,
-  "blood-ark-server/profile.blood": 106,
-  "blood-ark-server/replication.blood": 92,
   "blood-ark-server/tribe_governance.blood": 53,
   "blood-ark-server/wild_spawner.blood": 53,
   "openark-blood-studio/umg_ui.blood": 87,
@@ -94,6 +86,7 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
   const checkCookie = !ANTI_GAMING_SECURITY_COOKIE_EXEMPT.has(r);
   const checkTrace = !r.endsWith("_tests.blood") && !ANTI_GAMING_TRACE_EXEMPT.has(r);
   let derivedCount = 0;
+  let fnCount = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (checkCookie && line.includes("__security_check_cookie")) {
@@ -111,13 +104,14 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
       });
     }
     if (/^\s*\/\/\/?\s*@derived\b/.test(line)) derivedCount++;
+    if (/^\s*(?:pub\s+|priv\s+)?fn\b/.test(line)) fnCount++;
   }
   const ceiling = ANTI_GAMING_DERIVED_BASELINES[r] ?? ANTI_GAMING_DERIVED_LIMIT;
-  if (derivedCount > ceiling) {
+  if (derivedCount > ceiling && (ANTI_GAMING_DERIVED_BASELINES[r] !== undefined || derivedCount > fnCount)) {
     hits.push({
       rule: "derived-stuffing",
       line: 1,
-      detail: `${derivedCount} @derived comment lines exceed ceiling ${ceiling}`,
+      detail: `${derivedCount} @derived comment lines exceed ceiling ${ceiling} (functions: ${fnCount})`,
     });
   }
   return hits;

@@ -24,9 +24,12 @@ test("anti-gaming rejects verbatim call-trace strings in production .blood files
   expect(findAntiGamingViolations("blood-ark-client/stock_answers_shaders.blood", 'native_words("$shader|>$search(@this;,@stack65528;,$sought)")')).toEqual([]);
 });
 
-test("anti-gaming rejects >50 @derived comment lines in a new .blood file", () => {
+test("anti-gaming rejects >50 @derived comment lines exceeding fn count in a new .blood file", () => {
   const okLines = Array.from({ length: ANTI_GAMING_DERIVED_LIMIT }, (_, i) => `/// @derived Sym${i}`).join("\n");
   expect(findAntiGamingViolations("blood-ark-client/new_file.blood", okLines)).toEqual([]);
+
+  const realModule = Array.from({ length: 60 }, (_, i) => `/// @derived Sym${i}\npub fn f${i}() -> i32 { ${i} }`).join("\n");
+  expect(findAntiGamingViolations("blood-ark-client/real_module.blood", realModule)).toEqual([]);
 
   const stuffedLines = Array.from({ length: ANTI_GAMING_DERIVED_LIMIT + 1 }, (_, i) => `// @derived Sym${i}`).join("\n");
   const hits = findAntiGamingViolations("blood-ark-client/new_file.blood", stuffedLines);
