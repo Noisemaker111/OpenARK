@@ -91,7 +91,7 @@ class Node:
 
 
 STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
-    fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
+    umulh smulh bsr bsf fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
 
 
 def node(op, w, *a):
@@ -2879,7 +2879,7 @@ class Reader:
         if name.startswith(("rep movs", "rep stos")):
             return self.row_of_bytes(insn, s)
         # No other thread looks on, so what is done in one go is done like anything else.
-        if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor"):
+        if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor", "lock xchg"):
             name = name[5:]
         if name == "lock cmpxchg":
             was, to = self.value(ops[0], insn, s), self.value(ops[1], insn, s)
@@ -2981,13 +2981,26 @@ class Reader:
             return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
         if name in ("mul", "imul") and len(ops) == 1:
             b = get(0)
-            if b.w != 32:
-                raise NotPlain("a wide multiplication")
-            wide = zext if name == "mul" else sext
-            v = mul(wide(self.reg(s, "eax"), 64), wide(b, 64))
-            s.flags = None
-            self.set_reg(s, "eax", ext(v, 0, 32))
-            return self.set_reg(s, "edx", ext(v, 32, 32))
+            if b.w == 32:
+                wide = zext if name == "mul" else sext
+                v = mul(wide(self.reg(s, "eax"), 64), wide(b, 64))
+                s.flags = None
+                self.set_reg(s, "eax", ext(v, 0, 32))
+                return self.set_reg(s, "edx", ext(v, 32, 32))
+            if b.w == 64:
+                a = self.reg(s, "rax")
+                s.flags = None
+                if a.op == b.op == "const":
+                    x, y = a.a[0], b.a[0]
+                    if name == "imul":
+                        x = x - (1 << 64) if x >> 63 else x
+                        y = y - (1 << 64) if y >> 63 else y
+                    prod = x * y
+                    self.set_reg(s, "rax", const(prod, 64))
+                    return self.set_reg(s, "rdx", const(prod >> 64, 64))
+                self.set_reg(s, "rax", mul(a, b))
+                return self.set_reg(s, "rdx", node("umulh" if name == "mul" else "smulh", 64, a, b))
+            raise NotPlain("a wide multiplication")
         if name == "imul":
             s.flags = None
             return put(mul(get(0), get(1)) if len(ops) == 2 else mul(get(1), get(2, 8 * ops[0].size)))
@@ -3046,8 +3059,19 @@ class Reader:
             return put(zext(self.condition(name[3:], s), 8))
         if name.startswith("cmov"):
             return put(ite(self.condition(name[4:], s), get(1), get(0)))
-        if name == "xchg" and ops[0].type == ops[1].type == x86.X86_OP_REG:
+        if name in ("bsr", "bsf"):
+            src = get(1)
+            s.flags = ("logic", src, None)
+            if src.op == "const":
+                v = const((src.a[0].bit_length() - 1) if name == "bsr" else (src.a[0] & -src.a[0]).bit_length() - 1, src.w) if src.a[0] else node("unk", src.w)
+            else:
+                v = node(name, src.w, src)
+            return put(v)
+        if name == "xchg":
             a, b = get(0), get(1)
+            if ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM:
+                self.put(ops[1], insn, s, a)
+                return put(b)
             put(b)
             return self.put(ops[1], insn, s, a)
         return self.vector(insn, s, ops, name, get, put)
@@ -3127,6 +3151,16 @@ class Reader:
             v = get(1, 32)
             v = f("fsqrt", v) if name == "rsqrtss" else v
             return put(cat(f("fdiv", const(0x3F800000, 32), v), ext(get(0), 32, 96)))
+        if name in ("rsqrtps", "rcpps"):
+            v = get(1)
+            return put(cat(*(f("fdiv", const(0x3F800000, 32), f("fsqrt", lane(v, i)) if name == "rsqrtps" else lane(v, i)) for i in range(4))))
+        if name in ("psrldq", "pslldq"):
+            a, k = get(0), ops[1].imm
+            if k >= 16:
+                return put(const(0, 128))
+            if k == 0:
+                return
+            return put(zext(ext(a, 8 * k, 128 - 8 * k), 128) if name == "psrldq" else cat(const(0, 8 * k), ext(a, 0, 128 - 8 * k)))
         if name in ("comiss", "ucomiss", "comisd", "ucomisd"):
             w = 32 if name.endswith("ss") else 64
             s.flags = ("float", get(0, w), get(1, w))

@@ -140,7 +140,11 @@ class Writer:
             return turned(f"ark_divide({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
         if op == "urem":
             return turned(f"ark_remainder({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
-        if op in ("sar", "sdiv", "srem", "to_int"):
+        if op == "umulh":
+            return f"ark_umulh({self.u(n.a[0])}, {self.u(n.a[1])})"
+        if op in ("bsr", "bsf"):
+            return turned(f"ark_{op}({turned(self.u(n.a[0]), t, 'u64')})", "u64", t)
+        if op in ("sar", "sdiv", "srem", "smulh", "to_int"):
             return f"{self.s(n)}.to_{t}()"
         if n.w in (32, 64) and op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize", "math"):
             return f"std.f{n.w}.to_bits({self.f(n)})"
@@ -167,6 +171,8 @@ class Writer:
             return f"({self.s(n.a[0])} >> {self.u(n.a[1])}.to_{t}())"
         if op in ("sdiv", "srem"):
             return turned(f"ark_signed_{'divide' if op == 'sdiv' else 'remainder'}({turned(self.s(n.a[0]), t, 'i64')}, {turned(self.s(n.a[1]), t, 'i64')})", "i64", t)
+        if op == "smulh":
+            return f"ark_smulh({self.s(n.a[0])}, {self.s(n.a[1])})"
         if op == "to_int":
             return f"ark_whole_{n.a[0].w}_{n.w}({self.f(n.a[0])})"
         if op == "sext":
@@ -533,7 +539,7 @@ class Function:
 
         def view(n):
             return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
-                "s" if n.op in ("sdiv", "srem", "sar", "sext", "to_int") else "u"
+                "s" if n.op in ("sdiv", "srem", "smulh", "sar", "sext", "to_int") else "u"
 
         def reach(told, ends):
             """Everything those statements and values need, with what their loops do inside."""
