@@ -1,0 +1,25 @@
+namespace blood_ark_bpvm
+
+// Wave 94 parity tests: UVictoryCore::TimeSince_Utc / IsTimeSince_Utc (using host.utc_secs)
+// and UPrimalInventoryComponent::BPDropForceLocationInventoryDeposit empty-inventory guard.
+
+test "wave94 utc_time_since_and_drop_inventory_deposit" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+
+    // TimeSince_Utc uses utc_secs (not world_time)
+    let ts_args: Vec<Value> = [.Double(0.0)]
+    let elapsed = host.call_native(.None, .Some("VictoryCore"), "TimeSince_Utc", mut ts_args) catch { _ => .None }
+    assert elapsed == .Some(.Float(host.utc_secs.to_f64().to_f32()))
+
+    // IsTimeSince_Utc returns true when elapsed > secs or (zero_true && since == 0.0)
+    let is_args: Vec<Value> = [.Double(0.0), .Float(3600.0f32), .Bool(false)]
+    assert (host.call_native(.None, .Some("VictoryCore"), "IsTimeSince_Utc", mut is_args) catch { _ => .None }) == .Some(.Bool(true))
+    let is_future: Vec<Value> = [.Double(host.utc_secs.to_f64() + 100.0), .Float(10.0f32), .Bool(false)]
+    assert (host.call_native(.None, .Some("VictoryCore"), "IsTimeSince_Utc", mut is_future) catch { _ => .None }) == .Some(.Bool(false))
+
+    // BPDropForceLocationInventoryDeposit returns None when inventory is empty in lists_nobody
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let drop_args: Vec<Value> = [.Double(100.0), .Int(0i32), .Vector(Vec3.zero()), .Int(0i32)]
+    assert (host.call_native(.Some(inv), .Some("PrimalInventoryComponent"), "BPDropForceLocationInventoryDeposit", mut drop_args) catch { _ => .None }) == .Some(.Object(.None))
+}

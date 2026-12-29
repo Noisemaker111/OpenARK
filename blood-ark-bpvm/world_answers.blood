@@ -1876,6 +1876,12 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPDropForceLocationInventoryDeposit (0x795f10)
         "bpdropforcelocationinventorydeposit" => {
             let .Some(inv_id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held_flag(inv_id, "bPreventDropInventoryDeposit") { return .Some(.Some(.Object(.None))) }
+            if host.lists_nobody {
+                let has_items = match host.held(inv_id, "InventoryItems") { .Array(a) => !a.is_empty(), _ => false }
+                let has_eq = match host.held(inv_id, "EquippedItems") { .Array(a) => !a.is_empty(), _ => false }
+                if !has_items && !has_eq { return .Some(.Some(.Object(.None))) }
+            }
             let cls = class_arg_name(host.held(inv_id, "InventoryDepositClass"))
             let drop_cls = if !cls.is_empty() { cls } else { "PrimalStructureItemContainer" }
             let bag = host.spawn_actor_at(drop_cls, arg_at(args, 2).as_vector(), .None)

@@ -1006,9 +1006,10 @@ priv fn call_ark_ext4_world_math_ui(
             let on = match target { .Some(id) => host.held_flag(id, "bUsingRadialSelector"), .None => false }
             .Some(.Bool(on))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::TimeSince_Utc (0x12927a0)
         "timesince_utc" => {
-            let elapsed = host.world_time - arg_at(args, 0).as_f64()
-            .Some(.Float(if elapsed > 0.0 { elapsed.to_f32() } else { 0.0f32 }))
+            let elapsed = host.utc_secs.to_f64() - arg_at(args, 0).as_f64()
+            .Some(.Float(elapsed.to_f32()))
         }
         "getspherecapturecomponent" => {
             let c: Option<ObjectId> = match target { .Some(id) => host.held(id, "SphereCaptureComponent").as_object(), .None => .None }
@@ -1471,7 +1472,14 @@ priv fn call_ark_ext4_world_math_ui(
             let flag = match target { .Some(id) => host.held_flag(id, "bStateFlag"), .None => false }
             .Some(.Bool(flag))
         }
-        "istimesince_utc" => .Some(.Bool(host.world_time - arg_at(args, 0).as_f64() >= arg_at(args, 1).as_f32().to_f64()))
+        // @derived ShooterGameServer.pdb UVictoryCore::IsTimeSince_Utc (0x12926f0)
+        "istimesince_utc" => {
+            let since = arg_at(args, 0).as_f64()
+            let secs = arg_at(args, 1).as_f32()
+            let zero_true = arg_at(args, 2).as_bool()
+            let elapsed = (host.utc_secs.to_f64() - since).to_f32()
+            .Some(.Bool(secs < elapsed || (zero_true && since == 0.0)))
+        }
         "isbonehiddenbyname" => {
             let hidden = match target { .Some(id) => host.held_flag(id, "BoneHidden_${arg_at(args, 0).as_str_value()}"), .None => false }
             .Some(.Bool(hidden))
