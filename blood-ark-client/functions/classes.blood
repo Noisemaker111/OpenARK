@@ -293,6 +293,14 @@ pub struct AMissionType {
     pub players_on_mission_count: i32 = 0
     pub mission_start_network_time: f64 = 0.0
     pub mission_state: u8 = 0
+    pub mission_phase_started_event_invocation_list: Vec<TScriptDelegate_FWeakObjectPtr> = []
+    pub mission_phase_started_event_invocation_list_data: u64 = 0
+    pub mission_phase_started_event_invocation_list_count: i32 = 0
+    pub mission_phase_started_event_invocation_list_room: i32 = 0
+    pub mission_phase_ended_event_invocation_list: Vec<TScriptDelegate_FWeakObjectPtr> = []
+    pub mission_phase_ended_event_invocation_list_data: u64 = 0
+    pub mission_phase_ended_event_invocation_list_count: i32 = 0
+    pub mission_phase_ended_event_invocation_list_room: i32 = 0
     pub teleported_characters: Vec<FTeleportedCharacter> = []
     pub teleported_characters_count: i32 = 0
     pub b_absolute_force_prevent_leaving_mission: bool = false
@@ -587,6 +595,8 @@ pub struct APrimalBuff_Grappled {
 
 /// @derived ShooterGame.pdb APrimalBuff_MissionData
 pub struct APrimalBuff_MissionData {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub active_mission: u64 = 0
 }
@@ -1027,9 +1037,15 @@ pub struct APrimalStructureSeating_DriverSeat {
 
 /// @derived ShooterGame.pdb APrimalStructureTripwire
 pub struct APrimalStructureTripwire {
+    pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
+    pub remote_role: u8 = 0
+    pub owner: u64 = 0
     pub role: u8 = 0
     pub constructor_player_data_id: u32 = 0
     pub wire_component_object: u64 = 0
+    pub trigger_component_object: u64 = 0
+    pub b_showing_wire_component: bool = false
     pub b_doing_wire_check: bool = false
     pub box_name_data: u64 = 0
     pub box_name: Vec<u16> = []
@@ -2374,7 +2390,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000274u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000278u64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2407,7 +2423,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000275u64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000279u64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -19780,6 +19796,13 @@ pub struct TRefCountPtr_IPooledRenderTarget {
     pub reference: u64 = 0
 }
 
+/// @derived ShooterGame.pdb TScriptDelegate<FWeakObjectPtr>
+pub struct TScriptDelegate_FWeakObjectPtr {
+    pub object_object_index: i32 = 0
+    pub object_object_serial_number: i32 = 0
+    pub function_name: u64 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<FKey>
 pub struct TSetElement_FKey {
     pub value_key_name: u64 = 0
@@ -20737,6 +20760,13 @@ pub struct UBorderSlot {
 
 /// @derived ShooterGame.pdb UBoxComponent
 pub struct UBoxComponent {
+    pub object_flags: u32 = 0
+    pub outer: u64 = 0
+    pub primary_component_tick_b_can_ever_tick: bool = false
+    pub primary_component_tick_b_registered: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub primary_component_tick_tick_task_level: u64 = 0
+    pub b_is_active: bool = false
     pub component_to_world_rotation_x: f32 = 0.0
     pub component_to_world_rotation_y: f32 = 0.0
     pub component_to_world_rotation_z: f32 = 0.0
@@ -20750,6 +20780,10 @@ pub struct UBoxComponent {
     pub overlapping_components: Vec<FOverlapInfo> = []
     pub overlapping_components_data: u64 = 0
     pub overlapping_components_count: i32 = 0
+    pub on_component_begin_overlap_invocation_list_data: u64 = 0
+    pub on_component_begin_overlap_invocation_list: Vec<TScriptDelegate_FWeakObjectPtr> = []
+    pub on_component_begin_overlap_invocation_list_count: i32 = 0
+    pub on_component_begin_overlap_invocation_list_room: i32 = 0
     pub box_extent_x: f32 = 0.0
     pub box_extent_y: f32 = 0.0
     pub box_extent_z: f32 = 0.0
@@ -25825,6 +25859,8 @@ priv fn ark_row_TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32(items: Vec<
 priv fn ark_row_TAutoWeakObjectPtr_ACameraActor(items: Vec<TAutoWeakObjectPtr_ACameraActor>, i: u64) -> TAutoWeakObjectPtr_ACameraActor { items.get_cloned(i) ?? TAutoWeakObjectPtr_ACameraActor {} }
 
 priv fn ark_row_TAutoWeakObjectPtr_APlayerController(items: Vec<TAutoWeakObjectPtr_APlayerController>, i: u64) -> TAutoWeakObjectPtr_APlayerController { items.get_cloned(i) ?? TAutoWeakObjectPtr_APlayerController {} }
+
+priv fn ark_row_TScriptDelegate_FWeakObjectPtr(items: Vec<TScriptDelegate_FWeakObjectPtr>, i: u64) -> TScriptDelegate_FWeakObjectPtr { items.get_cloned(i) ?? TScriptDelegate_FWeakObjectPtr {} }
 
 priv fn ark_row_TSetElement_FKey(items: Vec<TSetElement_FKey>, i: u64) -> TSetElement_FKey { items.get_cloned(i) ?? TSetElement_FKey {} }
 

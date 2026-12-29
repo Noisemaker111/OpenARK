@@ -325,16 +325,12 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let arg0_at = APrimalCharacter { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AHazardTrigger_Slide.on_character_enter(mut this, arg0, every_a_primal_character, mut every_fu_object_item, every_u_object_base, arg0_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            AHazardTrigger_Slide.on_character_enter(mut this, arg0, every_a_primal_character, mut every_fu_object_item, arg0_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             for i in 0..this.characters_in_zone.len() {
                 f.put(["this.CharactersInZone.$i.ObjectIndex"], "${this.characters_in_zone[i].object_index}")
             }
@@ -366,16 +362,12 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let arg0_at = APrimalCharacter { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
             let program = ArkProgram {}
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AHazardTrigger_Slide.on_character_exit(mut this, arg0, every_a_primal_character, mut every_fu_object_item, every_u_object_base, arg0_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            AHazardTrigger_Slide.on_character_exit(mut this, arg0, every_a_primal_character, mut every_fu_object_item, arg0_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             for i in 0..this.characters_in_zone.len() {
                 f.put(["this.CharactersInZone.$i.ObjectIndex"], "${this.characters_in_zone[i].object_index}")
             }
@@ -995,10 +987,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let row1: Vec<u64> = []
             for i in 0..f.count("arg0*.OwnedComponents") {
                 row1.push(f.thing(["arg0*.OwnedComponents.$i"]))
@@ -1014,7 +1002,7 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
                 row2.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.Pawn.RideableDinoClasses.$i.Class"]) })
             }
             let this_pawn = APrimalBotCharacter { internal_index: f.number(["this.Pawn.InternalIndex"]).to_i32(), class: f.thing(["this.Pawn.Class"]), rideable_dino_classes: row2, rideable_dino_classes_count: f.number(["this.Pawn.RideableDinoClasses#num"]).to_i32() }
-            let given = APrimalBotAIController.is_dino_rideable(this, arg0, every_a_primal_bot_character, every_a_shooter_character, mut every_fu_object_item, every_u_object_base, arg0_at, arg0_at_owned_components_each_at, mut program, this_pawn, mut f.heard)
+            let given = APrimalBotAIController.is_dino_rideable(this, arg0, every_a_primal_bot_character, every_a_shooter_character, mut every_fu_object_item, arg0_at, arg0_at_owned_components_each_at, mut program, this_pawn, mut f.heard)
             for who in f.holders() {
                 if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.SerialNumber"], "${left.serial_number}")
@@ -2071,6 +2059,68 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             APrimalStructurePortableLadder.build_ladder(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalStructureTripwire::DisconnectMe" => {
+            let this = APrimalStructureTripwire { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), wire_component_object: f.thing(["this.WireComponent.Object"]), trigger_component_object: f.thing(["this.TriggerComponent.Object"]), b_showing_wire_component: f.bool(["this.bShowingWireComponent"]), b_doing_wire_check: f.bool(["this.bDoingWireCheck"]) }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
+            }
+            let every_a_primal_structure_tripwire: Map<u64, APrimalStructureTripwire> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure_tripwire.insert(f.holder(who), APrimalStructureTripwire { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_box_component: Map<u64, UBoxComponent> = Map.new()
+            for who in f.holders() {
+                every_u_box_component.insert(f.holder(who), UBoxComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            for who in f.holders() {
+                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let row1: Vec<TScriptDelegate_FWeakObjectPtr> = []
+            for i in 0..f.count("this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList") {
+                row1.push(TScriptDelegate_FWeakObjectPtr { object_object_index: f.number(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.Object.ObjectIndex"]).to_i32(), object_object_serial_number: f.number(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.Object.ObjectSerialNumber"]).to_i32(), function_name: f.name(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.FunctionName"]) })
+            }
+            let this_trigger_component_object = UBoxComponent { primary_component_tick_b_can_ever_tick: f.bool(["this.TriggerComponent.Object.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_registered: f.bool(["this.TriggerComponent.Object.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.TriggerComponent.Object.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_tick_task_level: f.thing(["this.TriggerComponent.Object.PrimaryComponentTick.TickTaskLevel"]), b_is_active: f.bool(["this.TriggerComponent.Object.bIsActive"]), on_component_begin_overlap_invocation_list: row1, on_component_begin_overlap_invocation_list_data: f.thing(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#data"]), on_component_begin_overlap_invocation_list_count: f.number(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#num"]).to_i32(), on_component_begin_overlap_invocation_list_room: f.number(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#max"]).to_i32() }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.WireComponent.Object.EmitterInstances") {
+                row2.push(f.thing(["this.WireComponent.Object.EmitterInstances.$i"]))
+            }
+            let this_wire_component_object = UParticleSystemComponent { emitter_instances_: row2, emitter_instances_count: f.number(["this.WireComponent.Object.EmitterInstances#num"]).to_i32() }
+            APrimalStructureTripwire.disconnect_me(mut this, every_a_actor, every_a_primal_structure_tripwire, mut every_fu_object_item, every_u_box_component, every_u_object_base, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, mut this_trigger_component_object, this_wire_component_object, mut f.heard)
+            f.put(["this.bShowingWireComponent"], if this.b_showing_wire_component { "T" } else { "F" })
+            f.put(["this.bDoingWireCheck"], if this.b_doing_wire_check { "T" } else { "F" })
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            for i in 0..this_trigger_component_object.on_component_begin_overlap_invocation_list.len() {
+                f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.Object.ObjectIndex"], "${this_trigger_component_object.on_component_begin_overlap_invocation_list[i].object_object_index}")
+            }
+            for i in 0..this_trigger_component_object.on_component_begin_overlap_invocation_list.len() {
+                f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.Object.ObjectSerialNumber"], "${this_trigger_component_object.on_component_begin_overlap_invocation_list[i].object_object_serial_number}")
+            }
+            for i in 0..this_trigger_component_object.on_component_begin_overlap_invocation_list.len() {
+                f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList.$i.FunctionName"], f.heard.name(this_trigger_component_object.on_component_begin_overlap_invocation_list[i].function_name))
+            }
+            f.put(["this.TriggerComponent.Object.PrimaryComponentTick.bTickEnabled"], if this_trigger_component_object.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.TriggerComponent.Object.bIsActive"], if this_trigger_component_object.b_is_active { "T" } else { "F" })
+            f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#data"], f.heard.thing(this_trigger_component_object.on_component_begin_overlap_invocation_list_data))
+            f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#num"], "${this_trigger_component_object.on_component_begin_overlap_invocation_list_count}")
+            f.put(["this.TriggerComponent.Object.OnComponentBeginOverlap.InvocationList#max"], "${this_trigger_component_object.on_component_begin_overlap_invocation_list_room}")
+            f.give("-")
+        }
         "APrimalStructureTripwire::HideWireComponent" => {
             let this = APrimalStructureTripwire { wire_component_object: f.thing(["this.WireComponent.Object"]) }
             let row1: Vec<u64> = []
@@ -2365,6 +2415,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = ASOTFNotification.get_bloom_multiplier(this, every_a_day_cycle_manager, every_fu_object_item, program, this_outer, this_outer_owning_world, this_outer_owning_world_owning_game_instance, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "ASOTFNotification::GetCurrentNotificationAlpha" => {
             let row1: Vec<FSOTFNotificationInfo> = []
             for i in 0..f.count("this.NotificationsQueue") {
@@ -2376,13 +2433,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = ASOTFNotification.get_current_notification_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "ASOTFNotification::GetDefaultDisplayInterval" => {
             let this = ASOTFNotification { default_notification_interval: f.f32(["this.DefaultNotificationInterval"]) }
             let arg0 = f.number(["arg0"]).to_u8()
@@ -3330,12 +3380,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FAvoidanceArea.get_world_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        "FAvoidanceArea::IsPointInside" => {
-            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let given = FAvoidanceArea.is_point_inside(this, arg0, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -3343,6 +3387,12 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "FAvoidanceArea::IsPointInside" => {
+            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let given = FAvoidanceArea.is_point_inside(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FAvoidanceArea::IsPointNear" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -4028,10 +4078,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let every_u_painting_streaming_component: Map<u64, UPaintingStreamingComponent> = Map.new()
             for who in f.holders() {
                 every_u_painting_streaming_component.insert(f.holder(who), UPaintingStreamingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
@@ -4042,9 +4088,16 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ActiveStreamingJobs") {
                 this_active_streaming_jobs_each_object_at.push(FPaintingStreamingJob { streamer_object_index: f.number(["this.ActiveStreamingJobs.$i.Object*.Streamer.ObjectIndex"]).to_i32(), streamer_object_serial_number: f.number(["this.ActiveStreamingJobs.$i.Object*.Streamer.ObjectSerialNumber"]).to_i32() })
             }
-            let given = UPaintingCache.get_num_streamer_active_jobs(this, arg0, every_fu_object_item, every_u_object_base, every_u_painting_streaming_component, arg0_at, mut program, this_active_streaming_jobs_each_object_at, mut f.heard)
+            let given = UPaintingCache.get_num_streamer_active_jobs(this, arg0, every_fu_object_item, every_u_painting_streaming_component, arg0_at, mut program, this_active_streaming_jobs_each_object_at, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPaintingStreamingComponent::GetClientPendingJob" => {
             let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
             for i in 0..f.count("this.ClientPendingJobs") {
@@ -4055,10 +4108,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let every_u_structure_painting_component: Map<u64, UStructurePaintingComponent> = Map.new()
             for who in f.holders() {
@@ -4074,19 +4123,12 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ClientPendingJobs") {
                 this_client_pending_jobs_each_shared_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ClientPendingJobs.$i.SharedReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32() })
             }
-            let given = UPaintingStreamingComponent.get_client_pending_job(this, arg0, every_fu_object_item, every_u_object_base, every_u_structure_painting_component, arg0_at, mut program, this_client_pending_jobs_each_object_at, mut this_client_pending_jobs_each_shared_reference_count_reference_controller_at, mut f.heard)
+            let given = UPaintingStreamingComponent.get_client_pending_job(this, arg0, every_fu_object_item, every_u_structure_painting_component, arg0_at, mut program, this_client_pending_jobs_each_object_at, mut this_client_pending_jobs_each_shared_reference_count_reference_controller_at, mut f.heard)
             for i in 0..this_client_pending_jobs_each_shared_reference_count_reference_controller_at.len() {
                 f.put(["this.ClientPendingJobs.$i.SharedReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_client_pending_jobs_each_shared_reference_count_reference_controller_at[i].shared_reference_count}")
             }
             f.give("${f.heard.thing(given.object)}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPaintingStreamingComponent::ServerRequestPaintingStream" => {
             let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
             for i in 0..f.count("this.ServerPendingJobs") {
@@ -4106,10 +4148,6 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let every_u_structure_painting_component: Map<u64, UStructurePaintingComponent> = Map.new()
             for who in f.holders() {
                 every_u_structure_painting_component.insert(f.holder(who), UStructurePaintingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
@@ -4126,7 +4164,7 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ServerPendingJobs") {
                 this_server_pending_jobs_each_object_at.push(FPaintingStreamingJob { structure_object_index: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectSerialNumber"]).to_i32() })
             }
-            UPaintingStreamingComponent.server_request_painting_stream(mut this, arg0, every_a_actor, every_fu_object_item, every_u_object, every_u_object_base, every_u_structure_painting_component, arg0_at, mut program, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_net_driver, this_cached_owner_owner, this_server_pending_jobs_each_object_at, mut f.heard)
+            UPaintingStreamingComponent.server_request_painting_stream(mut this, arg0, every_a_actor, every_fu_object_item, every_u_object, every_u_structure_painting_component, arg0_at, mut program, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_net_driver, this_cached_owner_owner, this_server_pending_jobs_each_object_at, mut f.heard)
             if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
@@ -4750,13 +4788,9 @@ priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let arg0_at = ACameraActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
             let program = ArkProgram {}
-            UWorld.register_auto_activate_camera(mut this, arg0, arg1, every_a_camera_actor, mut every_fu_object_item, every_u_object_base, arg0_at, mut program, mut f.heard)
+            UWorld.register_auto_activate_camera(mut this, arg0, arg1, every_a_camera_actor, mut every_fu_object_item, arg0_at, mut program, mut f.heard)
             for i in 0..this.auto_camera_actor_list.len() {
                 f.put(["this.AutoCameraActorList.$i.ObjectIndex"], "${this.auto_camera_actor_list[i].object_index}")
             }

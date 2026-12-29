@@ -5810,7 +5810,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 628)
+    ark_place(3, 631)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -7835,7 +7835,7 @@ pub fn FParticleBeam2EmitterInstance.update_dynamic_data(this: FParticleBeam2Emi
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 629)
+    ark_place(3, 632)
 }
 
 /// @derived ShooterGame.exe FParticleDynamicData::ClearEmitterDataArray
@@ -9089,7 +9089,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 630)
+    ark_place(3, 633)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -13089,7 +13089,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                 let v31 = (every_u_level.lookup(v28) ?? ULevel {}).owning_world
                 let v32 = ((v26 & 0x10u32) != 0u32) || (v30 || (v31 == 0u64))
                 let v33 = (every_a_player_controller.lookup(v24) ?? APlayerController {}).net_driver_name
-                let v34 = v33.to_u32() == 0x80000035u32
+                let v34 = v33.to_u32() == 0x80000037u32
                 let v35 = if ((v26 & 0x10u32) != 0u32) { 0u64 } else { (if v30 { 0u64 } else { v31 }) }
                 let v36 = (v33 >> 32u64).to_u32() == 0u32
                 let v37 = (every_u_world.lookup(v31) ?? UWorld {}).net_driver
@@ -13103,7 +13103,7 @@ pub fn UParticleSystemComponent.should_compute_lod_from_game_thread(mut this: UP
                     heard.call(">AActor::GetNetMode(${heard.thing(v27)})")
                     heard.call(">AActor::GetWorld(${heard.thing(v27)})")
                     if !v32 {
-                        if v33.to_u32() != 0x80000035u32 {
+                        if v33.to_u32() != 0x80000037u32 {
                             heard.call(">UEngine::FindNamedNetDriver(${heard.thing(program.g_engine)},${heard.thing(v35)},${heard.name(v33)})")
                             heard.call(">UEngine::GetWorldContextFromWorld(${heard.thing(program.g_engine)},${heard.thing(v35)})")
                             round2 = 0u64

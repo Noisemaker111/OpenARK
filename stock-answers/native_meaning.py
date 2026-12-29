@@ -2930,6 +2930,8 @@ class Reader:
                 return v
             if v.op in ("leaf", "elem") and v.a[-1].kind in ("data", "obj"):
                 return v
+            if v.op == "ptr" and v.a[0] == "stack":
+                return v
             if v.op == "ptr" and v.a[0] in s.heap_copy and not s.heap.get(v.a[0]):
                 return add(s.heap_copy[v.a[0]][0], const(v.a[1], 64))
             if v.op == "add":
@@ -3611,9 +3613,12 @@ class Reader:
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
             self.receiver_dependent |= base == "this"
+            cls_kind = self.kinds[base]
+            if cls_kind == "UObjectBase" and cls.op == "elem" and (own := self.weak(cls.a[1])):
+                cls_kind = own
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
-                             f"a `{self.kinds[base]}` is taken to be of that class itself: one of a class made from it may do something else")
-            cls = node("class", 64, self.kinds[base])
+                             f"a `{cls_kind}` is taken to be of that class itself: one of a class made from it may do something else")
+            cls = node("class", 64, cls_kind)
         if cls.op != "class" or name.op != "named" or name.a[1]:
             raise NotPlain(f"looks for a script's function it works out: {cls.op} {name.op} {name.a[-1]}")
         kind, name = cls.a[0], name.a[0]
@@ -5241,6 +5246,10 @@ class Reader:
                 if n.a[-1].to:
                     kinds.add(n.a[-1].to)
                 continue
+            if n.op in ("leaf", "elem") and n.a[-1].paths[0] == ".InternalIndex":
+                if k := self.kinds.get(n.a[0]):
+                    kinds.add(k)
+                continue
             if n.op == "var":
                 # What a loop carries is of the class it was when the loop began, and of what each round leaves.
                 todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
@@ -5822,6 +5831,12 @@ class Reader:
             if at.op == "const" and len([1 for _, _, k, _ in self.a.by_name.get(re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at.a[0])), ()) if k == "data"]) == 1:
                 return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":
+                raw_at = at.a[0] - BASE
+                try:
+                    self.private_global(8 * raw_at, 8 * (raw_at + v.w // 8), "")
+                    return self.store(s, "program", raw_at, v)
+                except NotPlain:
+                    pass
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
             self.write_at(at, v, s)
 
