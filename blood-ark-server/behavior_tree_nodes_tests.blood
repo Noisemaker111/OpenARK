@@ -1,0 +1,24 @@
+namespace blood_ark_server
+
+test "native behavior tree decorators and tasks match UE4/ARK semantics" {
+    assert bt_compare_bb_entries(true, .Some(.Int(5i32)), .Some(.Int(5i32)))
+    assert !bt_compare_bb_entries(false, .Some(.Int(5i32)), .Some(.Int(5i32)))
+    assert bt_conditional_loop_continues(true, false)
+    assert !bt_conditional_loop_continues(true, true)
+    assert bt_cooldown_ready(10.0, 4.0, 5.0f32)
+    assert !bt_cooldown_ready(8.0, 4.0, 5.0f32)
+    assert bt_loop_has_more(1i32, false)
+    assert bt_loop_has_more(0i32, true)
+    assert !bt_loop_has_more(0i32, false)
+
+    let rules = DinoMindRules.native()
+    assert bt_reached_move_goal(rules, Vec3.new(10.0f32, 0.0f32, 0.0f32), Vec3.zero(), 20.0f32, false, false)
+    assert bt_task_attack_target_valid(true, true) == BT_SUCCEEDED
+    assert bt_task_attack_target_valid(false, false) == BT_FAILED
+    assert bt_task_move_directly_result(Vec3.zero(), Vec3.new(5.0f32, 0.0f32, 0.0f32), 10.0f32) == BT_SUCCEEDED
+    assert bt_task_move_to_result(rules, Vec3.zero(), Vec3.new(5.0f32, 0.0f32, 0.0f32), 10.0f32, false, false) == BT_SUCCEEDED
+    assert bt_task_rotate_to_face_done(4.0f32, 10.0f32) == BT_SUCCEEDED
+    assert bt_task_rotate_to_face_done(30.0f32, 10.0f32) == BT_RUNNING
+    assert bt_task_run_behavior_valid(true) == BT_RUNNING
+    assert bt_task_run_behavior_valid(false) == BT_FAILED
+}

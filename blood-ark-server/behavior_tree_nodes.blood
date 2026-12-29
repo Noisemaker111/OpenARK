@@ -1,0 +1,93 @@
+/// Native C++ Behaviour Tree decorators and tasks (`AIModule` and `ShooterGame`).
+/// Implements the remaining native decorators and task evaluators used by cooked creature trees.
+/// @derived ShooterGameServer.pdb UBTDecorator_CompareBBEntries, UBTDecorator_ConditionalLoop, UBTDecorator_Cooldown, UBTDecorator_Loop, UBTDecorator_ReachedMoveGoal, UBTTask_AttackTarget, UBTTask_GetRandomWanderDestination, UBTTask_MoveDirectlyToward, UBTTask_MoveTo, UBTTask_RotateToFaceBBEntry, UBTTask_RunBehavior
+namespace blood_ark_server
+
+/// @node BTDecorator_CompareBBEntries UBTDecorator_CompareBBEntries::CalculateRawConditionValue
+/// @derived ShooterGameServer.pdb UBTDecorator_CompareBBEntries::CalculateRawConditionValue
+pub fn bt_compare_bb_entries(equal_op: bool, a: Option<blood_ark_bpvm.Value>, b: Option<blood_ark_bpvm.Value>) -> bool {
+    let same = match (a, b) {
+        (.Some(.Bool(x)), .Some(.Bool(y))) => x == y
+        (.Some(.Int(x)), .Some(.Int(y))) => x == y
+        (.Some(.Float(x)), .Some(.Float(y))) => x == y
+        (.Some(.Str(x)), .Some(.Str(y))) => x == y
+        (.Some(.Name(x)), .Some(.Name(y))) => x == y
+        (.Some(.Object(x)), .Some(.Object(y))) => x == y
+        (.None, .None) => true
+        _ => false
+    }
+    if equal_op { same } else { !same }
+}
+
+/// @node BTDecorator_ConditionalLoop UBTDecorator_ConditionalLoop::OnNodeDeactivation
+/// @derived ShooterGameServer.pdb UBTDecorator_ConditionalLoop::OnNodeDeactivation
+@budget(max_heap_allocs: 0)
+pub fn bt_conditional_loop_continues(condition_passed: bool, child_aborted: bool) -> bool {
+    condition_passed && !child_aborted
+}
+
+/// @node BTDecorator_Cooldown UBTDecorator_Cooldown::CalculateRawConditionValue
+/// @derived ShooterGameServer.pdb UBTDecorator_Cooldown::CalculateRawConditionValue (0x02273740)
+@budget(max_heap_allocs: 0)
+pub fn bt_cooldown_ready(now: f64, last_end: f64, cool_down_time: f32) -> bool {
+    now - last_end >= cool_down_time.to_f64()
+}
+
+/// @node BTDecorator_Loop UBTDecorator_Loop::OnNodeActivation
+/// @derived ShooterGameServer.pdb UBTDecorator_Loop::OnNodeActivation (0x02275260)
+@budget(max_heap_allocs: 0)
+pub fn bt_loop_has_more(remaining: i32, infinite: bool) -> bool {
+    infinite || remaining > 0i32
+}
+
+/// @node BTDecorator_ReachedMoveGoal UBTDecorator_ReachedMoveGoal::CalculateRawConditionValue
+/// @derived ShooterGameServer.pdb UBTDecorator_ReachedMoveGoal::CalculateRawConditionValue
+@budget(max_heap_allocs: 0)
+pub fn bt_reached_move_goal(rules: DinoMindRules, self_pos: Vec3, goal: Vec3, radius: f32, is_flying: bool, is_aquatic: bool) -> bool {
+    rules.reached_goal(self_pos, goal, radius, is_flying, is_aquatic)
+}
+
+/// @node BTTask_AttackTarget UBTTask_AttackTarget::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_AttackTarget::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_attack_target_valid(has_target: bool, in_range: bool) -> u8 {
+    if !has_target { BT_FAILED } else if in_range { BT_SUCCEEDED } else { BT_RUNNING }
+}
+
+/// @node BTTask_GetRandomWanderDestination UBTTask_GetRandomWanderDestination::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_GetRandomWanderDestination::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_wander_dest(origin: Vec3, fixed_dist: f32, rand_dist: f32, angle_rad: f32, frac: f32) -> Vec3 {
+    let dist = fixed_dist + rand_dist * frac
+    Vec3.new(origin.x + std.f32.cos(angle_rad) * dist, origin.y + std.f32.sin(angle_rad) * dist, origin.z)
+}
+
+/// @node BTTask_MoveDirectlyToward UBTTask_MoveDirectlyToward::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_MoveDirectlyToward::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_move_directly_result(self_pos: Vec3, goal: Vec3, accept_radius: f32) -> u8 {
+    let dx = goal.x - self_pos.x
+    let dy = goal.y - self_pos.y
+    if dx * dx + dy * dy <= accept_radius * accept_radius { BT_SUCCEEDED } else { BT_RUNNING }
+}
+
+/// @node BTTask_MoveTo UBTTask_MoveTo::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_MoveTo::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_move_to_result(rules: DinoMindRules, self_pos: Vec3, goal: Vec3, accept_radius: f32, is_flying: bool, is_aquatic: bool) -> u8 {
+    if rules.reached_goal(self_pos, goal, accept_radius, is_flying, is_aquatic) { BT_SUCCEEDED } else { BT_RUNNING }
+}
+
+/// @node BTTask_RotateToFaceBBEntry UBTTask_RotateToFaceBBEntry::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_RotateToFaceBBEntry::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_rotate_to_face_done(yaw_diff_deg: f32, precision_deg: f32) -> u8 {
+    if std.f32.abs(yaw_diff_deg) <= precision_deg { BT_SUCCEEDED } else { BT_RUNNING }
+}
+
+/// @node BTTask_RunBehavior UBTTask_RunBehavior::ExecuteTask
+/// @derived ShooterGameServer.pdb UBTTask_RunBehavior::ExecuteTask
+@budget(max_heap_allocs: 0)
+pub fn bt_task_run_behavior_valid(has_subtree: bool) -> u8 {
+    if has_subtree { BT_RUNNING } else { BT_FAILED }
+}

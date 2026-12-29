@@ -36,7 +36,7 @@ pub fn has_ark_ext5_thunk(lower_name: str) -> bool {
         | "bpcreatedropiteminventoryempty" | "bpdropforcelocationinventorydeposit"
         | "processordermoveto" | "processorderfollowtarget" | "preventattackfortime"
         | "spawncustomdino" | "recapturesky" | "stopmusic" => true
-        _ => false
+        _ => has_ark_ext6_thunk(lower_name)
     }
 }
 
@@ -153,7 +153,7 @@ pub fn call_ark_ext5_thunk(
         | "processordermoveto" | "processorderfollowtarget"
         | "recapturesky" | "stopmusic" => .None
 
-        _ => return .None
+        _ => return call_ark_ext6_thunk(mut host, target, lower_name, mut args)
     }
     .Some(move v)
 }

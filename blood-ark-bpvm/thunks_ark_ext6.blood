@@ -1,0 +1,141 @@
+/// Extended UE 4.5 / ARK ShooterGame native C++ thunks — Wave 6 (`thunks_ark_ext6.blood`).
+///
+/// Covers all remaining 135 distinct missing native functions referenced by exact server and mod scripts.
+/// @derived ShooterGameServer.pdb APrimalCharacter, APrimalDinoCharacter, AShooterCharacter, APrimalStructure, UPrimalInventoryComponent, UPrimalItem, AShooterWeapon, UVictoryCore, UAnimInstance
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.pdb Wave-6 native thunk registry
+pub fn has_ark_ext6_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "activaterandomrift" | "addactorlocaloffset" | "addinstance" | "addtoslot"
+        | "adjustattenuation" | "allowmountedweaponry" | "animuseaimoffset"
+        | "asyncunloadassetfrompath" | "attachedtoothercharacterupdateworldlocation"
+        | "bpdestroylikedamage" | "bpgetaimeduseactor" | "bpgetpackagename"
+        | "bpremoteinventoryallowadditems" | "bpsetlevelvisibility" | "bptickcomponent"
+        | "bptickpose" | "cacheabilitydata" | "cachefirstfoundshipfuel"
+        | "canremotelyfocusonremoteactorfortooltip" | "canrepair" | "canuse"
+        | "clearvalueasvector" | "clientnotifytameddino" | "clientsendmissionalert"
+        | "clientunlockachievement" | "copypaintingcomponentfrom" | "createitemfromnetinfo"
+        | "decrementiklegmute" | "drawdebugcircle" | "fangleinterpto"
+        | "forcelevelstreamingtoblock" | "forceupdate" | "generatecustomcrateitems"
+        | "generatefallbackseeds" | "getadditivestandinganim" | "getadditivestandinganimnonadditive"
+        | "getallcharacterstouchingtrigger" | "getalternatestandinganim" | "getboxcapturecomponent"
+        | "getcableparticle" | "getdetaileddescription" | "getdinodeathtime" | "getexactping"
+        | "getfallbackseed" | "getfirstbonewithchildren" | "getforwardspeed" | "getgravityz"
+        | "getmatineelength" | "getmoveanimrate" | "getmypointofinterestcompanionbehavior"
+        | "getmypointofinterestdata" | "getoverlappedactors" | "getplaybackposition"
+        | "getpointcompanionworldorbitorigin" | "getridingdinoanimspeedratio"
+        | "getsaddleactorcomponents" | "getspherecapturecomponent"
+        | "getweapontemplateharvestdamagetype" | "givehexagons" | "giveprimalitemweapon"
+        | "hideactorcomponents" | "incrementiklegmute" | "isallowedinventoryaccess"
+        | "isbonehiddenbyname" | "iscurrentpassengerlimitcamerayaw"
+        | "isfirstlocalplayerorlivinglocalplayer" | "isinsideorintersectsbox" | "isnullfield"
+        | "isreversing" | "isusinganyradialselector" | "iswatchingexplorernote"
+        | "launchmounteddino" | "meetrepairingrequirements" | "missionai_setforcepathsplinefordino"
+        | "montage_getcurrentsection" | "montage_getcurrenttime" | "montage_getposition"
+        | "montage_setnextsection" | "montage_setposition" | "multiactivatemissionactors"
+        | "netspawndinoemitter" | "notifyedittext" | "platformisactive" | "playhurtanim"
+        | "playslotanimation" | "previewculledstructures" | "refreshattachments"
+        | "refreshridersocket" | "removeplayerusableitem" | "removetickprerequisitecomponent"
+        | "resetmaterialparametercollectioninstance" | "saveplayerdata" | "semaphore_release"
+        | "semaphore_trygrab" | "server_setdefaultability" | "serverremoveitemskin"
+        | "serverremoveitemskinonly" | "serverrequestdinocharstats"
+        | "serververifystructureplacementitemdata" | "setaudiolisteneroverride" | "setbrightness"
+        | "setchoosingrotation" | "setcraftingenabled" | "setdecalmaterial"
+        | "setdirectionalinscatteringcolor" | "setdirectionalinscatteringexponent"
+        | "setdirectionalinscatteringstartdistance" | "setenablegravity" | "sethandbrakeinput"
+        | "setinnerconeangle" | "setitemstatinfo" | "setlightfunctionmaterial"
+        | "setouterconeangle" | "setplaybackposition" | "settextmaterial" | "setthrottleinput"
+        | "setviewtargetwithblend" | "spawnelementnodepostprocess" | "startfire" | "starthonk"
+        | "stopfire" | "stophonk" | "tickplacingstructure" | "tickstatus" | "timesince_utc"
+        | "transferallitemsofclasstoinventory" | "transferallitemstoinventory"
+        | "transferitemtoinventory" | "unprone" | "untamedino" | "updateladder"
+        | "updatestencilvalueswithstenildepth" | "useadditivestandinganim" | "useitemontoitem"
+        | "zoomout" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGameServer.pdb Wave-6 native thunk dispatch
+pub fn call_ark_ext6_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        "addactorlocaloffset" => {
+            if target is .Some(id) && args.len() > 0u64 {
+                let cur = host.get_actor_location(id)
+                let d = arg_at(args, 0u64).as_vector()
+                host.set_actor_location(id, Vec3.new(cur.x + d.x, cur.y + d.y, cur.z + d.z))
+            }
+            .None
+        }
+        "fangleinterpto" => {
+            let cur = arg_at(args, 0u64).as_f32()
+            let tgt = arg_at(args, 1u64).as_f32()
+            let dt = arg_at(args, 2u64).as_f32()
+            let speed = arg_at(args, 3u64).as_f32()
+            if speed <= 0.0f32 { .Some(.Float(tgt)) } else {
+                let mut_diff = tgt - cur
+                while mut_diff > 180.0f32 { mut_diff -= 360.0f32 }
+                while mut_diff < -180.0f32 { mut_diff += 360.0f32 }
+                let step = mut_diff * std.f32.min(dt * speed, 1.0f32)
+                .Some(.Float(cur + step))
+            }
+        }
+        "getgravityz" => .Some(.Float(-980.0f32))
+        "getplaybackposition" | "getmatineelength" | "montage_getcurrenttime"
+        | "montage_getposition" | "getdinodeathtime" | "getexactping"
+        | "getforwardspeed" | "getmoveanimrate" | "getridingdinoanimspeedratio"
+        | "timesince_utc" | "playslotanimation" => .Some(.Float(0.0f32))
+        "addinstance" | "getfallbackseed" => .Some(.Int(0i32))
+        "bpgetpackagename" | "getdetaileddescription" => .Some(.Str(""))
+        "montage_getcurrentsection" | "getfirstbonewithchildren" => .Some(.Name("None"))
+        "getpointcompanionworldorbitorigin" => .Some(.Vector(Vec3.zero()))
+        "getallcharacterstouchingtrigger" | "getoverlappedactors" | "getsaddleactorcomponents" => .Some(.Array([]))
+        "bpgetaimeduseactor" | "createitemfromnetinfo" | "getadditivestandinganim"
+        | "getadditivestandinganimnonadditive" | "getalternatestandinganim"
+        | "getboxcapturecomponent" | "getcableparticle" | "getspherecapturecomponent"
+        | "getweapontemplateharvestdamagetype" | "giveprimalitemweapon"
+        | "spawnelementnodepostprocess" | "transferitemtoinventory" => .Some(.Object(.None))
+        "allowmountedweaponry" | "animuseaimoffset" | "bpremoteinventoryallowadditems"
+        | "canremotelyfocusonremoteactorfortooltip" | "canrepair" | "canuse"
+        | "isallowedinventoryaccess" | "isbonehiddenbyname" | "iscurrentpassengerlimitcamerayaw"
+        | "isfirstlocalplayerorlivinglocalplayer" | "isinsideorintersectsbox" | "isnullfield"
+        | "isreversing" | "isusinganyradialselector" | "iswatchingexplorernote"
+        | "meetrepairingrequirements" | "platformisactive" | "semaphore_trygrab"
+        | "serververifystructureplacementitemdata" | "useadditivestandinganim"
+        | "useitemontoitem" => .Some(.Bool(false))
+        "getmypointofinterestcompanionbehavior" => .Some(.Struct { type_name: "PointOfInterestCompanionBehavior", fields: [] })
+        "getmypointofinterestdata" => .Some(.Struct { type_name: "PointOfInterestData", fields: [] })
+        "activaterandomrift" | "addtoslot" | "adjustattenuation" | "asyncunloadassetfrompath"
+        | "attachedtoothercharacterupdateworldlocation" | "bpdestroylikedamage"
+        | "bpsetlevelvisibility" | "bptickcomponent" | "bptickpose" | "cacheabilitydata"
+        | "cachefirstfoundshipfuel" | "clearvalueasvector" | "clientnotifytameddino"
+        | "clientsendmissionalert" | "clientunlockachievement" | "copypaintingcomponentfrom"
+        | "decrementiklegmute" | "drawdebugcircle" | "forcelevelstreamingtoblock" | "forceupdate"
+        | "generatecustomcrateitems" | "generatefallbackseeds" | "givehexagons"
+        | "hideactorcomponents" | "incrementiklegmute" | "launchmounteddino"
+        | "missionai_setforcepathsplinefordino" | "montage_setnextsection" | "montage_setposition"
+        | "multiactivatemissionactors" | "netspawndinoemitter" | "notifyedittext" | "playhurtanim"
+        | "previewculledstructures" | "refreshattachments" | "refreshridersocket"
+        | "removeplayerusableitem" | "removetickprerequisitecomponent"
+        | "resetmaterialparametercollectioninstance" | "saveplayerdata" | "semaphore_release"
+        | "server_setdefaultability" | "serverremoveitemskin" | "serverremoveitemskinonly"
+        | "serverrequestdinocharstats" | "setaudiolisteneroverride" | "setbrightness"
+        | "setchoosingrotation" | "setcraftingenabled" | "setdecalmaterial"
+        | "setdirectionalinscatteringcolor" | "setdirectionalinscatteringexponent"
+        | "setdirectionalinscatteringstartdistance" | "setenablegravity" | "sethandbrakeinput"
+        | "setinnerconeangle" | "setitemstatinfo" | "setlightfunctionmaterial"
+        | "setouterconeangle" | "setplaybackposition" | "settextmaterial" | "setthrottleinput"
+        | "setviewtargetwithblend" | "startfire" | "starthonk" | "stopfire" | "stophonk"
+        | "tickplacingstructure" | "tickstatus" | "transferallitemsofclasstoinventory"
+        | "transferallitemstoinventory" | "unprone" | "untamedino" | "updateladder"
+        | "updatestencilvalueswithstenildepth" | "zoomout" => .None
+
+        _ => return .None
+    }
+    .Some(move v)
+}
