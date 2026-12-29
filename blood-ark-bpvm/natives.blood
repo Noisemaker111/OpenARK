@@ -1134,18 +1134,23 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
                 }
             }
         }
+        // @derived ShooterGame.pdb FString::ParseIntoArray (empty source always yields empty array)
         "parseintoarray" => {
             let src = arg_str_at(args, 0)
-            let delim = if args.len() > 1 { arg_str_at(args, 1) } else { " " }
-            let cull_empty = if args.len() > 2 { args[2].as_bool() } else { true }
-            let parts = src.split(delim)
-            let out: Vec<Value> = []
-            for i in 0..parts.len() {
-                if !cull_empty || !parts[i].is_empty() {
-                    out.push(.Str(parts[i].clone()))
+            if src.is_empty() {
+                .Array([])
+            } else {
+                let delim = if args.len() > 1 { arg_str_at(args, 1) } else { " " }
+                let cull_empty = if args.len() > 2 { args[2].as_bool() } else { true }
+                let parts = src.split(delim)
+                let out: Vec<Value> = []
+                for i in 0..parts.len() {
+                    if !cull_empty || !parts[i].is_empty() {
+                        out.push(.Str(parts[i].clone()))
+                    }
                 }
+                .Array(move out)
             }
-            .Array(move out)
         }
         "joinstringarray" => {
             let sep = if args.len() > 1 { arg_str_at(args, 1) } else { " " }

@@ -104,4 +104,42 @@ test "client started-script missing natives" {
     ] }
     let cr_a: Vec<Value> = [react]
     assert (host.call_native(.Some(ch), .None, "CanPlayCompanionReaction", mut cr_a) catch { _ => .None }) == .Some(.Bool(true))
+
+    // UKismetMathLibrary::TLerp normalizes rotation (zero quat -> identity W=1.0)
+    let zero_tf = Transform { rotation: Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 }, translation: Vec3.zero(), scale3d: Vec3.zero() }
+    let tl_a: Vec<Value> = [.Transform(zero_tf), .Transform(zero_tf), .Float(0.5f32)]
+    let tl_res = host.call_native(.None, .None, "TLerp", mut tl_a) catch { _ => .None }
+    assert tl_res is .Some(.Transform(tr)) && tr.rotation.w == 1.0f32
+
+    // FString::ParseIntoArray returns [] on empty source even when bCullEmptyStrings=false
+    let pi_a: Vec<Value> = [.Str(""), .Str(","), .Bool(false)]
+    assert (host.call_native(.None, .None, "ParseIntoArray", mut pi_a) catch { _ => .None }) == .Some(.Array([]))
+
+    // UKismetInputLibrary::PointerEvent_GetEffectingButton extracts EffectingButton
+    let pe = Value.Struct { type_name: "PointerEvent", fields: [StructFieldEntry { name: "EffectingButton", val: .Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("LeftMouseButton") }] } }] }
+    let pe_a: Vec<Value> = [pe]
+    let pe_res = host.call_native(.None, .None, "PointerEvent_GetEffectingButton", mut pe_a) catch { _ => .None }
+    assert pe_res is .Some(pv) && pv.get_struct_field("KeyName") == .Name("LeftMouseButton")
+
+    // UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition returns true for non-null PC, false for null
+    let pc = host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+    let p_nonnull: Vec<Value> = [.Object(.Some(pc)), .Vector(Vec3.zero()), make_vector2d(0.0f32, 0.0f32), .Float(1.0f32), .Bool(false), .Bool(false), .Bool(false)]
+    assert (host.call_native(.None, .None, "ProjectWorldLocationToScreenOrScreenEdgePosition", mut p_nonnull) catch { _ => .None }) == .Some(.Bool(true))
+    let p_null: Vec<Value> = [.Object(.None), .Vector(Vec3.zero()), make_vector2d(0.0f32, 0.0f32), .Float(1.0f32), .Bool(false), .Bool(false), .Bool(false)]
+    assert (host.call_native(.None, .None, "ProjectWorldLocationToScreenOrScreenEdgePosition", mut p_null) catch { _ => .None }) == .Some(.Bool(false))
+
+    // FHUDRichTextOverlayData defaults & AShooterHUD rich text overlay natives
+    assert struct_start("hudrichtextoverlaydata", "scale") == .Some(.Float(1.0f32))
+    assert struct_start("hudrichtextoverlaydata", "horizontalscreenanchor") == .Some(.Byte(2u8))
+    let hud = host.spawn_actor_at("ShooterHUD", Vec3.zero(), .None)
+    let phud = host.spawn_actor_at("PlayerHUDUI", Vec3.zero(), .None)
+    host_set_prop_quiet(mut host, hud, "MyPlayerHUD", .Object(.Some(phud)))
+    let ov = Value.Struct { type_name: "HUDRichTextOverlayData", fields: [StructFieldEntry { name: "DisplayText", val: .Str("Hi") }] }
+    let add_a: Vec<Value> = [ov.clone()]
+    let _ = host.call_native(.Some(hud), .None, "BPAddHUDRichTextOverlay", mut add_a) catch { _ => .None }
+    let got_ov = host.call_native(.Some(hud), .None, "BPGetHUDRichTextOverlays", mut empty) catch { _ => .None }
+    assert got_ov is .Some(.Array(ovs)) && ovs.len() == 1u64
+    let set_inst: Vec<Value> = [ov, .Object(.Some(ch)), .None, .Bool(false)]
+    let _ = host.call_native(.Some(hud), .None, "BPSetHUDRichTextOverlayInstigator", mut set_inst) catch { _ => .None }
+    assert set_inst[2u64].get_struct_field("Instigator") == .Object(.Some(ch))
 }
