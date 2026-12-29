@@ -1,0 +1,273 @@
+/// Controller-level movement, attack approach, targeting and behaviour-tree rules read from
+/// `APrimalDinoAIController` and `AAIController` cooked class chains.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), AAIController::AAIController (0x02256030), APrimalDinoAIController::GetTargetingDesire (0x005aabd0), APrimalDinoAIController::FindTarget (0x005a7010), APrimalDinoAIController::MoveAroundBlockade (0x005bc510)
+namespace blood_ark_server
+
+/// Per-controller AI approach, flight offset, targeting and water-chase rules.
+@derive(Copy, Eq, Show)
+pub struct DinoMindRules {
+    /// `AttackDestinationOffset`: offset back from target when picking the attack destination.
+    pub attack_dest_offset: f32
+    /// `bFocusOnTargetDuringAttack`: keep controller focal point locked onto target while attacking.
+    pub focus_during_attack: bool
+    /// `FlyingReachedDestinationThresholdOffset`: extra arrival distance for flying controllers.
+    pub flying_reached_offset: f32
+    /// `FlyingMoveTowardsTargetOffset`: destination offset for flyers moving toward a target.
+    pub flying_move_offset: Vec3
+    /// `FlyingTargetFocalPositionOffset`: focal point offset for flyers aiming at a target.
+    pub flying_focal_offset: Vec3
+    /// `CombatFlyingMoveTowardsTargetOffset` and `bUseCombatMoveTowardsTargetOffset`.
+    pub combat_flying_offset: Vec3
+    pub use_combat_flying_offset: bool
+    /// `bFlyingUseMoveAroundBlockade` / `bIgnoreMoveAroundBlockade`.
+    pub flying_avoid_blockade: bool
+    pub ignore_blockade: bool
+    /// `AAIController::bUse3DGoalRadius`, `MovementGoalHeight`, `bForceInputAcceptanceRadius`.
+    pub use_3d_goal_radius: bool
+    pub movement_goal_height: f32
+    pub force_input_acceptance_radius: bool
+    /// `bAttackForcesRunning`, `AboveDeltaZAttackRange`, `BelowDeltaZAttackRange`.
+    pub attack_forces_running: bool
+    pub above_delta_z_attack: f32
+    pub below_delta_z_attack: f32
+    /// Structure & corpse targeting.
+    pub force_target_all_structures: bool
+    pub base_structure_desire: f32
+    pub extra_corpse_range: f32
+    pub tamed_corpse_food_range: f32
+    /// Rider vs mount target redirection.
+    pub riding_dino_target_player: bool
+    pub riding_player_target_dino: bool
+    pub force_target_dino_rider: bool
+    pub use_bp_force_target_rider: bool
+    /// `bUseOverlapTargetCheckTraces`: line-of-sight trace check during overlap targeting.
+    pub use_overlap_traces: bool
+    /// `TamedAITargetingRangeMultipliers` (4 levels: Medium, Low, Lowest, High).
+    pub tamed_range_mults: [f32; 4]
+    /// Water-bound chase timeout and arrival multiplier.
+    pub water_unsubmerged_timeout: f32
+    pub water_reached_radius_mult: f32
+    /// Water & amphibious target permissions.
+    pub flyer_allow_water_targeting: bool
+    pub ignore_water_or_amphibious: bool
+    pub use_geom_for_free_depth: bool
+    /// Flee, aggro and BP-hook flags.
+    pub allow_flee_same_team: bool
+    pub damaged_force_aggro_interval: f32
+    pub require_abs_dmg_neighbor: bool
+    pub use_bp_override_ignored_wild: bool
+    pub use_bp_tamed_landing_range: bool
+    pub check_buff_desire_override: bool
+    /// `AActor::bPreventActorStasis`: controller actor never enters stasis.
+    pub prevent_actor_stasis: bool
+}
+
+/// Native constructor defaults from `APrimalDinoAIController` and `AAIController`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), AAIController::AAIController (0x02256030)
+pub fn DinoMindRules.native() -> DinoMindRules {
+    DinoMindRules {
+        attack_dest_offset: 140.0f32,
+        focus_during_attack: false,
+        flying_reached_offset: 70.0f32,
+        flying_move_offset: Vec3.new(0.0f32, 0.0f32, 110.0f32),
+        flying_focal_offset: Vec3.new(0.0f32, 0.0f32, 110.0f32),
+        combat_flying_offset: Vec3.zero(),
+        use_combat_flying_offset: false,
+        flying_avoid_blockade: false,
+        ignore_blockade: false,
+        use_3d_goal_radius: false,
+        movement_goal_height: 10.0f32,
+        force_input_acceptance_radius: false,
+        attack_forces_running: false,
+        above_delta_z_attack: 0.0f32,
+        below_delta_z_attack: 0.0f32,
+        force_target_all_structures: false,
+        base_structure_desire: 0.0f32,
+        extra_corpse_range: 0.0f32,
+        tamed_corpse_food_range: 1000.0f32,
+        riding_dino_target_player: false,
+        riding_player_target_dino: false,
+        force_target_dino_rider: false,
+        use_bp_force_target_rider: false,
+        use_overlap_traces: true,
+        tamed_range_mults: [1.0f32, 0.67f32, 0.25f32, 1.67f32],
+        water_unsubmerged_timeout: 1.5f32,
+        water_reached_radius_mult: 2.0f32,
+        flyer_allow_water_targeting: false,
+        ignore_water_or_amphibious: false,
+        use_geom_for_free_depth: false,
+        allow_flee_same_team: false,
+        damaged_force_aggro_interval: 0.0f32,
+        require_abs_dmg_neighbor: false,
+        use_bp_override_ignored_wild: false,
+        use_bp_tamed_landing_range: false,
+        check_buff_desire_override: false,
+        prevent_actor_stasis: false,
+    }
+}
+
+/// Reads a `Vec3` property from a cooked class chain, keeping `native` when not overridden.
+priv fn chain_vec3_or(chain: Vec<ChainLink>, prop: str, native: Vec3) -> Vec3 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
+    match v { .Vector { x, y, z } => Vec3.new(x, y, z), _ => native }
+}
+
+/// Reads the 4-element `TamedAITargetingRangeMultipliers` float array from a controller class chain.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) TamedAITargetingRangeMultipliers
+priv fn read_tamed_range_mults(chain: Vec<ChainLink>) -> [f32; 4] {
+    let out = [1.0f32, 0.67f32, 0.25f32, 1.67f32]
+    let .Some((_, v)) = chain_value(chain, "TamedAITargetingRangeMultipliers", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for i in 0..std.num.min(items.len(), 4u64) {
+        if cooked_f32(items[i]) is .Some(f) { out[i] = f }
+    }
+    out
+}
+
+/// Wild targeting desire multiplier entry (`WildTargetingDesireMultiplierClasses` / `...Values`).
+pub struct DesireClassMult {
+    pub class_pkg: str
+    pub mult: f32
+}
+
+/// Reads per-class wild targeting desire multipliers from a controller class chain.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) WildTargetingDesireMultiplierClasses, WildTargetingDesireMultiplierValues
+pub fn read_wild_desire_multipliers(chain: Vec<ChainLink>) -> Vec<DesireClassMult> {
+    let out = Vec.new<DesireClassMult>()
+    let classes = chain_packages(chain, "WildTargetingDesireMultiplierClasses")
+    let .Some((_, vv)) = chain_value(chain, "WildTargetingDesireMultiplierValues", 0i32) else { return out }
+    let .Array { items } = vv else { return out }
+    let n = std.num.min(classes.len(), items.len())
+    for i in 0..n {
+        if cooked_f32(items[i]) is .Some(m) {
+            out.push(DesireClassMult { class_pkg: classes[i].clone(), mult: m })
+        }
+    }
+    out
+}
+
+/// Reads the controller's secondary tree/controller class references (`TamedNoEnemyTree`, `RiddenDinoControllerClass`).
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::RunBehaviorTree (0x0058ebd0) TamedNoEnemyTree, APrimalBotAIController::RiddenDinoControllerClass
+pub fn read_mind_tree_refs(controller: Vec<ChainLink>) -> (str, str) {
+    (chain_object(controller, "TamedNoEnemyTree"), chain_object(controller, "RiddenDinoControllerClass"))
+}
+
+/// Loads all controller-level AI rules from a cooked `APrimalDinoAIController` class chain.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), AAIController::AAIController (0x02256030)
+pub fn read_dino_mind_rules(controller: Vec<ChainLink>) -> DinoMindRules {
+    let n = DinoMindRules.native()
+    if controller.is_empty() { return n }
+    DinoMindRules {
+        attack_dest_offset: chain_f32(controller, "AttackDestinationOffset", 0i32, n.attack_dest_offset),
+        focus_during_attack: chain_mark(controller, "bFocusOnTargetDuringAttack", n.focus_during_attack),
+        flying_reached_offset: chain_f32(controller, "FlyingReachedDestinationThresholdOffset", 0i32, n.flying_reached_offset),
+        flying_move_offset: chain_vec3_or(controller, "FlyingMoveTowardsTargetOffset", n.flying_move_offset),
+        flying_focal_offset: chain_vec3_or(controller, "FlyingTargetFocalPositionOffset", n.flying_focal_offset),
+        combat_flying_offset: chain_vec3_or(controller, "CombatFlyingMoveTowardsTargetOffset", n.combat_flying_offset),
+        use_combat_flying_offset: chain_mark(controller, "bUseCombatMoveTowardsTargetOffset", n.use_combat_flying_offset),
+        flying_avoid_blockade: chain_mark(controller, "bFlyingUseMoveAroundBlockade", n.flying_avoid_blockade),
+        ignore_blockade: chain_mark(controller, "bIgnoreMoveAroundBlockade", n.ignore_blockade),
+        use_3d_goal_radius: chain_mark(controller, "bUse3DGoalRadius", n.use_3d_goal_radius),
+        movement_goal_height: chain_f32(controller, "MovementGoalHeight", 0i32, n.movement_goal_height),
+        force_input_acceptance_radius: chain_mark(controller, "bForceInputAcceptanceRadius", n.force_input_acceptance_radius),
+        attack_forces_running: chain_mark(controller, "bAttackForcesRunning", n.attack_forces_running),
+        above_delta_z_attack: chain_f32(controller, "AboveDeltaZAttackRange", 0i32, n.above_delta_z_attack),
+        below_delta_z_attack: chain_f32(controller, "BelowDeltaZAttackRange", 0i32, n.below_delta_z_attack),
+        force_target_all_structures: chain_mark(controller, "bForceTargetingAllStructures", n.force_target_all_structures),
+        base_structure_desire: chain_f32(controller, "BaseStructureTargetingDesire", 0i32, n.base_structure_desire),
+        extra_corpse_range: chain_f32(controller, "ExtraCorpseTargetingRange", 0i32, n.extra_corpse_range),
+        tamed_corpse_food_range: chain_f32(controller, "TamedCorpseFoodTargetingRange", 0i32, n.tamed_corpse_food_range),
+        riding_dino_target_player: chain_mark(controller, "bRidingDinoTargetPlayer", n.riding_dino_target_player),
+        riding_player_target_dino: chain_mark(controller, "bRidingPlayerTargetDino", n.riding_player_target_dino),
+        force_target_dino_rider: chain_mark(controller, "bForceTargetDinoRider", n.force_target_dino_rider),
+        use_bp_force_target_rider: chain_mark(controller, "bUseBPForceTargetDinoRider", n.use_bp_force_target_rider),
+        use_overlap_traces: chain_mark(controller, "bUseOverlapTargetCheckTraces", n.use_overlap_traces),
+        tamed_range_mults: read_tamed_range_mults(controller),
+        water_unsubmerged_timeout: chain_f32(controller, "DieIfLeftWaterTargetUnsubmergedTimeout", 0i32, n.water_unsubmerged_timeout),
+        water_reached_radius_mult: chain_f32(controller, "DieIfLeftWaterReachedRadiusDistanceCheckMultiplier", 0i32, n.water_reached_radius_mult),
+        flyer_allow_water_targeting: chain_mark(controller, "bFlyerAllowWaterTargeting", n.flyer_allow_water_targeting),
+        ignore_water_or_amphibious: chain_mark(controller, "bIgnoreWaterOrAmphibiousTargets", n.ignore_water_or_amphibious),
+        use_geom_for_free_depth: chain_mark(controller, "bUseGeometryInsteadOfStationObjForFreeDepthTest", n.use_geom_for_free_depth),
+        allow_flee_same_team: chain_mark(controller, "bAllowForceFleeToSameTargetingTeam", n.allow_flee_same_team),
+        damaged_force_aggro_interval: chain_f32(controller, "DamagedForceAggroInterval", 0i32, n.damaged_force_aggro_interval),
+        require_abs_dmg_neighbor: chain_mark(controller, "bRequireAbsoluteDamageForNeighborNotification", n.require_abs_dmg_neighbor),
+        use_bp_override_ignored_wild: chain_mark(controller, "bUseBPOverrideIgnoredByWildDino", n.use_bp_override_ignored_wild),
+        use_bp_tamed_landing_range: chain_mark(controller, "bUseBP_TamedOverrideHorizontalLandingRange", n.use_bp_tamed_landing_range),
+        check_buff_desire_override: chain_mark(controller, "bCheckBuffTargetingDesireOverride", n.check_buff_desire_override),
+        prevent_actor_stasis: chain_mark(controller, "bPreventActorStasis", n.prevent_actor_stasis),
+    }
+}
+
+/// Active flyer move-toward-target offset: switches to `CombatFlyingMoveTowardsTargetOffset`
+/// during combat when `bUseCombatMoveTowardsTargetOffset` is set.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController FlyingMoveTowardsTargetOffset, CombatFlyingMoveTowardsTargetOffset
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.active_flying_offset(r: DinoMindRules, in_combat: bool) -> Vec3 {
+    if in_combat && r.use_combat_flying_offset { r.combat_flying_offset } else { r.flying_move_offset }
+}
+
+/// Computes the attack destination point stepped back from `target` toward `self_pos` by `AttackDestinationOffset`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) AttackDestinationOffset
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.attack_destination(r: DinoMindRules, self_pos: Vec3, target: Vec3, is_flying: bool, in_combat: bool) -> Vec3 {
+    let base = if is_flying { target.add(r.active_flying_offset(in_combat)) } else { target }
+    let dx = self_pos.x - base.x
+    let dy = self_pos.y - base.y
+    let d2 = dx * dx + dy * dy
+    if d2 <= SMALL_NUMBER || r.attack_dest_offset <= 0.0f32 { return base }
+    let inv = 1.0f32 / std.f32.sqrt(d2)
+    Vec3.new(base.x + dx * inv * r.attack_dest_offset, base.y + dy * inv * r.attack_dest_offset, base.z)
+}
+
+/// Whether `self_pos` has arrived within `radius` of `goal` using either 2D XY + `MovementGoalHeight`
+/// or 3D distance (`bUse3DGoalRadius`), adding `FlyingReachedDestinationThresholdOffset` for flyers
+/// and scaling by `DieIfLeftWaterReachedRadiusDistanceCheckMultiplier` for aquatic creatures.
+/// @derived ShooterGameServer.pdb AAIController::bUse3DGoalRadius, MovementGoalHeight, APrimalDinoAIController FlyingReachedDestinationThresholdOffset, DieIfLeftWaterReachedRadiusDistanceCheckMultiplier
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.reached_goal(r: DinoMindRules, self_pos: Vec3, goal: Vec3, radius: f32, is_flying: bool, is_aquatic: bool) -> bool {
+    let eff = (radius + (if is_flying { r.flying_reached_offset } else { 0.0f32 })) * (if is_aquatic { r.water_reached_radius_mult } else { 1.0f32 })
+    let dx = self_pos.x - goal.x
+    let dy = self_pos.y - goal.y
+    let dz = self_pos.z - goal.z
+    if r.use_3d_goal_radius || is_flying || is_aquatic {
+        return dx * dx + dy * dy + dz * dz <= eff * eff
+    }
+    dx * dx + dy * dy <= eff * eff && std.f32.abs(dz) <= eff + r.movement_goal_height
+}
+
+/// Whether a structure target has positive targeting desire under this controller's rules.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) bForceTargetingAllStructures, BaseStructureTargetingDesire
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.structure_desire(r: DinoMindRules, base_desire: f32) -> f32 {
+    if r.force_target_all_structures && r.base_structure_desire > base_desire {
+        return r.base_structure_desire
+    }
+    if r.base_structure_desire > 0.0f32 && base_desire < r.base_structure_desire {
+        return r.base_structure_desire
+    }
+    base_desire
+}
+
+/// Effective corpse search range for wild or tamed carnivores.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) TamedCorpseFoodTargetingRange, ExtraCorpseTargetingRange
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.corpse_range(r: DinoMindRules, base_range: f32, is_tamed: bool) -> f32 {
+    (if is_tamed { r.tamed_corpse_food_range } else { base_range }) + r.extra_corpse_range
+}
+
+/// Whether a water-bound dino should give up chasing an unsubmerged target.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) DieIfLeftWaterTargetUnsubmergedTimeout
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.water_chase_expired(r: DinoMindRules, unsubmerged_secs: f32) -> bool {
+    unsubmerged_secs > r.water_unsubmerged_timeout
+}
+
+/// Whether a vertical offset `dz` (`target.z - self.z`) lies within the controller's delta-Z attack bounds.
+/// Zero means no limit in that direction.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController AboveDeltaZAttackRange, BelowDeltaZAttackRange
+@budget(max_heap_allocs: 0)
+pub fn DinoMindRules.within_attack_delta_z(r: DinoMindRules, dz: f32) -> bool {
+    if dz > 0.0f32 && r.above_delta_z_attack > 0.0f32 && dz > r.above_delta_z_attack { return false }
+    if dz < 0.0f32 && r.below_delta_z_attack > 0.0f32 && -dz > r.below_delta_z_attack { return false }
+    true
+}
