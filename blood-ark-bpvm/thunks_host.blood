@@ -934,12 +934,18 @@ pub fn ArkNativeHost.is_a(host: ArkNativeHost, obj: ObjectId, class_name: str) -
 
 pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
     if eq_ignore_ascii_case(prop, "MyInventoryComponent") && host.inventories.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     if (eq_ignore_ascii_case(prop, "MyCharacterStatusComponent") || ascii_lower(prop).contains("characterstatus")) && host.statuses.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     if eq_ignore_ascii_case(prop, "CharacterMovement") && host.movement.contains(obj.id) {
+        let cur = host.memory.get_property(obj, prop)?
+        if cur is .Object(.Some(_)) { return cur }
         return .Object(.Some(obj))
     }
     // A creature stands for its own movement component.
@@ -1423,6 +1429,16 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     if next_hp <= 0.0f32 && dmg > 0.0f32 && host.is_a(victim, "PrimalCharacter") && !host.held_flag(victim, "bIsDead") {
         let role = match host_get_prop_opt(host, victim, "Role") { .Some(v) => v.as_i32(), .None => 3i32 }
         if role == 3i32 {
+            // @derived ShooterGameServer.pdb APrimalCharacter::Die (0x4c35c0) bUseBPOnLethalDamage -> BPOnLethalDamage
+            // @runs APrimalCharacter::BPOnLethalDamage
+            if host.held_flag(victim, "bUseBPOnLethalDamage") {
+                let ev = Value.Struct { type_name: "DamageEvent", fields: [StructFieldEntry { name: "DamageTypeClass", val: if blow.kind.is_empty() { .Class(.None) } else { .Class(.Some(blow.kind.clone())) } }] }
+                let prevent = match host.raise_whole(victim, "BPOnLethalDamage", [.Float(dmg), move ev, .Object(.None), .Object(blow.causer), .Bool(false)]) {
+                    .Some(r) => (r.out_params.lookup("bPreventDeath") ?? .Bool(false)).as_bool()
+                    .None => false
+                }
+                if prevent { return dmg }
+            }
             host_set_prop_quiet(mut host, victim, "bIsDead", .Bool(true))
             host.creature_dies(victim)
         }

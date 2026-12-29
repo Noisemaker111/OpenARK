@@ -142,7 +142,7 @@ priv fn u8_wrap_mul(a: u8, b: u8) -> u8 { a * b }
 
 priv fn f32_min_val(a: f32, b: f32) -> f32 { if a <= b { a } else { b } }
 /// @derived ShooterGameServer.pdb FMath::Clamp: one that ties with a bound gives the upper bound, and keeps itself at the lower
-priv fn f32_clamp_val(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else if hi <= x { hi } else { x } }
+priv fn f32_clamp_val(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else if x < hi { x } else { hi } }
 priv fn f32_max_val(a: f32, b: f32) -> f32 { if a >= b { a } else { b } }
 priv fn i32_min_val(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn i32_max_val(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
@@ -585,15 +585,28 @@ pub fn MemoryHost.resolve_choice(host: MemoryHost, move value: Value) -> Value {
             .Name(name.clone())
         }
         .Array(items) => {
-            let has_enum = for i in 0..items.len() {
+            let needs_resolve = for i in 0..items.len() {
                 if items[i] is .Name(s) && s.contains("::") { break true }
+                if items[i] is .Struct { .. } { break true }
             } else { false }
-            if !has_enum { return .Array(items.clone()) }
+            if !needs_resolve { return .Array(items.clone()) }
             let out: Vec<Value> = []
             for i in 0..items.len() {
                 out.push(host.resolve_choice(items[i].clone()))
             }
             .Array(move out)
+        }
+        .Struct { type_name, fields } => {
+            let needs_resolve = for i in 0..fields.len() {
+                if fields[i].val is .Name(s) && s.contains("::") { break true }
+                if fields[i].val is .Array(_) || fields[i].val is .Struct { .. } { break true }
+            } else { false }
+            if !needs_resolve { return .Struct { type_name, fields } }
+            let out: Vec<StructFieldEntry> = []
+            for i in 0..fields.len() {
+                out.push(StructFieldEntry { name: fields[i].name.clone(), val: host.resolve_choice(fields[i].val.clone()) })
+            }
+            .Struct { type_name, fields: move out }
         }
         other => other
     }

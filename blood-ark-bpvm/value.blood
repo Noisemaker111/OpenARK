@@ -193,9 +193,9 @@ pub fn ascii_upper(s: str) -> str {
     out.to_str() catch { std.Malformed { .. } => s.clone() }
 }
 
-/// Safe `clamp` for `f32` (never traps if `lo > hi`).
+/// Safe `clamp` for `f32` matching UE4 `FMath::Clamp` (`X < Min ? Min : X < Max ? X : Max`).
 priv fn clamp_f32_safe(x: f32, lo: f32, hi: f32) -> f32 {
-    if x < lo { lo } else if x > hi { hi } else { x }
+    if x < lo { lo } else if x < hi { x } else { hi }
 }
 
 /// Safe degrees/radians conversions matching Rust `f32::to_radians` / `to_degrees`.

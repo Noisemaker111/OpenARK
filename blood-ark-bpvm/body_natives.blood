@@ -173,10 +173,14 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "isrider" => .Some(.Bool(host.is_player(id) && (host.held_flag(id, "bIsRiding") || host.held(id, "RidingDino").as_object() is .Some(_))))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsBossDino
         "isbossdino" => .Some(.Bool(host.held_flag(id, "bIsBossDino")))
-        // @derived ShooterGameServer.pdb APrimalCharacter::GetShortName (0x004f3ec0) DescriptiveName
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetShortName (0x004f3ec0) DescriptiveName, AShooterCharacter::GetShortName (0x00b55200) PlayerName
         "getshortname" => {
-            let name = host.held(id, "DescriptiveName").as_str_value()
-            .Some(.Str(if name.is_empty() && host.is_a(id, "PrimalCharacter") && !host.is_a(id, "PrimalDinoCharacter") { "Player" } else { name }))
+            if host.is_a(id, "ShooterCharacter") || (host.is_a(id, "PrimalCharacter") && !host.is_a(id, "PrimalDinoCharacter")) {
+                let pname = host.held(id, "PlayerName").as_str_value()
+                .Some(.Str(if pname.is_empty() { "Player" } else { pname }))
+            } else {
+                .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
+            }
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetFloatingHUDLocation (0x0053d6f0)
         "getfloatinghudlocation" => .Some(.Vector(host.get_actor_location(id)))

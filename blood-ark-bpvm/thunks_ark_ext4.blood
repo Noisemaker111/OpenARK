@@ -46,7 +46,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "setpadding" | "setshadowcolorandopacity" | "setrenderangle"
         | "getselectedcustomwheelentry" | "showspawnui"
         | "startcustomwheelradialselector" | "getbrush"
-        | "sethudelementimage" | "bpistemplate" | "sethudelementlocation" | "bpremovehudrichtextoverlaysbyinstigator"
+        | "bpistemplate" | "bpremovehudrichtextoverlaysbyinstigator"
         | "islogicpaused" | "serverforceupdatedaimedactors" => true
         _ => false
     }
@@ -468,11 +468,6 @@ priv fn call_ark_ext4_world_math_ui(
             let named: Option<str> = match arg_at(args, 0).as_object() { .Some(id) => host.memory.get_object_name(id), .None => .None }
             .Some(.Bool(match named { .Some(n) => n.starts_with("Default__"), .None => false }))
         }
-        // @derived ShooterGame.pdb UHUDCustomStatusWidget::SetHUDElementLocation
-        "sethudelementlocation" => {
-            if args.len() > 1u64 { args[0] = args[0].with_struct_field("Location", args[1].clone()) }
-            .None
-        }
         // @derived ShooterGame.pdb UPlayerHUDUI::RemoveHUDRichTextOverlaysByInstigator RichTextOverlayData
         "bpremovehudrichtextoverlaysbyinstigator" => {
             let by = arg_at(args, 0).as_object()
@@ -513,7 +508,7 @@ priv fn call_ark_ext4_world_math_ui(
         "setabsolute" | "setlightfalloffexponent" | "actorplaysound"
         | "netplaysoundoncharacter" | "setanimationmode" | "setpadding"
         | "setshadowcolorandopacity" | "setrenderangle" | "showspawnui"
-        | "startcustomwheelradialselector" | "sethudelementimage" => .None
+        | "startcustomwheelradialselector" => .None
 
         _ => return .None
     }
