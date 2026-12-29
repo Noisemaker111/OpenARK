@@ -480,6 +480,19 @@ fn passed_by() -> Vec<PassedBy> {
             value: "APrimalCharacter::FootstepsMaxRange", why: "a server starts with its sound off, and this only says how one is played",
             shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalCharacter::PlayFootstep", "iVar5 = AActor::IsActorTickAllowed((AActor *)this);\n  if (((iVar5 != 1) && ((this->FootStepSoundsPhysMat).ArrayNum != 0)) &&")].to_vec(),
         },
+        PassedBy {
+            value: "AShooterProjectile::RotateMeshFactor", why: "it only changes the picture on the player's own screen",
+            shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("AShooterProjectile::Tick", "(iVar5 = AActor::IsActorTickAllowed((AActor *)this), iVar5 != 1)) &&")].to_vec(),
+        },
+        PassedBy {
+            value: "APrimalEmitterSpawnable::DeactivateSoundFadeOutDuration", why: "a server starts with its sound off, and this only says how one is played",
+            shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalEmitterSpawnable::Deactivate", "iVar3 = AActor::IsActorTickAllowed(this_01);\n  if ((iVar3 != 1) && (*(longlong *)((longlong)this->SoundToPlay + 0x1d8) != 0)) {")].to_vec(),
+        },
+        PassedBy {
+            value: "APrimalEmitterSpawnable::ActivateSoundFadeInDuration", why: "a server starts with its sound off, and this only says how one is played",
+            shown_by: [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalEmitterSpawnable::Activate", "iVar3 = AActor::IsActorTickAllowed(this_01);\n  if ((iVar3 != 1) && (*(longlong *)((longlong)this->SoundToPlay + 0x1d8) != 0)) {")].to_vec(),
+        },
+        PassedBy { value: "APrimalTargetableActor::bDestroyedMeshUseSkeletalMeshComponent", why: pieces.clone(), shown_by: breaks.clone() },
     ].to_vec()
 }
 
@@ -620,6 +633,10 @@ fn looked_at_only_by() -> Vec<(str, Vec<str>)> {
         ("AShooterCharacter::WeaponBobMagnitudes", ["AShooterCharacter::OnCameraUpdate"].to_vec()),
         ("APrimalCharacter::CorpseFadeAwayTime", ["APrimalCharacter::DeathHarvestingFadeOut_Implementation"].to_vec()),
         ("APrimalCharacter::FootstepsMaxRange", ["APrimalCharacter::BeginPlay", "APrimalCharacter::PlayFootstep"].to_vec()),
+        ("AShooterProjectile::RotateMeshFactor", ["AShooterProjectile::Tick"].to_vec()),
+        ("APrimalEmitterSpawnable::DeactivateSoundFadeOutDuration", ["APrimalEmitterSpawnable::Deactivate"].to_vec()),
+        ("APrimalEmitterSpawnable::ActivateSoundFadeInDuration", ["APrimalEmitterSpawnable::Activate"].to_vec()),
+        ("APrimalTargetableActor::bDestroyedMeshUseSkeletalMeshComponent", ["APrimalTargetableActor::PlayDying"].to_vec()),
     ].to_vec()
 }
 
