@@ -125,6 +125,16 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
+    let only_env = std.sys.Env.var("CLIENT_ANSWERS_FILES") ?? ""
+    let only: Set<str> = Set.new()
+    if !only_env.is_empty() {
+        let parts = only_env.split(",")
+        for i in 0..parts.len() {
+            if !parts[i].is_empty() { let _ = only.insert(parts[i].clone()) }
+        }
+    }
+    let per_file_dir = std.sys.Env.var("CLIENT_ANSWERS_PER_FILE_DIR") ?? ""
+    let skip_ours = !(std.sys.Env.var("CLIENT_ANSWERS_SKIP_OURS") ?? "").is_empty() || !per_file_dir.is_empty()
     let private_calls = native_compare.inventory()
     let strict_frames = 0u64
     let exact_frames = 0u64
@@ -145,8 +155,17 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let recordings = RecordingCopies {}
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
-        if !files[f].name.ends_with(".tsv") { continue }
-        let lines = std.sys.Fs.read_text(std.path.join(answers, files[f].name))?.lines()
+        let fname = files[f].name.clone()
+        if !fname.ends_with(".tsv") { continue }
+        if !only_env.is_empty() && !only.contains(fname) { continue }
+        let file_verdicts = std.bytes.Bytes.new()
+        let lines = std.sys.Fs.read_text(std.path.join(answers, fname))?.lines()
+        let indexed = false
+        let blocks_by_fn = Map.new<str, str>()
+        let row_slot = Map.new<str, u64>()
+        let row_buckets = Vec.new<Vec<u64>>()
+        let pkg_slot = Map.new<str, u64>()
+        let pkg_buckets = Vec.new<Vec<u64>>()
         for h in 0..lines.len() {
             if !lines[h].starts_with("# ") { continue }
             let head = lines[h].split("\t")
@@ -162,35 +181,86 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let blocks = "\t"
             // Native frames are contiguous. Scan each batch once, even with thousands of functions.
             let frame = head[1] == "frame..."
-            let end = if frame { h + 1u64 } else { lines.len() }
-            if frame { while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 } }
-            let start = if frame { h + 1u64 } else { 0u64 }
             let incomplete = false
-            for i in start..end {
-                let c = lines[i].split("\t")
-                if c.len() == 3u64 && c[0] == "% $function" { blocks = "${c[1]}\t${c[2]}" }
-                if c.len() != 4u64 || c[0] != function { continue }
-                let inputs = c[2].split(" ")
-                let n = Vec.new<f32>()
-                for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
-                    else if frame {
-                        let .Some(own) = native_own(function, n) else { incomplete = true; break }
-                        own
+            if frame {
+                let end = h + 1u64
+                while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }
+                for i in (h + 1u64)..end {
+                    let c = lines[i].split("\t")
+                    if c.len() == 3u64 && c[0] == "% $function" { blocks = "${c[1]}\t${c[2]}" }
+                    if c.len() != 4u64 || c[0] != function { continue }
+                    let inputs = c[2].split(" ")
+                    let n = Vec.new<f32>()
+                    for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
+                    let .Some(ours) = native_own(function, n) else { incomplete = true; break }
+                    if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
+                    s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
+                    if !skip_ours { numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n") }
+                    asked += 1u64
+                    let _ = answered.insert(c[1].clone())
+                }
+            } else {
+                if !indexed {
+                    indexed = true
+                    for i in 0..lines.len() {
+                        let ln = lines[i]
+                        if ln.starts_with("# ") || ln.is_empty() { continue }
+                        if ln.starts_with("% ") {
+                            let c = ln.split("\t")
+                            if c.len() == 3u64 { blocks_by_fn.insert(c[0].replace("% ", ""), "${c[1]}\t${c[2]}") }
+                            continue
+                        }
+                        if ln.starts_with("%= ") {
+                            let c = ln.split("\t")
+                            if c.len() == 3u64 {
+                                let key = c[0].replace("%= ", "")
+                                if pkg_slot.lookup(key) is .Some(idx) {
+                                    pkg_buckets[idx].push(i)
+                                } else {
+                                    let idx = pkg_buckets.len()
+                                    pkg_slot.insert(key, idx)
+                                    pkg_buckets.push([i])
+                                }
+                            }
+                            continue
+                        }
+                        let c = ln.split("\t")
+                        if c.len() == 4u64 {
+                            let key = c[0].clone()
+                            if row_slot.lookup(key) is .Some(idx) {
+                                row_buckets[idx].push(i)
+                            } else {
+                                let idx = row_buckets.len()
+                                row_slot.insert(key, idx)
+                                row_buckets.push([i])
+                            }
+                        }
                     }
-                    else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
-                    else if copies.answer(function, c[1])? is .Some(x) { x }
-                    else if recordings.answer(function, c[1])? is .Some(x) { x }
-                    else if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
-                    else if poses.answer(function, c[1], n)? is .Some(x) { x }
-                    else if screen.answer(function, c[1], n)? is .Some(x) { x }
-                    else if wire_answer(function, c[1], n) is .Some(x) { x }
-                    else { answer_like_ark(function, tables, n) ?? break }
-                if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
-                s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
-                numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
-                asked += 1u64
-                let _ = answered.insert(c[1].clone())
+                }
+                blocks = blocks_by_fn.lookup(function) ?? "\t"
+                if row_slot.lookup(function) is .Some(idx) {
+                    let idxs = row_buckets[idx]
+                    for r in 0..idxs.len() {
+                        let c = lines[idxs[r]].split("\t")
+                        let inputs = c[2].split(" ")
+                        let n = Vec.new<f32>()
+                        for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
+                        let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
+                            else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
+                            else if copies.answer(function, c[1])? is .Some(x) { x }
+                            else if recordings.answer(function, c[1])? is .Some(x) { x }
+                            else if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
+                            else if poses.answer(function, c[1], n)? is .Some(x) { x }
+                            else if screen.answer(function, c[1], n)? is .Some(x) { x }
+                            else if wire_answer(function, c[1], n) is .Some(x) { x }
+                            else { answer_like_ark(function, tables, n) ?? break }
+                        if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
+                        s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
+                        if !skip_ours { numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n") }
+                        asked += 1u64
+                        let _ = answered.insert(c[1].clone())
+                    }
+                }
             }
             if incomplete { asked = 0u64 }
             if frame && asked > 0u64 {
@@ -203,19 +273,31 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let wrong: Set<str> = Set.new()
             for i in 0..s.lines.len() { let _ = wrong.insert(s.lines[i].split("\t")[0].clone()) }
             // The game's own files that one question says all there is to say of.
-            for i in start..end {
-                let c = lines[i].split("\t")
-                if c.len() != 3u64 || c[0] != "%= $function" || !answered.contains(c[1]) { continue }
-                let packages = c[2].split(" ")
-                for k in 0..packages.len() { verdicts.push_str("${packages[k]}\t$function\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n") }
+            if !frame {
+                if pkg_slot.lookup(function) is .Some(pidx) {
+                    let pidxs = pkg_buckets[pidx]
+                    for r in 0..pidxs.len() {
+                        let c = lines[pidxs[r]].split("\t")
+                        if !answered.contains(c[1]) { continue }
+                        let packages = c[2].split(" ")
+                        for k in 0..packages.len() {
+                            let row = "${packages[k]}\t$function\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n"
+                            if !per_file_dir.is_empty() { file_verdicts.push_str(row) } else { verdicts.push_str(row) }
+                        }
+                    }
+                }
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
-            std.sys.write_text(list, std.text.join(s.lines, "\n"))?
+            if !skip_ours || !s.lines.is_empty() { std.sys.write_text(list, std.text.join(s.lines, "\n"))? }
             std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
             for i in 0..outputs.len() {
-                verdicts.push_str("$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t${if incomplete { 1u64 } else { 0u64 }}\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n")
+                let row = "$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t${if incomplete { 1u64 } else { 0u64 }}\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n"
+                if !per_file_dir.is_empty() { file_verdicts.push_str(row) } else { verdicts.push_str(row) }
             }
             done += 1u64
+        }
+        if !per_file_dir.is_empty() {
+            std.sys.write_text(std.path.join(per_file_dir, "$fname.verdicts.tsv"), file_verdicts.to_str()?)?
         }
     }
     if built_frames > 0u64 {
@@ -226,13 +308,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     if SHADER_LOOKUP.starts_with(wanted) { asked_shaders.keep()? }
     // ARK's compiled shaders were run beside ours on a T3 box: that counts for as long as the code is what it was.
     let shaders = std.sys.Env.var("SHADERS_KEPT") ?? ""
-    if !shaders.is_empty() {
+    if !shaders.is_empty() && per_file_dir.is_empty() {
         let kept = std.sys.Fs.read_text(shaders)?
         if kept.starts_with("# ${std.sys.Env.var("SHADERS_CODE") ?? ""}\n") { verdicts.push_str(kept) }
     }
     recordings.keep()?
-    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
-    if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
+    if wanted.is_empty() && !skip_ours { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
+    if wanted.is_empty() && per_file_dir.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
 }
 

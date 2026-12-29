@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/answer-cache.py."""
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location("answer_cache", Path(__file__).with_name("answer-cache.py"))
+assert SPEC and SPEC.loader
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+class AnswerCacheTests(unittest.TestCase):
+    def make_tsvs(self, root: Path) -> list[Path]:
+        files = {
+            "native-batch.tsv": "# Foo::Bar\tframe...\teffect\nFoo::Bar\tsubj\t1\t2\n",
+            "effects.tsv": "# UParticleSystemComponent::TickComponent\tx\ty\n",
+            "materials.tsv": "# UMaterialInstance::GetScalarParameterValue\tx\ty\n",
+            "curves.tsv": "# FRichCurve::Eval\tx\ty\n",
+        }
+        out = []
+        for name, content in files.items():
+            p = root / name
+            p.write_text(content, encoding="utf-8")
+            out.append(p)
+        return sorted(out)
+
+    def test_client_functions_only_touches_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = self.make_tsvs(Path(tmp))
+            got = MOD.affected_by_diff("client", ["blood-ark-client/functions/native_foo.blood"], tsvs)
+            self.assertEqual(got, {"native-batch.tsv"})
+
+    def test_client_single_tsv_only_touches_that_tsv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = self.make_tsvs(Path(tmp))
+            got = MOD.affected_by_diff("client", ["client-answers/answers/curves.tsv"], tsvs)
+            self.assertEqual(got, {"curves.tsv"})
+
+    def test_client_non_function_code_touches_non_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = self.make_tsvs(Path(tmp))
+            got = MOD.affected_by_diff("client", ["blood-ark-client/ue4_curves.blood"], tsvs)
+            self.assertEqual(got, {"effects.tsv", "materials.tsv", "curves.tsv"})
+
+    def test_client_core_change_touches_everything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = self.make_tsvs(Path(tmp))
+            got = MOD.affected_by_diff("client", ["blood-ark-core/math.blood"], tsvs)
+            self.assertEqual(got, {"native-batch.tsv", "effects.tsv", "materials.tsv", "curves.tsv"})
+
+    def test_list_only_change_touches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = self.make_tsvs(Path(tmp))
+            self.assertEqual(MOD.affected_by_diff("client", ["ark-client-list/main.blood"], tsvs), set())
+            self.assertEqual(MOD.affected_by_diff("server", ["ark-server-list/main.blood"], tsvs), set())
+
+    def test_shard_by_size_balances(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, sz in [("big.tsv", 1000), ("m1.tsv", 500), ("m2.tsv", 500), ("s1.tsv", 100)]:
+                (root / name).write_bytes(b"x" * sz)
+            shards = MOD.shard_by_size(sorted(root.glob("*.tsv")), 2)
+            self.assertEqual(len(shards), 2)
+            self.assertEqual(sorted(x for s in shards for x in s), ["big.tsv", "m1.tsv", "m2.tsv", "s1.tsv"])
+            # big.tsv (1000) should be in one shard, m1+m2 (1000) in the other
+            sizes = [sum((root / x).stat().st_size for x in s) for s in shards]
+            self.assertEqual(sorted(sizes), [1000, 1100])
+
+    def test_merge_server_and_client(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ans = root / "answers"
+            ans.mkdir()
+            (ans / "a.tsv").write_text("# A\tx\ty\n", encoding="utf-8")
+            (ans / "b.tsv").write_text("# B\tx\ty\n", encoding="utf-8")
+            cache = root / "cache"
+            fdir = cache / "files"
+            fdir.mkdir(parents=True)
+            for name in ("a.tsv", "b.tsv"):
+                (fdir / f"{name}.verdicts.tsv").write_text(f"{name}\tcol\t1\t0\t0\t\t\t\n", encoding="utf-8")
+                (fdir / f"{name}.subjects.tsv").write_text(f"s\t{name}\t1\t0\t0\n", encoding="utf-8")
+                (fdir / f"{name}.values.tsv").write_text(f"s\tv\t{name}\t1\t0\t0\n", encoding="utf-8")
+            # Also a stale file to verify pruning
+            (fdir / "deleted.tsv.verdicts.tsv").write_text("stale\n", encoding="utf-8")
+            rc = MOD.cmd_merge("server", cache, ans)
+            self.assertEqual(rc, 0)
+            self.assertFalse((fdir / "deleted.tsv.verdicts.tsv").exists())
+            verdicts = (root / "verdicts.tsv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(verdicts), 3)
+            self.assertTrue(verdicts[0].startswith("function\tcolumn\t"))
+            idx = json.loads((cache / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(idx["files"].keys()), ["a.tsv", "b.tsv"])
+
+
+if __name__ == "__main__":
+    unittest.main()
