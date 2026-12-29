@@ -22,6 +22,8 @@ class Calls:
         self.entered = []
         self.parent = None
         self.service_reads = set()
+        self.fresh = self.a.top
+        self.released = {}
         self.pending = {}
 
     @lru_cache(maxsize=16)
@@ -31,6 +33,18 @@ class Calls:
         if len(possible) != 1:
             raise Unanswered("ambiguous allocator method " + name)
         return possible[0]
+
+    def release(self, ptr):
+        # Only a whole allocation made during this call can be temporary.
+        # Earlier storage is part of the input, even if the callee frees it.
+        if not self.fresh <= ptr < self.a.top:
+            return
+        size = next((size for p, size, _, note in reversed(self.a.objects)
+                     if p == ptr and note == "memory ARK allocated"), None)
+        if not size or ptr in self.released:
+            raise Unanswered("unknown or repeated free")
+        self.released[ptr] = size
+        self.a.unfill(ptr, size)
 
     def allocator(self, address, label):
         """Observe the emulator's existing heap service using the executable's FMalloc declaration."""
@@ -56,6 +70,8 @@ class Calls:
         self.frame.labels[obj] = "GMalloc"
         args = list(self.arguments(Signature(*sig), 4))
         self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
+        if name == "Free":
+            self.release(a.arg(1))
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -90,6 +106,8 @@ class Calls:
             if op.is_invalid:
                 return "unknown"
             uses = [r for r in factory.info(op).used_registers() if RegisterExt.full_register(r.register) == reg]
+            if any(r.access == OpAccess.READ and r.register == reg for r in uses):
+                return "read pointer width"
             if any(r.access != OpAccess.WRITE for r in uses):
                 return "read"
             if any(r.register == reg for r in uses) or op.flow_control == FlowControl.RETURN:
@@ -136,6 +154,8 @@ class Calls:
             if self.imported(address, length):
                 return
             raise Unanswered("no call signature for " + self.a.name_of(address))
+        if address - BASE == self.a.first_bytes.get("FMemory::Free", (None,))[0]:
+            self.release(self.a.arg(0))
         # The compiler's own checks have no C++ type records. They still run
         # inside the image. Keep their actual arguments without publishing the
         # runtime cookie, whose identity is verified against this image.
@@ -240,10 +260,14 @@ class Calls:
             return False
         common, possible = bounds
         args = [self.frame.describe("void *", self.a.arg(i)) for i in range(common)]
-        # An extra register is harmless only if the executed path replaces
-        # it or returns without a read. Never infer that for a stack slot.
+        # A full-width read in the entry block proves a live address slot
+        # when every signature that mentions it uses a pointer. Otherwise
+        # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
+            if self.use(*self.last, i) == "read pointer width":
+                args.append(self.frame.describe("void *", self.a.arg(i)))
+                continue
             self.pending[i] = f"ambiguous argument {i} of {name}"
             args.append("~")
         self.entered.append((stack, r, None))
