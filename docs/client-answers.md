@@ -37,9 +37,11 @@ The command builds the small Blood program in `stock-answers/native-inputs/` on 
 headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader decodes instructions lazily through Capstone's `cs_disasm_iter` into one reused C `_cs_insn` buffer,
 skipping Capstone's per-instruction Python wrapper and detail copies. It binds immutable `bytes` buffers directly via
 `PyBytes_AsString` (falling back to a single per-function copy for other buffer types), skips already-visited block
-destinations before decoding and stops before unpacking fallthrough hits, caches interned `(id, prefix)` mnemonics and
-4-byte prefixes, and unpacks x86-64 operand fields directly from dynamically derived struct offsets without per-instruction
-generator yields in `Reader.ways()`. A branch ends the block before the rest of the function is decoded. A retained
+destinations before decoding and stops before unpacking fallthrough hits, reads the actual mnemonic bytes for every
+instruction and interns by exact string only (never keying by Capstone `id`/`prefix`, which alias distinct mnemonics
+such as `cmpsb`/`cmpleps`/`cmpless`/`cmplesd` and `xacquire`/`xrelease`), caches 4-byte prefix bytes by their exact
+32-bit value, and unpacks x86-64 operand fields directly after validating ctypes ABI field offsets, widths, and
+signedness without per-instruction generator yields in `Reader.ways()`. A branch ends the block before the rest of the function is decoded. A retained
 instruction holds its address, size, mnemonic, prefix and operand fields, including the segment, base, index, scale and
 displacement of a memory operand. Blocks share the register name lookup. They can be revisited without holding Capstone’s
 full instruction and detail buffers.
