@@ -1,0 +1,12 @@
+namespace blood_ark_bpvm
+
+// Wave 100 parity test: AHazardTrigger_Slide::CanActivate (0x2cea80).
+
+test "wave100 hazard_trigger_slide_can_activate" {
+    let host = ArkNativeHost.new()
+    let slide = host.spawn_actor_at("HazardTrigger_Slide", Vec3.zero(), .None)
+    let e1: Vec<Value> = []
+    assert (host.call_native(.Some(slide), .Some("HazardTrigger_Slide"), "CanActivate", mut e1) catch { _ => .None }) == .Some(.Bool(true))
+    host.keep(slide, "bIsActive", .Bool(true))
+    assert (host.call_native(.Some(slide), .Some("HazardTrigger_Slide"), "CanActivate", mut e1) catch { _ => .None }) == .Some(.Bool(false))
+}
