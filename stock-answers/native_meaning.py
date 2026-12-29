@@ -6,9 +6,12 @@ leaves in each field it writes. Anything not understood ends in `NotPlain`: noth
 """
 import bisect
 import copy
+import ctypes
+import functools
 import re
 import struct
 import sys
+from array import array
 from collections import namedtuple
 from dataclasses import replace
 from functools import cached_property
@@ -759,6 +762,67 @@ class Loop:
         self.vars, self.first, self.next, self.ends, self.calls = {}, {}, {}, [], ()
 
 
+@functools.lru_cache(maxsize=1)
+def native_flow():
+    import hashlib
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    source = Path(__file__).resolve().parent / "native-flow"
+    identity = hashlib.sha256(subprocess.check_output(["blood", "--version"]))
+    for file in ("package.blood", "flow.blood"):
+        identity.update((source / file).read_bytes())
+    lib = image.KEEP / f"native-flow-{identity.hexdigest()[:20]}.so"
+    if not lib.exists():
+        image.KEEP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=image.KEEP) as d:
+            part = Path(d).resolve() / "flow.so"
+            subprocess.run(["blood", "build", "native_flow.flow", "--release", "--emit", "cdylib", "-o", part],
+                           cwd=source, check=True, stdout=subprocess.DEVNULL)
+            part.replace(lib)
+    flow = ctypes.CDLL(str(lib.resolve())).ark_flow
+    flow.argtypes = [ctypes.c_uint64] * 2 + [ctypes.c_void_p, ctypes.c_uint64] * 5
+    flow.restype = ctypes.c_uint64
+    return flow
+
+
+def _flow_sets(start, before, after):
+    order = list(after)
+    index = {b: i for i, b in enumerate(order)}
+    n = len(order)
+    if n == 1:
+        return {start: None}, index, (1,), 1
+    width = (n + 63) // 64
+
+    def graph(links):
+        edges = array("Q", [0]) * (n + 1)
+        edges[0] = n + 1
+        for i, b in enumerate(order, 1):
+            edges.extend(index[t] for t in links[b])
+            edges[i] = len(edges)
+        return edges
+
+    first = array("Q", [0]) * (width * n)
+    last = array("Q", [0]) * (width * n)
+    meet = array("Q", [0]) * n
+    incoming, outgoing = graph(before), graph(after)
+    if native_flow()(n, index[start], *incoming.buffer_info(), *outgoing.buffer_info(),
+                      *first.buffer_info(), *last.buffer_info(), *meet.buffer_info()) != 1:
+        raise RuntimeError("failed to compute native control flow")
+    joins = {}
+    for i, b in enumerate(order):
+        p = meet[i]
+        if p <= n:
+            joins[b] = order[p] if p < n else None
+        else:
+            # Multiple choices in a region with no exit. Preserve the reader's set iteration order.
+            def members(row):
+                return {x for j, x in enumerate(order) if last[row * width + j // 64] & (1 << (j % 64))}
+            choices = members(i)
+            joins[b] = next((x for x in choices - {b} if len(members(index[x])) == len(choices) - 1), None)
+    return joins, index, first, width
+
+
 class Ways:
     """The blocks of a function, where two ways meet again, and its loops: `{head: (blocks, where it is left to)}`."""
 
@@ -770,26 +834,7 @@ class Ways:
             for t in some:
                 before[t].add(b)
 
-        def always(roots, leads):
-            """Whom every way from the roots to a block passes."""
-            bit = {b: 1 << i for i, b in enumerate(blocks)}
-            on = {b: bit[b] if b in roots else (1 << len(bit)) - 1 for b in blocks}
-            changed = True
-            while changed:
-                changed = False
-                for b in blocks:
-                    if b in roots:
-                        continue
-                    now = -1 if leads[b] else 0
-                    for x in leads[b]:
-                        now &= on[x]
-                    now |= bit[b]
-                    if now != on[b]:
-                        on[b], changed = now, True
-            return {b: {x for x in blocks if on[b] & bit[x]} for b in blocks}
-        first = always({start}, before)
-        last = always({b for b in blocks if not after[b]}, after)
-        self.meet = {b: next((p for p in last[b] - {b} if len(last[p]) == len(last[b]) - 1), None) for b in blocks}
+        self.meet, index, first, width = _flow_sets(start, before, after)
         self.loops = {}
         seen, stack = {}, [(start, iter(sorted(after[start])))]
         seen[start] = 1
@@ -800,7 +845,7 @@ class Ways:
                 seen[b] = 2
                 stack.pop()
             elif seen.get(t) == 1:
-                if t not in first[b]:
+                if not first[index[b] * width + index[t] // 64] & (1 << (index[t] % 64)):
                     raise NotPlain("a loop with two ways in")
                 body, todo = {t}, [b]
                 while todo:

@@ -1,0 +1,14 @@
+namespace native_flow
+
+test "the two sides of a branch agree on entry and exit" {
+    // 0 -> {1,2} -> 3. The edge arrays begin after the five offsets.
+    let before: Vec<u64> = [5,5,6,7,9,0,0,1,2]
+    let after: Vec<u64> = [5,7,8,9,9,1,2,3,3]
+    let first: Vec<u64> = [0,0,0,0]
+    let last: Vec<u64> = [0,0,0,0]
+    let meet: Vec<u64> = [0,0,0,0]
+    assert flow(4, 0, before.view_of(), after.view_of(), mut first, mut last, mut meet) == 1u64
+    assert first[3] == 9u64
+    assert last[0] == 9u64
+    assert meet[0] == 3u64 && meet[1] == 3u64 && meet[2] == 3u64 && meet[3] == 4u64
+}

@@ -36,7 +36,10 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 The command builds the small Blood program in `stock-answers/native-inputs/` on first use. It reads answer
 headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader
 materializes instructions only as each basic block needs them. A branch can end the block before the rest of the
-decoder window is needed. The symbolic evaluation and source generation still run for every selected function.
+decoder window is needed.
+The compiled Blood library in `stock-answers/native-flow/` computes which blocks every route passes through,
+from the entry and back from all exits. It uses one bit per block and supplies the branch joins and loop checks.
+The symbolic evaluation and source generation still run for every selected function.
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
