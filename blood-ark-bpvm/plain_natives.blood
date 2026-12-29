@@ -197,8 +197,15 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
             if host.is_a(id, "WaterVolumeWithFlow") { return .Some(.None) }
             .None
         }
+        // @derived ShooterGameServer.pdb AHazardTrigger_Slide::CanActivate (0x2cea80), AHazardTrigger::CanActivate
         "canactivate" => {
-            if host.is_a(id, "HazardTrigger_Slide") { return .None }
+            if host.is_a(id, "HazardTrigger_Slide") {
+                if host.held_flag(id, "bIsActive") { return .Some(.Some(.Bool(false))) }
+                let last = host.held(id, "LastActivationTime").as_f64()
+                let min_t = host.held_num(id, "MinTimeBetweenActivations").to_f64()
+                let now = host.world_time_seconds() + host.network_time_offset
+                return .Some(.Some(.Bool(last == 0.0 || now - last > min_t)))
+            }
             if host.is_a(id, "HazardTrigger") { return .Some(.Some(.Bool(true))) }
             .None
         }

@@ -1,0 +1,52 @@
+namespace blood_ark_bpvm
+
+// Wave 101 parity tests:
+// - UVictoryCore::CanSpawnCustomDino (0x12af060): returns true with valid World even when
+//   FDinoSetup has no DinoType/DinoClass (uses default capsule size), and returns false when
+//   World is null or bTamed is set without a GameState.
+// - UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName (0x25afd30): returns "None"
+//   (FName(NAME_None).ToString()) when Enum is null or index is out of range.
+
+test "wave101 can_spawn_custom_dino_empty_setup" {
+    let host = ArkNativeHost.new()
+    let world = host.spawn_actor_at("World", Vec3.zero(), .None)
+    let empty_setup = Value.Struct { type_name: "DinoSetup", fields: [] }
+    let args: Vec<Value> = [
+        Value.Object(.Some(world)),
+        Value.Vector(Vec3.zero()),
+        Value.Vector(Vec3.zero()),
+        Value.Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)),
+        Value.Rotator(Rotator.zero()),
+        empty_setup,
+    ]
+    let res = host.call_native(.Some(world), .Some("VictoryCore"), "CanSpawnCustomDino", mut args) catch { _ => .None }
+    assert res == .Some(.Bool(true))
+    let out_loc = args[1].as_vector()
+    assert out_loc.x == 10.0f32 && out_loc.y == 20.0f32 && out_loc.z == 30.0f32
+
+    let null_world_args: Vec<Value> = [Value.Object(.None), Value.Vector(Vec3.zero())]
+    assert (host.call_native(.Some(world), .Some("VictoryCore"), "CanSpawnCustomDino", mut null_world_args) catch { _ => .None }) == .Some(.Bool(false))
+
+    host.singleton_game_state = ObjectId { id: 0u64 }
+    let tamed_setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [StructFieldEntry { name: "bTamed", val: .Bool(true) }],
+    }
+    let tamed_args: Vec<Value> = [
+        Value.Object(.Some(world)),
+        Value.Vector(Vec3.zero()),
+        Value.Vector(Vec3.zero()),
+        Value.Vector(Vec3.zero()),
+        Value.Rotator(Rotator.zero()),
+        tamed_setup,
+    ]
+    assert (host.call_native(.Some(world), .Some("VictoryCore"), "CanSpawnCustomDino", mut tamed_args) catch { _ => .None }) == .Some(.Bool(false))
+}
+
+test "wave101 get_enumerator_user_friendly_name_null_enum" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let args: Vec<Value> = [Value.Object(.None), Value.Byte(0u8)]
+    let res = host.call_native(.Some(actor), .Some("KismetNodeHelperLibrary"), "GetEnumeratorUserFriendlyName", mut args) catch { _ => .None }
+    assert res == .Some(.Str("None"))
+}

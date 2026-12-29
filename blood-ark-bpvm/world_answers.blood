@@ -743,18 +743,20 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb AShooterPlayerController::GetPlayerViewPointNoModifiers (0xe779b0)
         "getplayerviewpointnomodifiers" => {
-            let loc = Vec3.zero()
-            let rot = Rotator.zero()
-            if target is .Some(id) {
-                if host.held(id, "PlayerCameraManager").as_object() is .Some(cm) {
-                    let pov = host.held(cm, "CameraCache").get_struct_field("POV")
-                    if pov.get_struct_field("Location") is .Vector(v) { loc = v }
-                    if pov.get_struct_field("Rotation") is .Rotator(r) { rot = r }
-                } else {
-                    let vt = host.get_controlled_pawn(id) ?? id
-                    loc = plus(host.get_actor_location(vt), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(vt, "BaseEyeHeight"))
-                    rot = host.get_actor_rotation(vt)
+            let (loc, rot) = match target {
+                .Some(id) => {
+                    if host.held(id, "PlayerCameraManager").as_object() is .Some(cm) {
+                        let pov = host.held(cm, "CameraCache").get_struct_field("POV")
+                        (pov.get_struct_field("Location").as_vector(), pov.get_struct_field("Rotation").as_rotator())
+                    } else if host.get_controlled_pawn(id) is .Some(pawn) {
+                        host.eyes_of(pawn)
+                    } else if host.lists_nobody {
+                        (host.get_actor_location(id), host.held(id, "ControlRotation").as_rotator())
+                    } else {
+                        (plus(host.get_actor_location(id), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(id, "BaseEyeHeight")), host.get_actor_rotation(id))
+                    }
                 }
+                .None => (Vec3.zero(), Rotator.zero())
             }
             if !args.is_empty() { args[0] = .Vector(loc) }
             if args.len() > 1u64 { args[1] = .Rotator(rot) }

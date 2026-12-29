@@ -105,6 +105,88 @@ priv fn ArkNativeHost.turn_part(mut host: ArkNativeHost, part: ObjectId, own: Ro
     host.set_actor_rotation(part, rotator_of_axes(x, z))
 }
 
+/// UE4 `SortInternal` (0x12faa40) over `(index, f64)` pairs so tie-breaking matches ARK's `TArray::Sort`.
+/// @derived ShooterGameServer.pdb SortInternal (0x12faa40)
+fn ue4_sort_indices_f64(vals: Vec<f64>, up: bool) -> Vec<i32> {
+    let n = vals.len()
+    let places = Vec.new<i32>()
+    for i in 0..n { places.push(i.to_i32()) }
+    if n <= 1u64 { return places }
+    let lo_stack = Vec.new<u64>()
+    let hi_stack = Vec.new<u64>()
+    lo_stack.push(0u64)
+    hi_stack.push(n - 1u64)
+    while !lo_stack.is_empty() {
+        let lo = lo_stack.pop() ?? 0u64
+        let hi = hi_stack.pop() ?? 0u64
+        while lo < hi {
+            let count = hi - lo + 1u64
+            if count <= 8u64 {
+                let max_i = hi
+                while lo < max_i {
+                    let best = lo
+                    let cur = lo + 1u64
+                    while cur <= max_i {
+                        let a = vals[places[best].to_u64()]
+                        let b = vals[places[cur].to_u64()]
+                        if if up { a < b } else { a > b } { best = cur }
+                        cur += 1u64
+                    }
+                    let tmp = places[best]
+                    places[best] = places[max_i]
+                    places[max_i] = tmp
+                    max_i -= 1u64
+                }
+                break
+            } else {
+                let mid = lo + count / 2u64
+                let tmp0 = places[mid]
+                places[mid] = places[lo]
+                places[lo] = tmp0
+                let pivot_val = vals[places[lo].to_u64()]
+                let left = lo
+                let right = hi + 1u64
+                while true {
+                    while true {
+                        left += 1u64
+                        if left > hi { break }
+                        let lv = vals[places[left].to_u64()]
+                        if if up { pivot_val < lv } else { pivot_val > lv } { break }
+                    }
+                    while true {
+                        right -= 1u64
+                        if right <= lo { break }
+                        let rv = vals[places[right].to_u64()]
+                        if if up { rv < pivot_val } else { rv > pivot_val } { break }
+                    }
+                    if left <= right {
+                        let t = places[left]
+                        places[left] = places[right]
+                        places[right] = t
+                    } else {
+                        break
+                    }
+                }
+                let t2 = places[lo]
+                places[lo] = places[right]
+                places[right] = t2
+                let left_len = if right > lo { right - lo } else { 0u64 }
+                let right_len = if hi >= left { hi - left + 1u64 } else { 0u64 }
+                if left_len < right_len {
+                    if left < hi { lo_stack.push(left); hi_stack.push(hi) }
+                    if right <= lo + 1u64 { break }
+                    hi = right - 1u64
+                } else {
+                    if right > lo + 1u64 { lo_stack.push(lo); hi_stack.push(right - 1u64) }
+                    if left >= hi { break }
+                    lo = left
+                }
+            }
+        }
+    }
+    places
+}
+
 /// The turn that points forward along `x` with `z` up.
 /// @derived ShooterGameServer.pdb FMatrix::Rotator
 priv fn rotator_of_axes(x: Vec3, z: Vec3) -> Rotator {
@@ -178,29 +260,21 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             }
             .Some(.Str(move out))
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted (0x12f0620): bSortLowToHigh = true sorts ascending
+        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted (0x12f0620), SortInternal (0x12faa40)
         "getarrayindicessorted_int" => {
-            let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
-            let (up, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
-            for i in 0..row.len() {
-                let at = order.len()
-                while at > 0u64 && (if up { row[order[at - 1u64]].as_i32() > row[i].as_i32() } else { row[order[at - 1u64]].as_i32() < row[i].as_i32() }) { at -= 1u64 }
-                order.insert(at, i) catch { std.NotFound { .. } => {} }
-            }
+            let vals = Vec.new<f64>()
+            if first is .Array(r) { for i in 0..r.len() { vals.push(r[i].as_i32().to_f64()) } }
+            let places = ue4_sort_indices_f64(vals, arg_at(args, 1).as_bool())
             let out: Vec<Value> = []
-            for i in 0..order.len() { out.push(.Int(order[i].to_i32())) }
+            for i in 0..places.len() { out.push(.Int(places[i])) }
             .Some(.Array(move out))
         }
         "getarrayindicessorted_float" | "getarrayindicessorted_double" => {
-            let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
-            let (up, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
-            for i in 0..row.len() {
-                let at = order.len()
-                while at > 0u64 && (if up { row[order[at - 1u64]].as_f64() > row[i].as_f64() } else { row[order[at - 1u64]].as_f64() < row[i].as_f64() }) { at -= 1u64 }
-                order.insert(at, i) catch { std.NotFound { .. } => {} }
-            }
+            let vals = Vec.new<f64>()
+            if first is .Array(r) { for i in 0..r.len() { vals.push(r[i].as_f64()) } }
+            let places = ue4_sort_indices_f64(vals, arg_at(args, 1).as_bool())
             let out: Vec<Value> = []
-            for i in 0..order.len() { out.push(.Int(order[i].to_i32())) }
+            for i in 0..places.len() { out.push(.Int(places[i])) }
             .Some(.Array(move out))
         }
         "removerollfromrotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(r.pitch, r.yaw, 0.0f32))) }
@@ -670,7 +744,7 @@ priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_nam
             .None
         }
         "addlocalrotation" => { host.turn_part(id, turned_within(host.held(id, "RelativeRotation").as_rotator(), first.as_rotator())); .None }
-        "setworldlocationandrotation" => { host.set_actor_location(id, first.as_vector()); host.set_actor_rotation(id, arg_at(args, 1).as_rotator()); .None }
+        "setworldlocationandrotation" => { host.set_scene_world_loc_rot(id, .Some(first.as_vector()), .Some(arg_at(args, 1).as_rotator())); .None }
         "togglevisibility" => { let shown = host.held(id, "bVisible"); host.keep(id, "bVisible", .Bool(if shown is .None { false } else { !shown.as_bool() })); .None }
         "setcapsuleradius" => { host.keep(id, "CapsuleRadius", .Float(first.as_f32())); .None }
         "setcapsulehalfheight" => { host.keep(id, "CapsuleHalfHeight", .Float(first.as_f32())); .None }

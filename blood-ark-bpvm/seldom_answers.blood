@@ -1180,24 +1180,35 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb UVictoryCore::CanSpawnCustomDino (0x12af060), AShooterPlayerController::BPCheckCanDinoSpawnFromLocation (0x01374620), AShooterGameMode::BPPreSpawnedDino (0x013c08b0), ADayCycleManager::BPAllowSpawningCrate (0x013808a0)
         // @runs AShooterPlayerController::BPCheckCanDinoSpawnFromLocation AShooterGameMode::BPPreSpawnedDino ADayCycleManager::BPAllowSpawningCrate
         "canspawncustomdino" => {
-            let world_ok = first.as_object().is_some()
-            let spawn_loc = arg_at(args, 3).as_vector()
-            if args.len() > 1u64 { args[1] = .Vector(spawn_loc) }
             let setup = arg_at(args, 5)
-            let dt = class_arg_name(setup.get_struct_field("DinoType"))
-            let has_cls = !dt.is_empty() || !class_arg_name(setup.get_struct_field("DinoClass")).is_empty()
-            if world_ok && has_cls && !host.lists_nobody {
-                if arg_at(args, 4).as_object() is .Some(pc) && host.is_a(pc, "ShooterPlayerController") {
-                    let _ = host.raise(pc, "BPCheckCanDinoSpawnFromLocation", [.Class(.Some(dt.clone())), .Vector(spawn_loc)])
-                }
-                if host.singleton_game_mode.id != 0u64 {
-                    let _ = host.raise(host.singleton_game_mode, "BPPreSpawnedDino", [.Object(.None)])
-                }
-                if host.singleton_day_cycle.id != 0u64 {
-                    let _ = host.raise(host.singleton_day_cycle, "BPAllowSpawningCrate", [.Class(.None)])
+            let ok = first.as_object().is_some()
+            if ok && setup.get_struct_field("bTamed").as_bool() {
+                if host.singleton_game_state.id == 0u64 {
+                    ok = false
+                } else {
+                    let num_tamed = host.held(host.singleton_game_state, "NumTamedDinos").as_i32()
+                    let max_tamed = host.held(host.singleton_game_state, "MaxTamedDinos").as_i32()
+                    if max_tamed > 0i32 && num_tamed >= max_tamed { ok = false }
                 }
             }
-            .Some(.Bool(world_ok && has_cls))
+            if ok {
+                let spawn_loc = arg_at(args, 3).as_vector()
+                if args.len() > 1u64 { args[1] = .Vector(spawn_loc) }
+                let dt = class_arg_name(setup.get_struct_field("DinoType"))
+                let has_cls = !dt.is_empty() || !class_arg_name(setup.get_struct_field("DinoClass")).is_empty()
+                if has_cls && !host.lists_nobody {
+                    if arg_at(args, 4).as_object() is .Some(pc) && host.is_a(pc, "ShooterPlayerController") {
+                        let _ = host.raise(pc, "BPCheckCanDinoSpawnFromLocation", [.Class(.Some(dt.clone())), .Vector(spawn_loc)])
+                    }
+                    if host.singleton_game_mode.id != 0u64 {
+                        let _ = host.raise(host.singleton_game_mode, "BPPreSpawnedDino", [.Object(.None)])
+                    }
+                    if host.singleton_day_cycle.id != 0u64 {
+                        let _ = host.raise(host.singleton_day_cycle, "BPAllowSpawningCrate", [.Class(.None)])
+                    }
+                }
+            }
+            .Some(.Bool(ok))
         }
         // @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation
         // @runs AShooterProjectile::OnExplode

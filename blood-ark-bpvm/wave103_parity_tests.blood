@@ -1,0 +1,29 @@
+namespace blood_ark_bpvm
+
+// Wave 103 parity test: UVictoryCore::ModifyDinoSetupTargetLevel (0x12b03d0).
+
+test "wave103 modify_dino_setup_target_level" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [
+            StructFieldEntry { name: "DinoLevel", val: .Int(10i32) },
+            StructFieldEntry { name: "bIsTamed", val: .Bool(true) },
+        ],
+    }
+    let args: Vec<Value> = [setup.clone(), Value.Float(2.5f32), Value.Int(1i32), Value.Int(100i32)]
+    let out = (host.call_native(.Some(actor), .Some("VictoryCore"), "ModifyDinoSetupTargetLevel", mut args) catch { _ => .None }) ?? .None
+    assert out.get_struct_field("DinoLevel").as_i32() == 25i32
+    assert out.get_struct_field("bIsTamed").as_bool() == true
+
+    // Clamp to MinLevel when > 0
+    let args_min: Vec<Value> = [setup.clone(), Value.Float(0.1f32), Value.Int(5i32), Value.Int(0i32)]
+    let out_min = (host.call_native(.Some(actor), .Some("VictoryCore"), "ModifyDinoSetupTargetLevel", mut args_min) catch { _ => .None }) ?? .None
+    assert out_min.get_struct_field("DinoLevel").as_i32() == 5i32
+
+    // Clamp to MaxLevel when > 0
+    let args_max: Vec<Value> = [setup, Value.Float(20.0f32), Value.Int(1i32), Value.Int(50i32)]
+    let out_max = (host.call_native(.Some(actor), .Some("VictoryCore"), "ModifyDinoSetupTargetLevel", mut args_max) catch { _ => .None }) ?? .None
+    assert out_max.get_struct_field("DinoLevel").as_i32() == 50i32
+}

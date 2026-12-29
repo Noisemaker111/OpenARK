@@ -1,0 +1,28 @@
+namespace blood_ark_bpvm
+
+// Wave 104 parity tests:
+// - UVictoryCore::GetArrayIndicesSorted_* matches UE4 SortInternal (0x12faa40) selection-sort tie-breaking
+//   (e.g. 3 equal floats sort to [1, 2, 0]).
+// - APrimalRaft::UpdateSwimmingState (0x894150) / APrimalCharacter::UpdateSwimmingState (0x4ebb30).
+
+test "wave104 get_array_indices_sorted_equal_tie_breaking" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let args: Vec<Value> = [Value.Array([.Float(5.0f32), .Float(5.0f32), .Float(5.0f32)]), Value.Bool(true)]
+    let out = host.call_native(.Some(actor), .Some("VictoryCore"), "GetArrayIndicesSorted_Float", mut args) catch { _ => .None }
+    assert out == .Some(.Array([.Int(1i32), .Int(2i32), .Int(0i32)]))
+}
+
+test "wave104 update_swimming_state_raft" {
+    let host = ArkNativeHost.new()
+    let raft = host.spawn_actor_at("PrimalRaft", Vec3.zero(), .None)
+    let mv = host.spawn_actor_at("CharacterMovementComponent", Vec3.zero(), .Some(raft))
+    host.keep(raft, "CharacterMovement", .Object(.Some(mv)))
+    let empty: Vec<Value> = []
+    let _ = host.call_native(.Some(raft), .Some("PrimalRaft"), "UpdateSwimmingState", mut empty) catch { _ => .None }
+    assert host.held(mv, "MovementMode").as_u8() == 0u8
+    host.keep(mv, "UpdatedComponent", .Object(.Some(raft)))
+    host.keep(mv, "CharacterOwner", .Object(.Some(raft)))
+    let _ = host.call_native(.Some(raft), .Some("PrimalRaft"), "UpdateSwimmingState", mut empty) catch { _ => .None }
+    assert host.held(mv, "MovementMode").as_u8() == MOVE_FALLING
+}

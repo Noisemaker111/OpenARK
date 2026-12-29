@@ -49,7 +49,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "bpistemplate" | "bpremovehudrichtextoverlaysbyinstigator"
         | "bpaddhudrichtextoverlay" | "bpaddhudrichtextoverlayatindex"
         | "bpgethudrichtextoverlays" | "bpsethudrichtextoverlayinstigator"
-        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden"
+        | "bpsethudrichtextoverlaydisplaytext" | "forcehudhidden" | "bpsimulatehit"
         | "closewithanimation" | "setdesiredsizeinviewport"
         | "stopanimation" | "addcontrollerpitchinput"
         | "giveplayerxp" | "calculatemissionexperienceforplayer"
@@ -539,8 +539,15 @@ priv fn call_ark_ext4_world_math_ui(
             let inv_t = Vec3.new(-rot_t.x, -rot_t.y, -rot_t.z)
             .Some(.Transform(Transform { rotation: inv_q, translation: inv_t, scale3d: inv_s }))
         }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPProjectWorldToScreenPositionRaw (0x12d5670), ProjectWorldToScreenPositionRaw (0x12d5700)
         "bpprojectworldtoscreenpositionraw" => {
-            if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
+            if args.len() > 2u64 {
+                args[2] = .Struct { type_name: "Vector2D", fields: [
+                    StructFieldEntry { name: "X", val: .Float(0.0f32) },
+                    StructFieldEntry { name: "Y", val: .Float(0.0f32) },
+                ] }
+            }
+            if args.len() > 3u64 { args[3] = .Vector(Vec3.zero()) }
             .Some(.Bool(false))
         }
 
@@ -698,6 +705,14 @@ priv fn call_ark_ext4_world_math_ui(
             let data = arg_at(args, 0)
             let updated = data.with_struct_field("DisplayText", .Str(arg_at(args, 1).as_str_value()))
             if args.len() > 2u64 { args[2u64] = updated }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterHUD::BPSimulateHit (0xdd7ef0) -> AShooterHUD::NotifyHit
+        "bpsimulatehit" => {
+            if target is .Some(id) && !host.lists_nobody {
+                host.keep(id, "LastHitDamage", .Float(arg_at(args, 0).as_f32()))
+                host.keep(id, "LastHitInstigator", arg_at(args, 2))
+            }
             .None
         }
         // @derived ShooterGame.pdb AShooterHUD::ForceHUDHidden
@@ -932,9 +947,17 @@ priv fn call_ark_ext4_world_math_ui(
             let ok = match target { .Some(id) => !host.held_flag(id, "bDisableRemoteAddItems"), .None => false }
             .Some(.Bool(ok))
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::BPCheckClientPossession, APrimalDinoCharacter::PreventAttackForTime, UntameDino, GetDinoDeathTime
+        // @derived ShooterGameServer.pdb AShooterPlayerController::BPCheckClientPossession (0xe5acd0): true unless Role == 3 && Pawn != AcknowledgedPawn
         "bpcheckclientpossession" => {
-            let ok = match target { .Some(id) => host.get_controller_of(id).is_some(), .None => false }
+            let ok = match target {
+                .Some(id) => {
+                    let role = host.held(id, "Role").as_u8()
+                    let pawn = host.held(id, "Pawn").as_object()
+                    let ack = host.held(id, "AcknowledgedPawn").as_object()
+                    !(role == 3u8 && pawn != ack)
+                }
+                .None => false
+            }
             .Some(.Bool(ok))
         }
         "preventattackfortime" => {
@@ -1603,12 +1626,21 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(mid))) }
             .Some(.Object(.Some(mid)))
         }
-        // @derived ShooterGameServer.pdb AShooterWeapon_Projectile::DeferredSpawnAndFireProjectile_Start
+        // @derived ShooterGameServer.pdb UVictoryCore::DeferredSpawnAndFireProjectile_Start (0x12e6280): (Origin, ShootDir, ProjectileClass, Owner, OutTransform, bNoCollisionFail)
         "deferredspawnandfireprojectile_start" => {
-            let cls = class_arg_name(arg_at(args, 0))
+            let (cls, loc, owner_opt, tf_idx) = if arg_at(args, 0) is .Class(_) {
+                (class_arg_name(arg_at(args, 0)), arg_at(args, 1).as_vector(), target, 99u64)
+            } else {
+                let ow: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(o) => .Some(o), .None => target }
+                (class_arg_name(arg_at(args, 2)), arg_at(args, 0).as_vector(), ow, 4u64)
+            }
             if cls.is_empty() { return .Some(.Some(.Object(.None))) }
-            let loc = arg_at(args, 1).as_vector()
-            let proj = host.spawn_actor_at(cls, loc, target)
+            let proj = host.spawn_actor_at(cls, loc, owner_opt)
+            if tf_idx < args.len() {
+                let dir = arg_at(args, 1).as_vector()
+                let r = (host.try_native(proj, "Conv_VectorToRotator", [.Vector(dir)]) ?? .Rotator(Rotator.zero())).as_rotator()
+                args[tf_idx] = .Transform(Transform { rotation: rotator_to_quat(r), translation: loc, scale3d: Vec3.one() })
+            }
             if target is .Some(id) { host.keep(id, "LastSpawnedObject", .Object(.Some(proj))) }
             .Some(.Object(.Some(proj)))
         }
@@ -1626,7 +1658,18 @@ priv fn call_ark_ext4_world_math_ui(
             if args.len() > 1u64 { args[1] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
             .None
         }
-        "pause" | "modifydinosetuptargetlevel" | "setattackcoordinator" | "setphysmaterialoverride"
+        // @derived ShooterGameServer.pdb UVictoryCore::ModifyDinoSetupTargetLevel (0x12b03d0)
+        "modifydinosetuptargetlevel" => {
+            let setup = arg_at(args, 0)
+            let mult = arg_at(args, 1).as_f32()
+            let min_lvl = arg_at(args, 2).as_i32()
+            let max_lvl = arg_at(args, 3).as_i32()
+            let lvl = (setup.get_struct_field("DinoLevel").as_i32().to_f32() * mult).to_i32()
+            if min_lvl > 0i32 && lvl < min_lvl { lvl = min_lvl }
+            if max_lvl > 0i32 && lvl > max_lvl { lvl = max_lvl }
+            .Some(setup.with_struct_field("DinoLevel", .Int(lvl)))
+        }
+        "pause" | "setattackcoordinator" | "setphysmaterialoverride"
         | "setallbodiesphysicsblendweight" | "setforcedisplaymissionareastructurenobuildzones"
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
         | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"

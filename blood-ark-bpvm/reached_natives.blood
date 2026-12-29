@@ -372,9 +372,10 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             host.keep(id, "LatchedOnStructures", .Array([]))
             .Some(.None)
         }
-        // Its scripts hear of the button; the rest is the camera of the player's own game.
-        // @derived ShooterGameServer.pdb APrimalCharacter::ZoomIn InterceptInputEvent "ZoomInPressed", IsLocallyControlled
-        "zoomin" => { host.hear_button(id, "ZoomInPressed"); .Some(.None) }
+        // Its scripts hear of the button and BP_OnZoomIn.
+        // @derived ShooterGameServer.pdb APrimalCharacter::ZoomIn (0x4eccf0) InterceptInputEvent "ZoomInPressed", BP_OnZoomIn (0x139c6a0)
+        // @runs APrimalCharacter::BP_OnZoomIn
+        "zoomin" => { host.hear_button(id, "ZoomInPressed"); let _ = host.raise(id, "BP_OnZoomIn", []); .Some(.None) }
         // Bones are read where they are asked for, and a body that lies still is moved by no physics here.
         // @derived ShooterGameServer.pdb USkeletalMeshComponent::RefreshBoneTransforms, APrimalCharacter::EnableBodiesGravity, APrimalCharacter::ForceMeshRelevant
         "bprefreshbonetransforms" | "enablebodiesgravity" | "forcemeshrelevant" => .Some(.None)
