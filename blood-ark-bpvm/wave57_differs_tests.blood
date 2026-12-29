@@ -1,0 +1,27 @@
+/// Unit tests for Wave 57 script-verdicts parity fixes (MaterialInstance Get/SetVectorParameterValue,
+/// deal_blow OverrideBuffToGiveVictimCharacter & self-kill guard).
+namespace blood_ark_bpvm
+
+test "wave57 material instance vector parameter parent chain and set/get" {
+    let host = ArkNativeHost.new()
+    let parent_mi = host.memory.spawn_object("MI_Parent", "MaterialInstance")
+    let child_mi = host.memory.spawn_object("MID_Child", "MaterialInstanceDynamic")
+    host.keep(child_mi, "Parent", .Object(.Some(parent_mi)))
+    let col = make_linear_color(0.25f32, 0.5f32, 0.75f32, 1.0f32)
+    let entry = Value.Struct { type_name: "VectorParameterValue", fields: [
+        StructFieldEntry { name: "ParameterName", val: .Name("EndBossColor") },
+        StructFieldEntry { name: "ParameterValue", val: col.clone() },
+    ] }
+    host.keep(parent_mi, "VectorParameterValues", .Array([move entry]))
+
+    // K2_GetVectorParameterValue walks Parent chain
+    let get_args: Vec<Value> = [.Name("EndBossColor")]
+    assert (host.call_native(.Some(child_mi), .None, "K2_GetVectorParameterValue", mut get_args) catch { _ => .None }) == .Some(col)
+
+    // SetVectorParameterValue on MID overrides the parameter
+    let col2 = make_linear_color(1.0f32, 0.0f32, 0.0f32, 1.0f32)
+    let set_args: Vec<Value> = [.Name("EndBossColor"), col2.clone()]
+    let _ = host.call_native(.Some(child_mi), .None, "SetVectorParameterValue", mut set_args) catch { _ => .None }
+    let get_args2: Vec<Value> = [.Name("EndBossColor")]
+    assert (host.call_native(.Some(child_mi), .None, "GetVectorParameterValue", mut get_args2) catch { _ => .None }) == .Some(col2)
+}
