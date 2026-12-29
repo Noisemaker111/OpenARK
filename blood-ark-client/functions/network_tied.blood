@@ -262,6 +262,23 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Cmds#max"], "${this.cmds_room}")
             f.give("-")
         }
+        "FRepLayout::GetLifetimeCustomDeltaProperties" => {
+            let row1: Vec<FRepParentCmd> = []
+            for i in 0..f.count("this.Parents") {
+                row1.push(FRepParentCmd { flags: f.number(["this.Parents.$i.Flags"]).to_u32() })
+            }
+            let this = FRepLayout { parents: row1, parents_count: f.number(["this.Parents#num"]).to_i32() }
+            let row2: Vec<i32> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_i32())
+            }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            FRepLayout.get_lifetime_custom_delta_properties(this, mut arg0, mut f.heard)
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "FRepLayout::InitChangedTracker" => {
             let this = FRepLayout { parents_count: f.number(["this.Parents#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])

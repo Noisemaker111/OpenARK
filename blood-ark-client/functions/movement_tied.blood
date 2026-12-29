@@ -412,9 +412,9 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
                     for i3 in 0..f.count("this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks") {
                         row6.push(UInterpTrack { class: f.thing(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks.$i3*.Class"]) })
                     }
-                    row5.push(UInterpGroup { interp_tracks: row6, interp_tracks_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks#num"]).to_i32() })
+                    row5.push(UInterpGroup { interp_tracks_: row6, interp_tracks_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst.$i2*.Group*.InterpTracks#num"]).to_i32() })
                 }
-                this_character_owner_controlling_matinee_actors_each_at.push(AMatineeActor { group_inst: row2, group_inst_group_actor: row3, group_inst_: row4, group_inst_group: row5, group_inst_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst#num"]).to_i32() })
+                this_character_owner_controlling_matinee_actors_each_at.push(AMatineeActor { group_inst___: row2, group_inst_group_actor_: row3, group_inst____: row4, group_inst_group_: row5, group_inst_count: f.number(["this.CharacterOwner.ControllingMatineeActors.$i*.GroupInst#num"]).to_i32() })
             }
             let given = UCharacterMovementComponent.get_movement_name(this, this_character_owner, this_character_owner_controlling_matinee_actors_each_at, mut f.heard)
             f.give("${match given.data { 0u64 => "sUnknown;", 1u64 => "sNULL;", 2u64 => "sWalking;", 3u64 => "sFalling;", 4u64 => "sSwimming;", 5u64 => "sFlying;", 6u64 => "sCustom;", 7u64 => "sMatinee;", _ => "s;" }}")

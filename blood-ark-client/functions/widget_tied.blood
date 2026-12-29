@@ -884,13 +884,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this") {
                 row1.push(f.number(["this.$i"]).to_u16())
             }
-            let this = FString { items__: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
+            let this = FString { items_: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
             let given = FString.append(mut this, arg0, arg1, mut f.heard)
-            f.grow_list("this", this.items__.len())
-            for i in 0..this.items__.len() {
-                f.put(["this.$i"], "${this.items__[i]}")
+            f.grow_list("this", this.items_.len())
+            for i in 0..this.items_.len() {
+                f.put(["this.$i"], "${this.items_[i]}")
             }
             f.put(["this#data"], f.heard.thing(this.data))
             f.put(["this#num"], "${this.count}")
@@ -1553,7 +1553,7 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0") {
                 row2.push(f.number(["arg0.$i"]).to_i32())
             }
-            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg0 = TArray_int_TSizedDefaultAllocator_32 { items_: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             let row3: Vec<i32> = []
             for i in 0..f.count("this.ScrollPanel.Object.WidgetOffsets") {
                 row3.push(f.number(["this.ScrollPanel.Object.WidgetOffsets.$i"]).to_i32())
@@ -1687,6 +1687,22 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = SViewport.compute_desired_size(this, mut f.heard)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SVirtualJoystick::OnPaint" => {
+            let this = SVirtualJoystick { controls_data: f.thing(["this.Controls#data"]), controls_count: f.number(["this.Controls#num"]).to_i32(), b_visible: f.bool(["this.bVisible"]) }
+            let arg0 = FPaintArgs {  }
+            let arg1 = FGeometry {  }
+            let arg2 = FSlateRect {  }
+            let arg3 = FSlateRect {  }
+            let arg4 = FSlateWindowElementList { draw_elements_data: f.thing(["arg4.DrawElements#data"]), draw_elements_count: f.number(["arg4.DrawElements#num"]).to_i32(), draw_elements_room: f.number(["arg4.DrawElements#max"]).to_i32() }
+            let arg5 = f.number(["arg5"]).to_i32()
+            let arg6 = FWidgetStyle { color_and_opacity_tint_r: f.f32(["arg6.ColorAndOpacityTint.R"]), color_and_opacity_tint_g: f.f32(["arg6.ColorAndOpacityTint.G"]), color_and_opacity_tint_b: f.f32(["arg6.ColorAndOpacityTint.B"]) }
+            let arg7 = f.bool(["arg7"])
+            let given = SVirtualJoystick.on_paint(this, arg0, arg1, arg2, arg3, mut arg4, arg5, arg6, arg7, mut f.heard)
+            f.put(["arg4.DrawElements#data"], f.heard.thing(arg4.draw_elements_data))
+            f.put(["arg4.DrawElements#num"], "${arg4.draw_elements_count}")
+            f.put(["arg4.DrawElements#max"], "${arg4.draw_elements_room}")
+            f.give("${given}")
+        }
         "SWidget::OnMouseEnter" => {
             let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = FGeometry {  }
@@ -1726,6 +1742,13 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_screen_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSlateElementVS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1739,13 +1762,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -2429,6 +2445,13 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MaxValue.bIsSet"], if this_my_spin_box_object.max_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "USpinBox::SetMinSliderValue" => {
             let this = USpinBox { b_override_min_slider_value: f.bool(["this.bOverride_MinSliderValue"]), min_slider_value: f.f32(["this.MinSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -2446,13 +2469,6 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.MySpinBox.Object.MinSliderValue.bIsSet"], if this_my_spin_box_object.min_slider_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "USpinBox::SetMinValue" => {
             let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), min_value: f.f32(["this.MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])

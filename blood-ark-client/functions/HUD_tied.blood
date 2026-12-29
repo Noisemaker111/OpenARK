@@ -258,7 +258,7 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.MyPawn.Buffs") {
                 row1.push(f.thing(["this.MyPawn.Buffs.$i"]))
             }
-            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs__: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let this_my_pawn_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.MyPawn.Buffs") {
                 this_my_pawn_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.MyPawn.Buffs.$i*.ObjectFlags"]).to_u32(), b_use_bp_prevent_first_person: f.bool(["this.MyPawn.Buffs.$i*.bUseBPPreventFirstPerson"]) })
@@ -1136,7 +1136,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items__: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             UHUDCustomStatusWidget.set_hud_element_label(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Label", arg0.label.len())
             for i in 0..arg0.label.len() {
@@ -1243,7 +1243,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items_: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items__: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             UHUDCustomStatusWidget.set_hud_element_title(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Title", arg0.title.len())
             for i in 0..arg0.title.len() {
@@ -1397,7 +1397,7 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg1") {
                 row1.push(f.number(["arg1.$i"]).to_u16())
             }
-            let arg1 = FString { items_: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let arg1 = FString { items__: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             let row2: Vec<u16> = []
             for i in 0..f.count("this.ExtraProgressBar.DisplayString") {
                 row2.push(f.number(["this.ExtraProgressBar.DisplayString.$i"]).to_u16())
