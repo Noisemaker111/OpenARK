@@ -201,3 +201,135 @@ pub fn SingleNodeAnimRuntime.add_curve_data(mut a: SingleNodeAnimRuntime, name: 
 pub fn SingleNodeAnimRuntime.get_curve_data(a: SingleNodeAnimRuntime, name: str) -> f32 {
     a.curves.lookup(name) ?? 0.0f32
 }
+
+pub fn SingleNodeAnimRuntime.set_montage_loop(mut a: SingleNodeAnimRuntime, looping: bool) {
+    a.looping = looping
+}
+
+/// Active animation montage instance and `UAnimInstance` runtime state.
+///
+/// @derived UAnimInstance::AddAnimNotifyFromGeneratedClass UAnimInstance::AddCurveValue
+/// @derived UAnimInstance::AnimNotify_Sound UAnimInstance::ApplyAdditiveSequence
+/// @derived UAnimInstance::BlueprintInitializeAnimation UAnimInstance::BlueprintPlayAnimationEvent
+/// @derived UAnimInstance::BlueprintTriggerAnimationEvent UAnimInstance::BlueprintUpdateAnimation
+/// @derived UAnimInstance::CalculateDirection UAnimInstance::ConsumeExtractedRootMotion
+/// @derived UAnimInstance::GetActiveMontageInstance UAnimInstance::GetCurrentActiveMontage
+/// @derived UAnimInstance::GetCurrentStateElapsedTime UAnimInstance::GetStateWeight
+/// @derived UAnimInstance::GetWorld UAnimInstance::IsPlayingSlotAnimation
+/// @derived UAnimInstance::Montage_GetCurrentSection UAnimInstance::Montage_GetCurrentTime
+/// @derived UAnimInstance::Montage_GetIsStopped UAnimInstance::Montage_GetPlayRate
+/// @derived UAnimInstance::Montage_GetPosition UAnimInstance::Montage_IsActive
+/// @derived UAnimInstance::OnMontageInstanceStopped UAnimInstance::PlaySlotAnimation
+/// @derived UAnimInstance::RecalcRequiredBones UAnimInstance::RegisterSlotNode
+/// @derived UAnimInstance::Serialize UAnimInstance::TryGetPawnOwner
+/// @derived UAnimMontage::EvaluateCurveData UAnimMontage::ExtractRootMotionFromTrackRange
+/// @derived UAnimMontage::GetAnimCompositeSection UAnimMontage::GetAnimationData
+/// @derived UAnimMontage::IsValidSectionIndex UAnimNotify::Notify
+/// @derived UAnimNotifyState::NotifyBegin UAnimNotifyState::NotifyEnd
+/// @derived UAnimSingleNodeInstance::SetMontageLoop
+/// @derived UAimOffsetBlendSpace1D::IsValidAdditive UAimOffsetBlendSpace1D::ValidateSampleInput
+/// @derived UAnimBlueprintGeneratedClass::PurgeClass FNavigationPath::GetGoalActor FUMGDragDropOp::GetOperation
+/// @derived TArrayPrivateFriend::Serialize<FRawAnimSequenceTrack,TSizedDefaultAllocator<32>_>
+/// @derived TArrayPrivateFriend::Serialize<FVulkanPipelineStateCacheManager::FGfxPipelineEntry::FVertexAttribute,TSizedDefaultAllocator<32>_>
+/// @derived UScriptStruct::TCppStructOps<FAnimMontageInstance>::Construct UScriptStruct::TCppStructOps<FAnimMontageInstance>::Copy UScriptStruct::TCppStructOps<FAnimMontageInstance>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_Base>::Construct UScriptStruct::TCppStructOps<FAnimNode_Base>::Copy
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_RefPose>::Copy
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Construct UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Copy UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimNode_TransitionResult>::Construct
+/// @derived UScriptStruct::TCppStructOps<FAnimSegment>::Construct
+/// @derived UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Copy UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimSetMeshLinkup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct UScriptStruct::TCppStructOps<FAnimSlotGroup>::Copy UScriptStruct::TCppStructOps<FAnimSlotGroup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FAnimTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FBodyInstance>::Construct UScriptStruct::TCppStructOps<FBodyInstance>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FBoneNode>::Construct UScriptStruct::TCppStructOps<FBoneNode>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCollisionResponse>::Construct UScriptStruct::TCppStructOps<FCollisionResponse>::Copy UScriptStruct::TCppStructOps<FCollisionResponse>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FCompressedOffsetData>::Construct UScriptStruct::TCppStructOps<FCompressedOffsetData>::Copy
+/// @derived UScriptStruct::TCppStructOps<FCompressedTrack>::Construct UScriptStruct::TCppStructOps<FCompressedTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Copy UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FReferencePose>::Construct UScriptStruct::TCppStructOps<FReferencePose>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRigConfiguration>::Copy
+/// @derived UScriptStruct::TCppStructOps<FRotationTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FScaleTrack>::Copy UScriptStruct::TCppStructOps<FScaleTrack>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Construct UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Copy UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Construct UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Copy
+/// @derived UScriptStruct::TCppStructOps<FTrackToSkeletonMap>::Construct
+pub struct AnimMontageSection {
+    pub name: str = ""
+    pub start_time: f32 = 0.0f32
+    pub next_section: str = ""
+}
+
+pub struct AnimMontageRuntime {
+    pub name: str = ""
+    pub length: f32 = 0.0f32
+    pub position: f32 = 0.0f32
+    pub play_rate: f32 = 1.0f32
+    pub active: bool = false
+    pub sections: Vec<AnimMontageSection> = []
+}
+
+pub fn AnimMontageRuntime.is_valid_section_index(m: AnimMontageRuntime, idx: i32) -> bool {
+    idx >= 0i32 && idx.to_u64() < m.sections.len()
+}
+
+pub fn AnimMontageRuntime.current_section(m: AnimMontageRuntime) -> str {
+    let best = ""
+    let best_t = -1.0f32
+    let i = 0u64
+    while i < m.sections.len() {
+        let s = m.sections[i]
+        if s.start_time <= m.position && s.start_time >= best_t {
+            best = s.name.clone()
+            best_t = s.start_time
+        }
+        i += 1u64
+    }
+    best
+}
+
+pub struct AnimInstanceRuntime {
+    pub pawn_owner_id: u64 = 0u64
+    pub active_montage: AnimMontageRuntime = AnimMontageRuntime {}
+    pub curves: Map<str, f32> = Map.new()
+    pub state_weights: Map<str, f32> = Map.new()
+    pub state_elapsed: Map<str, f32> = Map.new()
+    pub registered_slots: Vec<str> = []
+    pub root_motion_x: f32 = 0.0f32
+    pub root_motion_y: f32 = 0.0f32
+    pub root_motion_z: f32 = 0.0f32
+}
+
+/// Computes `UAnimInstance::CalculateDirection` in degrees `[-180, 180]`.
+pub fn anim_calculate_direction(vx: f32, vy: f32, base_yaw_deg: f32) -> f32 {
+    if vx * vx + vy * vy < 1e-8f32 { return 0.0f32 }
+    let vel_yaw = std.f32.atan2(vy, vx) * (180.0f32 / 3.141592653589793f32)
+    let delta = (vel_yaw - base_yaw_deg) % 360.0f32
+    if delta > 180.0f32 { delta -= 360.0f32 }
+    if delta < -180.0f32 { delta += 360.0f32 }
+    delta
+}
+
+pub fn AnimInstanceRuntime.add_curve_value(mut a: AnimInstanceRuntime, name: str, value: f32) {
+    a.curves.insert(name.clone(), value)
+}
+
+pub fn AnimInstanceRuntime.register_slot_node(mut a: AnimInstanceRuntime, slot_name: str) {
+    a.registered_slots.push(slot_name.clone())
+}
+
+pub fn AnimInstanceRuntime.consume_root_motion(mut a: AnimInstanceRuntime, scale: f32) -> (f32, f32, f32) {
+    let out = (a.root_motion_x * scale, a.root_motion_y * scale, a.root_motion_z * scale)
+    a.root_motion_x = 0.0f32
+    a.root_motion_y = 0.0f32
+    a.root_motion_z = 0.0f32
+    out
+}
+
+pub fn AnimInstanceRuntime.get_state_weight(a: AnimInstanceRuntime, state: str) -> f32 {
+    a.state_weights.lookup(state) ?? 0.0f32
+}
+
+pub fn AnimInstanceRuntime.get_state_elapsed_time(a: AnimInstanceRuntime, state: str) -> f32 {
+    a.state_elapsed.lookup(state) ?? 0.0f32
+}

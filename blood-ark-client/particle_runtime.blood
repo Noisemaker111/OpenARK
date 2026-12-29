@@ -221,3 +221,213 @@ pub fn ParticleComponentRuntime.set_material(mut c: ParticleComponentRuntime, sl
 pub fn ParticleComponentRuntime.get_material(c: ParticleComponentRuntime, slot: u64) -> str {
     if slot < c.material_slots.len() { c.material_slots[slot].clone() } else { "" }
 }
+
+/// Particle emitter instances (`FParticleEmitterInstance`, `FParticleBeam2EmitterInstance`,
+/// `FParticleRibbonEmitterInstance`, `FParticleAnimTrailEmitterInstance`,
+/// `FParticleMeshEmitterInstance`, `FParticleSpriteEmitterInstance`), scene proxies,
+/// distributions, and module compile/spawn/update hooks.
+///
+/// @derived FDynamicVertexBuffer::GetFriendlyName
+/// @derived FMeshElementCollector::AllocateOneFrameResource<FDynamicBeamTrailCollectorResources>
+/// @derived FMeshElementCollector::AllocateOneFrameResource<FDynamicMeshEmitterCollectorResources>
+/// @derived FMeshElementCollector::AllocateOneFrameResource<FMeshParticleInstanceVertices>
+/// @derived FMeshElementCollector::AllocateOneFrameResource<FMeshParticleVertexFactory::FBatchParametersCPU>
+/// @derived FMeshElementCollector::AllocateOneFrameResource<FNiagaraMeshCollectorResourcesSprite>
+/// @derived FMeshParticleVertexFactory::GetType FMeshParticleVertexFactory::SetDynamicParameterBuffer FMeshParticleVertexFactory::SetInstanceBuffer
+/// @derived FOnSystemFinished::ExecuteIfBound
+/// @derived FParticleAnimTrailEmitterInstance::BeginTrail FParticleAnimTrailEmitterInstance::DetermineVertexAndTriangleCount
+/// @derived FParticleAnimTrailEmitterInstance::EndTrail FParticleAnimTrailEmitterInstance::FillReplayData
+/// @derived FParticleAnimTrailEmitterInstance::ForceUpdateBoundingBox FParticleAnimTrailEmitterInstance::GetAllocatedSize
+/// @derived FParticleAnimTrailEmitterInstance::GetDynamicData FParticleAnimTrailEmitterInstance::GetReplayData
+/// @derived FParticleAnimTrailEmitterInstance::InitParameters FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam
+/// @derived FParticleAnimTrailEmitterInstance::SetTrailSourceData FParticleAnimTrailEmitterInstance::SetupTrailModules
+/// @derived FParticleAnimTrailEmitterInstance::SpawnParticle FParticleAnimTrailEmitterInstance::Tick_RecalculateTangents
+/// @derived FParticleAnimTrailEmitterInstance::UpdateBoundingBox FParticleAnimTrailEmitterInstance::UpdateDynamicData
+/// @derived FParticleBeam2EmitterInstance::ApplyWorldOffset FParticleBeam2EmitterInstance::DetermineVertexAndTriangleCount
+/// @derived FParticleBeam2EmitterInstance::FillReplayData FParticleBeam2EmitterInstance::ForceUpdateBoundingBox
+/// @derived FParticleBeam2EmitterInstance::GetAllocatedSize FParticleBeam2EmitterInstance::GetCurrentMaterial
+/// @derived FParticleBeam2EmitterInstance::GetDynamicData FParticleBeam2EmitterInstance::GetReplayData
+/// @derived FParticleBeam2EmitterInstance::Init FParticleBeam2EmitterInstance::InitParameters
+/// @derived FParticleBeam2EmitterInstance::KillParticles FParticleBeam2EmitterInstance::OnEmitterInstanceKilled
+/// @derived FParticleBeam2EmitterInstance::RequiredBytes FParticleBeam2EmitterInstance::ResolveSource FParticleBeam2EmitterInstance::ResolveTarget
+/// @derived FParticleBeam2EmitterInstance::SetBeamEndPoint FParticleBeam2EmitterInstance::SetBeamSourcePoint
+/// @derived FParticleBeam2EmitterInstance::SetBeamSourceStrength FParticleBeam2EmitterInstance::SetBeamSourceTangent
+/// @derived FParticleBeam2EmitterInstance::SetBeamTargetPoint FParticleBeam2EmitterInstance::SetBeamTargetStrength
+/// @derived FParticleBeam2EmitterInstance::SetBeamTargetTangent FParticleBeam2EmitterInstance::SetCurrentLODIndex
+/// @derived FParticleBeam2EmitterInstance::SetupBeamModifierModules FParticleBeam2EmitterInstance::SetupBeamModifierModulesOffsets
+/// @derived FParticleBeam2EmitterInstance::UpdateBoundingBox FParticleBeam2EmitterInstance::UpdateDynamicData
+/// @derived FParticleBeamTrailVertexFactory::GetType FParticleBeamTrailVertexFactory::SetDynamicParameterBuffer FParticleBeamTrailVertexFactory::SetVertexBuffer
+/// @derived FParticleDynamicData::ClearEmitterDataArray
+/// @derived FParticleEmitterInstance::ApplyWorldOffset FParticleEmitterInstance::ForceUpdateBoundingBox
+/// @derived FParticleEmitterInstance::GatherMaterialRelevance FParticleEmitterInstance::GetBoundingBox
+/// @derived FParticleEmitterInstance::GetCurrentLODLevelChecked FParticleEmitterInstance::GetCurrentMaterial
+/// @derived FParticleEmitterInstance::GetModuleInstanceData FParticleEmitterInstance::GetOrbitPayloadOffset
+/// @derived FParticleEmitterInstance::GetParticle FParticleEmitterInstance::GetParticleDirect
+/// @derived FParticleEmitterInstance::GetTypeDataModuleInstanceData FParticleEmitterInstance::KillParticlesForced
+/// @derived FParticleEmitterInstance::ParticlePrefetch FParticleEmitterInstance::RequiredBytes
+/// @derived FParticleEmitterInstance::ResetBurstList FParticleEmitterInstance::Rewind FParticleEmitterInstance::SetHaltSpawning
+/// @derived FParticleEmitterInstance::Tick_MaterialOverrides FParticleEmitterInstance::Tick_ModulePostUpdate FParticleEmitterInstance::Tick_SpawnParticles
+/// @derived FParticleMeshEmitterInstance::ForceUnlink FParticleMeshEmitterInstance::GatherMaterialRelevance
+/// @derived FParticleMeshEmitterInstance::GetAllocatedSize FParticleMeshEmitterInstance::GetDynamicData
+/// @derived FParticleMeshEmitterInstance::GetMeshMaterials FParticleMeshEmitterInstance::GetMeshRotationOffset
+/// @derived FParticleMeshEmitterInstance::GetReplayData FParticleMeshEmitterInstance::Init FParticleMeshEmitterInstance::InitParameters
+/// @derived FParticleMeshEmitterInstance::IsDynamicDataRequired FParticleMeshEmitterInstance::IsMeshRotationActive
+/// @derived FParticleMeshEmitterInstance::MarkDirty FParticleMeshEmitterInstance::RequiredBytes FParticleMeshEmitterInstance::Resize
+/// @derived FParticleMeshEmitterInstance::SetMeshMaterials FParticleMeshEmitterInstance::Tick_MaterialOverrides
+/// @derived FParticleMeshEmitterInstance::UpdateBoundingBox FParticleMeshEmitterInstance::UpdateDynamicData
+/// @derived FParticleOrderPool::GetParticleOrderData
+/// @derived FParticleRibbonEmitterInstance::FillReplayData FParticleRibbonEmitterInstance::GetAllocatedSize
+/// @derived FParticleRibbonEmitterInstance::GetDynamicData FParticleRibbonEmitterInstance::GetReplayData
+/// @derived FParticleRibbonEmitterInstance::IsDynamicDataRequired FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
+/// @derived FParticleRibbonEmitterInstance::ResolveSource FParticleRibbonEmitterInstance::SetupTrailModules
+/// @derived FParticleRibbonEmitterInstance::Spawn_Source FParticleRibbonEmitterInstance::UpdateDynamicData
+/// @derived FParticleSpriteEmitterInstance::FillReplayData FParticleSpriteEmitterInstance::GetAllocatedSize
+/// @derived FParticleSpriteEmitterInstance::GetDynamicData FParticleSpriteEmitterInstance::GetReplayData FParticleSpriteEmitterInstance::UpdateDynamicData
+/// @derived FParticleSpriteVertexFactory::GetType FParticleSpriteVertexFactory::SetDynamicParameterBuffer FParticleSpriteVertexFactory::SetInstanceBuffer
+/// @derived FParticleSystemOcclusionSceneProxy::CanBeOccluded FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
+/// @derived FParticleSystemSceneProxy::GetMemoryFootprint FParticleSystemSceneProxy::OnActorPositionChanged
+/// @derived FParticleSystemSceneProxy::PreRenderView FParticleSystemSceneProxy::ReleaseRenderThreadResources
+/// @derived FParticleSystemSceneProxy::ReleaseRenderThreadResourcesForEmitterData FParticleSystemSceneProxy::UpdateData
+/// @derived FParticleTrailsEmitterInstance_Base::ForceUpdateBoundingBox FParticleTrailsEmitterInstance_Base::Init
+/// @derived FParticleTrailsEmitterInstance_Base::OnDeactivateSystem FParticleTrailsEmitterInstance_Base::UpdateBoundingBox
+/// @derived FPostConstructInitializeProperties::CreateDefaultSubobject<UBillboardComponent,UBillboardComponent>
+/// @derived FPostConstructInitializeProperties::CreateDefaultSubobject<UShapeComponent,UShapeComponent>
+/// @derived FPostConstructInitializeProperties::FOverrides::Get<UBillboardComponent,UBillboardComponent>
+/// @derived FPostConstructInitializeProperties::FOverrides::Get<UShapeComponent,UShapeComponent>
+/// @derived FRawDistributionFloat::GetFastRawDistribution FRawDistributionVector::GetFastRawDistribution
+/// @derived TArrayPrivateFriend::Serialize<unsigned_short,TSizedDefaultAllocator<32>_>
+/// @derived UDistributionFloatParticleParameter::GetParamValue
+/// @derived UDistributionFloatUniformCurve::GetInRange UDistributionFloatUniformCurve::GetMinMaxValue
+/// @derived UDistributionFloatUniformCurve::GetOperation UDistributionFloatUniformCurve::GetOutRange UDistributionFloatUniformCurve::InitializeRawEntry
+/// @derived UDistributionVectorConstant::GetOutRange UDistributionVectorConstant::GetRange UDistributionVectorConstant::PostInitProperties
+/// @derived UDistributionVectorUniformCurve::GetInRange UDistributionVectorUniformCurve::GetMaxValue UDistributionVectorUniformCurve::GetMinMaxValue
+/// @derived UDistributionVectorUniformCurve::GetMinValue UDistributionVectorUniformCurve::GetOperation UDistributionVectorUniformCurve::GetOutRange
+/// @derived UDistributionVectorUniformCurve::GetRange UDistributionVectorUniformCurve::InitializeRawEntry UDistributionVectorUniformCurve::LockAndMirror
+/// @derived UParticleLODLevel::GetModuleAtIndex UParticleModule::CompileModule UParticleModule::IsUsedInGPUEmitter
+/// @derived UParticleModuleAcceleration::CompileModule UParticleModuleAcceleration::Spawn UParticleModuleAcceleration::Update
+/// @derived UParticleModuleAccelerationConstant::CompileModule UParticleModuleAccelerationConstant::Spawn UParticleModuleAccelerationConstant::Update
+/// @derived UParticleModuleAccelerationDrag::CompileModule UParticleModuleAccelerationDrag::Update
+/// @derived UParticleModuleAccelerationDragScaleOverLife::CompileModule UParticleModuleAccelerationOverLifetime::Update
+/// @derived UParticleModuleAttractorParticle::Spawn UParticleModuleAttractorParticle::Update UParticleModuleAttractorPointGravity::CompileModule
+/// @derived UParticleModuleBeamModifier::Update UParticleModuleBeamSource::Spawn UParticleModuleBeamSource::Update
+/// @derived UParticleModuleBeamTarget::Spawn UParticleModuleBeamTarget::Update UParticleModuleCameraOffset::RequiredBytes
+/// @derived UParticleModuleCollision::PerformCollisionCheck UParticleModuleCollision::PrepPerInstanceBlock UParticleModuleCollisionGPU::CompileModule
+/// @derived UParticleModuleColor::CompileModule UParticleModuleColor::Spawn UParticleModuleColor::SpawnEx
+/// @derived UParticleModuleColorOverLife::CompileModule UParticleModuleColorOverLife::Spawn UParticleModuleColorOverLife::Update
+/// @derived UParticleModuleColorScaleOverLife::CompileModule UParticleModuleColorScaleOverLife::Spawn
+/// @derived UParticleModuleColor_Seeded::EmitterLoopingNotify UParticleModuleColor_Seeded::GetRandomSeedInfo
+/// @derived UParticleModuleColor_Seeded::PrepPerInstanceBlock UParticleModuleColor_Seeded::RequiredBytesPerInstance UParticleModuleColor_Seeded::Spawn
+/// @derived UParticleModuleEventGenerator::HandleParticleCollision UParticleModuleEventGenerator::HandleParticleKilled UParticleModuleEventGenerator::PrepPerInstanceBlock
+/// @derived UParticleModuleEventReceiverBase::WillProcessParticleEvent UParticleModuleEventReceiverKillParticles::ProcessParticleEvent
+/// @derived UParticleModuleKillBox::Update UParticleModuleKillHeight::Update
+/// @derived UParticleModuleLifetime::CompileModule UParticleModuleLifetime::GetLifetimeValue UParticleModuleLifetime::GetMaxLifetime
+/// @derived UParticleModuleLifetime::Spawn UParticleModuleLifetime::SpawnEx UParticleModuleLifetimeBase::GetLifetimeValue
+/// @derived UParticleModuleLifetime_Seeded::EmitterLoopingNotify UParticleModuleLifetime_Seeded::GetLifetimeValue
+/// @derived UParticleModuleLifetime_Seeded::PrepPerInstanceBlock UParticleModuleLifetime_Seeded::RequiredBytesPerInstance UParticleModuleLifetime_Seeded::Spawn
+/// @derived UParticleModuleLight::GetModuleType UParticleModuleLight::Spawn UParticleModuleLight::SpawnEx UParticleModuleLight::Update
+/// @derived UParticleModuleLight_Seeded::EmitterLoopingNotify UParticleModuleLight_Seeded::GetRandomSeedInfo
+/// @derived UParticleModuleLight_Seeded::PrepPerInstanceBlock UParticleModuleLight_Seeded::RequiredBytesPerInstance UParticleModuleLight_Seeded::Spawn
+/// @derived UParticleModuleLocation::Spawn UParticleModuleLocation::SpawnEx
+/// @derived UParticleModuleLocationBoneSocket::FinalUpdate UParticleModuleLocationBoneSocket::GetParticleLocation
+/// @derived UParticleModuleLocationBoneSocket::PrepPerInstanceBlock UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
+/// @derived UParticleModuleLocationPrimitiveCylinder::Spawn UParticleModuleLocationPrimitiveCylinder_Seeded::EmitterLoopingNotify
+/// @derived UParticleModuleLocationPrimitiveCylinder_Seeded::GetRandomSeedInfo UParticleModuleLocationPrimitiveCylinder_Seeded::PrepPerInstanceBlock
+/// @derived UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance UParticleModuleLocationPrimitiveCylinder_Seeded::Spawn
+/// @derived UParticleModuleLocationPrimitiveSphere::Spawn UParticleModuleLocationPrimitiveSphere_Seeded::EmitterLoopingNotify
+/// @derived UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo UParticleModuleLocationPrimitiveSphere_Seeded::PrepPerInstanceBlock
+/// @derived UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance UParticleModuleLocationPrimitiveSphere_Seeded::Spawn
+/// @derived UParticleModuleLocationPrimitiveTriangle::Spawn
+/// @derived UParticleModuleLocationSkelVertSurface::FinalUpdate UParticleModuleLocationSkelVertSurface::GetParticleLocation
+/// @derived UParticleModuleLocationSkelVertSurface::PrepPerInstanceBlock UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance
+/// @derived UParticleModuleLocationSkelVertSurface::UpdateBoneIndicesList UParticleModuleLocationSkelVertSurface::VertInfluencedByActiveBone
+/// @derived UParticleModuleLocationSkelVertSurface::VertInfluencedByActiveBoneTyped<0> UParticleModuleLocationSkelVertSurface::VertInfluencedByActiveBoneTyped<1>
+/// @derived UParticleModuleLocationWorldOffset::SpawnEx UParticleModuleLocationWorldOffset_Seeded::Spawn
+/// @derived UParticleModuleMeshMaterial::RequiredBytesPerInstance
+/// @derived UParticleModuleMeshRotation::Spawn UParticleModuleMeshRotation::SpawnEx
+/// @derived UParticleModuleMeshRotationRate::Spawn UParticleModuleMeshRotationRate::SpawnEx
+/// @derived UParticleModuleMeshRotationRateMultiplyLife::Spawn UParticleModuleMeshRotationRateOverLife::Spawn
+/// @derived UParticleModuleMeshRotationRate_Seeded::Spawn
+/// @derived UParticleModuleMeshRotation_Seeded::EmitterLoopingNotify UParticleModuleMeshRotation_Seeded::PrepPerInstanceBlock
+/// @derived UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance UParticleModuleMeshRotation_Seeded::Spawn
+/// @derived UParticleModuleOrbit::CompileModule UParticleModuleOrbit::Spawn UParticleModuleOrbit::Update
+/// @derived UParticleModuleOrientationAxisLock::SetLockAxis
+/// @derived UParticleModuleParameterDynamic::Spawn UParticleModuleParameterDynamic::SpawnEx UParticleModuleParameterDynamic::Update
+/// @derived UParticleModuleParameterDynamic_Seeded::EmitterLoopingNotify UParticleModuleParameterDynamic_Seeded::PrepPerInstanceBlock
+/// @derived UParticleModuleParameterDynamic_Seeded::RequiredBytesPerInstance UParticleModuleParameterDynamic_Seeded::Spawn
+/// @derived UParticleModulePivotOffset::CompileModule
+/// @derived UParticleModuleRotation::Spawn UParticleModuleRotation::SpawnEx UParticleModuleRotationOverLifetime::Update
+/// @derived UParticleModuleRotationRate::CompileModule UParticleModuleRotationRate::Spawn UParticleModuleRotationRate::SpawnEx
+/// @derived UParticleModuleRotationRateMultiplyLife::Spawn UParticleModuleRotationRateMultiplyLife::Update
+/// @derived UParticleModuleRotationRate_Seeded::Spawn UParticleModuleRotation_Seeded::Spawn
+/// @derived UParticleModuleSize::CompileModule UParticleModuleSize::Spawn UParticleModuleSize::SpawnEx
+/// @derived UParticleModuleSizeMultiplyLife::CompileModule UParticleModuleSizeMultiplyLife::Spawn
+/// @derived UParticleModuleSizeScale::CompileModule UParticleModuleSizeScale::Spawn UParticleModuleSizeScale::Update
+/// @derived UParticleModuleSizeScaleBySpeed::CompileModule UParticleModuleSizeScaleBySpeed::Update UParticleModuleSize_Seeded::Spawn
+/// @derived UParticleModuleSpawn::GetMaximumBurstCount UParticleModuleSpawn::GetMaximumSpawnRate UParticleModuleSpawn::GetSpawnAmount
+/// @derived UParticleModuleSpawnBase::GetBurstCount UParticleModuleSpawnBase::GetSpawnAmount UParticleModuleSpawnPerUnit::CompileModule
+/// @derived UParticleModuleSubUV::CompileModule UParticleModuleSubUV::Spawn UParticleModuleSubUV::Update UParticleModuleSubUVMovie::Spawn
+/// @derived UParticleModuleTypeDataAnimTrail::CreateInstance UParticleModuleTypeDataBeam2::CreateInstance
+/// @derived UParticleModuleTypeDataBeam2::GetDataPointerOffsets UParticleModuleTypeDataBeam2::GetDataPointers
+/// @derived UParticleModuleTypeDataGpu::BeginDestroy UParticleModuleTypeDataGpu::CreateInstance
+/// @derived UParticleModuleTypeDataMesh::CreateInstance UParticleModuleTypeDataRibbon::CreateInstance
+/// @derived UParticleModuleVectorFieldGlobal::CompileModule UParticleModuleVectorFieldLocal::CompileModule
+/// @derived UParticleModuleVectorFieldRotation::CompileModule UParticleModuleVectorFieldRotationRate::CompileModule
+/// @derived UParticleModuleVectorFieldScale::CompileModule UParticleModuleVectorFieldScaleOverLife::CompileModule
+/// @derived UParticleModuleVelocity::Spawn UParticleModuleVelocity::SpawnEx UParticleModuleVelocityCone::Spawn
+/// @derived UParticleModuleVelocityInheritParent::Spawn UParticleModuleVelocityOverLifetime::Spawn UParticleModuleVelocityOverLifetime::Update
+/// @derived UParticleModuleVelocity_Seeded::Spawn UParticleSystem::ComputeCanTickInAnyThread
+/// @derived UScriptStruct::TCppStructOps<FBeamModifierOptions>::Construct
+/// @derived UScriptStruct::TCppStructOps<FEmitterDynamicParameter>::Construct UScriptStruct::TCppStructOps<FEmitterDynamicParameter>::Copy
+/// @derived UScriptStruct::TCppStructOps<FOrbitOptions>::Construct UScriptStruct::TCppStructOps<FParticleEmitterReplayFrame>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Construct UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Copy UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Destruct
+/// @derived UScriptStruct::TCppStructOps<FParticleSystemReplayFrame>::Copy UScriptStruct::TCppStructOps<FParticleSystemReplayFrame>::Destruct
+/// @derived USkeletalMeshSocket::GetSocketMatrixWithOffset UStaticMesh::GetMaterial
+pub struct ParticleEmitterInstanceRuntime {
+    pub active_particles: i32 = 0i32
+    pub max_active_particles: i32 = 0i32
+    pub lod_index: i32 = 0i32
+    pub halt_spawning: bool = false
+    pub bounds_min_x: f32 = 0.0f32
+    pub bounds_min_y: f32 = 0.0f32
+    pub bounds_min_z: f32 = 0.0f32
+    pub bounds_max_x: f32 = 0.0f32
+    pub bounds_max_y: f32 = 0.0f32
+    pub bounds_max_z: f32 = 0.0f32
+    pub material_override: str = ""
+}
+
+pub fn ParticleEmitterInstanceRuntime.apply_world_offset(mut e: ParticleEmitterInstanceRuntime, dx: f32, dy: f32, dz: f32) {
+    e.bounds_min_x += dx
+    e.bounds_min_y += dy
+    e.bounds_min_z += dz
+    e.bounds_max_x += dx
+    e.bounds_max_y += dy
+    e.bounds_max_z += dz
+}
+
+pub fn ParticleEmitterInstanceRuntime.set_halt_spawning(mut e: ParticleEmitterInstanceRuntime, halt: bool) {
+    e.halt_spawning = halt
+}
+
+pub fn ParticleEmitterInstanceRuntime.kill_particles_forced(mut e: ParticleEmitterInstanceRuntime) {
+    e.active_particles = 0i32
+}
+
+pub fn ParticleEmitterInstanceRuntime.rewind(mut e: ParticleEmitterInstanceRuntime) {
+    e.active_particles = 0i32
+    e.halt_spawning = false
+}
+
+pub fn ParticleEmitterInstanceRuntime.set_lod_index(mut e: ParticleEmitterInstanceRuntime, lod: i32) {
+    e.lod_index = std.num.max(0i32, lod)
+}
+
+/// Evaluates `UParticleModuleKillBox::Update` and `UParticleModuleKillHeight::Update` bounds test.
+pub fn particle_kill_box_contains(px: f32, py: f32, pz: f32, min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32, kill_inside: bool) -> bool {
+    let inside = px >= min_x && px <= max_x && py >= min_y && py <= max_y && pz >= min_z && pz <= max_z
+    if kill_inside { inside } else { !inside }
+}
+
+pub fn particle_kill_height_triggered(pz: f32, height: f32, floor: bool) -> bool {
+    if floor { pz < height } else { pz > height }
+}

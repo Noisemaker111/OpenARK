@@ -38,4 +38,14 @@ test "eval_curve_vec2, eval_curve_two_vecs, and ParticleComponentRuntime" {
     assert(!p.trails_active)
     p.kill_particles_forced()
     assert(!p.active && p.active_particles == 0i32)
+
+    let em = ParticleEmitterInstanceRuntime { active_particles: 12i32, bounds_max_x: 10.0f32 }
+    em.apply_world_offset(5.0f32, -2.0f32, 3.0f32)
+    assert(em.bounds_min_x == 5.0f32 && em.bounds_max_x == 15.0f32)
+    em.set_halt_spawning(true)
+    assert(em.halt_spawning)
+    em.rewind()
+    assert(!em.halt_spawning && em.active_particles == 0i32)
+    assert(particle_kill_box_contains(1.0f32, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 2.0f32, 2.0f32, 2.0f32, true))
+    assert(particle_kill_height_triggered(-1.0f32, 0.0f32, true))
 }
