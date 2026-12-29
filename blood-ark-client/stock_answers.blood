@@ -240,7 +240,15 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     let inputs = c[2].split(" ")
                     let n = Vec.new<f32>()
                     for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                    let .Some(ours) = native_own(mut asked_shaders, function, n)? else { incomplete = true; break }
+                    // Native frames are answered only by: (1) the real global shader map binary asset decoder,
+                    // (2) the real machine-code lifter (`blood_ark_functions.answer`), or (3) the BPVM script host
+                    // for PDB-backed `exec`/`exec-static` bindings.
+                    let ours_opt: Option<Vec<f32>> = if asked_shaders.answer(function, n)? is .Some(value) { .Some(move value) }
+                        else if blood_ark_bpvm.native_text(n) is .Some(frame) {
+                            if blood_ark_functions.answer(function, frame) is .Some(x) { .Some(blood_ark_bpvm.native_words(x)) }
+                            else { blood_ark_bpvm.native_answer(function, n) }
+                        } else { .None }
+                    let .Some(ours) = ours_opt else { incomplete = true; break }
                     if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
                     s.compare(c[1], names, n, c[3].split(" "), ours, private_calls)
                     if !skip_ours { numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n") }
@@ -379,14 +387,4 @@ priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     for k in 0..shown { out.push_str("  ${s.lines[k * s.lines.len() / shown].replace("\t", "\n      ")}\n") }
     if s.lines.len() > shown { out.push_str("  all ${s.lines.len()}: $list\n") }
     out.to_str() catch { std.Malformed { .. } => "" }
-}
-
-/// What Blood's own function answers to a native frame. Each owner of a part of the client has a line; the first that has the
-/// function answers.
-fn native_own(mut shaders: AskedShaders, function: str, n: [f32]) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    // An asset-backed frame needs the actual map before the ordinary member reader sees the object.
-    if shaders.answer(function, n)? is .Some(value) { return .Some(move value) }
-    let frame = blood_ark_bpvm.native_text(n) ?? return .None
-    if blood_ark_functions.answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
-    blood_ark_bpvm.native_answer(function, n)
 }

@@ -133,7 +133,7 @@ something there. Where two would do, the function is left out.
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
-an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks `blood_ark_functions.answer` first, then the script host: a new owner adds
+an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `stock_answers.blood` asks `asked_shaders.answer` for asset-backed shader map lookups, then `blood_ark_functions.answer` (the real machine-code lifter), then the BPVM script host for PDB-backed `exec`/`exec-static` bindings. A new owner adds
 a line there.
 
 ## Asking functions by name in bulk

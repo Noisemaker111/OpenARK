@@ -7,7 +7,7 @@ test "a native shader lookup uses the loaded map for asset frames" {
         let _ = shaders.kept.insert("FAtmosphericVS")
         let name = "TShaderMap<FGlobalShaderType>::GetShader<FAtmosphericVS>"
         let frame = blood_ark_bpvm.native_words("member|.Shaders=@asset globalshadercache-pcd3d_sm5.bin;")
-        let .Some(words) = native_own(mut shaders, name, frame)? else { assert false; return }
+        let .Some(words) = shaders.answer(name, frame)? else { assert false; return }
         let .Some(answer) = blood_ark_bpvm.native_text(words) else { assert false; return }
         assert(answer.starts_with("@shader FAtmosphericVS;|>"))
         assert(answer.ends_with("FShader::CheckShaderIsValid(@shader FAtmosphericVS;)"))
