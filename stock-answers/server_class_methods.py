@@ -1,5 +1,5 @@
 """Bind the native server reader's full effects to reflected scalar class inputs."""
-from collections import Counter
+from collections import Counter, defaultdict
 import io
 import re
 
@@ -28,7 +28,7 @@ def extend(made, groups):
                 for kind, key, why in [line.split("\t")] if kind == "setting" and not why}
     existing = {f.m.name for f in made.functions}
     extra = []
-    methods = {}
+    methods, dependent = {}, {}
     stops = Counter()
     reader = made.reader
     names = [name for name, _ in direct(reader.p, settings, io.StringIO())
@@ -52,12 +52,15 @@ def extend(made, groups):
             continue
         extra.append(made.functions[-1])
         methods[name] = (fn.m.kind, fields, len(fn.m.sig.params))
+        if reader.receiver_dependent:
+            dependent[name] = fn.body
     if not methods:
         raise ValueError("no class methods")
     print(len(methods), "class methods on", len({kind for kind, _, _ in methods.values()}),
           "owners,", len({(kind, k) for kind, fields, _ in methods.values() for k, _ in fields}), "inputs")
     print("First stops:", stops.most_common(8))
     groups["setting_methods"] = extra
+    calls = dispatch(made, methods, dependent, settings, extra)
     out = ['''namespace blood_ark_server_functions
 
 /// A reflected class may have no sparse constructor row, yet still have
@@ -76,12 +79,12 @@ pub fn setting_parent(name: str) -> Option<str> {
 pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> {
     match function {''']
     for name, (owner, fields, arity) in sorted(methods.items()):
-        if not re.fullmatch(r"[AU]\w+", owner) or not re.fullmatch(r"[\w:]+", name):
+        if not re.fullmatch(r"[AU]\w+", owner) or not re.fullmatch(r"[\w:]+(?:@[AU]\w+)?", name):
             raise ValueError(name)
         values = ", ".join(f'("{field}", "{kind}")' for field, kind in fields)
         out.append(f'        "{name}" => .Some(("{owner[1:]}", {arity}u64, [{values}]))')
     out.append("        _ => .None\n    }\n}\n")
-    return "\n".join(out) + "\n" + enum_table(reader.a.layouts, methods)
+    return "\n".join(out) + "\n" + enum_table(reader.a.layouts, methods) + "\n" + calls
 
 
 def enum_table(layouts, methods):
@@ -105,4 +108,49 @@ pub fn setting_enum(owner: str, field: str, label: str) -> Option<str> {
             out.append(f'            "{label}" => .Some("{value}")')
         out.append("            _ => .None\n        }")
     out.append("        _ => .None\n    }\n}\n")
+    return "\n".join(out)
+
+
+def dispatch(made, methods, dependent, settings, extra):
+    """Translate inherited virtual calls on the real classes that set these inputs."""
+    directory = ROOT / "ark-server-list"
+    names = (directory / "names.tsv").read_text().splitlines()
+    by_key = defaultdict(set)
+    for line in (directory / "content.tsv").read_text().splitlines():
+        if line.startswith("#"):
+            continue
+        category, _, kind, _, why, ids = line.split("\t")
+        if kind and not why and category != "script":
+            for index in ids.split():
+                by_key[names[int(index, 36)]].add(kind)
+    reader = made.reader
+    out = ['''/// @derived ShooterGameServer.exe virtual tables of the listed receivers
+pub fn setting_body(function: str, native: str) -> Option<str> {
+    match (function, native) {''']
+    count, blocked = 0, 0
+    for name, original in sorted(dependent.items()):
+        owner, fields, _ = methods[name]
+        receivers = {kind for base in reader.events.parents(owner) for field, _ in fields
+                     for kind in by_key.get(base + "::" + field, ())
+                     if kind != owner and owner in reader.events.parents(kind)}
+        for kind in sorted(receivers):
+            fn = made.add(name, receiver=kind)
+            label = f"{name}@{kind}"
+            arm = f'        ("{name}", "{kind[1:]}") => '
+            actual = sorted(set(inputs(fn, settings))) if fn else []
+            if not fn or not set(fields).issubset(actual):
+                out.append(arm + ".None")
+                blocked += 1
+                continue
+            if fn.body == original and actual == fields:
+                continue
+            if actual != fields:
+                methods[label] = kind, actual, len(fn.m.sig.params)
+            selected = made.functions[-1]
+            selected.m.name = label
+            extra.append(selected)
+            out.append(arm + f'.Some("{label}")')
+            count += 1
+    out.append("        _ => .Some(function.clone())\n    }\n}\n")
+    print(count, "derived bodies,", blocked, "unresolved")
     return "\n".join(out)

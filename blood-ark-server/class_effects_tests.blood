@@ -50,3 +50,38 @@ test "a world referenced through an indirect array participates in the call sequ
     let effect = entry.method_effect(method, "member|$actors|$contexts|$state") ?? ""
     assert effect == "1|>UShooterGameViewportClient::GetGameWorld()|>UShooterGameViewportClient::GetViewportClient(@;)|>UEngine::GetWorldContexts(@engine;)|>UWorld::GetNetMode(@world;)"
 }
+
+test "native overrides on a derived class control the call order" {
+    let dino = native_settings("PrimalDinoCharacter")
+    let method = "APrimalCharacter::AllowSaving"
+    let state = "member|.bIsDead=F|.bIsOceanManagerDino=F|.bIsHordeDino=F|.OwnerMission=@;"
+    dino.values.insert("bPreventSaving", .Flag { v: false })
+    let first = dino.method_effect(method, state) ?? ""
+    assert first == "T|>APrimalCharacter::IsDead(@this;)|>APrimalDinoCharacter::IsPrimalDino(@this;)|>APrimalDinoCharacter::IsMissionDino(@this;)"
+    dino.values.insert("bPreventSaving", .Flag { v: true })
+    assert dino.method_effect(method, state) == .Some("F")
+    assert dino.method_effect("$method@APrimalDinoCharacter", state).is_none()
+}
+
+test "a setting read only in the override still comes from the class" {
+    let dino = native_settings("PrimalDinoCharacter")
+    let method = "APrimalCharacter::GetKillXP"
+    let state = "exec|.MyCharacterStatusComponent=@;|.OwnerMission=@;|.bNoKillXP=F"
+    dino.values.insert("KillXPBase", .Number { v: 2.0f32 })
+    dino.values.insert("bUseWildDinoMapMultipliers", .Flag { v: false })
+    let result = "f40000000|>APrimalDinoCharacter::IsPrimalDino(@this;)|>APrimalDinoCharacter::IsPrimalDino(@this;)"
+    assert dino.method_effect(method, state) == .Some(result.clone())
+    assert dino.method_effect(method, "$state|.bUseWildDinoMapMultipliers=F") == .Some(result)
+    assert dino.method_effect(method, "$state|.bUseWildDinoMapMultipliers=T").is_none()
+}
+
+test "a math import is recomputed and must have the observed operands" {
+    let buff = native_settings("PrimalBuff_Grappled")
+    buff.values.insert("TetherTensionExponent", .Number { v: 2.0f32 })
+    let method = "APrimalBuff_Grappled::ModifyTetherTensionLerpValue_Implementation"
+    let state = "member|f00000000"
+    let call = "MSVCR120%21powf(f00000000,f40000000)"
+    assert buff.method_effect(method, "$state|!$call=0") == .Some("f00000000|>$call")
+    assert buff.method_effect(method, "$state|!MSVCR120%21powf(f00000000,f00000000)=1065353216").is_none()
+    assert buff.method_effect(method, "$state|!$call=0|!$call=0").is_none()
+}

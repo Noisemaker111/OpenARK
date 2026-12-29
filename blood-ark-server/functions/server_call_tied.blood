@@ -1717,6 +1717,33 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"], f.heard.f32(arg0_at_my_character_status_component.current_status_values_11))
             f.give("-")
         }
+        "AShooterPlayerController::ClientResetRespawningFlag" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_is_respawning: f.bool(["this.bIsRespawning"]) }
+            let program = ArkProgram {}
+            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { first_spawn_not_targetable_for_time: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.FirstSpawnNotTargetableForTime"]) })
+            }
+            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
+            AShooterPlayerController.client_reset_respawning_flag(mut this, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_outer_owning_world_persistent_level_actors_items_data_each_at, this_player, mut f.heard)
+            f.put(["this.bIsRespawning"], if this.b_is_respawning { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientResetRespawningFlag_Implementation" => {
+            let this = AShooterPlayerController { b_is_respawning: f.bool(["this.bIsRespawning"]) }
+            let this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<APrimalWorldSettings> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data") {
+                this_outer_owning_world_persistent_level_actors_items_data_each_at.push(APrimalWorldSettings { first_spawn_not_targetable_for_time: f.f32(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data.$i*.FirstSpawnNotTargetableForTime"]) })
+            }
+            AShooterPlayerController.client_reset_respawning_flag_implementation(mut this, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
+            f.put(["this.bIsRespawning"], if this.b_is_respawning { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterPlayerController::ClientSendFolderData_Implementation" => {
             let this = AShooterPlayerController { player: f.thing(["this.Player"]) }
             let arg0 = f.thing(["arg0"])
@@ -2296,6 +2323,13 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_call_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::ClientItemMessageNotification_Implementation" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
@@ -2348,13 +2382,6 @@ priv fn server_call_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn server_call_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation" => {
             let this = UPrimalInventoryComponent { b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]) }
             let arg0 = f.bool(["arg0"])

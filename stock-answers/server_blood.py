@@ -198,6 +198,7 @@ def write_support(out, namespace=SERVER_NAMESPACE):
         src = (ROOT / "blood-ark-client/functions" / name).read_text()
         src = src.replace("namespace blood_ark_functions", f"namespace {namespace}", 1)
         if name == "frame.blood":
+            maths = " | ".join(f'"MSVCR120%21{n}"' for n in sorted(Reader.MATHS))
             src = src.replace(
                 "    odd: bool\n}",
                 "    odd: bool\n    /// Live server execution records newly written fields instead of treating omitted fields as errors.\n    live: bool = false\n}",
@@ -235,6 +236,36 @@ def write_support(out, namespace=SERVER_NAMESPACE):
             if refers {''',
                 1,
             ).replace(
+                "    let picked = parts.len()",
+                "    let maths = Vec.new<str>()\n    let picked = parts.len()",
+                1,
+            ).replace(
+                '        if parts[i].starts_with("!") { return .None }',
+                '''        // Generated Blood computes these imports. Check the recorded
+        // arguments against the calls it actually made, never use the supplied result.
+        if parts[i].starts_with("!") {
+            let eq = parts[i].find(")=") catch { NotFound => return .None }
+            let call = parts[i][1u64..eq + 1u64].clone()
+            if !native_math(call) { return .None }
+            maths.push(">$call")
+            continue
+        }''',
+                1,
+            ).replace(
+                "    let changed: Vec<str> = []",
+                '''    if !maths.is_empty() {
+        let called = Vec.new<str>()
+        for k in 0..f.heard.said.len() {
+            let call = f.heard.said[k]
+            if call.starts_with(">MSVCR120%21") && native_math(call[1u64..call.len()].clone()) {
+                called.push(call.clone())
+            }
+        }
+        if called != maths { return .None }
+    }
+    let changed: Vec<str> = []''',
+                1,
+            ).replace(
                 "    if there { return }\n    let was = f.find(paths)",
                 '    if there { return }\n    if f.live && !paths.is_empty() {\n        let p = paths[0].clone()\n        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }\n        f.parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })\n        return\n    }\n    let was = f.find(paths)',
                 1,
@@ -247,6 +278,13 @@ def write_support(out, namespace=SERVER_NAMESPACE):
                 "    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: \"\", named: [], odd: false, live }",
                 1,
             )
+            src += f'''\npriv fn native_math(call: str) -> bool {{
+    match call.split("(")[0] {{
+        {maths} => true
+        _ => false
+    }}
+}}
+'''
         (out / name).write_text(src)
 
 

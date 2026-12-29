@@ -1056,12 +1056,19 @@ class Reader:
         """The parts of the image nothing can write: constants lie there."""
         return [(BASE + rva, BASE + rva + size) for name, rva, size, *_ in self.a.sections if name in (".rdata", "_RDATA")]
 
-    def meaning(self, name):
+    def meaning(self, name, receiver=None):
         name, _, variant = name.partition("#")
         rva, size, sig = self.p.body(name, int(variant) if variant else None)
         kind = sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not self.a.layouts.known(kind):
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
+        # A derived receiver can use a different virtual table and event map
+        # even when the selected entry point belongs to its base class.
+        if receiver is not None:
+            if not sig.member or sig.constructor or (0, kind) not in self.a.layouts.of(receiver)[2]:
+                raise NotPlain("not a zero-offset base of " + receiver)
+            kind = receiver
+        self.receiver_dependent = False
         # What one function was worked out of is nothing to the next.
         Node.made = dict(FIRST_NODES)
         if len(self.bodies) > 1500:
@@ -1258,6 +1265,7 @@ class Reader:
                     kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
                     if not kind or off != 0:
                         raise NotPlain("calls UObjectBaseUtility::GetInterfaceAddress")
+                    self.receiver_dependent |= base == "this"
                     self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
                                      f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
                     res = const(0, 64)
@@ -1343,7 +1351,8 @@ class Reader:
             # A conditional receiver can identify a shared body only on the
             # non-null path. A constant-return leaf also runs without a receiver.
             receiver = self.reg(s, "rcx")
-            if sig.member and rva in self.p.folded and self.solid(receiver)[1] and not self.p.common_call(rva):
+            nullable = self.solid(receiver)[1] or receiver.op in ("leaf", "elem") and receiver.a[-1].kind == "obj"
+            if sig.member and rva in self.p.folded and nullable and not self.p.common_call(rva):
                 ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
                 shared = self.folded_slots(rva, ops, s)
                 if shared and not shared[1]:
@@ -1516,6 +1525,7 @@ class Reader:
             return self.join(cond, self.find_event(rva, a_s, last), self.find_event(rva, b_s, last))
         if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
             base = cls.a[0]
+            self.receiver_dependent |= base == "this"
             self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
                              f"a `{self.kinds[base]}` is taken to be of that class itself: one of a class made from it may do something else")
             cls = node("class", 64, self.kinds[base])
@@ -1870,9 +1880,24 @@ class Reader:
             return None
         if bounds:
             common, possible = bounds
-            if all(self.unused_slot(rva, i) for i in range(common, possible)):
-                args = self.handed(Signature(False, "void", ("void *",) * common), s)
-                return label, args + (("void *", node("unseen", 64)),) * (possible - common)
+            args = self.handed(Signature(False, "void", ("void *",) * common), s)
+            for i in range(common, possible):
+                if rva not in self.bodies:
+                    self.bodies[rva] = self.control(rva, self.sizes[rva])
+                fn = self.bodies[rva]
+                if isinstance(fn, str):
+                    return None
+                block, _ = fn.blocks[BASE + rva]
+                if not block:
+                    return None
+                size = block[-1].address + block[-1].size - (BASE + rva)
+                if self.call_slots.use(BASE + rva, size, i) == "read pointer width":
+                    args += (("void *", self.argument(s, i, "void *")),)
+                elif self.unused_slot(rva, i):
+                    args += (("void *", node("unseen", 64)),)
+                else:
+                    return None
+            return label, args
         return None
 
     def callee(self, r, s):
@@ -2554,6 +2579,7 @@ class Reader:
     def table(self, base):
         """The virtual functions of a thing's class, taken to be the class its pointer names."""
         kind = self.kinds[base]
+        self.receiver_dependent |= base == "this"
         self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
         # A class with interfaces has a table for each. Its own, at its start, bears its engine parent's name; where that one is
         # there, the table without a name is a later part's.
@@ -2831,6 +2857,11 @@ class Reader:
     def to_level(self, p, kind):
         """What an actor lies in is a level: `AActor::GetLevel` takes it for one unasked."""
         actor = p.op in ("leaf", "elem") and p.a[-1].paths == (".Outer",) and "AActor" in self.p.receivers(self.kinds[p.a[0]], 0)
+        # AActor::GetWorldSettings uses the first actor of the persistent
+        # level. The question world installs its APrimalWorldSettings there.
+        if (p.op == "elem" and kind == "AActor" and is_const(p.a[1], 0)
+                and p.a[0].endswith(".PersistentLevel.Actors.Items.Data[]")):
+            return "APrimalWorldSettings"
         if p.op == "leaf" and p.a[0] == "program.GEngine" and p.a[-1].paths == (".GameSingleton",):
             # The one thing ARK keeps for the whole game: every function that asks for it takes it for this, unasked.
             return "UPrimalGlobals"
@@ -2903,6 +2934,11 @@ class Reader:
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
         base_p, more = self.split_ite(p)
         if base_p is not None:
+            # A return of the tested pointer on its own null branch is zero
+            # even if that pointer was itself chosen on several paths.
+            check, left, right = base_p.a
+            if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
+                return self.fetch(add(right, more), n, self.where(s, no(check)))
             if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
                 return ite(base_p.a[0], self.fetch(add(base_p.a[1], more), n, self.where(s, base_p.a[0])), self.fetch(add(base_p.a[2], more), n, self.where(s, no(base_p.a[0]))))
             if is_const(base_p.a[1], 0) != is_const(base_p.a[2], 0):
@@ -2961,6 +2997,11 @@ class Reader:
         n = v.w // 8
         base_p, more = self.split_ite(at)
         if base_p is not None:
+            # A return of the tested pointer on its own null branch is zero
+            # even if that pointer was itself chosen on several paths.
+            check, left, right = base_p.a
+            if left.op == "ite" and not left.hole and check is same(left, const(0, left.w)):
+                return self.fetch(add(right, more), n, self.where(s, no(check)))
             if not is_const(base_p.a[1], 0) and not is_const(base_p.a[2], 0):
                 self.write_at(add(base_p.a[1], more), v, self.where(s, base_p.a[0]), both(guard, base_p.a[0]))
                 self.write_at(add(base_p.a[2], more), v, self.where(s, no(base_p.a[0])), both(guard, no(base_p.a[0])))

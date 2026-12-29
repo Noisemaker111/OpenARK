@@ -668,6 +668,7 @@ class Function:
         if self.calls:
             params.append("mut heard: Heard")
         body = "\n".join("    " + x for x in lines)
+        self.body = body
         owner = camel(m.kind) if m.sig.member else camel(m.name.rsplit("::", 1)[0]) if "::" in m.name else ""
         self.owner = owner
         self.method = self.made.method(owner, self.method, m.name)
@@ -941,11 +942,11 @@ class Made:
             return self.method(owner, name + "_", whole)
         return name
 
-    def add(self, name):
+    def add(self, name, receiver=None):
         before = {k: dict(v) for k, v in self.fields.items()}
         types = dict(self.types)
         try:
-            fn = Function(self, self.reader.meaning(name))
+            fn = Function(self, self.reader.meaning(name, receiver) if receiver else self.reader.meaning(name))
             fn.binding = self.bind(fn)
             if fn.text.count("\n    let was_") > 84:
                 # Forty of these alone made the build need more than 16 GB.
@@ -956,7 +957,7 @@ class Made:
                                                   row_types=fn.row_types))
             return fn
         except (NotPlain, Unanswered) as e:
-            self.why[name] = str(e)
+            self.why[name if receiver is None else f"{name}@{receiver}"] = str(e)
             self.fields = defaultdict(dict, before)
             self.types = types
 
