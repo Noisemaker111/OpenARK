@@ -189,7 +189,15 @@ class Replication:
             a.write(place, self.r.fname(field))
         elif kind == "Struct":
             kind = self.r.name(a.get(p, "UStructProperty", "Struct"))
-            if kind in ("Vector", "Vector_NetQuantize", "Vector_NetQuantize100"):
+            if kind == "RepMovement":
+                for member, coords in (("Location", (1, -2, 3)), ("LinearVelocity", (-4, 5, 6)),
+                                       ("AngularVelocity", (7, 8, -9)), ("Rotation", (45, -90, 180))):
+                    at, size, *_ = a.layouts.field("FRepMovement", member)
+                    if size != 12:
+                        raise Unanswered("unexpected movement field layout " + member)
+                    a.write(place + at, struct.pack("<fff", *coords))
+                a.set(place, "FRepMovement", "bRepPhysics", 1)
+            elif kind in ("Vector", "Vector_NetQuantize", "Vector_NetQuantize100"):
                 a.write(place, struct.pack("<fff", 1, -2, 3))
             elif kind == "Vector_NetQuantizeNormal":
                 a.write(place, struct.pack("<fff", 0, -1, 0))
@@ -201,6 +209,106 @@ class Replication:
             return
         return kind
 
+    def atomic_element(self, p, place, number):
+        """A native serializer may pack several reflected members under one handle."""
+        a = self.a
+        owner = a.get(p, "UStructProperty", "Struct")
+        props = self.r.fields(owner, above=True)
+        words = []
+        for i, q in enumerate(props):
+            name = self.r.name(q)
+            if (not name.isidentifier() or a.get(q, "UProperty", "ArrayDim") != 1
+                    or self.r.kind(q) in ("ArrayProperty", "StructProperty")):
+                return
+            kind = self.put(q, place + a.get(q, "UProperty", "Offset_Internal"), name, number + i)
+            if not kind:
+                return
+            words.append(name + "=" + kind)
+        if words:
+            return "(" + "|".join(words) + ")"
+
+    def elements(self, p, place, commands):
+        """Two live elements, followed by a clear. A nested array starts
+        its own handle sequence and has its own payload to restore.
+        """
+        a = self.a
+        inner = a.get(p, "UArrayProperty", "Inner")
+        size = a.get(inner, "UProperty", "ElementSize")
+        if not commands or not size:
+            return
+        simple = len(commands) == 1 and a.get(commands[0], "FRepLayoutCmd", "Property") == inner
+        if not simple and self.r.kind(inner) != "StructProperty":
+            raise Unanswered("array element differs from reflection: " + self.r.name(p))
+        data = a.alloc(2 * size)
+        kinds = []
+        for k in range(2):
+            base = data + k * size
+            if simple:
+                kind = self.put(inner, base, self.r.name(p), k + 1)
+                if not kind and self.r.kind(inner) == "StructProperty":
+                    kind = self.atomic_element(inner, base, k + 1)
+            else:
+                kind = self.members(inner, commands, base, k)
+            if not kind:
+                return
+            kinds.append(kind)
+        if kinds[0] != kinds[1]:
+            raise Unanswered("array element type changed: " + self.r.name(p))
+        a.write(place, array(data, 2))
+        self.payloads[data] = 2 * size
+        return "[" + kinds[0] + "]"
+
+    def members(self, p, commands, base, element=0):
+        """One native parent can span several handles. Change every member
+        together, following embedded fields by their reflected offsets.
+        """
+        a = self.a
+        owner = a.get(p, "UStructProperty", "Struct")
+        words, seen = [], set()
+        first = a.get(commands[0], "FRepLayoutCmd", "RelativeHandle")
+        i = 0
+        while i < len(commands):
+            cmd = commands[i]
+            q = a.get(cmd, "FRepLayoutCmd", "Property")
+            if not q or a.get(q, "UProperty", "ArrayDim") != 1:
+                return
+            name = self.r.name(q)
+            if not name.isidentifier():
+                return
+            if a.get(q, "UObject", "Outer") != owner:
+                if base == self.live:
+                    return
+                offset = a.get(cmd, "FRepLayoutCmd", "Offset") - a.get(q, "UProperty", "Offset_Internal")
+                parents = [v for v in self.r.fields(owner) if self.r.kind(v) == "StructProperty"
+                           and a.get(v, "UStructProperty", "Struct") == a.get(q, "UObject", "Outer")
+                           and a.get(v, "UProperty", "Offset_Internal") == offset
+                           and a.get(v, "UProperty", "ArrayDim") == 1]
+                if len(parents) != 1:
+                    return
+                name = self.r.name(parents[0]) + "." + name
+            if name in seen:
+                return
+            seen.add(name)
+            if a.get(cmd, "FRepLayoutCmd", "RelativeHandle") != first + len(words):
+                raise Unanswered("nonconsecutive struct commands for " + name)
+            place = base + a.get(cmd, "FRepLayoutCmd", "Offset")
+            if self.r.kind(q) == "ArrayProperty":
+                if base == self.live:  # A flat struct needs separate array handles on the server.
+                    return
+                end = a.get(cmd, "FRepLayoutCmd", "EndCmd")
+                if (end < 3 or end > len(self.commands) or self.commands[end - 3] != cmd
+                        or i + 3 > len(commands) or a.get(commands[i + 2], "FRepLayoutCmd", "Property")):
+                    return
+                kind = self.elements(q, place, commands[i + 1:i + 2])
+                i += 3
+            else:
+                kind = self.put(q, place, name, len(words) + 1 + element)
+                i += 1
+            if not kind:
+                return
+            words.append(name + ":" + kind)
+        return "{" + ",".join(words) + "}"
+
     def populate(self, index):
         a, parent = self.a, self.parents[index]
         p = a.get(parent, "FRepParentCmd", "Property")
@@ -210,28 +318,19 @@ class Replication:
         place = self.live + a.get(cmd, "FRepLayoutCmd", "Offset")
         field = self.r.name(p)
         if self.r.kind(p) == "ArrayProperty":
-            # The parent command, one scalar element command and a return.
-            if end != start + 3:
-                return
-            inner = a.get(p, "UArrayProperty", "Inner")
-            if a.get(self.commands[start + 1], "FRepLayoutCmd", "Property") != inner:
-                raise Unanswered("array element differs from reflection: " + field)
-            size = a.get(inner, "UProperty", "ElementSize")
-            data = a.alloc(2 * size)
-            first = self.put(inner, data, field)
-            if not first:
-                return
-            if first != self.put(inner, data + size, field, 2):
-                raise Unanswered("array element type changed: " + field)
-            a.write(place, array(data, 2))
-            self.payloads[data] = 2 * size
-            kind = "[" + first + "]"
-        else:
-            if end != start + 1:
-                return
+            if (end < start + 3 or end > len(self.commands) or a.get(cmd, "FRepLayoutCmd", "EndCmd") != end
+                    or a.get(cmd, "FRepLayoutCmd", "Property") != p
+                    or a.get(self.commands[end - 1], "FRepLayoutCmd", "Property")):
+                raise Unanswered("bad array command range: " + field)
+            kind = self.elements(p, place, self.commands[start + 1:end - 1])
+        elif end > start + 1 and self.r.kind(p) == "StructProperty":
+            kind = self.members(p, self.commands[start:end], self.live)
+        elif end == start + 1:
             kind = self.put(p, place, field)
-            if not kind:
-                return
+        else:
+            return
+        if not kind:
+            return
         sub = a.get(parent, "FRepParentCmd", "ArrayIndex")
         owner = self.r.name(a.get(p, "UObject", "Outer"))
         return (owner, self.r.name(p), kind, sub, a.get(p, "UProperty", "ArrayDim"),
@@ -267,6 +366,10 @@ class Replication:
             if fields[i][2].startswith("["):
                 if len(handles) < 3 or handles[0] != fields[i][-1] or handles[-1] != 0:
                     raise Unanswered(f"unexpected array changes for {fields[i]}: {handles}")
+            elif fields[i][2].startswith("{"):
+                start = fields[i][-1]
+                if handles != list(range(start, start + fields[i][2].count(":"))):
+                    raise Unanswered(f"incomplete struct changes for {fields[i]}: {handles}")
             elif handles != [fields[i][-1]]:
                 raise Unanswered(f"unexpected handles for {fields[i]}: {handles}")
             results[i] = self.send(handles)
@@ -340,10 +443,13 @@ def registration_key(wanted, chain, declaring, field):
     owners = [i for i, cls in enumerate(chain) if cls[1:] == declaring]
     if len(owners) != 1:
         raise Unanswered("unresolved declaring class " + declaring)
-    registered = [cls for cls in chain[:owners[0] + 1] if field in wanted.get(cls, ())]
+    # FName preserves the case of the first spelling interned in this run.
+    # Keep the list's spelling and refuse ambiguous matches on this branch.
+    registered = [cls + "::" + name for cls in chain[:owners[0] + 1]
+                  for name in wanted.get(cls, ()) if name.lower() == field.lower()]
     if len(registered) > 1:
         raise Unanswered("ambiguous registration " + field)
-    return registered[0] + "::" + field if registered else None
+    return registered[0] if registered else None
 
 
 def main():

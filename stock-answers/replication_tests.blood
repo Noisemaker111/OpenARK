@@ -8,3 +8,39 @@ test "replication collects structure groups in order and rejects duplicate or in
         assert structure_packages([inputs[1].clone(), extra.clone()]).is_none()
     }
 }
+
+test "a struct field requires every handle in native order for each array element" {
+    let .Some(l) = layout_for("AShooterCharacter") else { assert false; return }
+    let fields: Vec<str> = ["AShooterCharacter", "AShooterCharacter::BodyColors", "2", "4", "{R:Float,G:Float,B:Float,A:Float}", "", "", "", ""]
+    let .Some(row) = update(l, fields, 0u64) else { assert false; return }
+    assert row.members.len() == 4u64
+    assert l.properties[row.members[0].index].name == "BodyColors.R[2]"
+    assert l.properties[row.members[3].index].name == "BodyColors.A[2]"
+    for bad in ["{R:Float,G:Float,B:Float}", "{R:Float,B:Float,G:Float,A:Float}", "{R:Float,G:Float,B:Float,B:Float}", "{R:Float,G:Float,B:Float,A:Unknown}"] {
+        fields[4] = bad.clone()
+        assert update(l, fields, 0u64).is_none()
+    }
+}
+
+test "replication samples both elements of nested arrays and rejects malformed fields" {
+    let .Some(l) = layout_for("AShooterGameState") else { assert false; return }
+    let shape = "[{InventoryComponentClasses:[Class#13],AddItems:[Class#15],RemoveItems:[Class#15],bAddToForceAllowCrafting:Bool}]"
+    let cells: Vec<str> = ["AShooterGameState", "AShooterGameState::InventoryComponentAppends", "0", "1", shape, "", "", "", ""]
+    let .Some(row) = update(l, cells, 0u64) else { assert false; return }
+    let .Array { items } = row.members[0].on else { assert false; return }
+    assert items.len() == 2u64
+    for i in 0..items.len() {
+        let .Struct { fields } = items[i] else { assert false; return }
+        assert fields.len() == 4u64
+        for j in 0..3u64 {
+            let .Array { items: classes } = fields[j] else { assert false; return }
+            assert classes.len() == 2u64
+        }
+    }
+    let .Array { items: cleared } = row.members[0].off else { assert false; return }
+    assert cleared.is_empty()
+    for bad in ["[{A:[Class#1]}]", "[{A:[Unknown]}]", "[{A:Int,A:Int}]", "[{A:[(X=Float|X=Bool)]}]", "[{A:[(X=Unknown)]}]"] {
+        cells[4] = bad.clone()
+        assert update(l, cells, 0u64).is_none()
+    }
+}
