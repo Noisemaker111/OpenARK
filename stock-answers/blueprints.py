@@ -282,7 +282,7 @@ class Blueprints:
         a.set(at, kind, "Names", struct.pack("<Qii", memory, len(names), len(names)))
         if kind == "UUserDefinedEnum":
             self._shown_names(at, path)
-            a.layouts.types["enum " + path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
+            a.layouts.enums[path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
         return at
 
     def _default_of(self, kind):

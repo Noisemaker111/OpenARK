@@ -90,6 +90,8 @@ Run the shared reader against the private server executable and PDB. The target 
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
 ```
 
+To update the server questions in a recorder change, append `--action-sheet stock-answers/answers/native-actions.tsv` to the `--frames` command. It keeps every trial for translated calls and timers where ARK answered every overload and reached every conditional edge. Selection is independent of the Blood result. A disagreement stays on the sheet and a run that would discard a previously asked name stops before writing. Keep the full working sheet private. Generate production functions separately.
+
 With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.

@@ -83,7 +83,41 @@ def run_generated(made, groups, attempts):
         return subprocess.check_output(["./check"], cwd=root, text=True).splitlines()
 
 
-def compare(made, groups, frames):
+def action_sheet(frames, output, selected):
+    """Keep complete native batches, including every disagreement, in question order."""
+    if frames.resolve() == output.resolve() or not selected:
+        raise ValueError("need a separate output and at least one complete batch")
+    headers, counts = set(), Counter()
+    result = []
+    current = None
+    with frames.open() as source:
+        for row in source:
+            name, _, rest = row.partition("\t")
+            if name.startswith("# "):
+                current = name[2:]
+                if current in selected:
+                    if current in headers or not rest.startswith("frame...\t"):
+                        raise ValueError("bad action header " + current)
+                    headers.add(current)
+                    result.append(row)
+            elif current in selected and name == "% " + current:
+                result.append(row)
+            elif name in selected:
+                if name != current or rest.partition("\t")[0] != str(counts[name]):
+                    raise ValueError("out-of-order frame " + name)
+                counts[name] += 1
+                result.append(row)
+    if set(counts) != selected or headers != selected:
+        raise ValueError("missing action frames")
+    if output.exists():
+        previous = {line.partition("\t")[0][2:] for line in output.read_text().splitlines() if line.startswith("# ")}
+        if previous - selected:
+            raise ValueError("would lose existing questions: " + ", ".join(sorted(previous - selected)))
+    output.write_text("".join(result))
+    print(f"Recorded {sum(counts.values())} trials for {len(selected)} server functions")
+
+
+def compare(made, groups, frames, sheet=None):
     """Build the reader's Blood privately with the same frame decoder used by the client."""
     readable = {f.m.name for f in made.functions}
     base_names = {n.partition("#")[0] for n in readable}
@@ -120,7 +154,12 @@ def compare(made, groups, frames):
             print(f"{name}: ARK {expected}, Blood {got}")
             failed.add(name)
     blocked.update(n.partition("#")[0] for n in readable - tested)
-    complete = {n for n in base_names - blocked - failed if coverage.get(n, False)}
+    covered = {n for n in base_names - blocked if coverage.get(n, False)}
+    if sheet:
+        actions = {fn.m.name.partition("#")[0] for family, functions in groups.items()
+                   if family != "value" for fn in functions}
+        action_sheet(frames, sheet, covered & actions)
+    complete = covered - failed
     print(f"{len(attempts)} frames for {len(tested)} signatures, {len(failed)} names differed or unanswered, "
           f"{len(complete)} matched with full branch coverage")
     for family, functions in groups.items():
@@ -175,14 +214,17 @@ def main():
     parser.add_argument("--why", type=Path, help="write the first stop at each unread signature")
     parser.add_argument("--frames", type=Path, help="compare generated Blood with private server questions")
     parser.add_argument("--write", action="store_true", help="write blood-ark-server/functions/ from the server binary")
+    parser.add_argument("--action-sheet", type=Path, help="record fully covered RPC and timer batches, including mismatches")
     args = parser.parse_args()
+    if args.action_sheet and (not args.frames or args.write):
+        parser.error("--action-sheet needs --frames and a separate run from --write")
     made, groups, reasons = read_all()
     if args.why:
         args.why.write_text("".join(f"{n}\t{why}\n" for n, why in reasons.items()))
     if args.write:
         write_package(made, groups)
     if args.frames:
-        compare(made, groups, args.frames)
+        compare(made, groups, args.frames, args.action_sheet)
 
 
 if __name__ == "__main__":
