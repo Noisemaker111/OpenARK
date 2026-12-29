@@ -92,7 +92,12 @@ def registrations(with_structs=False):
     a = registry.a
     classes = {}
     structs = Structs(registry) if with_structs else None
+    incomplete = []
     for kind, cls in registry.all_classes().items():
+        if with_structs:
+            for link in ("PropertyLink", "PostConstructLink", "DestructorLink", "RefLink"):
+                if a.get(cls, "UClass", link):
+                    incomplete.append((kind, link))
         functions = []
         for child in registry.fields(cls):
             if registry.kind(child) != "Function":
@@ -105,7 +110,7 @@ def registrations(with_structs=False):
             props = properties(registry, child, structs, kind + "::" + name)
             functions.append((name, values, props))
         classes[kind] = functions
-    return (classes, structs.entries, structs.uses) if with_structs else classes
+    return (classes, structs.entries, structs.uses, incomplete) if with_structs else classes
 
 
 class Functions:
@@ -126,7 +131,7 @@ class Functions:
         self.no_result = (1 << (8 * a.layouts.field("UFunction", "ReturnValueOffset")[1])) - 1
         self.invoke = BASE + a.rva("UFunction::Invoke")
         self.start = a.top
-        functions, structs, uses = image.cached("native-registered-layouts", lambda: registrations(True))
+        functions, structs, uses, self.incomplete = image.cached("native-registered-heads", lambda: registrations(True))
         offset, size, *_ = a.layouts.field("UClass", "FuncMap")
         pending = []
         for kind, entries in functions.items():

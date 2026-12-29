@@ -5,7 +5,9 @@ Never use a reply for a different key or repeat the last sample of a clock or ra
 """
 from collections import Counter
 import json
+import math
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -18,6 +20,21 @@ from script_questions import quoted
 LOCK_START = ("KERNEL32!InitializeCriticalSection", "KERNEL32!InitializeCriticalSectionAndSpinCount")
 LOCK_ENTER = ("KERNEL32!TryEnterCriticalSection", "KERNEL32!EnterCriticalSection")
 LOCK_LEAVE = "KERNEL32!LeaveCriticalSection"
+
+
+def wide_format(program, at):
+    """Only a complete immutable format can supply the missing variadic types."""
+    from native_meaning import wide_arguments
+    if at % 2:
+        raise Unanswered("unaligned wide format")
+    raw = bytearray()
+    while len(raw) < 8192 and program.constant_span(at + len(raw), 2):
+        unit = program.a.read(at + len(raw), 2)
+        if unit == bytes(2):
+            form = raw.decode("utf-16-le")
+            return form, tuple(wide_arguments(form))
+        raw += unit
+    raise Unanswered("wide format outside constant storage")
 
 
 class Outside:
@@ -189,6 +206,64 @@ class Outside:
             a.write(dst, self.transfers[key])
         return dst
 
+    def wide_print(self, frame, name, handler):
+        """Use the shared CRT service only for its supported, non-truncating cases.
+        Store replies by format and promoted values. No format text leaves this table."""
+        a = self.ark
+        dst, room, fmt, at = (a.arg(i) for i in range(4))
+        form, types = wide_format(frame.p, fmt)
+        # Zero padding switches the shared float formatter away from MSVC's
+        # tie rule. Decline that flag and any width or precision from arguments.
+        supported = r"%%|%s|%0?[0-9]{0,3}(?:ll|I64)?[diuxX]|%(?:[1-9][0-9]{0,2})?(?:\.[0-9]{1,2})?f"
+        if not form.isascii() or "%" in re.sub(supported, "", form):
+            raise Unanswered("unsupported CRT format")
+        if not (0 < room <= 65536 and STACK <= dst <= STACK + STACK_SIZE - room*2
+                and STACK <= at <= STACK + STACK_SIZE - 8*len(types)):
+            raise Unanswered("CRT formatting outside stack")
+        if dst < at + 8*len(types) and at < dst + 2*room:
+            raise Unanswered("overlapping CRT argument list")
+        values = []
+        for i, t in enumerate(types):
+            value = a.u64(at + i*8)
+            if t == "wchar_t *" and value:
+                limit = next((p+n for p, n, *_ in reversed(a.objects) if p <= value < p+n), 0)
+                if STACK <= value < STACK + STACK_SIZE:
+                    limit = STACK + STACK_SIZE
+                raw = bytearray()
+                while len(raw) < 2*room:
+                    pos = value + len(raw)
+                    if pos + 2 > limit and not frame.p.constant_span(pos, 2):
+                        raise Unanswered("untracked CRT string")
+                    if HEAP <= pos < HEAP+HEAP_SIZE:
+                        if not all(a.filled[pos-HEAP:pos-HEAP+2]):
+                            raise Unanswered("uninitialized CRT string")
+                        frame.reads.add((pos, 2))
+                    if dst < pos+2 and pos < dst+2*room:
+                        raise Unanswered("overlapping CRT string")
+                    unit = a.read(pos, 2)
+                    if unit == bytes(2):
+                        break
+                    raw += unit
+                else:
+                    raise Unanswered("truncated CRT string")
+                value = raw.decode("utf-16-le")
+                if not value.isascii():
+                    raise Unanswered("non-ASCII CRT string")
+            if t == "double" and not math.isfinite(struct.unpack("<d", struct.pack("<Q", value))[0]):
+                raise Unanswered("non-finite CRT number")
+            values.append(value)
+        args = [frame.describe("void *", x) for x in (dst, fmt, at)]
+        frame.trace.heard.append(f">{quoted(name)}({args[0]},{room},{args[1]},{args[2]})")
+        key = name, room, form, tuple(values)
+        if key not in self.transfers:
+            result = handler(a)
+            if not 0 <= result < room:
+                raise Unanswered("truncated CRT result")
+            self.transfers[key] = a.read(dst, 2*(result+1))
+        else:
+            a.write(dst, self.transfers[key])
+        return len(self.transfers[key])//2-1
+
     def install(self, frame):
         # Constructors keep the world's own services. During an actual question every
         # import goes through the table, even if a constructor has used it before.
@@ -209,6 +284,8 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if old and name == "MSVCR120!_vsnwprintf":
+                        return self.wide_print(frame, name, old)
                     if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset", "MSVCR120!strncpy"):
                         return self.transfer(frame, name, old)
                     return self.reply(frame, name)

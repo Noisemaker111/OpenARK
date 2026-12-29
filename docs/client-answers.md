@@ -151,6 +151,8 @@ The trace records `@no result;` only when the live stack frame, registered node,
 return offset and actual dispatch destination all agree. Other unknown pointers still fail.
 The nullptr_t type accepts only null. A restrict qualifier does not change pointer storage.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
+The native asker checks all four property list heads during class registration. A populated
+head remains unreadable until the corresponding list has been reconstructed.
 
 For a virtual call the asker reads the slot number from the instruction and checks the live object's
 table against the register and actual destination. It reads both single and overloaded method declarations
@@ -164,6 +166,9 @@ For a pointer into a registered class's function map the class layout supplies t
 directly. Only addresses inside the map qualify. This identifies the function lookup and its
 inline storage even when the caller could belong to several unrelated classes.
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
+The demangler also reads decorated names in the public name column. A template can refer to
+a local type whose spelling includes its enclosing procedure's argument list. The signature
+parser keeps that procedure's name and reads the arguments of the outer function separately.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
@@ -174,7 +179,9 @@ When only some aliases have a trailing pointer, a full-width read in the first b
 a live address slot. Otherwise the path must discard its register before reading it. An uncertain
 stack argument always stops the question. The caller can pass a small class indirectly when it
 takes the address of its stack copy. A scalar slot still holding an address can only be omitted
-when the executed path proves it unused.
+when the executed path proves it unused. If any alias declares a slot as a Boolean, integer or
+enum, even a pointer-width read cannot prove the slot holds an address. The emulator must
+prove the register and all its saved copies unused. The static reader still requires all pointers.
 A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
@@ -227,6 +234,13 @@ register, a load of even one saved byte or a save to another slot stops the samp
 Some variadic helpers have no usable signature. If the entire executed body only saves x64
 argument registers to their own home slots and returns, the trace keeps the call with no live
 arguments. A load, branch, other store or result calculation still needs a signature.
+
+For wide printf calls, the asker and reader share the parser for promoted argument types.
+The complete format must be in read-only storage. Doubles in the first four slots must
+agree in both register banks. The shared CRT table keys a reply by the format, buffer size
+and argument values, including string contents. It supports ASCII strings, decimal and hex
+integers and finite fixed-point numbers. Truncation, overlap, unknown storage and unsupported
+conversions stop the question. Format bytes stay local.
 
 An unnamed read-only reference appears as `@constantN;`. Its number is the one-based position
 in the sorted set of distinct read-only addresses referenced relative to the instruction pointer

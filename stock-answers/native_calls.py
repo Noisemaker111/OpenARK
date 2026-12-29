@@ -1,4 +1,5 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
+from dataclasses import replace
 from functools import lru_cache
 
 import unicorn as U
@@ -265,13 +266,16 @@ class Calls:
                 return
             elif self.shared_slots(address-BASE, stack):
                 return
+            elif address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
+                self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+                return
             else:
                 raise
         if name == "FDebug::AssertFailed":
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
-            sig = self.p.prototype(address-BASE, name, symbol)
+            sig = self.call_signature(address-BASE, name, symbol)
         except Unanswered as error:
             if address-BASE not in self.p.diverted and spills_only(self.a.read(address, length)):
                 self.heard.append(">" + quoted(name) + "()")
@@ -280,6 +284,27 @@ class Calls:
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last), watched=True, caller=last)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+
+    def call_signature(self, rva, name, symbol):
+        try:
+            return self.p.prototype(rva, name, symbol)
+        except Unanswered as error:
+            if str(error) != "variadic procedure" or not name.lower().endswith("printf__va"):
+                raise
+            text = self.p.signatures.get(symbol, "")
+            if not text.endswith(", ...)"):
+                raise
+            from native_program import signature
+            from native_outside import wide_format
+            sig = signature(text.removesuffix(", ...)") + ")")
+            if not sig.params or sig.params[-1] != "wchar_t *":
+                raise
+            first = int(sig.member) + int(self.frame.storage(sig)) + len(sig.params)
+            _, types = wide_format(self.p, self.a.arg(first-1))
+            for slot, t in enumerate(types, first):
+                if slot < 4 and t == "double" and self.a.arg(slot) != self.a.uc.reg_read(XMM[slot]) & ((1 << 64)-1):
+                    raise Unanswered("inconsistent promoted float")
+            return replace(sig, params=sig.params + types)
 
     @lru_cache(maxsize=8192)
     def forwarded(self, address, length):
@@ -312,39 +337,55 @@ class Calls:
             return None
         return self.p.virtual_target(table-BASE, offset, address-BASE)
 
-    @lru_cache(maxsize=4096)
     def pointer_slots(self, r):
+        """The static reader only accepts declarations made entirely of pointers."""
+        bounds = self.slot_bounds(r)
+        if bounds and not bounds[2]:
+            return bounds[:2]
+
+    @lru_cache(maxsize=4096)
+    def slot_bounds(self, r):
         """Map every declaration to physical x64 slots before comparing them.
 
         A constructor's receiver can occupy the same slot as a static
         function's result buffer. Both are recorded by storage identity.
         """
         sizes = set()
+        scalars = set()
         for name, symbol in self.p.aliases(r):
             try:
                 sig = self.p.prototype(r, name, symbol)
-                if (not all(t.endswith(("*", "&")) for t in sig.params)
-                        or sig.params[:2] == ("UFunction *", "void *")
-                        or sig.params[-2:] == ("FFrame &", "void *")):
+                if sig.params[:2] == ("UFunction *", "void *") or sig.params[-2:] == ("FFrame &", "void *"):
                     return None
-                sizes.add(int(sig.member) + int(self.frame.storage(sig)) + len(sig.params))
+                first = int(sig.member) + int(self.frame.storage(sig))
+                for slot, t in enumerate(sig.params, first):
+                    if not t.endswith(("*", "&")):
+                        if t not in ("bool", "int", "unsigned int") and not t.startswith("enum "):
+                            return None
+                        scalars.add(slot)
+                sizes.add(first + len(sig.params))
             except (Unanswered, KeyError):
                 return None
-        if sizes and (len(sizes) == 1 or max(sizes) <= 4):
-            return min(sizes), max(sizes)
+        if not sizes:
+            return None
+        # The common prefix must consist entirely of storage identities.
+        # An optional integer register can only be accepted when proven unused.
+        common = min(min(sizes), min(scalars, default=min(sizes)))
+        if common == max(sizes) or max(sizes) <= 4:
+            return common, max(sizes), frozenset(scalars)
 
     def shared_slots(self, r, stack):
-        bounds = self.pointer_slots(r)
+        bounds = self.slot_bounds(r)
         if not bounds:
             return False
-        common, possible = bounds
+        common, possible, scalars = bounds
         args = [self.frame.describe("void *", self.a.arg(i)) for i in range(common)]
         # A full-width read in the entry block proves a live address slot
         # when every signature that mentions it uses a pointer. Otherwise
         # require the executed path to discard it without a read.
         name = self.p.folded_name(r)
         for i in range(common, possible):
-            if self.use(*self.last, i) == "read pointer width":
+            if i not in scalars and self.use(*self.last, i) == "read pointer width":
                 args.append(self.frame.describe("void *", self.a.arg(i)))
                 continue
             self.pending[i] = f"ambiguous argument {i} of {name}"
