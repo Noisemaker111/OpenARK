@@ -555,7 +555,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "property", "gmalloc", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1

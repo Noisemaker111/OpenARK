@@ -894,7 +894,9 @@ class Events:
     def property(self, what, off, n):
         """A number the registration left in one of an event's arguments."""
         of, at, i = what.a
-        name, kind, _, values, chain = self.classes[of][at][2][1][i - 1]
+        name, kind, vtable, values, chain = self.classes[of][at][2][1][i - 1]
+        if 0 <= off and off + n <= 8:
+            return ext(const(vtable, 64), 8 * off, 8 * n)
         for key, value in {**values, **chain}.items():
             lo, size, *_ = self.a.layouts.field(kind, key)
             if lo <= off and off + n <= lo + size:
@@ -1479,6 +1481,37 @@ class Reader:
     THINGS = frozenset(("UObjectProperty", "UClassProperty"))
     COPY = quoted("folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]")
 
+    @cached_property
+    def frame_offset(self):
+        """Offset of `FFrame` above `UObject::ProcessEvent`'s `sub rsp` frame base (`0x50` client, `0x40` server)."""
+        (rva, size, _), = self.p.variants("UObject::ProcessEvent")
+        code = bytearray(self.a.read(BASE + rva, size))
+        if "UObject::ProcessEvent" in self.a.first_bytes:
+            first = self.a.first_bytes["UObject::ProcessEvent"][1]
+            code[:len(first)] = first
+        insns = list(self.p.md.disasm(bytes(code), BASE + rva))
+        rbp_off, seen_sub = 0, False
+        for ins in insns[:24]:
+            if ins.mnemonic == "sub" and ins.op_str.startswith("rsp, "):
+                seen_sub = True
+            elif seen_sub and ins.mnemonic == "lea" and len(ins.operands) == 2 and ins.operands[0].type == x86.X86_OP_REG \
+                    and ins.reg_name(ins.operands[0].reg) == "rbp" and ins.operands[1].type == x86.X86_OP_MEM \
+                    and ins.reg_name(ins.operands[1].mem.base) == "rsp":
+                rbp_off = ins.operands[1].mem.disp
+                break
+        fframe_rvas = {r for r, _, _ in self.p.variants("FFrame::FFrame")}
+        for i, ins in enumerate(insns):
+            if ins.mnemonic == "call" and ins.operands[0].type == x86.X86_OP_IMM and (ins.operands[0].imm - BASE) in fframe_rvas:
+                for prev in reversed(insns[max(0, i - 16):i]):
+                    if prev.mnemonic == "lea" and len(prev.operands) == 2 and prev.operands[0].type == x86.X86_OP_REG \
+                            and prev.reg_name(prev.operands[0].reg) == "rcx" and prev.operands[1].type == x86.X86_OP_MEM:
+                        base = prev.reg_name(prev.operands[1].mem.base)
+                        if base == "rbp":
+                            return rbp_off + prev.operands[1].mem.disp
+                        if base == "rsp":
+                            return prev.operands[1].mem.disp
+        raise NotPlain("could not locate FFrame offset in UObject::ProcessEvent")
+
     def native_event(self, s, this, what, given):
         """An event the program itself has: it is run here, or goes to the other side of the connection."""
         of, at = what.a
@@ -1521,7 +1554,7 @@ class Reader:
             if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS:
                 raise NotPlain(f"hands an event a {kind[1:]}")
         stack = lambda off: f"@stack{0x10000 - off};"
-        frame = own + 0x50
+        frame = own + self.frame_offset
         low, local = own, None
         say = lambda text: on.calls.__add__(((">" + text, ()),))
         if size:
