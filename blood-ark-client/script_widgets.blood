@@ -291,6 +291,10 @@ fn item_widget_overlay(mut host: blood_ark_bpvm.ArkNativeHost, item_id: blood_ar
     let _ = host.raise(item_id, "BPPreInitializeItem", [.Object(.None)])
     let _ = host.raise(item_id, "BPPostInitializeItem", [.Object(.None)])
     let _ = host.raise(item_id, "BPInitIconMaterial", [])
+    let _ = host.raise_if(item_id, "bUseBPGetItemName", "BPGetItemName", [.Str(""), .Object(.None)])
+    let _ = host.raise_if(item_id, "bUseBPGetItemDescription", "BPGetItemDescription", [.Str(""), .Bool(false), .Object(.None)])
+    let _ = host.raise_if(item_id, "bBPCanUse", "BPCanUse", [.Bool(false)])
+    let _ = host.raise_if(item_id, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.None)])
     let text = match host.raise(item_id, "BPGetCustomInventoryWidgetText", []) {
         .Some(.Str(s)) => s,
         _ => "",
