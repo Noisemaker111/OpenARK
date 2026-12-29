@@ -149,6 +149,13 @@ script actions and axes. A higher component can consume the key. A menu or chang
 pending release. The shared jump handler checks the mount first, then its flight setting, character
 and buff switches. This dispatches the script events. It does not implement flight or water-jump prediction.
 
+Fire and Targeting use the controller's mapped keys. Each release goes only to the pawn that saw
+the press. A mounted primary attack goes through the same buff and creature handlers as the server.
+The secondary button selects the third attack when the second requires walking and the mount is
+not walking. The creature can consume the request or change its index. Attack and charge requests
+use the mount's open channel and the field count of its cooked class. Rider permission and damage
+remain server decisions. Holding the button does not yet predict repeated attacks or update aim.
+
 Before sending a mount, dismount, tribe invitation or acceptance, door or container toggle, or demolition,
 the client asks the target and its active buffs for their script entries. The controller and target
 are the objects of this connection. An actor entry with the selected index can disable the request
