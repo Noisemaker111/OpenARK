@@ -14,7 +14,7 @@ pub fn say(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out(std.bytes.of_str("$s\n").view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln(s) }
 }
 
-pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     if args.len() == 3u64 && args[0] == "tree-inputs" { tree_inputs(args[1], args[2])?; return 0u8 }
     if args.len() == 4u64 && args[0] == "tree-timers" { tree_timers(args[1], args[2], args[3])?; return 0u8 }
     if args.len() == 4u64 && args[0] == "tree-links" { tree_links(args[1], args[2], args[3])?; return 0u8 }
@@ -162,7 +162,7 @@ fn take_console_values(dir: str, functions: Vec<StockFunction>, bases: Map<str, 
     out
 }
 
-fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
+fn show_match(args: Vec<str>) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
     let entries = read_list(LIST)?
     let kept = read_content_list(FOLDER)?
     let ours = read_our_code(".")?

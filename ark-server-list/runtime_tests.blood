@@ -1,0 +1,38 @@
+namespace ark_server_list
+
+test "dead wrappers, test-only rules and inline tests cannot register server evidence" {
+    let input = r#"{"dead":{"dead_count":1,"dead":[{"file":"server.blood","line":1,"lines":3}],"test_only_count":1,"test_only":[{"file":"server.blood","line":4,"lines":4}]}}"#
+    let parsed = inactive_report(input) catch { _ => .None }
+    let .Some(unused) = parsed else { assert false; return }
+    let source = std.text.join([
+        "/// @runs AActor::Unused AActor::OnlyOnPaper",
+        "fn dead() {",
+        "}",
+        "/// @runs AActor::TestedOnly",
+        "fn read_rules() {",
+        "    set_by_name(mut values, name, out)",
+        "}",
+        "/// @runs AActor::TestDocumentation",
+        "test \"alone\" {",
+        "    // @runs AActor::Inline",
+        "    let ignored = [\"TestOnly\"]",
+        "}",
+        "/// @runs AActor::Real",
+        "fn live() {",
+        "    let names = [\"Reachable\"]",
+        "}",
+    ], "\n")
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    scan_production(unused.production("server.blood", source), "server.blood", mut ours)
+    assert ours.runs.len() == 1u64 && ours.runs.contains("AActor::Real")
+    assert !ours.answers.contains("TestOnly") && !ours.fills.contains("Reachable")
+    assert ours.answers.lookup("Reachable") == .Some("server.blood:15")
+}
+
+test "missing or truncated compiler evidence is not an empty dead list" {
+    for raw in ["{}", r#"{"dead":{"dead":[],"dead_count":1,"test_only":[],"test_only_count":0}}"#,
+                r#"{"dead":{"dead":[],"dead_count":0}}"#] {
+        let result = inactive_report(raw) catch { _ => .None }
+        assert result.is_none()
+    }
+}

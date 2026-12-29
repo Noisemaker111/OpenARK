@@ -22,6 +22,7 @@ import { commandError, wantsJson } from "./openark-shared";
 import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
 import { checkPanelDistFreshness, PANEL_REBUILD_CMD } from "../ark-render/tools/lib/panel-dist.ts";
 import { checkModInfra } from "./mod-infra";
+import { checkThunks } from "./thunk-hygiene";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -392,6 +393,8 @@ export function checkHygiene(root: string, opts: {
   const checks: HygieneCheck[] = [];
   const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
   const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");
+
+  checkThunks(root, add);
 
   // 1. Only README.md and AGENTS.md at root; research/notes may live in docs/**/*.md (no STATE.md, no nested AGENTS.md).
   const allMd = walk(root)
