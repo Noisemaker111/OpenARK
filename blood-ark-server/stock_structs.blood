@@ -69,6 +69,12 @@ pub enum StockStructKind {
     DataSet
     WorldBuffPersistantData
     // End generated game-state arrays
+    // Begin generated extra layout arrays
+    AbilityCooldownEntry
+    AbilityData
+    CharacterAndControllerPair
+    ReplicatedGrappleTetherData
+    // End generated extra layout arrays
     /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
     RotatorBytes
     /// `FText`, the one plain value written in parts: flags, its kind of history, then namespace, key and words.
@@ -199,6 +205,57 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Double) // WorldBuffStartTime
         }
         // End generated game-state arrays
+        // Begin generated extra layout arrays
+        .AbilityCooldownEntry => {
+            f.push(.Object) // AbilityClass
+            f.push(.Float) // EndTime
+        }
+        .AbilityData => {
+            f.push(.Name) // AbilityName
+            f.push(.Str) // EffectDescription
+            f.push(.Object) // FilledIcon
+            f.push(.Object) // EmptyIcon
+            f.push(.Object) // FillingIcon
+            f.push(.Float) // AbilityDuration
+            f.push(.Float) // CooldownDuration
+            f.push(.Enum { max_value: 4u32 }) // AbilityState
+        }
+        .CharacterAndControllerPair => {
+            f.push(.Object) // Character
+            f.push(.Object) // Controller
+        }
+        .ReplicatedGrappleTetherData => {
+            f.push(.Str) // Rep_TetherTag
+            f.push(.Vector) // AnchorWorldLocation
+            f.push(.Object) // AnchoredComponent
+            f.push(.Int32) // AnchoredItemIndex
+            f.push(.Str) // AnchoredBoneName
+            f.push(.Vector) // AnchorRelativeOffset
+            f.push(.Vector) // AnchorWorldLocation
+            f.push(.Object) // AnchoredComponent
+            f.push(.Int32) // AnchoredItemIndex
+            f.push(.Str) // AnchoredBoneName
+            f.push(.Vector) // AnchorRelativeOffset
+            f.push(.Vector) // AnchorWorldLocation
+            f.push(.Object) // AnchoredComponent
+            f.push(.Int32) // AnchoredItemIndex
+            f.push(.Str) // AnchoredBoneName
+            f.push(.Vector) // AnchorRelativeOffset
+            f.push(.Vector) // AnchorWorldLocation
+            f.push(.Object) // AnchoredComponent
+            f.push(.Int32) // AnchoredItemIndex
+            f.push(.Str) // AnchoredBoneName
+            f.push(.Vector) // AnchorRelativeOffset
+            f.push(.Object) // Rep_MasterGrappledBuff
+            f.push(.Float) // Rep_TetherLifetime
+            f.push(.Double) // Rep_TetherCreationTime
+            f.push(.Bool) // Rep_bUseVisualAnchor_End
+            f.push(.Bool) // Rep_bUseVisualAnchor_Start
+            f.push(.Float) // Rep_TetherLength
+            f.push(.Bool) // Rep_bTetherBroken
+            f.push(.Bool) // Rep_bAnyoneCanControl
+        }
+        // End generated extra layout arrays
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.
             f.push(.Str)
