@@ -1,0 +1,361 @@
+/// Pure-Blood headless CPU simulator for UE4 GPU sprite particles (`FFXSystem::SimulateGPUParticles`),
+/// matching `FParticleSimulationClearPS`, `FParticleInjectionPS`, and `TParticleSimulationPS<false>`
+/// without requiring a GPU or shader cache.
+/// @derived ShooterGame.pdb FFXSystem::SimulateGPUParticles, ParticleSimulationShader.usf
+namespace blood_ark_client
+
+@derive(Copy)
+struct CpuGpuParticle {
+    px: f32
+    py: f32
+    pz: f32
+    age: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    time_scale: f32
+    drag: f32
+    field_pull: f32
+    bounce: f32
+    orbit: f32
+}
+
+priv fn cpu_gpu_dead() -> CpuGpuParticle {
+    CpuGpuParticle {
+        px: 0.0f32, py: 0.0f32, pz: 0.0f32, age: 2.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, time_scale: 0.0f32,
+        drag: 0.0f32, field_pull: 0.0f32, bounce: 0.0f32, orbit: 0.0f32,
+    }
+}
+
+priv fn cpu_gpu_quant_f16(v: f32) -> f32 {
+    let c = std.f32.min(std.f32.max(v, -65504.0f32), 65504.0f32)
+    decode_half_f16(encode_half_f16(c))
+}
+
+priv fn cpu_gpu_quant_u8(v: f32) -> f32 {
+    let c = std.f32.min(std.f32.max(v, 0.0f32), 1.0f32)
+    let b = (c * 255.0f32 + 0.5f32).to_i32()
+    std.num.min(std.num.max(b, 0i32), 255i32).to_f32() / 255.0f32
+}
+
+priv fn cpu_gpu_sample_curve(s: ParticleSamples, t: f32) -> [f32; 4] {
+    let n = s.packed.len()
+    if n == 0u64 { return s.bias }
+    let u = std.f32.min(std.f32.max(t, 0.0f32), 1.0f32) * (n - 1u64).to_f32()
+    let i0 = u.to_u64()
+    let i1 = if i0 + 1u64 < n { i0 + 1u64 } else { n - 1u64 }
+    let frac = u - i0.to_f32()
+    let w0 = s.packed[i0]
+    let w1 = s.packed[i1]
+    // ParticleTable.packed stores BGRA8: shifts = [16, 8, 0, 24]
+    let shifts: [u32; 4] = [16u32, 8u32, 0u32, 24u32]
+    let out = [0.0f32; 4]
+    for k in 0u64..4u64 {
+        let a = ((w0 >> shifts[k]) & 255u32).to_f32()
+        let b = ((w1 >> shifts[k]) & 255u32).to_f32()
+        let norm = (a + (b - a) * frac) / 255.0f32
+        out[k] = norm * s.scale[k] + s.bias[k]
+    }
+    out
+}
+
+priv fn cpu_gpu_f32_floor(x: f32) -> f32 {
+    let i = x.to_i32()
+    let fi = i.to_f32()
+    if x < fi { fi - 1.0f32 } else { fi }
+}
+
+priv fn cpu_gpu_orbit_at(at: ParticleVec, on: ParticleVec, far: ParticleVec) -> ParticleVec {
+    let sx = std.f64.sin(at.x.to_f64()).to_f32()
+    let sy = std.f64.sin(at.y.to_f64()).to_f32()
+    let sz = std.f64.sin(at.z.to_f64()).to_f32()
+    let cy = std.f64.cos(at.y.to_f64()).to_f32()
+    let cz = std.f64.cos(at.z.to_f64()).to_f32()
+    ParticleVec {
+        x: (cy * on.y + sz * on.z) * far.x * 2.0f32,
+        y: (sx * on.x + cz * on.z) * far.y * 2.0f32,
+        z: (sy * on.y + sx * on.x) * far.z * 2.0f32,
+    }
+}
+
+priv fn cpu_gpu_orbit_delta(s: ParticleSheet, orbit_r: f32, old_age: f32, new_age: f32) -> ParticleVec {
+    let far = s.orbit_base.plus(s.orbit_range.times(orbit_r))
+    if far.x == 0.0f32 && far.y == 0.0f32 && far.z == 0.0f32 { return PARTICLE_ZERO }
+    let rate = s.turns_base.plus(s.turns_range.times(orbit_r))
+    let phase = s.phase_base.plus(s.phase_range.times(orbit_r))
+    let on = ParticleVec {
+        x: if s.turns_base.x == 0.0f32 && s.turns_range.x == 0.0f32 && s.phase_base.x == 0.0f32 && s.phase_range.x == 0.0f32 { 0.0f32 } else { 1.0f32 },
+        y: if s.turns_base.y == 0.0f32 && s.turns_range.y == 0.0f32 && s.phase_base.y == 0.0f32 && s.phase_range.y == 0.0f32 { 0.0f32 } else { 1.0f32 },
+        z: if s.turns_base.z == 0.0f32 && s.turns_range.z == 0.0f32 && s.phase_base.z == 0.0f32 && s.phase_range.z == 0.0f32 { 0.0f32 } else { 1.0f32 },
+    }
+    let p0 = cpu_gpu_orbit_at(phase.plus(rate.times(old_age)), on, far)
+    let p1 = cpu_gpu_orbit_at(phase.plus(rate.times(new_age)), on, far)
+    p1.minus(p0)
+}
+
+priv fn cpu_gpu_sample_volume(f: ParticleForces, u: f32, v: f32, w: f32) -> ParticleVec {
+    let (nx, ny, nz) = (f.across.to_i32(), f.deep.to_i32(), f.high.to_i32())
+    if nx <= 0i32 || ny <= 0i32 || nz <= 0i32 { return PARTICLE_ZERO }
+    let fx = u * nx.to_f32() - 0.5f32
+    let fy = v * ny.to_f32() - 0.5f32
+    let fz = w * nz.to_f32() - 0.5f32
+    let ix0_raw = cpu_gpu_f32_floor(fx).to_i32()
+    let iy0_raw = cpu_gpu_f32_floor(fy).to_i32()
+    let iz0_raw = cpu_gpu_f32_floor(fz).to_i32()
+    let tx = fx - ix0_raw.to_f32()
+    let ty = fy - iy0_raw.to_f32()
+    let tz = fz - iz0_raw.to_f32()
+    let ix0 = std.num.clamp(ix0_raw, 0i32, nx - 1i32)
+    let ix1 = std.num.clamp(ix0_raw + 1i32, 0i32, nx - 1i32)
+    let iy0 = std.num.clamp(iy0_raw, 0i32, ny - 1i32)
+    let iy1 = std.num.clamp(iy0_raw + 1i32, 0i32, ny - 1i32)
+    let iz0 = std.num.clamp(iz0_raw, 0i32, nz - 1i32)
+    let iz1 = std.num.clamp(iz0_raw + 1i32, 0i32, nz - 1i32)
+    let acc = [0.0f32; 3]
+    for dz in 0i32..2i32 {
+        let wz = if dz == 0i32 { 1.0f32 - tz } else { tz }
+        let cz = if dz == 0i32 { iz0 } else { iz1 }
+        for dy in 0i32..2i32 {
+            let wy = if dy == 0i32 { 1.0f32 - ty } else { ty }
+            let cy = if dy == 0i32 { iy0 } else { iy1 }
+            for dx in 0i32..2i32 {
+                let wx = if dx == 0i32 { 1.0f32 - tx } else { tx }
+                let cx = if dx == 0i32 { ix0 } else { ix1 }
+                let weight = wx * wy * wz
+                let idx = ((cz * ny + cy) * nx + cx).to_u64() * 8u64
+                if idx + 6u64 <= f.arrows.len() {
+                    acc[0u64] += decode_half_f16(std.bytes.load_u16_le(f.arrows.view_of(), idx)) * weight
+                    acc[1u64] += decode_half_f16(std.bytes.load_u16_le(f.arrows.view_of(), idx + 2u64)) * weight
+                    acc[2u64] += decode_half_f16(std.bytes.load_u16_le(f.arrows.view_of(), idx + 4u64)) * weight
+                }
+            }
+        }
+    }
+    particle_vec(acc[0u64], acc[1u64], acc[2u64])
+}
+
+priv fn cpu_gpu_transform_point(f: ParticleFrame, p: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: p.x * f.x.x + p.y * f.y.x + p.z * f.z.x + f.o.x,
+        y: p.x * f.x.y + p.y * f.y.y + p.z * f.z.y + f.o.y,
+        z: p.x * f.x.z + p.y * f.y.z + p.z * f.z.z + f.o.z,
+    }
+}
+
+priv fn cpu_gpu_transform_vec(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: v.x * f.x.x + v.y * f.y.x + v.z * f.z.x,
+        y: v.x * f.x.y + v.y * f.y.y + v.z * f.z.y,
+        z: v.x * f.x.z + v.y * f.y.z + v.z * f.z.z,
+    }
+}
+
+struct CpuGpuSeat {
+    sheet: ParticleSheet
+    field: Option<ParticleForces>
+    tiles: Vec<u32>
+    attractor: ParticleVec
+    attractor_square: f32
+    pull: f32
+    seconds: f32
+    field_on: bool
+    to_box: ParticleFrame
+    from_box: ParticleFrame
+    field_intensity: f32
+    field_tightness: f32
+    tiled: [bool; 3]
+}
+
+/// Headless CPU memory mirroring `ParticleMemory` (16 particles per tile).
+pub struct CpuParticleMemory {
+    particles: Vec<CpuGpuParticle>
+    seats: Vec<CpuGpuSeat>
+    born: Vec<ParticleNew>
+    wipe: Vec<u32>
+}
+
+pub fn CpuParticleMemory.new() -> CpuParticleMemory {
+    CpuParticleMemory { particles: [], seats: [], born: [], wipe: [] }
+}
+
+priv fn CpuParticleMemory.ensure_tile(mut m: CpuParticleMemory, tile: u32) {
+    let need = (tile.to_u64() + 1u64) * 16u64
+    while m.particles.len() < need { m.particles.push(cpu_gpu_dead()) }
+}
+
+pub fn CpuParticleMemory.seat(mut m: CpuParticleMemory, sheet: ParticleSheet, move forces: Option<ParticleForces>) -> u64 {
+    m.seats.push(CpuGpuSeat {
+        sheet: sheet.clone(), field: move forces, tiles: [],
+        attractor: PARTICLE_ZERO, attractor_square: 0.0f32, pull: 0.0f32, seconds: 0.0f32,
+        field_on: false, to_box: ParticleFrame.same(), from_box: ParticleFrame.same(),
+        field_intensity: 0.0f32, field_tightness: 0.0f32, tiled: [false, false, false],
+    })
+    m.seats.len() - 1u64
+}
+
+pub fn CpuParticleMemory.hand(mut m: CpuParticleMemory, at: u64, h: ParticleHanded, tiles: [u32]) {
+    for n in h.born { m.born.push(n) }
+    for t in h.wipe { m.wipe.push(t) }
+    let on = match m.seats[at].field {
+        .Some(f) => std.f32.abs(f.intensity * h.field_intensity) > 0.0f32
+        .None => false
+    }
+    let (to_box, from_box) = match m.seats[at].field {
+        .Some(f) if on => (f.box(h.field_to_world).back(), h.field_to_world.unsized())
+        _ => (ParticleFrame.same(), ParticleFrame.same())
+    }
+    let intensity = match m.seats[at].field {
+        .Some(f) if on => h.field_intensity * f.intensity
+        _ => 0.0f32
+    }
+    m.seats[at].attractor = h.attractor
+    m.seats[at].attractor_square = h.attractor_square
+    m.seats[at].pull = h.pull
+    m.seats[at].seconds = h.seconds
+    m.seats[at].field_on = on
+    m.seats[at].to_box = to_box
+    m.seats[at].from_box = from_box
+    m.seats[at].field_intensity = intensity
+    m.seats[at].field_tightness = std.f32.min(std.f32.max(h.field_tightness, 0.0f32), 1.0f32)
+    m.seats[at].tiled = h.tiled
+    m.seats[at].tiles.clear()
+    for t in tiles { m.seats[at].tiles.push(t) }
+}
+
+/// Runs one headless frame in UE4's exact order: Simulate -> Wipe -> Inject.
+pub fn CpuParticleMemory.frame(mut m: CpuParticleMemory) {
+    // 1. Move existing particles in each emitter's active tiles
+    for si in 0u64..m.seats.len() {
+        let dt = m.seats[si].seconds
+        m.seats[si].seconds = 0.0f32
+        let tile_count = m.seats[si].tiles.len()
+        if tile_count == 0u64 { continue }
+        for ti in 0u64..tile_count {
+            let tile = m.seats[si].tiles[ti]
+            m.ensure_tile(tile)
+            let base = tile.to_u64() * 16u64
+            for q in 0u64..16u64 {
+                let p = m.particles[base + q]
+                if !(p.age < 1.0f32) { continue }
+                let new_age = p.age + dt * p.time_scale
+                let moves = cpu_gpu_sample_curve(m.seats[si].sheet.moves, new_age)
+                let drag = moves[0u64] * (p.drag * m.seats[si].sheet.drag_scale + m.seats[si].sheet.drag_bias)
+                let vf_scale = moves[1u64] * (p.field_pull * m.seats[si].sheet.field_scale + m.seats[si].sheet.field_bias)
+
+                let pos = particle_vec(p.px, p.py, p.pz)
+                let vel = particle_vec(p.vx, p.vy, p.vz)
+                let accel = m.seats[si].sheet.acceleration
+
+                // Point attractor (UE 4.5 ParticleSimulationShader.usf: unit direction from actual dist, strength / max(dist^2, R^2))
+                if m.seats[si].pull != 0.0f32 && m.seats[si].attractor_square > 0.0f32 {
+                    let delta = m.seats[si].attractor.minus(pos)
+                    let raw_dist_sq = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
+                    let clamped_sq = std.f32.max(raw_dist_sq, m.seats[si].attractor_square)
+                    let inv_dist = 1.0f32 / std.f32.sqrt(std.f32.max(raw_dist_sq, 0.0001f32))
+                    let strength = (m.seats[si].pull / clamped_sq) * inv_dist
+                    accel = accel.plus(delta.times(strength))
+                }
+
+                // Local vector field
+                let vf_vel = PARTICLE_ZERO
+                let vf_tight = 0.0f32
+                if m.seats[si].field_on {
+                    if m.seats[si].field is .Some(f) {
+                        let uvw = cpu_gpu_transform_point(m.seats[si].to_box, pos)
+                        let u = if m.seats[si].tiled[0u64] { uvw.x - cpu_gpu_f32_floor(uvw.x) } else { uvw.x }
+                        let v = if m.seats[si].tiled[1u64] { uvw.y - cpu_gpu_f32_floor(uvw.y) } else { uvw.y }
+                        let w = if m.seats[si].tiled[2u64] { uvw.z - cpu_gpu_f32_floor(uvw.z) } else { uvw.z }
+                        if u >= 0.0f32 && u <= 1.0f32 && v >= 0.0f32 && v <= 1.0f32 && w >= 0.0f32 && w <= 1.0f32 {
+                            let sample_local = cpu_gpu_sample_volume(f, u, v, w)
+                            let sample_world = cpu_gpu_transform_vec(m.seats[si].from_box, sample_local)
+                            let scaled = sample_world.times(m.seats[si].field_intensity * vf_scale)
+                            let t = m.seats[si].field_tightness
+                            vf_vel = scaled.times(t)
+                            vf_tight = t
+                            accel = accel.plus(scaled.times(1.0f32 - t))
+                        }
+                    }
+                }
+
+                // Explicit Euler drag & integration test
+                let base_vel = vel.times(1.0f32 - vf_tight).plus(vf_vel)
+                let drag_accel = base_vel.times(-drag)
+                let total_accel = accel.plus(drag_accel)
+                let new_vel = base_vel.plus(total_accel.times(dt))
+                let orbit_delta = cpu_gpu_orbit_delta(m.seats[si].sheet, p.orbit, p.age, new_age)
+                let new_pos = pos.plus(vel.plus(new_vel).times(0.5f32 * dt)).plus(orbit_delta)
+
+                m.particles[base + q] = CpuGpuParticle {
+                    px: new_pos.x, py: new_pos.y, pz: new_pos.z, age: new_age,
+                    vx: cpu_gpu_quant_f16(new_vel.x), vy: cpu_gpu_quant_f16(new_vel.y), vz: cpu_gpu_quant_f16(new_vel.z),
+                    time_scale: p.time_scale,
+                    drag: p.drag, field_pull: p.field_pull, bounce: p.bounce, orbit: p.orbit,
+                }
+            }
+        }
+    }
+
+    // 2. Wipe freed tiles
+    for wi in 0u64..m.wipe.len() {
+        let tile = m.wipe[wi]
+        m.ensure_tile(tile)
+        let base = tile.to_u64() * 16u64
+        for q in 0u64..16u64 { m.particles[base + q] = cpu_gpu_dead() }
+    }
+    m.wipe.clear()
+
+    // 3. Inject newly born particles
+    for bi in 0u64..m.born.len() {
+        let n = m.born[bi]
+        let tx = (n.spot[0u64] * 1024.0f32 + 0.5f32).to_u32()
+        let ty = (n.spot[1u64] * 1024.0f32 + 0.5f32).to_u32()
+        let tile = (ty / 4u32) * 256u32 + (tx / 4u32)
+        let q = ((ty % 4u32) * 4u32 + (tx % 4u32)).to_u64()
+        m.ensure_tile(tile)
+        m.particles[tile.to_u64() * 16u64 + q] = CpuGpuParticle {
+            px: n.place.x, py: n.place.y, pz: n.place.z, age: n.age,
+            vx: cpu_gpu_quant_f16(n.velocity.x), vy: cpu_gpu_quant_f16(n.velocity.y), vz: cpu_gpu_quant_f16(n.velocity.z),
+            time_scale: cpu_gpu_quant_f16(n.one_over_life),
+            drag: cpu_gpu_quant_u8(n.drag), field_pull: cpu_gpu_quant_u8(n.field_pull),
+            bounce: cpu_gpu_quant_u8(n.bounce), orbit: cpu_gpu_quant_u8(n.orbit),
+        }
+    }
+    m.born.clear()
+}
+
+/// Same summary statistics as `ParticleMemory.gist(tiles)`: `[count, avg_x, avg_y, avg_z, avg_vx, avg_vy, avg_vz, spread]`.
+pub fn CpuParticleMemory.gist(m: CpuParticleMemory, tiles: [u32]) -> [f32; 8] {
+    let sum = [0.0f64; 6]
+    let live = Vec.new<[f64; 3]>()
+    for t in tiles {
+        let base = t.to_u64() * 16u64
+        if base + 16u64 > m.particles.len() { continue }
+        for q in 0u64..16u64 {
+            let p = m.particles[base + q]
+            if !(p.age < 1.0f32) { continue }
+            let here = [p.px.to_f64(), p.py.to_f64(), p.pz.to_f64()]
+            sum[0u64] += here[0u64]
+            sum[1u64] += here[1u64]
+            sum[2u64] += here[2u64]
+            sum[3u64] += p.vx.to_f64()
+            sum[4u64] += p.vy.to_f64()
+            sum[5u64] += p.vz.to_f64()
+            live.push(here)
+        }
+    }
+    let out = [0.0f32; 8]
+    let count = live.len().to_f64()
+    if live.len() == 0u64 { return out }
+    out[0u64] = count.to_f32()
+    for a in 0u64..6u64 { out[a + 1u64] = (sum[a] / count).to_f32() }
+    let wide = 0.0f64
+    for p in live {
+        for a in 0u64..3u64 {
+            let d = p[a] - sum[a] / count
+            wide += d * d
+        }
+    }
+    out[7u64] = std.f64.sqrt(wide / count).to_f32()
+    out
+}
