@@ -370,8 +370,11 @@ priv fn decompiled_hint(engine: str, target: str, name: str) -> Option<str> need
     .Some("# readable pseudo-C ($lines_label): openark pdb $target src $name -- read that first; use disasm only for exact offsets or bytes")
 }
 
-priv fn print_port_header(root: str, query: str) needs { std.sys.Process, std.sys.Stdio } {
+priv fn print_port_header(root: str, query: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !query.contains("::") {
+        return
+    }
+    if find_on_path("portmap").is_none() {
         return
     }
     let .Some((0u8, out, _)) = run_proc_capture("portmap", ["-C", root.clone(), "show", query.clone(), "--body", "0"], "", 10_000_000_000u64) else {
@@ -1160,27 +1163,31 @@ priv fn file_stamp(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some("${st.len}:${st.modified.ns}")
 }
 
-/// One cache file per query under `~/.cache/openark/pdb-src`; `.None` when anything cannot be stamped.
-fn src_cache_entry(bin: str, img: FastImage, target: str, query: str, wants_json: bool) -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
-    let home = home_dir()
-    if home.is_empty() { return .None }
-    let .Some(b) = file_stamp(bin) else { return .None }
-    let .Some(e) = file_stamp(img.exe) else { return .None }
-    let .Some(p) = file_stamp(img.pdb) else { return .None }
-    let parts: Vec<str> = []
-    for i in 0u64..query.len() {
-        let b = query.byte(i)
-        let plain = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
-        parts.push(if plain { query[i..i + 1u64].clone() } else { "-$b-" })
+/// Deterministic 64-bit FNV-1a hash as 16 lowercase hex chars (safe bounded cache filenames).
+fn fnv1a_64_hex(s: str) -> str {
+    let h: u64 = 14695981039346656037u64
+    let prime: u64 = 1099511628211u64
+    for i in 0u64..s.len() {
+        h = (h ^ s.byte(i).to_u64()).wrapping_mul(prime)
     }
-    let name = std.text.join(parts, "")
-    if name.len() > 180u64 { return .None }
-    let dir = std.path.join(home, ".cache/openark/pdb-src")
-    let kind = if wants_json { "json" } else { "c" }
-    .Some((std.path.join(dir, "$target-$name.$kind"), "$b $e $p ${img.exe}"))
+    pad_left_zero(format_hex_u64(h), 16u64)
 }
 
-fn src_cache_read(path: str, stamp: str) -> Option<str> needs { std.sys.Fs } {
+fn pdb_cache_filename(prefix: str, key: str, ext: str) -> str {
+    let safe_b = std.bytes.Bytes.with_capacity(48u64)
+    let i: u64 = 0u64
+    while i < key.len() && safe_b.len() < 48u64 {
+        let b = key.byte(i)
+        let plain = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+        safe_b.push_byte(if plain { b } else { 95u8 })
+        i += 1u64
+    }
+    let safe = safe_b.to_str() catch { std.Malformed { .. } => "q" }
+    let digest = fnv1a_64_hex(key)
+    "$prefix-$safe-$digest.$ext"
+}
+
+fn pdb_cache_read(path: str, stamp: str) -> Option<str> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } => return .None,
         std.Malformed { .. } => return .None,
@@ -1190,15 +1197,77 @@ fn src_cache_read(path: str, stamp: str) -> Option<str> needs { std.sys.Fs } {
     .Some(text[head.len()..text.len()].clone())
 }
 
-/// Best effort: a box where the cache cannot be written still decompiles.
-fn src_cache_write(path: str, stamp: str, out: str) needs { std.sys.Env, std.sys.Fs } {
+/// Best effort: a box where the cache cannot be written still answers the query.
+fn pdb_cache_write(sub: str, path: str, stamp: str, body: str) needs { std.sys.Env, std.sys.Fs } {
     let cache = std.path.join(home_dir(), ".cache")
     let openark = std.path.join(cache, "openark")
-    for dir in [cache, openark.clone(), std.path.join(openark, "pdb-src")] {
+    for dir in [cache, openark.clone(), std.path.join(openark, sub)] {
         let _ = try std.sys.Fs.create_dir_mode(dir, 0o755u32)
     }
-    let body = "$stamp\n$out"
-    let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str(body).view_of())
+    let full = "$stamp\n$body"
+    let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str(full).view_of())
+}
+
+/// One cache file per query under `<home>/.cache/openark/pdb-src`; `.None` when anything cannot be stamped.
+fn src_cache_entry_in(home: str, bin: str, img: FastImage, target: str, query: str, wants_json: bool) -> Option<(str, str)> needs { std.sys.Fs } {
+    if home.is_empty() { return .None }
+    let .Some(b) = file_stamp(bin) else { return .None }
+    let .Some(e) = file_stamp(img.exe) else { return .None }
+    let .Some(p) = file_stamp(img.pdb) else { return .None }
+    let dir = std.path.join(home, ".cache/openark/pdb-src")
+    let kind = if wants_json { "json" } else { "c" }
+    let fname = pdb_cache_filename(target, query, kind)
+    .Some((std.path.join(dir, fname), "v2 $b $e $p ${img.exe} $query"))
+}
+
+fn src_cache_entry(bin: str, img: FastImage, target: str, query: str, wants_json: bool) -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
+    src_cache_entry_in(home_dir(), bin, img, target, query, wants_json)
+}
+
+/// Shared cache entry for `symbols`/`search`/`struct`/`fields`/`disasm` under `<home>/.cache/openark/pdb-query`.
+/// Uses the raw `binary-decompile` argv so filtered `fields --match` and `search --class` reuse one entry.
+fn query_cache_entry_in(home: str, bin: str, img: FastImage, target: str, argv: Vec<str>, wants_json: bool) -> Option<(str, str)> needs { std.sys.Fs } {
+    if home.is_empty() { return .None }
+    let .Some(b) = file_stamp(bin) else { return .None }
+    let .Some(p) = file_stamp(img.pdb) else { return .None }
+    let uses_exe = argv.len() > 0u64 && argv[0u64] == "disasm"
+    let exe_stamp = if uses_exe {
+        let .Some(e) = file_stamp(img.exe) else { return .None }
+        " $e ${img.exe}"
+    } else {
+        ""
+    }
+    let key = std.text.join(argv, "\t")
+    let dir = std.path.join(home, ".cache/openark/pdb-query")
+    let kind = if wants_json { "json" } else { "txt" }
+    let fname = pdb_cache_filename(target, key, kind)
+    .Some((std.path.join(dir, fname), "v1 $b $p$exe_stamp ${img.pdb} $key"))
+}
+
+fn query_cache_entry(bin: str, img: FastImage, target: str, argv: Vec<str>, wants_json: bool) -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
+    query_cache_entry_in(home_dir(), bin, img, target, argv, wants_json)
+}
+
+fn src_cache_read(path: str, stamp: str) -> Option<str> needs { std.sys.Fs } {
+    pdb_cache_read(path, stamp)
+}
+
+fn src_cache_write(path: str, stamp: str, out: str) needs { std.sys.Env, std.sys.Fs } {
+    pdb_cache_write("pdb-src", path, stamp, out)
+}
+
+priv fn emit_cached_src(cached: str, img: FastImage, target: str, query: str, out_file: Option<str>, wants_json: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if cached.starts_with("missing\n") || cached == "missing" {
+        std.sys.Stdio.eprintln("no function matches \"$query\" (openark pdb $target search $query lists symbols)")
+        return 1u8
+    }
+    if cached.starts_with("list\n") {
+        let body = cached[5u64..cached.len()].clone()
+        return emit_pdb_output("${body.trim()}\n", out_file, target)
+    }
+    let out = if cached.starts_with("ok\n") { cached[3u64..cached.len()].clone() } else { cached }
+    let text = if wants_json { "${out.trim()}\n" } else { "// decompiled from ${img.exe} by binary-decompile (cached)\n${out.trim()}\n" }
+    emit_pdb_output(text, out_file, target)
 }
 
 priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, wants_json: bool) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -1209,9 +1278,8 @@ priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, 
     }
     let entry = src_cache_entry(bin, img, target, query, wants_json)
     if entry is .Some((path, stamp)) {
-        if src_cache_read(path, stamp) is .Some(out) {
-            let text = if wants_json { "${out.trim()}\n" } else { "// decompiled from ${img.exe} by binary-decompile (cached)\n${out.trim()}\n" }
-            return .Some(emit_pdb_output(text, out_file, target))
+        if src_cache_read(path, stamp) is .Some(cached) {
+            return .Some(emit_cached_src(cached, img, target, query, out_file, wants_json))
         }
     }
     let timer = std.time.Timer.start()
@@ -1241,8 +1309,11 @@ priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, 
             } else if !near.is_empty() {
                 let ls: Vec<str> = []
                 for k in 0u64..near.len() { ls.push(near[k].line.clone()) }
-                return .Some(emit_pdb_output("${std.text.join(ls, "\n")}\n", out_file, target))
+                let joined = std.text.join(ls, "\n")
+                if entry is .Some((path, stamp)) { src_cache_write(path, stamp, "list\n$joined\n") }
+                return .Some(emit_pdb_output("$joined\n", out_file, target))
             } else {
+                if entry is .Some((path, stamp)) { src_cache_write(path, stamp, "missing\n") }
                 std.sys.Stdio.eprintln("no function matches \"$query\" (openark pdb $target search $query lists symbols)")
                 return .Some(1u8)
             }
@@ -1253,7 +1324,7 @@ priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, 
         return .None
     }
     let ms = timer.elapsed_ms()
-    if entry is .Some((path, stamp)) { src_cache_write(path, stamp, out) }
+    if entry is .Some((path, stamp)) { src_cache_write(path, stamp, "ok\n$out") }
     let text = if wants_json {
         "${out.trim()}\n"
     } else {
@@ -1267,12 +1338,31 @@ priv fn try_fast_query(root: str, target: str, rest: Vec<str>, out_file: Option<
     let .Some(bin) = find_binary_decompile() else { return .None }
     let .Some(img) = resolve_fast_image(root, target) else { return .None }
     let .Some(spec) = build_fast_query(rest[0u64], rest, img.exe, img.pdb, wants_json) else { return .None }
+    let entry = query_cache_entry(bin, img, target, spec.argv.clone(), wants_json)
+    if entry is .Some((path, stamp)) {
+        if pdb_cache_read(path, stamp) is .Some(cached) {
+            if cached.starts_with("empty\n") || cached == "empty" {
+                let q = if rest.len() > 1u64 { rest[1u64].clone() } else { "" }
+                if !wants_json {
+                    write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
+                }
+                return .Some(emit_pdb_output("${empty_search_hint(target, q)}\n", out_file, target))
+            }
+            let out = if cached.starts_with("ok\n") { cached[3u64..cached.len()].clone() } else { cached }
+            if !wants_json {
+                write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
+            }
+            let filtered = filter_fast_lines(out, spec.match_filter, spec.keep_struct_headers, spec.post_limit)
+            return .Some(emit_pdb_output(filtered, out_file, target))
+        }
+    }
     let .Some((code, out, err)) = run_proc_capture(bin, spec.argv, "", fast_timeout_ns()) else {
         return .None
     }
     if code != 0u8 {
         let trimmed_err = err.trim()
         if (rest[0u64] == "symbols" || rest[0u64] == "search") && trimmed_err.contains("no symbol name contains") {
+            if entry is .Some((path, stamp)) { pdb_cache_write("pdb-query", path, stamp, "empty\n") }
             let q = if rest.len() > 1u64 { rest[1u64].clone() } else { "" }
             if !wants_json {
                 write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
@@ -1282,6 +1372,7 @@ priv fn try_fast_query(root: str, target: str, rest: Vec<str>, out_file: Option<
         std.sys.Stdio.eprintln("${if trimmed_err.is_empty() { "binary-decompile exited $code" } else { trimmed_err }}\ntrying pdbscan")
         return .None
     }
+    if entry is .Some((path, stamp)) { pdb_cache_write("pdb-query", path, stamp, "ok\n$out") }
     if !wants_json {
         write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
     }

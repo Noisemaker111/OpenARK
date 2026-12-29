@@ -313,6 +313,67 @@ test "pdb arg mapping, headers, ELF offset, rust bytes, and ssh quoting match TS
     assert cands[0u64].address == "0x00000010"
 }
 
+test "pdb cache hashes long names, shares unfiltered query keys, and invalidates on stamp change" {
+    // Long distinct names sharing a long prefix get bounded, non-colliding filenames.
+    let prefix = "Z_Construct_UFunction_AWaterVolumeWithFlow_GetFlowVectorAtLocation_FDetermineBitMask_VeryLongSymbolPrefix_"
+    let q1 = "${prefix}FirstVariant::Execute"
+    let q2 = "${prefix}SecondVariant::Execute"
+    let f1 = pdb_cache_filename("server", q1, "c")
+    let f2 = pdb_cache_filename("server", q2, "c")
+    assert f1 != f2
+    assert f1.len() < 80u64
+    assert f2.len() < 80u64
+    assert fnv1a_64_hex(q1) != fnv1a_64_hex(q2)
+    assert fnv1a_64_hex(q1).len() == 16u64
+
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        std.sys.Fs.make_dir_all("/home/.cache/openark/pdb-src")?
+        std.sys.Fs.make_dir_all("/home/.cache/openark/pdb-query")?
+        std.sys.Fs.make_dir_all("/bin")?
+        std.sys.write_text("/bin/bd", "stub")?
+        std.sys.write_text("/bin/ShooterGameServer.exe", "exe-v1")?
+        std.sys.write_text("/bin/ShooterGameServer.pdb", "pdb-v1")?
+        let img = FastImage { exe: "/bin/ShooterGameServer.exe", pdb: "/bin/ShooterGameServer.pdb" }
+
+        // Even very long names are cached and round-trip cleanly.
+        let src_ent = src_cache_entry_in("/home", "/bin/bd", img.clone(), "server", q1.clone(), false)
+        assert src_ent is .Some(_)
+        if src_ent is .Some((sp, sst)) {
+            src_cache_write(sp.clone(), sst.clone(), "ok\nvoid f() {}\n")
+            assert src_cache_read(sp.clone(), sst.clone()) == .Some("ok\nvoid f() {}\n")
+            assert src_cache_read(sp.clone(), "stale-stamp").is_none()
+        }
+
+        // Changing pdb size invalidates both src and query cache entries.
+        let q_fields_a = build_fast_query("fields", ["fields", "APrimalDinoCharacter", "--match", "KilledSomething"], img.exe.clone(), img.pdb.clone(), false)
+        let q_fields_b = build_fast_query("fields", ["fields", "APrimalDinoCharacter", "--match", "Health"], img.exe.clone(), img.pdb.clone(), false)
+        assert q_fields_a is .Some(_)
+        assert q_fields_b is .Some(_)
+        if q_fields_a is .Some(sa) && q_fields_b is .Some(sb) {
+            let ea = query_cache_entry_in("/home", "/bin/bd", img.clone(), "server", sa.argv, false)
+            let eb = query_cache_entry_in("/home", "/bin/bd", img.clone(), "server", sb.argv, false)
+            assert ea == eb
+            if ea is .Some((qp, qst)) {
+                pdb_cache_write("pdb-query", qp.clone(), qst.clone(), "ok\nclass APrimalDinoCharacter\n")
+                assert pdb_cache_read(qp.clone(), qst.clone()) == .Some("ok\nclass APrimalDinoCharacter\n")
+                std.sys.write_text("/bin/ShooterGameServer.pdb", "pdb-v2-changed-size")?
+                let eb_after = query_cache_entry_in("/home", "/bin/bd", img.clone(), "server", sb.argv, false)
+                assert eb_after is .Some(_)
+                if eb_after is .Some((qp2, qst2)) {
+                    assert pdb_cache_read(qp2, qst2).is_none()
+                }
+            }
+        }
+
+        // `search --class C` shares one cache entry across different needles and limits.
+        let qs1 = build_fast_query("search", ["search", "Foo", "--class", "AActor", "--limit", "5"], img.exe.clone(), img.pdb.clone(), false)
+        let qs2 = build_fast_query("search", ["search", "Bar", "--class", "AActor", "--limit", "20"], img.exe.clone(), img.pdb.clone(), false)
+        if qs1 is .Some(s1) && qs2 is .Some(s2) {
+            assert query_cache_entry_in("/home", "/bin/bd", img.clone(), "server", s1.argv, false) == query_cache_entry_in("/home", "/bin/bd", img.clone(), "server", s2.argv, false)
+        }
+    }
+}
+
 test "server command matching, arg parser, and help text match server-mcp.ts" {
     let tbl_json = "{\"version\":1,\"commands\":[{\"name\":\"settings set\",\"path\":\"/api/v1/settings/set\",\"mcp\":\"ark_settings_set\",\"summary\":\"Change a live setting\",\"usage\":\"ark settings set <key> <val> [--map <m>] [--dry-run]\",\"job\":false,\"remote\":true,\"args\":[{\"name\":\"key\",\"key\":\"key\",\"kind\":\"positional\",\"help\":\"\"},{\"name\":\"val\",\"key\":\"val\",\"kind\":\"positional\",\"help\":\"\"},{\"name\":\"map\",\"key\":\"map\",\"kind\":\"text\",\"help\":\"\"},{\"name\":\"dry-run\",\"key\":\"dry_run\",\"kind\":\"flag\",\"help\":\"\"},{\"name\":\"limit\",\"key\":\"limit\",\"kind\":\"number\",\"help\":\"\"}],\"inputSchema\":{}}]}"
     let tbl = match parse_server_table(tbl_json) {
