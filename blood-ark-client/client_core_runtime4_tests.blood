@@ -5,6 +5,7 @@ test "client_core_runtime4 miss returns none" {
     assert(client_core_native_answer4("UNonExistent::Method", "").is_none())
     assert(client_core_native_answer5("UNonExistent::Method", "").is_none())
     assert(client_core_native_answer6("UNonExistent::Method", "").is_none())
+    assert(client_core_native_answer7("UNonExistent::Method", "").is_none())
 }
 
 test "client_core_runtime4 fnv64 deterministic" {
