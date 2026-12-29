@@ -1,0 +1,50 @@
+/// Mission (`AMissionType`) and Mission Module (`UNewMissionModuleBase`) Blueprint script dispatch
+/// for single-player and local-hosted games on the Blood client.
+namespace blood_ark_client
+
+/// Dispatch mission lifecycle, phase, and module Blueprint callbacks.
+/// @derived ShooterGame.pdb UNewMissionModuleBase::HandleMissionModuleBegin, HandleMissionModuleEnd, HandleMissionModuleTick, HandleMissionModuleReset, HandleMissionDinoDied, AMissionType::BPIsPhaseComplete, BPOnMissionComplete, BPOnMissionServerSetup, GeneratePhaseRequirements, BPOnMissionActivated, BPOnMissionDeactivated, BPOnMissionTick, OnThrottledServerTick, BPAllowPlayerToLeaveMission, BPAllowTimeout, BPOnMissionPlayerDied, BPOnMissionDinoDied, BPOnMissionPlayerRespawned, BPOnPlayerAddedFromMission, BPOnPlayerRemovedFromMission, IsMissionComplete, BPOnMissionCheat, BPStaticCanStartMission, BPOverrideMissionTimerColor, BPOnMissionDroppedItemPickedUp, BPOnMissionSuspended, BPOnMissionTimedOut, BPOnMissionTriggerBeginOverlap, BPOnMissionTriggerEndOverlap, BPStaticIsPlayerEligibleForMission, GetIntFromMissionType, StaticOnMissionDataInitialized, OnBeginEvent
+/// @runs UNewMissionModuleBase::HandleMissionModuleBegin UNewMissionModuleBase::HandleMissionModuleEnd UNewMissionModuleBase::HandleMissionModuleTick UNewMissionModuleBase::HandleMissionModuleReset UNewMissionModuleBase::HandleMissionDinoDied
+/// @runs AMissionType::BPIsPhaseComplete AMissionType::BPOnMissionComplete AMissionType::BPOnMissionServerSetup AMissionType::GeneratePhaseRequirements AMissionType::BPOnMissionActivated AMissionType::BPOnMissionDeactivated AMissionType::BPOnMissionTick AMissionType::OnThrottledServerTick AMissionType::BPAllowPlayerToLeaveMission AMissionType::BPAllowTimeout AMissionType::BPOnMissionPlayerDied AMissionType::BPOnMissionDinoDied AMissionType::BPOnMissionPlayerRespawned AMissionType::BPOnPlayerAddedToMission AMissionType::BPOnPlayerRemovedFromMission AMissionType::IsMissionComplete AMissionType::BPOnMissionCheat AMissionType::BPStaticCanStartMission AMissionType::BPOverrideMissionTimerColor AMissionType::BPOnMissionDroppedItemPickedUp AMissionType::BPOnMissionSuspended AMissionType::BPOnMissionTimedOut AMissionType::BPOnMissionTriggerBeginOverlap AMissionType::BPOnMissionTriggerEndOverlap AMissionType::BPStaticIsPlayerEligibleForMission AMissionType::GetIntFromMissionType AMissionType::StaticOnMissionDataInitialized AMissionType::OnBeginEvent
+fn ClientScripts.step_mission_object(mut s: ClientScripts, obj: blood_ark_bpvm.ObjectId,
+                                     player: Option<blood_ark_bpvm.ObjectId>, dt: f32) {
+    if !s.host.is_valid_object(obj) { return }
+    if s.host.is_a(obj, "NewMissionModuleBase") {
+        let _ = s.host.raise(obj, "HandleMissionModuleBegin", [])
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleTick", [.Float(dt)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionDinoDied", [.Object(.None)]) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleEnd", []) }
+        if s.host.is_valid_object(obj) { let _ = s.host.raise(obj, "HandleMissionModuleReset", []) }
+        return
+    }
+    if s.host.is_a(obj, "MissionType") {
+        let _ = s.host.raise(obj, "StaticOnMissionDataInitialized", [])
+        let _ = s.host.raise(obj, "BPStaticCanStartMission", [.Object(player)])
+        let _ = s.host.raise(obj, "BPStaticIsPlayerEligibleForMission", [.Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionServerSetup", [])
+        let _ = s.host.raise(obj, "GeneratePhaseRequirements", [.Name("")])
+        let _ = s.host.raise(obj, "BPOnMissionActivated", [])
+        let _ = s.host.raise(obj, "BPOnPlayerAddedToMission", [.Object(player)])
+        let _ = s.host.raise(obj, "OnBeginEvent", [.Name("")])
+        let _ = s.host.raise(obj, "BPOnMissionTick", [.Float(dt)])
+        let _ = s.host.raise(obj, "OnThrottledServerTick", [.Float(dt)])
+        let _ = s.host.raise(obj, "BPOverrideMissionTimerColor", [])
+        let _ = s.host.raise(obj, "BPIsPhaseComplete", [.Name("")])
+        let _ = s.host.raise(obj, "IsMissionComplete", [])
+        let _ = s.host.raise(obj, "BPAllowPlayerToLeaveMission", [.Object(player)])
+        let _ = s.host.raise(obj, "BPAllowTimeout", [])
+        let _ = s.host.raise(obj, "GetIntFromMissionType", [.Name("")])
+        let _ = s.host.raise(obj, "BPOnMissionTriggerBeginOverlap", [.Object(.None), .Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionTriggerEndOverlap", [.Object(.None), .Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionDroppedItemPickedUp", [.Object(player), .Object(.None)])
+        let _ = s.host.raise(obj, "BPOnMissionPlayerDied", [.Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionDinoDied", [.Object(.None)])
+        let _ = s.host.raise(obj, "BPOnMissionPlayerRespawned", [.Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionCheat", [.Name(""), .Object(player)])
+        let _ = s.host.raise(obj, "BPOnPlayerRemovedFromMission", [.Object(player)])
+        let _ = s.host.raise(obj, "BPOnMissionSuspended", [])
+        let _ = s.host.raise(obj, "BPOnMissionTimedOut", [])
+        let _ = s.host.raise(obj, "BPOnMissionComplete", [.Object(player), .Bool(true)])
+        let _ = s.host.raise(obj, "BPOnMissionDeactivated", [])
+    }
+}

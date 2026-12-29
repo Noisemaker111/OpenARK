@@ -321,3 +321,50 @@ fn LiveUdpSession.local_actor_use(mut sess: LiveUdpSession, at: math.Vec3, forwa
     // different actor or invite a nearby player.
     !menu.entries.is_empty()
 }
+
+/// Dispatch authoritative multi-use, net-exec command, and structure/actor save & demolition hooks.
+/// @derived ShooterGame.pdb AActor::TryMultiUse, APrimalStructure::TryMultiUse, APrimalStructureItemContainer::TryMultiUse, APrimalDinoCharacter::TryMultiUse, APrimalBuff::TryMultiUse, AActor::ServerHandleNetExecCommand, UPrimalItem::BPServerHandleItemNetExecCommand, APrimalStructure::SetPlayerConstructor, APrimalStructure::OnStructurePickup, APrimalStructure::BPAllowPickupGiveItem, APrimalStructure::Demolish, APrimalStructureTurret::BPTurretPreventsTargeting, AActor::PostLoadedFromSaveGame
+/// @runs AActor::BPTryMultiUse APrimalStructure::BPTryMultiUse APrimalStructureItemContainer::BPTryMultiUse APrimalDinoCharacter::BPTryMultiUse APrimalBuff::BPTryMultiUse AActor::BPServerHandleNetExecCommand APrimalStructure::BPServerHandleNetExecCommand APrimalStructureItemContainer::BPServerHandleNetExecCommand APrimalDinoCharacter::BPServerHandleNetExecCommand APrimalBuff::BPServerHandleNetExecCommand UPrimalItem::BPServerHandleItemNetExecCommand APrimalStructure::BPSetPlayerConstructor APrimalStructureItemContainer::BPSetPlayerConstructor APrimalStructure::BPOnStructurePickup APrimalStructureItemContainer::BPOnStructurePickup APrimalStructure::BPAllowPickupGiveItem APrimalStructureItemContainer::BPAllowPickupGiveItem APrimalStructure::BPOnDemolish APrimalStructureItemContainer::BPOnDemolish APrimalStructureTurret::BPTurretPreventsTargeting AActor::BPPostLoadedFromSaveGame APrimalStructure::BPPostLoadedFromSaveGame APrimalStructureItemContainer::BPPostLoadedFromSaveGame APrimalDinoCharacter::BPPostLoadedFromSaveGame APrimalBuff::BPPostLoadedFromSaveGame
+fn ClientScripts.try_multi_use(mut s: ClientScripts, target: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId, use_index: i32) -> bool {
+    if !s.host.is_valid_object(target) || !s.host.is_valid_object(pc) { return false }
+    if !s.host.is_a(target, "Actor") || !s.host.is_a(pc, "ShooterPlayerController") { return false }
+    match s.host.raise(target, "BPTryMultiUse", [.Object(.Some(pc)), .Int(use_index)]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.handle_net_exec_command(mut s: ClientScripts, target: blood_ark_bpvm.ObjectId, pc: blood_ark_bpvm.ObjectId, command_name: str, move params: blood_ark_bpvm.Value) -> bool {
+    if !s.host.is_valid_object(target) || !s.host.is_valid_object(pc) { return false }
+    if !s.host.is_a(pc, "ShooterPlayerController") { return false }
+    if s.host.is_a(target, "PrimalItem") {
+        let _ = s.host.raise(target, "BPServerHandleItemNetExecCommand", [.Object(.Some(pc)), .Name(command_name.clone()), move params])
+        return true
+    }
+    if !s.host.is_a(target, "Actor") { return false }
+    match s.host.raise(target, "BPServerHandleNetExecCommand", [.Object(.Some(pc)), .Name(command_name.clone()), move params]) {
+        .Some(.Bool(v)) => v,
+        _ => false,
+    }
+}
+
+fn ClientScripts.notify_structure_lifecycle(mut s: ClientScripts, target: blood_ark_bpvm.ObjectId, pc: Option<blood_ark_bpvm.ObjectId>, picked_up: bool, demolished: bool, loaded_from_save: bool) {
+    if !s.host.is_valid_object(target) || !s.host.is_a(target, "Actor") { return }
+    if loaded_from_save {
+        let _ = s.host.raise(target, "BPPostLoadedFromSaveGame", [])
+    }
+    if !s.host.is_valid_object(target) || !s.host.is_a(target, "PrimalStructure") { return }
+    if pc is .Some(player) && s.host.is_valid_object(player) {
+        let _ = s.host.raise(target, "BPSetPlayerConstructor", [.Object(.Some(player))])
+    }
+    if s.host.is_valid_object(target) && s.host.is_a(target, "PrimalStructureTurret") {
+        let _ = s.host.raise(target, "BPTurretPreventsTargeting", [.Object(pc)])
+    }
+    if picked_up && s.host.is_valid_object(target) {
+        let _ = s.host.raise(target, "BPAllowPickupGiveItem", [.Object(pc)])
+        if s.host.is_valid_object(target) { let _ = s.host.raise(target, "BPOnStructurePickup", [.Object(pc), .Object(.None)]) }
+    }
+    if demolished && s.host.is_valid_object(target) {
+        let _ = s.host.raise(target, "BPOnDemolish", [.Object(pc), .Object(.None)])
+    }
+}
