@@ -248,7 +248,7 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Buffs") {
                 this_buffs_each_at.push(APrimalBuff { b_force_crosshair: f.bool(["this.Buffs.$i*.bForceCrosshair"]) })
             }
-            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at, mut f.heard)
+            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterGameState::BPDrawGameStateHUD" => {
@@ -266,6 +266,26 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = FString {  }
             let arg1 = f.bool(["arg1"])
             AShooterHUD.add_chat_line(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::ClearHUDNotifications" => {
+            let row1: Vec<FHUDNotification> = []
+            for i in 0..f.count("this.HUDNotifications") {
+                row1.push(FHUDNotification { remaining_display_time: f.f32(["this.HUDNotifications.$i.RemainingDisplayTime"]), message_type_id: f.number(["this.HUDNotifications.$i.MessageTypeID"]).to_i32() })
+            }
+            let row2: Vec<FHUDNotification> = []
+            for i in 0..f.count("this.ItemHUDNotifications") {
+                row2.push(FHUDNotification { remaining_display_time: f.f32(["this.ItemHUDNotifications.$i.RemainingDisplayTime"]), message_type_id: f.number(["this.ItemHUDNotifications.$i.MessageTypeID"]).to_i32() })
+            }
+            let this = AShooterHUD { hud_notifications: row1, hud_notifications_count: f.number(["this.HUDNotifications#num"]).to_i32(), item_hud_notifications: row2, item_hud_notifications_count: f.number(["this.ItemHUDNotifications#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            AShooterHUD.clear_hud_notifications(mut this, arg0)
+            for i in 0..this.hud_notifications.len() {
+                f.put(["this.HUDNotifications.$i.RemainingDisplayTime"], f.heard.f32(this.hud_notifications[i].remaining_display_time))
+            }
+            for i in 0..this.item_hud_notifications.len() {
+                f.put(["this.ItemHUDNotifications.$i.RemainingDisplayTime"], f.heard.f32(this.item_hud_notifications[i].remaining_display_time))
+            }
             f.give("-")
         }
         "AShooterHUD::DrawCrosshairOnScreen" => {
@@ -566,13 +586,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.DefaultTextColor.A"], f.heard.f32(this.default_text_color_a))
             f.give("-")
         }
-        "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
-            let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
-            let arg0 = f.thing(["arg0"])
-            FHUDRichTextOverlayData.set_hud_rich_text_overlay_instigator(mut this, arg0)
-            f.put(["this.Instigator"], f.heard.thing(this.instigator))
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -580,6 +593,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayInstigator" => {
+            let this = FHUDRichTextOverlayData { instigator: f.thing(["this.Instigator"]) }
+            let arg0 = f.thing(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_instigator(mut this, arg0)
+            f.put(["this.Instigator"], f.heard.thing(this.instigator))
+            f.give("-")
+        }
         "FHUDRichTextOverlayData::SetHUDRichTextOverlayPosition" => {
             let this = FHUDRichTextOverlayData { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -751,6 +771,57 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UCanvas::Deproject" => {
+            let this = UCanvas { scene_view: f.thing(["this.SceneView"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let this_scene_view = FSceneView { unscaled_view_rect_min_x: f.number(["this.SceneView.UnscaledViewRect.Min.X"]).to_i32(), unscaled_view_rect_min_y: f.number(["this.SceneView.UnscaledViewRect.Min.Y"]).to_i32(), unscaled_view_rect_max_x: f.number(["this.SceneView.UnscaledViewRect.Max.X"]).to_i32(), unscaled_view_rect_max_y: f.number(["this.SceneView.UnscaledViewRect.Max.Y"]).to_i32(), view_matrices_proj_matrix_m_0: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.0"]), view_matrices_proj_matrix_m_1: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.1"]), view_matrices_proj_matrix_m_2: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.2"]), view_matrices_proj_matrix_m_3: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.3"]), view_matrices_proj_matrix_m_4: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.4"]), view_matrices_proj_matrix_m_5: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.5"]), view_matrices_proj_matrix_m_6: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.6"]), view_matrices_proj_matrix_m_7: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.7"]), view_matrices_proj_matrix_m_8: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.8"]), view_matrices_proj_matrix_m_9: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.9"]), view_matrices_proj_matrix_m_10: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.10"]), view_matrices_proj_matrix_m_11: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.11"]), view_matrices_proj_matrix_m_12: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.12"]), view_matrices_proj_matrix_m_13: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.13"]), view_matrices_proj_matrix_m_14: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.14"]), view_matrices_proj_matrix_m_15: f.f32(["this.SceneView.ViewMatrices.ProjMatrix.M.15"]), view_matrices_view_matrix_m_0: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.0"]), view_matrices_view_matrix_m_1: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.1"]), view_matrices_view_matrix_m_2: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.2"]), view_matrices_view_matrix_m_3: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.3"]), view_matrices_view_matrix_m_4: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.4"]), view_matrices_view_matrix_m_5: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.5"]), view_matrices_view_matrix_m_6: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.6"]), view_matrices_view_matrix_m_7: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.7"]), view_matrices_view_matrix_m_8: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.8"]), view_matrices_view_matrix_m_9: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.9"]), view_matrices_view_matrix_m_10: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.10"]), view_matrices_view_matrix_m_11: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.11"]), view_matrices_view_matrix_m_12: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.12"]), view_matrices_view_matrix_m_13: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.13"]), view_matrices_view_matrix_m_14: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.14"]), view_matrices_view_matrix_m_15: f.f32(["this.SceneView.ViewMatrices.ViewMatrix.M.15"]) }
+            UCanvas.deproject(this, arg0, mut arg1, mut arg2, this_scene_view, mut f.heard)
+            f.put(["arg1.X"], f.heard.f32(arg1.x))
+            f.put(["arg1.Y"], f.heard.f32(arg1.y))
+            f.put(["arg1.Z"], f.heard.f32(arg1.z))
+            f.put(["arg2.X"], f.heard.f32(arg2.x))
+            f.put(["arg2.Y"], f.heard.f32(arg2.y))
+            f.put(["arg2.Z"], f.heard.f32(arg2.z))
+            f.give("-")
+        }
+        "UCanvas::DrawIcon" => {
+            let this = UCanvas {  }
+            let arg0 = FCanvasIcon { texture: f.thing(["arg0.Texture"]), u: f.f32(["arg0.U"]), v: f.f32(["arg0.V"]), ul: f.f32(["arg0.UL"]), vl: f.f32(["arg0.VL"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            UCanvas.draw_icon(this, arg0, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UCanvas::DrawTile" => {
+            let this = UCanvas {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.f32(["arg5"])
+            let arg6 = f.f32(["arg6"])
+            let arg7 = f.f32(["arg7"])
+            let arg8 = f.f32(["arg8"])
+            let arg9 = f.number(["arg9"]).to_u32()
+            UCanvas.draw_tile(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9)
+            f.give("-")
+        }
+        "UCanvas::K2_DrawMaterial" => {
+            let this = UCanvas {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FVector2D {  }
+            let arg2 = FVector2D {  }
+            let arg3 = FVector2D {  }
+            let arg4 = FVector2D {  }
+            let arg5 = f.f32(["arg5"])
+            let arg6 = FVector2D {  }
+            UCanvas.k2_draw_material(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+            f.give("-")
+        }
         "UCanvas::MakeIcon" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.f32(["arg1"])
@@ -759,6 +830,48 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             let arg4 = f.f32(["arg4"])
             let given = UCanvas.make_icon(arg0, arg1, arg2, arg3, arg4)
             f.give("(CanvasIcon Texture=${f.heard.thing(given.texture)},U=${f.heard.f32(given.u)},V=${f.heard.f32(given.v)},UL=${f.heard.f32(given.ul)},VL=${f.heard.f32(given.vl)})")
+        }
+        "UCanvas::SetDrawColor#1" => {
+            let this = UCanvas { draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let arg1 = f.number(["arg1"]).to_u8()
+            let arg2 = f.number(["arg2"]).to_u8()
+            let arg3 = f.number(["arg3"]).to_u8()
+            UCanvas.set_draw_color_1(mut this, arg0, arg1, arg2, arg3)
+            f.put(["this.DrawColor.B"], "${this.draw_color_b}")
+            f.put(["this.DrawColor.G"], "${this.draw_color_g}")
+            f.put(["this.DrawColor.R"], "${this.draw_color_r}")
+            f.put(["this.DrawColor.A"], "${this.draw_color_a}")
+            f.put(["this.DrawColor.AlignmentDummy"], "${(this.draw_color_b.to_u32() | (this.draw_color_g.to_u32() << 8u32) | (this.draw_color_r.to_u32() << 16u32) | (this.draw_color_a.to_u32() << 24u32))}")
+            f.give("-")
+        }
+        "UCanvas::SetDrawColor#2" => {
+            let this = UCanvas { draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8() }
+            let arg0 = FColor { b: f.number(["arg0.B"]).to_u8(), g: f.number(["arg0.G"]).to_u8(), r: f.number(["arg0.R"]).to_u8(), a: f.number(["arg0.A"]).to_u8() }
+            UCanvas.set_draw_color_2(mut this, arg0)
+            f.put(["this.DrawColor.B"], "${this.draw_color_b}")
+            f.put(["this.DrawColor.G"], "${this.draw_color_g}")
+            f.put(["this.DrawColor.R"], "${this.draw_color_r}")
+            f.put(["this.DrawColor.A"], "${this.draw_color_a}")
+            f.put(["this.DrawColor.AlignmentDummy"], "${(this.draw_color_b.to_u32() | (this.draw_color_g.to_u32() << 8u32) | (this.draw_color_r.to_u32() << 16u32) | (this.draw_color_a.to_u32() << 24u32))}")
+            f.give("-")
+        }
+        "UCanvas::SetLinearDrawColor" => {
+            let this = UCanvas { draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8() }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let arg1 = f.f32(["arg1"])
+            UCanvas.set_linear_draw_color(mut this, arg0, arg1, mut f.heard)
+            f.put(["this.DrawColor.B"], "${this.draw_color_b}")
+            f.put(["this.DrawColor.G"], "${this.draw_color_g}")
+            f.put(["this.DrawColor.R"], "${this.draw_color_r}")
+            f.put(["this.DrawColor.A"], "${this.draw_color_a}")
+            f.put(["this.DrawColor.AlignmentDummy"], "${(this.draw_color_b.to_u32() | (this.draw_color_g.to_u32() << 8u32) | (this.draw_color_r.to_u32() << 16u32) | (this.draw_color_a.to_u32() << 24u32))}")
+            f.give("-")
+        }
+        "UGameInstance::GetLocalPlayerIterator" => {
+            let this = UGameInstance {  }
+            let given = UGameInstance.get_local_player_iterator(this, mut f.heard)
+            f.give("(TIndexedContainerIterator<TArray<ULocalPlayer *,TSizedDefaultAllocator<32>> ,ULocalPlayer *,int> Container=${f.heard.thing(given.container)},Index=${given.index})")
         }
         "UHUDActiveMissionWidget::GetActiveMissionWidget" => {
             let arg0 = f.thing(["arg0"])
@@ -1146,6 +1259,13 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.bUseCenterTextColorOverride"], if arg0_at.b_use_center_text_color_override { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
             let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }

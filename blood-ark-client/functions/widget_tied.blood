@@ -184,7 +184,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = FSlateApplication { controller_gameplay_active_states_pairs_elements_data: row1, controller_gameplay_active_states_pairs_hash_inline_data_0: f.number(["this.ControllerGameplayActiveStates.Pairs.Hash.InlineData.0"]).to_i32(), controller_gameplay_active_states_pairs_hash_secondary_data_data_: row2, controller_gameplay_active_states_pairs_hash_secondary_data_data: f.thing(["this.ControllerGameplayActiveStates.Pairs.Hash.SecondaryData.Data"]), controller_gameplay_active_states_pairs_hash_size: f.number(["this.ControllerGameplayActiveStates.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = FSlateApplication.get_controller_active(this, arg0, mut f.heard)
+            let given = FSlateApplication.get_controller_active(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::GetDeltaTime" => {
@@ -197,6 +197,25 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this_game_viewport_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.GameViewportWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = FSlateApplication.get_game_viewport(this, mut this_game_viewport_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.GameViewportWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_game_viewport_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
+        }
+        "FSlateApplication::GetKeyboardFocusedWidget" => {
+            let row1: Vec<TWeakPtr_SWidget_0> = []
+            for i in 0..f.count("this.FocusedWidgetPath.Widgets") {
+                row1.push(TWeakPtr_SWidget_0 { object: f.thing(["this.FocusedWidgetPath.Widgets.$i.Object"]), weak_reference_count_reference_controller: f.thing(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController"]) })
+            }
+            let this = FSlateApplication { focused_widget_path_widgets: row1, focused_widget_path_widgets_count: f.number(["this.FocusedWidgetPath.Widgets#num"]).to_i32() }
+            let this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at: Vec<SharedPointerInternals_FReferenceControllerState> = []
+            for i in 0..f.count("this.FocusedWidgetPath.Widgets") {
+                this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at.push(SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.SharedReferenceCount"]).to_i32(), weak_reference_count: f.number(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"]).to_i32() })
+            }
+            let given = FSlateApplication.get_keyboard_focused_widget(this, mut this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at, mut f.heard)
+            for i in 0..this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.WeakReferenceCount"], "${this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at[i].weak_reference_count}")
+            }
+            for i in 0..this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at.len() {
+                f.put(["this.FocusedWidgetPath.Widgets.$i.WeakReferenceCount.ReferenceController*.SharedReferenceCount"], "${this_focused_widget_path_widgets_each_weak_reference_count_reference_controller_at[i].shared_reference_count}")
+            }
             f.give("${f.heard.thing(given.object)}")
         }
         "FSlateApplication::GetLastGamepadRightY" => {
@@ -239,7 +258,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = FSlateApplication_MouseCaptorHelper { pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data: row1, pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Elements.Data#data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_inline_data_0: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.InlineData.0"]).to_i32(), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data_: row2, pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.SecondaryData.Data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this, arg0, mut f.heard)
+            let given = FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::OnVirtualDesktopSizeChanged" => {
@@ -332,6 +351,21 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateMaterialResource.get_height(this)
             f.give("${given}")
         }
+        "FSlateRHIRenderer::GetViewportResource" => {
+            let row1: Vec<TSetElement_TPair_SWindow_const_FSlateRHIRenderer_FViewportInfo> = []
+            for i in 0..f.count("this.WindowToViewportInfo.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_SWindow_const_FSlateRHIRenderer_FViewportInfo { value_key: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FSlateRHIRenderer { window_to_viewport_info_pairs_elements_data: row1, window_to_viewport_info_pairs_elements_data_data: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data#data"]), window_to_viewport_info_pairs_hash_inline_data_0: f.number(["this.WindowToViewportInfo.Pairs.Hash.InlineData.0"]).to_i32(), window_to_viewport_info_pairs_hash_secondary_data_data_: row2, window_to_viewport_info_pairs_hash_secondary_data_data: f.thing(["this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data"]), window_to_viewport_info_pairs_hash_size: f.number(["this.WindowToViewportInfo.Pairs.HashSize"]).to_i32() }
+            let arg0 = SWindow {  }
+            let program = ArkProgram {}
+            let given = FSlateRHIRenderer.get_viewport_resource(this, arg0, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "FSlateRHIRenderer::PrepareToTakeScreenshot" => {
             let this = FSlateRHIRenderer { b_taking_a_screen_shot: f.bool(["this.bTakingAScreenShot"]), screenshot_rect_min_x: f.number(["this.ScreenshotRect.Min.X"]).to_i32(), screenshot_rect_min_y: f.number(["this.ScreenshotRect.Min.Y"]).to_i32(), screenshot_rect_max_x: f.number(["this.ScreenshotRect.Max.X"]).to_i32(), screenshot_rect_max_y: f.number(["this.ScreenshotRect.Max.Y"]).to_i32(), out_screenshot_data: f.thing(["this.OutScreenshotData"]) }
             let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
@@ -343,6 +377,33 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ScreenshotRect.Max.X"], "${this.screenshot_rect_max_x}")
             f.put(["this.ScreenshotRect.Max.Y"], "${this.screenshot_rect_max_y}")
             f.put(["this.OutScreenshotData"], f.heard.thing(this.out_screenshot_data))
+            f.give("-")
+        }
+        "FSlateRHIRenderer::RequestResize" => {
+            let row1: Vec<TSetElement_TPair_SWindow_const_FSlateRHIRenderer_FViewportInfo> = []
+            for i in 0..f.count("this.WindowToViewportInfo.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_SWindow_const_FSlateRHIRenderer_FViewportInfo { value_key: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FSlateRHIRenderer { window_to_viewport_info_pairs_elements_data: row1, window_to_viewport_info_pairs_elements_data_data: f.thing(["this.WindowToViewportInfo.Pairs.Elements.Data#data"]), window_to_viewport_info_pairs_hash_inline_data_0: f.number(["this.WindowToViewportInfo.Pairs.Hash.InlineData.0"]).to_i32(), window_to_viewport_info_pairs_hash_secondary_data_data_: row2, window_to_viewport_info_pairs_hash_secondary_data_data: f.thing(["this.WindowToViewportInfo.Pairs.Hash.SecondaryData.Data"]), window_to_viewport_info_pairs_hash_size: f.number(["this.WindowToViewportInfo.Pairs.HashSize"]).to_i32() }
+            let arg0 = TSharedPtr_SWindow_0 { object: f.thing(["arg0.Object"]) }
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.number(["arg2"]).to_u32()
+            let program = ArkProgram {}
+            let this_window_to_viewport_info_pairs_elements_data_each_value_value_at: Vec<FSlateRHIRenderer_FViewportInfo> = []
+            for i in 0..f.count("this.WindowToViewportInfo.Pairs.Elements.Data") {
+                this_window_to_viewport_info_pairs_elements_data_each_value_value_at.push(FSlateRHIRenderer_FViewportInfo { desired_width: f.number(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value*.DesiredWidth"]).to_u32(), desired_height: f.number(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value*.DesiredHeight"]).to_u32() })
+            }
+            FSlateRHIRenderer.request_resize(this, arg0, arg1, arg2, program, mut this_window_to_viewport_info_pairs_elements_data_each_value_value_at, mut f.heard)
+            for i in 0..this_window_to_viewport_info_pairs_elements_data_each_value_value_at.len() {
+                f.put(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value*.DesiredWidth"], "${this_window_to_viewport_info_pairs_elements_data_each_value_value_at[i].desired_width}")
+            }
+            for i in 0..this_window_to_viewport_info_pairs_elements_data_each_value_value_at.len() {
+                f.put(["this.WindowToViewportInfo.Pairs.Elements.Data.$i.Value.Value*.DesiredHeight"], "${this_window_to_viewport_info_pairs_elements_data_each_value_value_at[i].desired_height}")
+            }
             f.give("-")
         }
         "FSlateRHIRenderer::SetColorVisionDeficiencyType" => {
@@ -430,6 +491,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSlateWidgetRun.get_children(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlateWidgetRun::GetTextRange" => {
             let this = FSlateWidgetRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
             let given = FSlateWidgetRun.get_text_range(this)
@@ -453,13 +521,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TextPadding.Bottom"], f.heard.f32(this.text_padding_bottom))
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FTSFActivationProxy::AddRef" => {
             let this = FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
             let given = FTSFActivationProxy.add_ref(mut this)
@@ -506,6 +567,18 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
             f.give(f.heard.thing(given))
         }
+        "FTextLayout::ClearWrappingCache" => {
+            let row1: Vec<FTextLayout_FLineModel> = []
+            for i in 0..f.count("this.LineModels") {
+                row1.push(FTextLayout_FLineModel { has_wrapping_information: f.bool(["this.LineModels.$i.HasWrappingInformation"]) })
+            }
+            let this = FTextLayout { line_models: row1, line_models_count: f.number(["this.LineModels#num"]).to_i32() }
+            FTextLayout.clear_wrapping_cache(mut this)
+            for i in 0..this.line_models.len() {
+                f.put(["this.LineModels.$i.HasWrappingInformation"], if this.line_models[i].has_wrapping_information { "T" } else { "F" })
+            }
+            f.give("-")
+        }
         "FTextLayout::FRunModel::BinarySearchForBeginIndex" => {
             let row1: Vec<FTextRange> = []
             for i in 0..f.count("arg0") {
@@ -513,7 +586,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             }
             let arg0 = TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
-            let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1, mut f.heard)
+            let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1)
             f.give("${given}")
         }
         "FTextLayout::FRunModel::BinarySearchForEndIndex" => {
@@ -524,7 +597,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
             let arg2 = f.number(["arg2"]).to_i32()
-            let given = FTextLayout_FRunModel.binary_search_for_end_index(arg0, arg1, arg2, mut f.heard)
+            let given = FTextLayout_FRunModel.binary_search_for_end_index(arg0, arg1, arg2)
             f.give("${given}")
         }
         "FTextLayout::GetLineViewIndexForTextLocation" => {
@@ -540,7 +613,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.LineModels") {
                 this_line_models_each_text_object_at.push(FString { count: f.number(["this.LineModels.$i.Text.Object*#num"]).to_i32() })
             }
-            let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at, mut f.heard)
+            let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at)
             f.give("${given}")
         }
         "FTextLayout::GetWrappingDrawWidth" => {
@@ -783,6 +856,14 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
             f.give("(Margin Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
+        "SCustomCanvasWidget::Tick" => {
+            let this = SCustomCanvasWidget { custom_canvas_widget: f.thing(["this.CustomCanvasWidget"]) }
+            let arg0 = FGeometry {  }
+            let arg1 = f.f64(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            SCustomCanvasWidget.tick(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
         "SCustomPaintWidget::ComputeDesiredSize" => {
             let this = SCustomPaintWidget {  }
             let given = SCustomPaintWidget.compute_desired_size(this)
@@ -797,6 +878,18 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = SGridPanel { total_desired_sizes_x: f.f32(["this.TotalDesiredSizes.X"]), total_desired_sizes_y: f.f32(["this.TotalDesiredSizes.Y"]) }
             let given = SGridPanel.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SGridPanel::ComputePartialSums" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.f32(["arg0.$i"]))
+            }
+            let arg0 = TArray_float_TSizedDefaultAllocator_32 { items__: row1, count: f.number(["arg0#num"]).to_i32() }
+            SGridPanel.compute_partial_sums(mut arg0)
+            for i in 0..arg0.items__.len() {
+                f.put(["arg0.$i"], f.heard.f32(arg0.items__[i]))
+            }
+            f.give("-")
         }
         "SImage::ComputeDesiredSize" => {
             let this = SImage { image_value: f.thing(["this.Image.Value"]) }
@@ -866,6 +959,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             SObjectWidget.on_drag_enter(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SObjectWidget::OnDragLeave" => {
             let this = SObjectWidget {  }
             let arg0 = FDragDropEvent { content_object: f.thing(["arg0.Content.Object"]) }
@@ -920,13 +1020,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this._TextStyle"], f.heard.thing(this.text_style))
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "SScrollPanel::CalculateWrappingAlignment" => {
             let this = SScrollPanel { orientation: f.number(["this.Orientation"]).to_u32(), num_widgets_before_wrapping: f.number(["this.NumWidgetsBeforeWrapping"]).to_i32(), widget_size_x: f.f32(["this.WidgetSize.X"]), widget_size_y: f.f32(["this.WidgetSize.Y"]), widget_padding_x: f.f32(["this.WidgetPadding.X"]), widget_padding_y: f.f32(["this.WidgetPadding.Y"]), widget_vertical_alignment: f.number(["this.WidgetVerticalAlignment"]).to_u32(), widget_horizontal_alignment: f.number(["this.WidgetHorizontalAlignment"]).to_u32(), use_widget_padding_as_margin: f.bool(["this.UseWidgetPaddingAsMargin"]), widget_margin_left: f.f32(["this.WidgetMargin.Left"]), widget_margin_top: f.f32(["this.WidgetMargin.Top"]), widget_margin_right: f.f32(["this.WidgetMargin.Right"]), widget_margin_bottom: f.f32(["this.WidgetMargin.Bottom"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -989,6 +1082,11 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let arg2 = f.number(["arg2"]).to_u8()
             let given = SSpinBox_unsigned_char.fraction(arg0, arg1, arg2)
             f.give(f.heard.f32(given))
+        }
+        "SSpinBox<unsigned_char>::NotifyValueCommitted" => {
+            let this = SSpinBox_unsigned_char {  }
+            SSpinBox_unsigned_char.notify_value_committed(this)
+            f.give("-")
         }
         "SSplitter::OnMouseLeave" => {
             let this = SSplitter { hovered_handle_index: f.number(["this.HoveredHandleIndex"]).to_i32(), b_is_resizing: f.bool(["this.bIsResizing"]) }
@@ -1439,6 +1537,53 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"], if this_my_combo_box_object_combo_list_view_object_items_panel_object.b_is_refresh_pending { "T" } else { "F" })
             f.give("-")
         }
+        "UContextMenuItem_Spinner::GetValue" => {
+            let this = UContextMenuItem_Spinner { value: f.number(["this.Value"]).to_i32() }
+            let given = UContextMenuItem_Spinner.get_value(this)
+            f.give("${given}")
+        }
+        "UCustomCanvasWidget::TintColor" => {
+            let this = UCustomCanvasWidget { current_parent_tint_color_and_opacity_r: f.f32(["this.CurrentParentTintColorAndOpacity.R"]), current_parent_tint_color_and_opacity_g: f.f32(["this.CurrentParentTintColorAndOpacity.G"]), current_parent_tint_color_and_opacity_b: f.f32(["this.CurrentParentTintColorAndOpacity.B"]), current_parent_tint_color_and_opacity_a: f.f32(["this.CurrentParentTintColorAndOpacity.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let arg1 = f.f32(["arg1"])
+            let given = UCustomCanvasWidget.tint_color(this, arg0, arg1)
+            f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "UDraggedDecoratorWidget::SetDraggedMaterial" => {
+            let this = UDraggedDecoratorWidget { dragged_material: f.thing(["this.DraggedMaterial"]) }
+            let arg0 = f.thing(["arg0"])
+            UDraggedDecoratorWidget.set_dragged_material(mut this, arg0)
+            f.put(["this.DraggedMaterial"], f.heard.thing(this.dragged_material))
+            f.give("-")
+        }
+        "UDraggedDecoratorWidget::SetDraggedTexture" => {
+            let this = UDraggedDecoratorWidget { dragged_texture: f.thing(["this.DraggedTexture"]) }
+            let arg0 = f.thing(["arg0"])
+            UDraggedDecoratorWidget.set_dragged_texture(mut this, arg0)
+            f.put(["this.DraggedTexture"], f.heard.thing(this.dragged_texture))
+            f.give("-")
+        }
+        "UDraggedDecoratorWidget::SetUseMaterial" => {
+            let this = UDraggedDecoratorWidget { b_use_material: f.bool(["this.bUseMaterial"]) }
+            let arg0 = f.bool(["arg0"])
+            UDraggedDecoratorWidget.set_use_material(mut this, arg0)
+            f.put(["this.bUseMaterial"], if this.b_use_material { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
+        "UDraggedDecoratorWidget::SetUseTexture" => {
+            let this = UDraggedDecoratorWidget { b_use_texture: f.bool(["this.bUseTexture"]) }
+            let arg0 = f.bool(["arg0"])
+            UDraggedDecoratorWidget.set_use_texture(mut this, arg0)
+            f.put(["this.bUseTexture"], if this.b_use_texture { "T" } else { "F" })
+            f.give("-")
+        }
         "UEditableText::SetIsReadOnly" => {
             let this = UEditableText { is_read_only: f.bool(["this.IsReadOnly"]), my_editable_text_object: f.thing(["this.MyEditableText.Object"]) }
             let arg0 = f.bool(["arg0"])
@@ -1541,13 +1686,6 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"], if this_my_size_box_object.max_desired_height_b_is_set { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "USizeBox::ClearMaxDesiredWidth" => {
             let this = USizeBox { b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let this_my_size_box_object = SBox { max_desired_width_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"]), max_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"]), max_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"]) }
@@ -1778,7 +1916,7 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Components") {
                 this_components_each_at.push(UWidget { name: f.name(["this.Components.$i*.Name"]) })
             }
-            let given = UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at, mut f.heard)
+            let given = UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetOwningLocalPlayer" => {
@@ -1890,6 +2028,24 @@ priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.Components#data"], f.heard.thing(this.components_data))
             f.put(["this.Components#num"], "${this.components_count}")
             f.put(["this.Components#max"], "${this.components_room}")
+            f.give("-")
+        }
+        "UUserWidget::SetIsDesignTime" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UUserWidget { b_design_time: f.bool(["this.bDesignTime"]), components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let this_components_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at.push(UWidget { b_design_time: f.bool(["this.Components.$i*.bDesignTime"]) })
+            }
+            UUserWidget.set_is_design_time(mut this, arg0, mut this_components_each_at, mut f.heard)
+            f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.bDesignTime"], if this_components_each_at[i].b_design_time { "T" } else { "F" })
+            }
             f.give("-")
         }
         "UUserWidget::SetZOrderInViewport" => {

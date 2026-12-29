@@ -222,7 +222,7 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = FFinalPostProcessSettings { contributing_lu_ts_: row1, contributing_lu_ts_count: f.number(["this.ContributingLUTs#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = FFinalPostProcessSettings.find_index(this, arg0, mut f.heard)
+            let given = FFinalPostProcessSettings.find_index(this, arg0)
             f.give("${given}")
         }
         "FMinimalViewInfo::Equals" => {

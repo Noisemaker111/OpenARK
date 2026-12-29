@@ -98,7 +98,7 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SavedMoves") {
                 this_saved_moves_each_object_at.push(FSavedMove_Character { time_stamp: f.f32(["this.SavedMoves.$i.Object*.TimeStamp"]) })
             }
-            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
+            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at)
             f.give("${given}")
         }
         "FSavedMove_Character::Clear" => {
