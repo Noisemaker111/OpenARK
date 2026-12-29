@@ -116,7 +116,7 @@ fn read_actor_messages(c: WireClass, bits: u64, payload: [u8], mut known: WireIt
         r.pos_bits += count
         let call = c.numbered(field) ?? continue
         if call.to_server { continue }
-        if !call.script && !client_command(call.name) && call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation"
+        if !call.script && !projectile_call(call.name) && !dying_call(call.name) && !client_command(call.name) && call.name != "ClientPlayAnimation" && call.name != "ClientStopAnimation"
             && call.name != "ServerToClientsPlayAttackAnimation" && call.name != "NetDeactivate" && call.name != "ClientDoMultiUse" { continue }
         let raw = body.read_bits(payload, count)?
         calls.push(call.read_body(raw.view_of(), count, mut known)?)
@@ -144,6 +144,8 @@ fn ClientScripts.actor_block(mut s: ClientScripts, files: DropContent, id: blood
 fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id: blood_ark_bpvm.ObjectId, local: bool,
                                     cache: ClientNetGuidCache, h: WireHeard) needs { std.sys.Fs } {
     if h.call.script { s.receive_script_call(files, cache, id, h); return }
+    if projectile_call(h.call.name) { s.projectile_message(id, h); return }
+    if dying_call(h.call.name) { s.play_dying(files, cache, id, h); return }
     if client_command(h.call.name) {
         if local { s.receive_command(id, h) }
         return

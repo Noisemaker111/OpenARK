@@ -14,6 +14,7 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
     let ticks = !(s.host.held(obj, "bCanEverTick") is .Bool(false)) && !s.host.held(obj, "bTickFunctionDisabled").as_bool()
     if buff {
         if s.host.held(obj, "bUsesInstigator").as_bool() {
+            s.enabled_handler(obj, class, "bUsesInstigator", "BPInstigatorDied", mut out)
             s.enabled_handler(obj, class, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", mut out)
             s.enabled_handler(obj, class, "bUseBPOnInstigatorMovementModeChangedNotify", "BPOnInstigatorMovementModeChangedNotify", mut out)
             s.enabled_handler(obj, class, "bUseBPPreventOnStartJump", "BPPreventOnStartJump", mut out)
@@ -27,7 +28,9 @@ fn ClientScripts.enabled_handlers(mut s: ClientScripts, class: str) -> Vec<(str,
     } else {
         if ticks { s.enabled_handler(obj, class, "bUseBPTimerNonDedicated", "BPTimerNonDedicated", mut out) }
         s.enabled_handler(obj, class, "bUseBPOnMovementModeChangedNotify", "BPOnMovementModeChangedNotify", mut out)
-        let mount = s.host.class_is_child_of(class, "PrimalDinoCharacter") && s.host.held(obj, "bAllowRiding").as_bool()
+        let dino = s.host.class_is_child_of(class, "PrimalDinoCharacter")
+        if dino { s.enabled_handler(obj, class, "bUseBPPlayDying", "BlueprintPlayDying", mut out) }
+        let mount = dino && s.host.held(obj, "bAllowRiding").as_bool()
         if mount {
             for event in ["BPOnStartJump", "BPOnStopJump"] { s.enabled_handler(obj, class, "bAllowRiding", event, mut out) }
         }

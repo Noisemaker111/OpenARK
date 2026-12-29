@@ -1,0 +1,66 @@
+/// The actor channel can deliver a dying call, the final state, or both. The state
+/// alone gives no information about the blow or who dealt it.
+namespace blood_ark_client
+
+fn dying_call(name: str) -> bool {
+    name == "PlayDyingGeneric" || name == "PlayDyingPoint" || name == "PlayDyingRadial"
+}
+
+/// Both Blueprint wrappers copy the base FDamageEvent even when the wire event
+/// contains a hit or a list of hits. Preserve the distinct pawn and causer.
+fn ClientScripts.dying_arguments(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache, h: WireHeard) -> Option<Vec<blood_ark_bpvm.Value>> needs { std.sys.Fs } {
+    let from = h.call.words[h.call.at("DamageEvent")].ty
+    let damage = h.word("DamageEvent")
+    let base = wire_group_type("DamageEvent")
+    let event = base.nothing()
+    for i in 0..base.parts.len() {
+        let at = from.at(base.parts[i].name)
+        if at >= damage.parts.len() { return .None }
+        event.parts[i] = damage.parts[at].clone()
+    }
+    s.resolve_classes(files, cache, base, mut event)
+    let args: Vec<blood_ark_bpvm.Value> = [.Float(h.word("KillingDamage").f32()), s.value(base, event) ?? return .None]
+    for name in ["InstigatingPawn", "DamageCauser"] {
+        let value = s.value(h.call.words[h.call.at(name)].ty, h.word(name)) ?? return .None
+        if value.as_object() is .Some(id) && !s.host.is_valid_object(id) { return .None }
+        args.push(move value)
+    }
+    .Some(move args)
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::PlayDying, APrimalDinoCharacter::PlayDying, APrimalStructure::PlayDying
+/// @runs APrimalCharacter::BPPlayDying APrimalStructure::BPPlayDying APrimalCharacter::PlayDying APrimalDinoCharacter::bUseBPPlayDying
+fn ClientScripts.play_dying(mut s: ClientScripts, files: DropContent, cache: ClientNetGuidCache, id: blood_ark_bpvm.ObjectId, h: WireHeard) needs { std.sys.Fs } {
+    let character = s.host.is_a(id, "PrimalCharacter")
+    if !character && !s.host.is_a(id, "PrimalStructure") { return }
+    if character && s.host.held(id, "bIsDead").as_bool() { return }
+    let dino = s.host.is_a(id, "PrimalDinoCharacter")
+    if dino && s.host.held(id, "bHasPlayDying").as_bool() { return }
+    let .Some(args) = s.dying_arguments(files, cache, h) else {
+        let _ = s.faults.insert("${h.call.name}  unresolved damage event or actor")
+        return
+    }
+    if dino { s.host.keep(id, "bHasPlayDying", .Bool(true)) }
+    if character { s.host.client_dying(id) }
+    if !s.host.is_valid_object(id) { return }
+    let _ = s.host.raise(id, "BPPlayDying", args.clone())
+    if dino && s.host.is_valid_object(id) { let _ = s.host.raise_if(id, "bUseBPPlayDying", "BlueprintPlayDying", move args) }
+}
+
+fn projectile_call(name: str) -> bool { name == "ClientNetExplode" || name == "ClientNetDestroy" }
+
+/// @derived ShooterGame.pdb AShooterProjectile::ClientNetExplode_Implementation, ClientNetDestroy_Implementation
+/// @runs AShooterProjectile::Explode AShooterProjectile::OnExplode
+fn ClientScripts.projectile_message(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, h: WireHeard) {
+    if !s.host.is_a(id, "ShooterProjectile") || s.host.held(id, "Role").as_i32() == 3i32 { return }
+    if h.call.name == "ClientNetDestroy" {
+        s.host.keep(id, "bSpawnedExplosionEffects", .Bool(true))
+        s.host.disable_client_shot(id)
+        return
+    }
+    let .Some(hit) = s.value(h.call.words[0].ty, h.word("HitResult")) else {
+        let _ = s.faults.insert("ClientNetExplode  unresolved impact reference")
+        return
+    }
+    s.host.client_explosion(id, move hit)
+}

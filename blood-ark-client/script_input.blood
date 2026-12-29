@@ -258,7 +258,7 @@ fn LiveUdpSession.send_script_input(mut sess: LiveUdpSession, input: WindowPollS
     let .Some(files) = sess.files else { return }
     let s = std.mem.replace(mut sess.scripts, .None) ?? return
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
-    let pawn = s.actors.lookup(sess.controlled_guid())
+    let pawn = s.live_pawn(sess.controlled_guid())
     sess.controls.load(files.root)
     if sess.controls.keys.is_empty() { let _ = s.faults.insert("no control mappings in ShooterGame/Config/DefaultInput.ini or the player's Input.ini") }
     sess.controls.dispatch(mut s.host, files, pc, pawn, input, blocked)
