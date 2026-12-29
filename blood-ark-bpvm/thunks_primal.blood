@@ -1453,11 +1453,10 @@ pub fn call_primal_thunk(
                         host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(true))
                         let _ = host.raise(dino_id, "BPBecomeBaby", [])
                     }
-                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
                 } else if was_baby {
                     host_set_prop_quiet(mut host, dino_id, "bIsBaby", .Bool(false))
-                    let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
                 }
+                let _ = host.raise_if(dino_id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
             }
             .None
         }
