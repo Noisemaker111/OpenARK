@@ -110,6 +110,10 @@ fn Frame.held(mut f: Frame, path: str, n: u64) {
 
 /// Reads one value at `at` into pieces and gives the place behind it.
 fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
+    f.read_member(text, at, path, mut pieces, false)
+}
+
+priv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>, trans: bool) -> u64 {
     let i = at
     if i >= text.len() {
         f.odd = true
@@ -127,7 +131,18 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
             let eq = text.find_from("=", i) catch { NotFound => { f.odd = true; return text.len() } }
             let name = text[i..eq].clone()
             pieces.push(Piece { path: "", text: "$name=" })
-            i = f.read(text, eq + 1u64, "$path.$name", mut pieces)
+            // A populated native array names its storage as well as its elements.
+            // TTransArray retains the extra Items.Data level used by the reader.
+            let member = if !trans && text[at..begin] == "(Container " {
+                match name {
+                    "Data" => path.clone()
+                    "Capacity" => "$path#max"
+                    "Storage" => "$path#data"
+                    _ => "$path.$name"
+                }
+            } else { "$path.$name" }
+            let items = text[at..begin] == "(TransArray " && name == "Items"
+            i = f.read_member(text, eq + 1u64, member, mut pieces, items)
             if i < text.len() && text.byte(i) == ',' {
                 pieces.push(Piece { path: "", text: "," })
                 i += 1u64
@@ -223,7 +238,7 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
 
 /// How many things a list holds.
 fn Frame.count(f: Frame, path: str) -> u64 {
-    std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
+    std.num.parse_u64(f.values.lookup(f.resolve("$path#num") ?? return 0u64) ?? "0") catch { _ => 0u64 }
 }
 
 /// The place an argument points at: `arg1`, or `arg1+8` inside it.
@@ -410,7 +425,12 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
             continue
         }
         for k in 0..f.parts.len() {
-            if f.parts[k].was.ends_with("=@${who[1]};") {
+            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..f.parts[k].pieces.len() {
+                if f.parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {
                 f.values.insert(who[1].clone(), "@${who[1]};")
                 f.named.push(who[1].clone())
                 break

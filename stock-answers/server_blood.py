@@ -74,8 +74,7 @@ def run_generated(made, groups, attempts):
         root = Path(folder)
         for name, text in package(made, groups).items():
             (root / name).write_text(text)
-        for name in ("frame.blood", "numbers.blood"):
-            shutil.copyfile(ROOT / "blood-ark-client/functions" / name, root / name)
+        write_support(root, "blood_ark_functions")
         (root / "package.blood").write_text('Package { name: "blood_ark_functions", entry: "blood_ark_functions.main" }\n')
         shutil.copyfile(ROOT / "stock-answers/server_functions.blood.in", root / "main.blood")
         (root / "inputs.tsv").write_text("".join(f"{name}\t{given}\n" for name, given, _ in attempts))
@@ -176,17 +175,64 @@ def write_package(made, groups, out=SERVER_OUT):
     """Write the generated server Blood package beside `blood-ark-server`."""
     out.mkdir(parents=True, exist_ok=True)
     from server_arguments import arguments
-    generated = package(made, groups, namespace=SERVER_NAMESPACE, include_lookup=True)
+    from server_class_methods import extend
+    # Preserve the action-only lookup used by validation and timer dispatch.
+    all_groups = dict(groups)
+    inputs = extend(made, all_groups)
+    generated = package(made, all_groups, namespace=SERVER_NAMESPACE, include_lookup=True, lookup_families=groups)
+    generated["setting_inputs.blood"] = inputs
     generated["arguments.blood"] = arguments()
     for name, text in generated.items():
         (out / name).write_text(text)
+    write_support(out)
+    (out / "package.blood").write_text(
+        '/// Functions of ARK\'s own server in Blood, made from the program\'s machine code by `stock-answers/server_blood.py`:\n'
+        '/// RPCs, validators, timed callbacks and class methods on the typed fields they touch.\n'
+        f'Package {{ name: "{SERVER_NAMESPACE}", entry: "{SERVER_NAMESPACE}" }}\n'
+    )
+
+
+def write_support(out, namespace=SERVER_NAMESPACE):
+    """Use the shared native frame syntax with server actor state and container layouts."""
     for name in ("frame.blood", "numbers.blood"):
         src = (ROOT / "blood-ark-client/functions" / name).read_text()
-        src = src.replace("namespace blood_ark_functions", f"namespace {SERVER_NAMESPACE}", 1)
+        src = src.replace("namespace blood_ark_functions", f"namespace {namespace}", 1)
         if name == "frame.blood":
             src = src.replace(
                 "    odd: bool\n}",
                 "    odd: bool\n    /// Live server execution records newly written fields instead of treating omitted fields as errors.\n    live: bool = false\n}",
+                1,
+            ).replace(
+                "mut pieces: Vec<Piece>) -> u64 {",
+                "mut pieces: Vec<Piece>) -> u64 {\n    f.read_member(text, at, path, mut pieces, false)\n}\n\npriv fn Frame.read_member(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>, trans: bool) -> u64 {",
+                1,
+            ).replace(
+                '            i = f.read(text, eq + 1u64, "$path.$name", mut pieces)',
+                '''            // A populated native array names its storage as well as its elements.
+            // TTransArray retains the extra Items.Data level used by the reader.
+            let member = if !trans && text[at..begin] == "(Container " {
+                match name {
+                    "Data" => path.clone()
+                    "Capacity" => "$path#max"
+                    "Storage" => "$path#data"
+                    _ => "$path.$name"
+                }
+            } else { "$path.$name" }
+            let items = text[at..begin] == "(TransArray " && name == "Items"
+            i = f.read_member(text, eq + 1u64, member, mut pieces, items)''',
+                1,
+            ).replace(
+                'f.values.lookup("$path#num") ?? "0"',
+                'f.values.lookup(f.resolve("$path#num") ?? return 0u64) ?? "0"',
+                1,
+            ).replace(
+                '            if f.parts[k].was.ends_with("=@${who[1]};") {',
+                '''            // An array element can point to a named object just as a field can.
+            let refers = false
+            for j in 0..f.parts[k].pieces.len() {
+                if f.parts[k].pieces[j].text == "@${who[1]};" { refers = true; break }
+            }
+            if refers {''',
                 1,
             ).replace(
                 "    if there { return }\n    let was = f.find(paths)",
@@ -202,11 +248,6 @@ def write_package(made, groups, out=SERVER_OUT):
                 1,
             )
         (out / name).write_text(src)
-    (out / "package.blood").write_text(
-        '/// Functions of ARK\'s own server in Blood, made from the program\'s machine code by `stock-answers/server_blood.py`:\n'
-        '/// RPC bodies, validators and timed callbacks, each on a struct with the fields it touches.\n'
-        f'Package {{ name: "{SERVER_NAMESPACE}", entry: "{SERVER_NAMESPACE}" }}\n'
-    )
 
 
 def main():
@@ -221,10 +262,10 @@ def main():
     made, groups, reasons = read_all()
     if args.why:
         args.why.write_text("".join(f"{n}\t{why}\n" for n, why in reasons.items()))
-    if args.write:
-        write_package(made, groups)
     if args.frames:
         compare(made, groups, args.frames, args.action_sheet)
+    if args.write:
+        write_package(made, groups)
 
 
 if __name__ == "__main__":

@@ -352,6 +352,8 @@ class Function:
         self.made, self.m = made, m
         self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1].replace("#", " ")))
         self.old, self.touched = {}, defaultdict(dict)
+        self.nested = any("[]" in holder or holder in m.lists for holder, _ in m.lists.values())
+        self.row_types = {}
         self.text = self.write()
 
     def base_name(self, base):
@@ -435,10 +437,17 @@ class Function:
             if index.op == "pair":
                 which, index = index.a
                 whose = self.one_of(w, holder, which)
-            return f"({whose}.{self.made.field(self.m.kinds[holder], field)}.get_cloned({w.u(index)}) ?? {none})"
-        if base[0] == "*":
+            row = f"{whose}.{self.made.field(self.m.kinds[holder], field)}"
+        elif base[0] == "*":
             return f"({self.base_name(base)}.lookup({w.u(index)}) ?? {none})"
-        return f"({self.base_name(base)}.get_cloned({w.u(index)}) ?? {none})"
+        else:
+            row = self.base_name(base)
+        if self.nested:
+            # Keep generic Vec instantiations out of deeply nested expressions.
+            # Blood 0.0.19 otherwise rejects the mixed element types during codegen.
+            self.row_types[kind] = none
+            return f"ark_row_{kind}({row}, {w.u(index)})"
+        return f"({row}.get_cloned({w.u(index)}) ?? {none})"
 
     def element(self, w, n):
         base, index, leaf = n.a
@@ -943,7 +952,8 @@ class Made:
                 raise NotPlain("replaces too many fields at once to be written as one function")
             # Keep only emitted code in a whole-program run. Setting readers can
             # inspect the returned function while they need its typed inputs.
-            self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding))
+            self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding,
+                                                  row_types=fn.row_types))
             return fn
         except (NotPlain, Unanswered) as e:
             self.why[name] = str(e)
@@ -1068,9 +1078,13 @@ class Made:
 
     def row(self, fn, name, kind, base, count, where, lines):
         lines.append(f"let {name}: {kind} = []")
+        # Preserve the index of every enclosing row in nested frame paths.
+        depth = count.count(".$i") + 1
+        index = "i" if depth == 1 else f"i{depth}"
+        where = count + ".$" + index + where.removeprefix(count + ".$i")
         inner = []
         made = self.construct(fn, base, where, inner)
-        lines += [f'for i in 0..f.count("{count}") {{', *("    " + x for x in inner), f"    {name}.push({made})", "}"]
+        lines += [f'for {index} in 0..f.count("{count}") {{', *("    " + x for x in inner), f"    {name}.push({made})", "}"]
 
     def construct(self, fn, base, where, lines):
         """A thing as the frame shows it. The lists in it are filled first, in lines of their own."""
@@ -1159,7 +1173,7 @@ namespace {namespace}
 """
 
 
-def package(made, families, namespace="blood_ark_functions", include_lookup=False):
+def package(made, families, namespace="blood_ark_functions", include_lookup=False, lookup_families=None):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
     side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
     def header(what):
@@ -1177,6 +1191,9 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         body = "\n".join(f"    pub {n}: {blood_kind(x)} = {made.at_start(x) if name == 'ArkProgram' else nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
         blocks.append(f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
                       f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{}}")
+    rows = {k: v for group in families.values() for fn in group for k, v in fn.row_types.items()}
+    for kind, none in sorted(rows.items()):
+        blocks.append(f"priv fn ark_row_{kind}(items: Vec<{kind}>, i: u64) -> {kind} {{ items.get_cloned(i) ?? {none} }}")
     out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
     out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {literal(x)},\n" for x in made.symbols) + "    ]\n}\n"
     out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {literal(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
@@ -1197,7 +1214,8 @@ def package(made, families, namespace="blood_ark_functions", include_lookup=Fals
         out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
     tied_body = "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
     if include_lookup:
-        all_names = sorted({f.m.name for functions in families.values() for f in functions})
+        selected = families if lookup_families is None else lookup_families
+        all_names = sorted({f.m.name for family in selected for f in families[family]})
         arms = "\n".join(f'        "{name}" => true' for name in all_names)
         tied_body += f"\npub fn has_function(function: str) -> bool {{\n    match function {{\n{arms}\n        _ => false\n    }}\n}}\n"
     out["tied.blood"] = header("which function answers a frame") + tied_body
