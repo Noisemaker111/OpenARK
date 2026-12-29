@@ -97,6 +97,8 @@ exact	HUD	UCanvas::K2_DrawTexture
 exact	HUD	UCanvas::MakeIcon
 there	HUD	UCanvas::MeasureStringInternal
 exact	HUD	UCanvas::SetDrawColor
+exact	HUD	UCanvas::StrLen
+exact	HUD	UCanvas::TextSize
 there	HUD	UCanvas::WrappedPrintReal
 exact	HUD	UCanvasPanelSlot::SetAutoSize
 exact	HUD	UGameInstance::GetLocalPlayerIterator
@@ -708,6 +710,7 @@ exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct
 exact	answering	UScriptStruct::TCppStructOps<FOriginalMeshData>::Destruct
 exact	answering	UScriptStruct::TCppStructOps<FPartyReservation>::Construct
 exact	answering	UScriptStruct::TCppStructOps<FSlideData>::Destruct
+exact	answering	UShooterGameInstance::GetCharacterFromVivoxUsername
 exact	answering	UStructurePaintingComponent::InitForDinos
 exact	answering	UTickingHelperComponent::SetComponentTickGroup
 exact	answering	UVictoryCore::CalculateInterceptPosition
@@ -3023,6 +3026,7 @@ exact	drawing	UMaterialInstance::IsMaskedOverride
 exact	drawing	UMaterialInstance::IsTwoSidedOverride
 exact	drawing	UMaterialInstance::NeedsSetMaterialUsage_Concurrent
 there	drawing	UMaterialInstance::OverrideBlendableSettings
+exact	drawing	UMaterialInstance::PostInitProperties
 exact	drawing	UMaterialInterface::GetBlendMode
 exact	drawing	UMaterialInterface::GetDiffuseBoost
 exact	drawing	UMaterialInterface::GetDownsampleFactor
@@ -3039,6 +3043,7 @@ exact	drawing	UMaterialParameterCollection::GetScalarParameterByName
 exact	drawing	UMaterialParameterCollection::GetVectorParameterByName
 there	drawing	UMaterialParameterCollectionInstance::GetParameterData
 exact	drawing	UMaterialParameterCollectionInstance::GetVectorParameterValue
+exact	drawing	UMaterialParameterCollectionInstance::PostInitProperties
 exact	drawing	UMeshComponent::GetMaterial
 exact	drawing	UMeshComponent::GetMaterialRelevance
 exact	drawing	UMeshComponent::GetUsedMaterials
@@ -4360,6 +4365,7 @@ there	player	UPrimalItem::Use
 exact	player	UPrimalItem::UsesDurability
 exact	player	UPrimalLocalProfile::GetMapMarkers
 exact	player	UScriptStruct::TCppStructOps<FAvailableMission>::Construct
+exact	player	UScriptStruct::TCppStructOps<FPrimalPlayerCharacterConfigStruct>::Construct
 exact	player	UScriptStruct::TCppStructOps<FPrimalPlayerCharacterConfigStruct>::Destruct
 exact	player	UScriptStruct::TCppStructOps<FURL>::Destruct
 exact	player	UVictoryCore::BPFLerpFast
@@ -4392,6 +4398,7 @@ there	reading	FColorVertexBuffer::Serialize
 exact	reading	FCombineConesCS::Serialize
 exact	reading	FCombineIrradianceSamplesCS::Serialize
 exact	reading	FCompositeHeightfieldsIntoGlobalDistanceFieldCS::Serialize
+exact	reading	FCompressionScratchBuffers::EnsureBufferSpace
 exact	reading	FComputeBrightnessPS::Serialize
 exact	reading	FComputeDistanceFieldNormalCS::Serialize
 exact	reading	FComputeDistanceFieldNormalPS::Serialize
@@ -4799,6 +4806,7 @@ exact	screen	FRawStaticIndexBuffer::GetArrayView
 exact	screen	FReply::IsEventHandled
 exact	screen	FReply::ReleaseMouseCapture
 exact	screen	FSceneViewProjectionData::SetViewRectangle
+exact	screen	FTribeData::GetRankNameForPlayerID
 exact	screen	FTribeData::GetTribeNameChangeCooldownTime
 exact	screen	FTribeWar::IsValidWar
 exact	screen	SConstraintCanvas::GetCachedGeometry
@@ -5022,6 +5030,7 @@ exact	screen	USpawnMapWidget::AssignSpawnUI
 exact	screen	UStatWidget::GetUpgradeButton
 exact	screen	UStatWidget::SetPulsatingMode
 exact	screen	UStatsPanelWidget::GetInventoryComp
+exact	screen	UStatsPanelWidget::GetPanelName
 exact	screen	UStatsPanelWidget::SetInventoryComp
 exact	screen	UStatsPanelWidget_Character::GetEquipmentDataList
 exact	screen	UStatsPanelWidget_Character::SetupSpecialWidgetAdjacents
@@ -6264,6 +6273,7 @@ exact	shared	FInterpCurve<float>::CalcBounds
 exact	shared	FInterpCurve<float>::Eval
 exact	shared	FInterpCurve<float>::GetPointIndexForInputValue
 exact	shared	FItemStatInfo::GetItemStatModifier
+exact	shared	FJsonObject::HasField
 exact	shared	FKAggregateGeom::CalcAABB
 exact	shared	FKAggregateGeom::CalcBoxSphereBounds
 exact	shared	FKBoxElem::CalcAABB
@@ -6526,6 +6536,7 @@ exact	shared	SWidget::CacheDesiredSize
 exact	shared	SWidget::CanBeHighlighted
 exact	shared	SWidget::Construct
 exact	shared	SWidget::FindChildGeometry
+exact	shared	SWidget::GetCreatedInFile
 exact	shared	SWidget::GetDesiredSize
 exact	shared	SWidget::GetTag
 exact	shared	SWidget::GetToolTip
