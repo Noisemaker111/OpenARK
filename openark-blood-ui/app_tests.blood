@@ -407,7 +407,25 @@ test "vdf launch options round trip preserves unrelated apps, casing, and user f
     assert reparsed.get_launch_options("346110").is_none()
 }
 
-priv fn serve_one_http_response(listen_fd: std.os.Fd, body: Vec<u8>) needs { std.sys.Net } {
+/// If the client returns without connecting, there is no request left to serve.
+/// Stop waiting before joining the server, even on hosts where WinHTTP is absent.
+priv fn request_pending(fd: std.os.Fd, done: std.sync.Atomic<bool>) -> bool needs { std.sys.Poll } {
+    let poller = try { std.sys.Poll.open()? } catch { std.sys.IoError { .. } => { assert false; return false } }
+    defer {
+        let _ = try { std.sys.Poll.close(mut poller)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(1u64)
+    try {
+        std.sys.Poll.register_fd(mut poller, std.os.Fd.borrow(fd), std.sys.Token { raw: 1u64 }, std.sys.Interest.of(std.sys.InterestFlag.Readable))?
+        while !done.load(std.sync.Ordering.Acquire) {
+            if std.sys.Poll.wait(mut poller, mut events, .Some(10_000_000u64))? > 0u64 { return true }
+        }
+    } catch { std.sys.IoError { .. } => { assert false; return false } }
+    false
+}
+
+priv fn serve_one_http_response(listen_fd: std.os.Fd, done: std.sync.Atomic<bool>, body: Vec<u8>) needs { std.sys.Net, std.sys.Poll } {
+    assert request_pending(listen_fd, done)
     let conn = try { std.sys.Net.accept(listen_fd)? } catch { std.sys.IoError { .. } => return }
     defer std.sys.Net.close_quiet(move conn)
     let req_buf = std.bytes.Bytes.with_capacity(2048u64)
@@ -449,10 +467,11 @@ test "winhttp downloader verifies sha256 against local loopback server, rejects 
         let fake_exe = "${dir}\\OpenARK.exe"
         let _ = try { std.sys.Fs.write(fake_exe, std.bytes.of_str("MZ_OLD_EXE_V030"))? } catch { std.sys.IoError { .. } => { assert false; return } }
 
+        let client_done = std.sync.Atomic.new(false)
         let (bad_res, good_res) = scope {
             let srv = fork {
-                serve_one_http_response(lfd, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"))
-                serve_one_http_response(lfd, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"))
+                serve_one_http_response(lfd, client_done, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"))
+                serve_one_http_response(lfd, client_done, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"))
             }
             let r_bad = download_verified_asset(url, fake_exe, bad_sha, 1048576u64, 5000u32)
             let staged = "${fake_exe}.new"
@@ -460,6 +479,7 @@ test "winhttp downloader verifies sha256 against local loopback server, rejects 
                 .Ok(_) => stage_self_update_swap(fake_exe, staged, good_sha)
                 .Err(e) => .Err(e)
             }
+            client_done.store(true, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move srv)
             (r_bad, r_good)
         }
@@ -2019,5 +2039,23 @@ test "ui overhaul: inline Play button, password Edit button, and click-blocking 
         assert find_control(modal_nodes, "Save") is .Ok(_)
         assert find_control(modal_nodes, "Forget") is .Ok(_)
         assert find_control(modal_nodes, "Close") is .Ok(_)
+    }
+}
+
+test "the loopback server takes a pending connection and stops when the client finishes" {
+    provide { std.sys.Host } {
+        try {
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+            defer std.sys.Net.close_quiet(move listener)
+            let client_done = std.sync.Atomic.new(false)
+            let addr = std.sys.SocketAddr.localhost(std.sys.Net.local_port(listener)?)
+            let client = std.sys.Net.connect(addr, .None)?
+            defer std.sys.Net.close_quiet(move client)
+            assert request_pending(listener, client_done)
+            let peer = std.sys.Net.accept(listener)?
+            defer std.sys.Net.close_quiet(move peer)
+            client_done.store(true, std.sync.Ordering.Release)
+            assert !request_pending(listener, client_done)
+        } catch { std.sys.IoError { .. } => { assert false } }
     }
 }
