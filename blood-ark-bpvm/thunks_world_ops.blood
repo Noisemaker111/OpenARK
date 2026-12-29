@@ -1053,27 +1053,31 @@ pub fn call_world_ops_thunk(
             let powered = host.held_flag(id, "bIsPowered") || host.held_flag(id, "bHasFuel")
             .Some(.Bool(!needs_power || powered))
         }
-        // @derived ShooterGame.pdb UPrimalInventoryComponent::BPCreateDropItemInventoryEmpty (0x1408a1a80)
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::BPCreateDropItemInventoryEmpty (0x79a7e0)
         "bpcreatedropiteminventoryempty" => {
-            let cls = class_arg_name(arg_at(args, 1))
-            let drop_cls = if cls.is_empty() { "PrimalStructureItemContainer" } else { cls }
-            let loc = if args.len() > 7u64 { arg_at(args, 7).as_vector() }
-                else if target is .Some(id) { host.get_actor_location(id) }
-                else { Vec3.zero() }
-            let owner = if args.len() > 3u64 { arg_at(args, 3).as_object() } else { target }
-            let bag = host.spawn_actor_at(drop_cls, loc, owner)
+            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held_flag(id, "bPreventDropItemBag") || host.held_flag(id, "bIsDead") { return .Some(.Some(.Object(.None))) }
+            let .Some(inv_owner) = host.get_owner(id) else { return .Some(.Some(.Object(.None))) }
+            let ov_cls = class_arg_name(arg_at(args, 1))
+            let drop_cls = if !ov_cls.is_empty() { ov_cls } else { class_arg_name(host.held(id, "DroppedItemContainerClass")) }
+            if drop_cls.is_empty() || host.lists_nobody { return .Some(.Some(.Object(.None))) }
+            let loc = if args.len() > 7u64 && arg_at(args, 6).as_bool() { arg_at(args, 7).as_vector() } else { host.get_actor_location(inv_owner) }
+            let bag = host.spawn_actor_at(drop_cls, loc, .Some(inv_owner))
             let lifespan = arg_at(args, 0).as_f32()
             if lifespan > 0.0f32 { host_set_prop_quiet(mut host, bag, "InitialLifeSpan", .Float(lifespan)) }
             .Some(.Object(.Some(bag)))
         }
-        // @derived ShooterGame.pdb UVictoryCore::SpawnCustomDino (0x1416c3f90)
+        // @derived ShooterGameServer.pdb UVictoryCore::SpawnCustomDino (0x12ad6d0) FDinoSetup::DinoType
         "spawncustomdino" => {
+            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Object(.None))) }
             let loc = arg_at(args, 1).as_vector()
             let rot = arg_at(args, 2).as_rotator()
             let setup = arg_at(args, 3)
-            let cls = class_arg_name(setup.get_struct_field("DinoClass"))
-            let dino_cls = if cls.is_empty() { "PrimalDinoCharacter" } else { cls }
             let owner = arg_at(args, 4).as_object()
+            if setup.get_struct_field("bIsTamed").as_bool() && owner.is_none() { return .Some(.Some(.Object(.None))) }
+            let dt = class_arg_name(setup.get_struct_field("DinoType"))
+            let dino_cls = if !dt.is_empty() { dt } else { class_arg_name(setup.get_struct_field("DinoClass")) }
+            if dino_cls.is_empty() { return .Some(.Some(.Object(.None))) }
             let dino = host.spawn_actor_at(dino_cls, loc, owner)
             host.set_actor_rotation(dino, rot)
             if args.len() > 10u64 && arg_at(args, 10).as_object() is .Some(mis) {

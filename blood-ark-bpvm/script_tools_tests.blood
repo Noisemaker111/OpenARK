@@ -131,4 +131,24 @@ test "wave 22 vm parity: view angle offset, mesh bounds, mission state, name-to-
     let ps = host.spawn_actor_at("ShooterPlayerState", Vec3.zero(), .None)
     let slots = ask(mut host, .Some(ps), "GetDefaultItemSlotClasses", mut empty)
     assert match slots { .Array(l) => l.len() == 10u64, _ => false }
+    // Wave 26: GetDebugString, GetAllAttachedChars bIncludeSelf, BPIsSpawnpointAllowed, Net_SetCompanionState, StaticGetSnapshotPose
+    let sc = host.memory.spawn_object("StatusComp", "PrimalCharacterStatusComponent")
+    host.owners.insert(sc.id, pawn)
+    let dbg = ask(mut host, .Some(sc), "GetDebugString", mut empty).as_str_value()
+    assert dbg.contains("Lvl: 1") && dbg.contains("Stat: Health Value:")
+    let attached: Vec<Value> = [.Array([]), .Bool(true), .Bool(false), .Bool(false), .Bool(false)]
+    assert ask(mut host, .Some(pawn), "GetAllAttachedChars", mut attached) == .Bool(true)
+    assert match attached[0] { .Array(l) => l.len() == 1u64, _ => false }
+    let sp_args: Vec<Value> = [.Object(.Some(pawn)), .Object(.None)]
+    assert ask(mut host, .Some(host.singleton_game_mode), "BPIsSpawnpointAllowed", mut sp_args) == .Bool(true)
+    let pose_args: Vec<Value> = [.Object(.None), .Int(0i32)]
+    let pose = ask(mut host, nobody, "StaticGetSnapshotPose", mut pose_args)
+    assert pose.get_struct_field("Pedestal") == .Bool(false)
+    // Wave 28: SpawnCustomDino (DinoType + null guard), BPCreateDropItemInventoryEmpty (null owner), FindClass, HasBestScoreForMission
+    let scd_null: Vec<Value> = [.Object(.Some(host.singleton_world)), .Vector(Vec3.zero()), .Rotator(Rotator.zero()), .Struct { type_name: "DinoSetup", fields: [] }, .Object(.None)]
+    assert ask(mut host, nobody, "SpawnCustomDino", mut scd_null) == .Object(.None)
+    let fc_empty: Vec<Value> = [.Str("")]
+    assert ask(mut host, nobody, "FindClass", mut fc_empty) == .Class(.None)
+    let hbs: Vec<Value> = [.Name("Race_1")]
+    assert ask(mut host, .Some(host.singleton_game_mode), "HasBestScoreForMission", mut hbs) == .Bool(false)
 }

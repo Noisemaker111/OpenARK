@@ -11,7 +11,7 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
     match lower_name {
         // PrimalCharacterStatusComponent
         "getstatusnamestring" | "getstatusvaluestring"
-        | "getstatusmaxvaluestring" | "getstatusvaluerecoveryrate"
+        | "getstatusmaxvaluestring" | "getstatusvaluerecoveryrate" | "getdebugstring"
         // PrimalDinoCharacter
         | "getcolorforcolorizationregion" | "setcolorizationdata"
         | "getdinoids" | "getdinoidsasstrings" | "getallattachedexplosives"
@@ -118,6 +118,39 @@ priv fn call_ark_ext4_dino_status_item(
                 .None => 0.0f32
             }
             .Some(.Str(fmt_fixed2(mx.to_f64())))
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDebugString (0x584540)
+        "getdebugstring" => {
+            let .Some(id) = target else { return .Some(.Some(.Str(""))) }
+            let owner_name = match host.get_owner(id) {
+                .Some(o) => host.engine_name(o)
+                .None => "None"
+            }
+            let base = host.held(id, "BaseCharacterLevel").as_i32()
+            let lvl = (if base <= 0i32 { 1i32 } else { base }) + host.held(id, "ExtraCharacterLevel").as_i32()
+            let xp = match host.try_native(id, "GetExperienceRequiredForNextLevelUp", []) {
+                .Some(v) => v.as_f32()
+                .None => 10.0f32
+            }
+            let out = "Character: $owner_name Lvl: $lvl XP for level up: ${with_places(xp.to_f64(), 6u32)}\n"
+            for i in 0i32..12i32 {
+                let nm = ark_status_name(i)
+                let cur_raw = host.held_at(id, "CurrentStatusValues", i)
+                let max_raw = host.held_at(id, "MaxStatusValues", i)
+                let cur = if !(cur_raw is .None) { cur_raw.as_f32() } else { match host.statuses.get_view(id.id) { .Some(st) => st.current_values[i.to_u64()], .None => 0.0f32 } }
+                let mx = if !(max_raw is .None) { max_raw.as_f32() } else { match host.statuses.get_view(id.id) { .Some(st) => st.max_values[i.to_u64()], .None => 0.0f32 } }
+                let line = if i == 8i32 || i == 9i32 || i == 11i32 {
+                    let pc = (1.0f32 + cur) * 100.0f32
+                    let pm = (1.0f32 + mx) * 100.0f32
+                    "Stat: $nm Value: $nm: ${with_places(pc.to_f64(), 1u32)} %/$nm: ${with_places(pm.to_f64(), 1u32)} %\n"
+                } else if i == 10i32 {
+                    "Stat: $nm Value: $nm: ${with_places(cur.to_f64(), 1u32)}/$nm: ${with_places(mx.to_f64(), 1u32)}\n"
+                } else {
+                    "Stat: $nm Value: $nm: ${with_places(cur.to_f64(), 1u32)} / ${with_places(mx.to_f64(), 1u32)}/$nm: ${with_places(mx.to_f64(), 1u32)}\n"
+                }
+                out = "$out$line"
+            }
+            .Some(.Str(move out))
         }
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x5704b0)
         "getstatusvaluerecoveryrate" => .Some(.Float(0.0f32))
