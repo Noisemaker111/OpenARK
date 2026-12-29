@@ -152,7 +152,7 @@ pub fn call_actor_thunk(
             // @derived ShooterGameServer.pdb AActor::SetActorLocation RootComponent
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if !host.stands(id) { return .Some(.Some(.Bool(false))) }
-            host.set_actor_location(id, loc)
+            host.set_scene_world_loc_rot(id, .Some(loc), .None)
             .Some(.Bool(true))
         }
         "k2_getactorrotation" | "getactorrotation" | "k2_getcomponentrotation" | "getworldrotation" => {
@@ -163,7 +163,7 @@ pub fn call_actor_thunk(
             let rot = arg_at(args, 0).as_rotator()
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
             if !host.stands(id) { return .Some(.Some(.Bool(false))) }
-            host.set_actor_rotation(id, rot)
+            host.set_scene_world_loc_rot(id, .None, .Some(rot))
             .Some(.Bool(true))
         }
         "k2_setactorlocationandrotation" => {
@@ -609,7 +609,18 @@ pub fn call_actor_thunk(
         }
         "setworldtransform" | "k2_setworldtransform" => {
             let tf = arg_at(args, 0).as_transform()
-            if target is .Some(id) { host.set_actor_transform(id, tf) }
+            if target is .Some(id) {
+                if host.is_a(id, "SceneComponent") {
+                    let rel = match host.held(id, "AttachParent").as_object() {
+                        .Some(p) => tf.seen_from(host.get_actor_transform(p))
+                        .None => tf
+                    }
+                    if !host.held_flag(id, "bAbsoluteLocation") { host.keep(id, "RelativeLocation", .Vector(rel.translation)) } else { host.keep(id, "RelativeLocation", .Vector(tf.translation)) }
+                    if !host.held_flag(id, "bAbsoluteRotation") { host.keep(id, "RelativeRotation", .Rotator(quat_to_rotator(rel.rotation))) } else { host.keep(id, "RelativeRotation", .Rotator(quat_to_rotator(tf.rotation))) }
+                    if !host.held_flag(id, "bAbsoluteScale") { host.keep(id, "RelativeScale3D", .Vector(rel.scale3d)) } else { host.keep(id, "RelativeScale3D", .Vector(tf.scale3d)) }
+                }
+                host.set_actor_transform(id, tf)
+            }
             .None
         }
         // @derived ShooterGameServer.pdb USceneComponent::GetRelativeTransform

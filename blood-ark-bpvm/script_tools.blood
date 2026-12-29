@@ -670,7 +670,7 @@ priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_nam
             .None
         }
         "addlocalrotation" => { host.turn_part(id, turned_within(host.held(id, "RelativeRotation").as_rotator(), first.as_rotator())); .None }
-        "setworldlocationandrotation" => { host.set_actor_location(id, first.as_vector()); host.set_actor_rotation(id, arg_at(args, 1).as_rotator()); .None }
+        "setworldlocationandrotation" => { host.set_scene_world_loc_rot(id, .Some(first.as_vector()), .Some(arg_at(args, 1).as_rotator())); .None }
         "togglevisibility" => { let shown = host.held(id, "bVisible"); host.keep(id, "bVisible", .Bool(if shown is .None { false } else { !shown.as_bool() })); .None }
         "setcapsuleradius" => { host.keep(id, "CapsuleRadius", .Float(first.as_f32())); .None }
         "setcapsulehalfheight" => { host.keep(id, "CapsuleHalfHeight", .Float(first.as_f32())); .None }
