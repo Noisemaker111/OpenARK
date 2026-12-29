@@ -18,12 +18,20 @@ const CELT_E_MEANS: [f32; 21] = [
     4.3125f32, 4.50f32, 4.625f32, 4.625f32, 4.75f32, 4.50f32, 3.75f32
 ]
 
+/// RFC 6716 Section 4.3.3 `LOG2_FRAC_TABLE[k]` = floor(8 * log2(k + 1)) for k = 0..21.
+const CELT_LOG2_FRAC_TABLE: [i32; 22] = [
+    0i32, 8i32, 13i32, 16i32, 19i32, 21i32, 23i32, 24i32, 26i32, 27i32, 28i32,
+    29i32, 30i32, 31i32, 32i32, 32i32, 33i32, 34i32, 34i32, 35i32, 36i32, 36i32
+]
+
 /// Bit-allocation output for all 21 bands of a 48 kHz 20 ms CELT frame.
 pub struct CeltAllocation {
     pub pulses: Vec<i32>
     pub fine_bits: Vec<i32>
     pub fine_priority: Vec<i32>
     pub coded_bands: i32
+    pub intensity: i32
+    pub dual_stereo: bool
     pub balance: i32
 }
 
@@ -138,6 +146,143 @@ pub fn celt_compute_allocation(
         fine_bits: move fine_bits,
         fine_priority: move fine_priority,
         coded_bands,
+        intensity,
+        dual_stereo,
+        balance: total_q3 - used,
+    }
+}
+
+/// RFC 6716 Section 4.3.3 `clt_compute_allocation` with live `EcDec` range decoding of
+/// `skip_rsv`, top-down band skipping, `intensity`, and `dual_stereo` (fixes stereo range-decoder sync).
+pub fn celt_compute_allocation_ec(
+    mut ec: EcDec,
+    total_q3_in: i32,
+    offsets: [i32],
+    alloc_trim: i32,
+    channels: i32
+) -> CeltAllocation {
+    let total_q3 = std.num.max(0i32, total_q3_in)
+    let skip_rsv = if total_q3 >= 8i32 { 8i32 } else { 0i32 }
+    total_q3 -= skip_rsv
+    let intensity_rsv = 0i32
+    let dual_stereo_rsv = 0i32
+    if channels == 2i32 {
+        let ir = CELT_LOG2_FRAC_TABLE[21u64]
+        if ir <= total_q3 {
+            intensity_rsv = ir
+            total_q3 -= ir
+            if total_q3 >= 8i32 {
+                dual_stereo_rsv = 8i32
+                total_q3 -= 8i32
+            }
+        }
+    }
+    let caps = celt_init_caps_lm3(channels)
+    let nb = 21u64
+    let thresh = Vec.with_capacity<i32>(nb)
+    let trim_offset = Vec.with_capacity<i32>(nb)
+    let skip_start = 0i32
+    for b in 0u64..nb {
+        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
+        let th = std.num.max(channels * (n << 3i32) >> 4i32, channels * 3i32 << 3i32)
+        thresh.push(th)
+        let trim = channels * n * (alloc_trim - 5i32 - 3i32) * (20i32 - b.to_i32()) / 64i32
+        trim_offset.push(trim)
+        if offsets[b] > 0i32 { skip_start = b.to_i32() + 1i32 }
+    }
+    let lo = 1i32
+    let hi = 10i32
+    while hi - lo > 1i32 {
+        let mid = (lo + hi) >> 1i32
+        let psum = 0i32
+        for b in 0u64..nb {
+            let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
+            let av = CELT_ALLOC_VECTORS[mid.to_u64() * 21u64 + b].to_i32()
+            let v = if av > 0i32 {
+                std.num.max(0i32, std.num.min(caps[b], ((channels * n * av) >> 2i32) + trim_offset[b] + offsets[b]))
+            } else { offsets[b] }
+            if v >= thresh[b] { psum += v }
+        }
+        if psum > total_q3 { hi = mid } else { lo = mid }
+    }
+    let bits1 = Vec.with_capacity<i32>(nb)
+    let bits2 = Vec.with_capacity<i32>(nb)
+    let psum_lo = 0i32
+    let psum_hi = 0i32
+    for b in 0u64..nb {
+        let n = (CELT_EBANDS_48K[b + 1u64] - CELT_EBANDS_48K[b]) << 3i32
+        let av1 = CELT_ALLOC_VECTORS[lo.to_u64() * 21u64 + b].to_i32()
+        let av2 = CELT_ALLOC_VECTORS[(lo + 1i32).to_u64() * 21u64 + b].to_i32()
+        let v1 = if av1 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av1) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
+        let v2 = if av2 > 0i32 { std.num.max(0i32, std.num.min(caps[b], ((channels * n * av2) >> 2i32) + trim_offset[b] + offsets[b])) } else { offsets[b] }
+        bits1.push(v1)
+        bits2.push(v2)
+        if v1 >= thresh[b] { psum_lo += v1 }
+        if v2 >= thresh[b] { psum_hi += v2 }
+    }
+    // Top-down band skipping (RFC 6716 Section 4.3.3)
+    let coded_bands = 21i32
+    let rem_skip = total_q3
+    let skip_b = 20i32
+    while skip_b >= skip_start && skip_b > 0i32 {
+        let sb = skip_b.to_u64()
+        let approx = bits1[sb]
+        if approx >= thresh[sb] { break }
+        if skip_rsv > 0i32 {
+            let stop_bit = ec.dec_bit_logp(1u32)
+            if stop_bit != 0u32 { break }
+            coded_bands = skip_b
+        } else {
+            coded_bands = skip_b
+        }
+        skip_b -= 1i32
+    }
+    // Decode intensity and dual_stereo using exact coded_bands
+    let intensity = coded_bands
+    let dual_stereo = false
+    if intensity_rsv > 0i32 {
+        intensity = ec.dec_uint((coded_bands + 1i32).to_u32()).to_i32()
+        if dual_stereo_rsv > 0i32 && intensity > 0i32 {
+            dual_stereo = ec.dec_bit_logp(1u32) != 0u32
+        }
+    }
+    let interp_den = std.num.max(1i32, psum_hi - psum_lo)
+    let interp_num = std.num.max(0i32, std.num.min(interp_den, rem_skip - psum_lo))
+    let pulses = Vec.with_capacity<i32>(nb)
+    let fine_bits = Vec.with_capacity<i32>(nb)
+    let fine_priority = Vec.with_capacity<i32>(nb)
+    let used = 0i32
+    for b in 0u64..nb {
+        if b.to_i32() >= coded_bands {
+            pulses.push(0i32)
+            fine_bits.push(0i32)
+            fine_priority.push(0i32)
+            continue
+        }
+        let b_alloc = bits1[b] + ((bits2[b] - bits1[b]) * interp_num) / interp_den
+        let b_clamped = std.num.max(0i32, std.num.min(caps[b], b_alloc))
+        if b_clamped >= thresh[b] {
+            let log_n = CELT_LOGN_48K[b] + 24i32
+            let eff_c = if channels == 2i32 && (dual_stereo || b.to_i32() < intensity) { 2i32 } else { 1i32 }
+            let eb = std.num.max(0i32, std.num.min(8i32, (b_clamped / (eff_c * 8i32)) - (log_n >> 3i32)))
+            let p_bits = std.num.max(0i32, b_clamped - (eb * eff_c << 3i32))
+            pulses.push(p_bits)
+            fine_bits.push(eb)
+            fine_priority.push(if eb < 8i32 { 1i32 } else { 0i32 })
+            used += b_clamped
+        } else {
+            pulses.push(0i32)
+            fine_bits.push(0i32)
+            fine_priority.push(0i32)
+        }
+    }
+    CeltAllocation {
+        pulses: move pulses,
+        fine_bits: move fine_bits,
+        fine_priority: move fine_priority,
+        coded_bands,
+        intensity,
+        dual_stereo,
         balance: total_q3 - used,
     }
 }
@@ -699,12 +844,12 @@ pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) ->
         return pcm
     }
 
-    // 1. Bit allocation & fine energy refinement
+    // 1. Bit allocation (with RFC 6716 live intensity/dual_stereo decoding) & fine energy refinement
     let total_q3 = std.num.max(0i32, (total_bits << 3i32) - ec.tell_frac() - 1i32)
-    let alloc = celt_compute_allocation(total_q3, offsets.view_of(), hdr.alloc_trim, hdr.intensity, hdr.dual_stereo, dec.channels.to_i32())
+    let alloc = celt_compute_allocation_ec(mut ec, total_q3, offsets.view_of(), hdr.alloc_trim, dec.channels.to_i32())
     celt_unquant_fine_energy(mut ec, mut energy, alloc.fine_bits.view_of(), ch)
 
-    // 2. PVQ spherical band decoding (quant_all_bands) for all 21 bands
+    // 2. PVQ spherical band decoding (quant_all_bands) for all 21 bands with joint stereo_merge
     dec.rng = ec.rng
     let spec0 = Vec.with_capacity<f32>(960u64)
     let spec1 = Vec.with_capacity<f32>(960u64)
@@ -722,11 +867,28 @@ pub fn CeltDecoder48k.decode_frame_20ms(mut dec: CeltDecoder48k, frame: [u8]) ->
         let use_q3 = std.num.max(0i32, std.num.min(p_q3, rem_bits))
         if ch == 1u64 {
             celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
-        } else if !hdr.dual_stereo && b.to_i32() >= hdr.intensity {
-            // Intensity stereo: decode mono shape and copy with optional inversion
+        } else if !alloc.dual_stereo && b.to_i32() >= alloc.intensity {
+            // Intensity stereo: decode mono shape and copy with optional sign inversion
             celt_decode_band_pvq(mut ec, mut spec0, b0, width, use_q3, hdr.spread, mut dec.rng)
             let inv_sign = if ec.tell() + 1i32 <= total_bits && ec.dec_bit_logp(1u32) != 0u32 { -1.0f32 } else { 1.0f32 }
             for k in 0u64..width { spec1[b0 + k] = spec0[b0 + k] * inv_sign }
+        } else if !alloc.dual_stereo {
+            // Joint M/S stereo with RFC 6716 stereo_merge
+            let q_bits = std.num.min(4i32, std.num.max(1i32, use_q3 >> 5i32))
+            let itheta_max = (1u32 << q_bits.to_u32()) + 1u32
+            let itheta = if ec.tell() + q_bits <= total_bits {
+                ec.dec_uint(itheta_max).to_f64() / (itheta_max - 1u32).to_f64()
+            } else { 0.5 }
+            let theta = itheta * 1.5707963267948966
+            let mid_g = std.f64.cos(theta).to_f32()
+            let side_g = std.f64.sin(theta).to_f32()
+            let rem_q3 = std.num.max(0i32, use_q3 - (q_bits << 3i32))
+            let mid_q3 = rem_q3 - (rem_q3 / 3i32)
+            let side_q3 = rem_q3 - mid_q3
+            celt_decode_band_pvq(mut ec, mut spec0, b0, width, mid_q3, hdr.spread, mut dec.rng)
+            celt_decode_band_pvq(mut ec, mut spec1, b0, width, side_q3, hdr.spread, mut dec.rng)
+            for k in 0u64..width { spec1[b0 + k] = spec1[b0 + k] * side_g }
+            celt_stereo_merge(mut spec0, mut spec1, b0, width, mid_g)
         } else {
             let half_q3 = use_q3 / 2i32
             celt_decode_band_pvq(mut ec, mut spec0, b0, width, half_q3, hdr.spread, mut dec.rng)
