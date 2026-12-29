@@ -213,6 +213,21 @@ through the callee. A full overwrite or return before any read proves the slot u
 Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
 unverified stack slot stops the sample instead of recording an address.
 
+Some variadic helpers have no usable signature. If the entire executed body only saves x64
+argument registers to their own home slots and returns, the trace keeps the call with no live
+arguments. A load, branch, other store or result calculation still needs a signature.
+
+An unnamed read-only reference appears as `@constantN;`. Its number is the one-based position
+in the sorted set of distinct read-only addresses referenced relative to the instruction pointer
+by procedures in this build. The private index comes from the unmodified image. Only initialized,
+non-executable, read-only section bytes qualify as sources for a memory copy. Neither the index
+nor the bytes are part of the answer.
+
+An allocation that survives the call can appear in its trace even if the function returns void.
+When the virtual table and allocation size identify a complete layout, the answer includes the
+new object's table and named fields. Every store must be accounted for, and all matching layouts
+must describe the same fields and values. An unresolved write still stops the question.
+
 For strings, names and arrays the asker also tries a short package name, its path and an object path.
 Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
 transforms, individually and as growing arrays. The game supplies their names, rotations, positions and
@@ -268,10 +283,15 @@ a name. A reference such as `@part2;` always points to the same component in tha
 The frame supplies its class and the fields ARK used. The Blood interpreter binds the class
 before resolving pointers, then compares the component's writes alongside the actor's.
 Numbers are local to the actor and its construction order. A class default gets no placed parts.
+Building all components gets the same instruction block budget as constructing the initial level.
+The measured call keeps its own smaller limit. If construction fails, the emulator rolls back its
+writes, including any static initialization guard set before the value was ready.
 
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
-a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+a constructed viewport client points to that same world. The client also runs the text localization
+manager's getter and checks that it installed its result in the same zero-initialized slot it read.
+The server has no viewport. The comparer tracks
 the fields on each object separately. The world alone supplies no renderer, graphics card or operating-system replies.
 
 The offline world has only the game thread. There is no separate rendering or RHI thread.

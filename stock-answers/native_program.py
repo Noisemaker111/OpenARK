@@ -140,7 +140,7 @@ class Program:
     def constants(self):
         """Only initialized bytes from read-only PE sections, never executable or writable data."""
         return [(BASE+r, BASE+r+min(n, raw)) for name, r, n, raw, _ in self.a.sections
-                if name in (".rdata", "_RDATA")]
+                if name in (".rdata", "_RDATA") and self.a.section_flags[r] & 0xe0000000 == 0x40000000]
 
     def constant_span(self, address, size):
         return size > 0 and any(lo <= address and address+size <= hi for lo, hi in self.constants)
