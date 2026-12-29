@@ -46,7 +46,7 @@ class NativeEffects(unittest.TestCase):
                         if (name, kind) not in tried:
                             tried[name, kind] = None
                             print(" ".join(map(str, words(text))), " ".join(map(str, words(wrong))), sep="\t", file=out)
-            subprocess.run(["blood", "run", "client-answers/compare", "--", pairs, result], cwd=ROOT, check=True)
+            subprocess.run(["blood", "run", "blood-ark-client/compare", "--", pairs, result], cwd=ROOT, check=True)
             verdicts = result.read_text()
         counts = Counter(kind for _, kind in tried)
         print(counts)
