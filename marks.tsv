@@ -245,6 +245,7 @@ there	animation	FAnimNode_StateMachine::SetState
 exact	animation	FAnimNode_StateMachine::Update
 exact	animation	FAnimNode_StateMachine::UpdateState
 there	animation	FAnimNode_StateMachine::UpdateTransitionStates
+exact	animation	FAnimNode_TransitionPoseEvaluator::Evaluate
 exact	animation	FAnimNode_TransitionPoseEvaluator::Initialize
 exact	animation	FAnimSegment::ConvertTrackPosToAnimPos
 there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
@@ -277,7 +278,7 @@ exact	animation	FFIRFilterTimeBased::CalculateFilteredOutput
 exact	animation	FFIRFilterTimeBased::GetFilteredData
 exact	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
 there	animation	FFIRFilterTimeBased::Initialize
-there	animation	FFIRFilterTimeBased::RefreshValidFilters
+exact	animation	FFIRFilterTimeBased::RefreshValidFilters
 exact	animation	FPoseLink::Evaluate
 there	animation	FPoseLinkBase::AttemptRelink
 exact	animation	FPoseLinkBase::CacheBones
@@ -547,9 +548,11 @@ exact	answering	APrimalStructureElevatorTrack::ClientHasPlatform_Implementation
 exact	answering	APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation
 exact	answering	APrimalStructureItemContainer::BPPreGetMultiUseEntries
 there	answering	APrimalStructureItemContainer::NetSetContainerActive_Implementation
+exact	answering	APrimalStructureItemContainer::NetUpdateBoxName_Implementation
 there	answering	APrimalStructureItemContainer::TryMultiUse
 exact	answering	APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals
 exact	answering	APrimalStructurePortableLadder::BuildLadder
+exact	answering	APrimalStructureTripwire::NetUpdateBoxName_Implementation
 exact	answering	APrimalStructureTurret::BPCopyCustomSettingsFromTurret
 exact	answering	APrimalStructureTurret::BPTurretPreventsTargeting
 exact	answering	APrimalStructureTurret::CanFire
@@ -575,6 +578,8 @@ exact	answering	AShooterCharacter::ClientReceiveNextWeaponID_Implementation
 exact	answering	AShooterCharacter::ClientSetExpectedBase_Implementation
 exact	answering	AShooterCharacter::PlayeReloadBallistaAnimation
 there	answering	AShooterCharacter::TryMultiUse
+exact	answering	AShooterGameState::NetUpdateOfflinePvPExpiringTeams_Implementation
+exact	answering	AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation
 exact	answering	AShooterGameState::UpdateFunctionExpense
 exact	answering	AShooterPlayerController::Clear3DValuesAreDirty
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
@@ -584,12 +589,14 @@ exact	answering	AShooterPlayerController::ClientFinishedLoadArkItems_Implementat
 exact	answering	AShooterPlayerController::ClientNotifyAdmin_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyPaintFinished_Implementation
 exact	answering	AShooterPlayerController::ClientNotifyTorpidityIncrease_Implementation
+exact	answering	AShooterPlayerController::ClientReceiveActiveMissionTags_Implementation
 exact	answering	AShooterPlayerController::ClientReceiveDinoCharStats_Implementation
 exact	answering	AShooterPlayerController::ClientResetRespawningFlag_Implementation
 exact	answering	AShooterPlayerController::ClientSendFolderData_Implementation
 exact	answering	AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation
 exact	answering	AShooterPlayerController::ClientStartReceivingTribeLog_Implementation
 exact	answering	AShooterPlayerController::ClientStopLocalSound_Implementation
+exact	answering	AShooterPlayerController::ClientUpdateInventoryCraftQueue_Implementation
 exact	answering	AShooterPlayerController::ClientUpdateItemDurability_Implementation
 exact	answering	AShooterPlayerController::ClientUpdateItemWeaponClipAmmo_Implementation
 exact	answering	AShooterPlayerController::Get3DValuesAreDirty
@@ -893,11 +900,11 @@ exact	call it answers	APrimalStructureExplosive::NetIgnoreDestructionEvents
 partly	call it answers	APrimalStructureExplosiveTransGPS::NetSetLocation
 partly	call it answers	APrimalStructureItemContainer::NetSetContainerActive
 partly	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
-partly	call it answers	APrimalStructureItemContainer::NetUpdateBoxName
+exact	call it answers	APrimalStructureItemContainer::NetUpdateBoxName
 partly	call it answers	APrimalStructureItemContainer::NetUpdateLocation
 partly	call it answers	APrimalStructureItemContainer::UpdateTribeGroupInventoryRank
 partly	call it answers	APrimalStructureTripwire::DisconnectMe
-partly	call it answers	APrimalStructureTripwire::NetUpdateBoxName
+exact	call it answers	APrimalStructureTripwire::NetUpdateBoxName
 partly	call it answers	APrimalStructureTurret::ClientsFireProjectile
 partly	call it answers	APrimalStructureTurretBallista::ClientsFireProjectile
 partly	call it answers	APrimalStructureTurretBallista::ClientsPlayFireAnim
@@ -936,8 +943,8 @@ partly	call it answers	AShooterCharacter::RenamePlayer
 partly	call it answers	AShooterCharacter::ServerToClientsPlayFireBallistaAnimation
 partly	call it answers	AShooterCharacter::SyncGrapHookDistance
 partly	call it answers	AShooterGameState::Multi_SpawnCosmeticActor
-partly	call it answers	AShooterGameState::NetUpdateOfflinePvPExpiringTeams
-partly	call it answers	AShooterGameState::NetUpdateOfflinePvPLiveTeams
+exact	call it answers	AShooterGameState::NetUpdateOfflinePvPExpiringTeams
+exact	call it answers	AShooterGameState::NetUpdateOfflinePvPLiveTeams
 partly	call it answers	AShooterPlayerController::ClientAddActorItem
 partly	call it answers	AShooterPlayerController::ClientAddActorItemToFolder
 partly	call it answers	AShooterPlayerController::ClientAddFloatingDamageText
@@ -997,7 +1004,7 @@ partly	call it answers	AShooterPlayerController::ClientPlayLocalSound
 partly	call it answers	AShooterPlayerController::ClientPlayerIsValidToDownload
 partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
 partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
-partly	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
+exact	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
 partly	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
 exact	call it answers	AShooterPlayerController::ClientReceiveDinoCharStats
 partly	call it answers	AShooterPlayerController::ClientReceiveMyTribeOnlineList
@@ -1041,7 +1048,7 @@ partly	call it answers	AShooterPlayerController::ClientSwapActorItems
 partly	call it answers	AShooterPlayerController::ClientTeleportSpectator
 partly	call it answers	AShooterPlayerController::ClientUnlockAchievement
 partly	call it answers	AShooterPlayerController::ClientUnlockExplorerNote
-partly	call it answers	AShooterPlayerController::ClientUpdateInventoryCraftQueue
+exact	call it answers	AShooterPlayerController::ClientUpdateInventoryCraftQueue
 partly	call it answers	AShooterPlayerController::ClientUpdateItemCustomData
 exact	call it answers	AShooterPlayerController::ClientUpdateItemDurability
 partly	call it answers	AShooterPlayerController::ClientUpdateItemQuantity
@@ -2736,6 +2743,7 @@ exact	network	APlayerState::RecalculateAvgPing
 exact	network	FBitReader::ReadBit
 exact	network	FBitReader::ReadInt
 exact	network	FBitWriter::Reset
+exact	network	FBitWriter::WriteIntWrapped
 exact	network	FClassNetCacheMgr::GetClassNetCache
 exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FDinoSetup::NetSerialize
@@ -2920,7 +2928,9 @@ exact	particles	FParticleMeshEmitterInstance::IsMeshRotationActive
 exact	particles	FParticleMeshEmitterInstance::PostSpawn
 exact	particles	FParticleMeshEmitterInstance::RequiredBytes
 exact	particles	FParticleMeshEmitterInstance::Resize
+exact	particles	FParticleMeshEmitterInstance::SetMeshMaterials
 exact	particles	FParticleMeshEmitterInstance::Tick
+exact	particles	FParticleMeshEmitterInstance::Tick_MaterialOverrides
 exact	particles	FParticleMeshEmitterInstance::UpdateBoundingBox
 exact	particles	FParticleMeshEmitterInstance::UpdateDynamicData
 exact	particles	FParticleRibbonEmitterInstance::GetAllocatedSize
@@ -3209,10 +3219,12 @@ exact	player	APrimalStructure::BPTreatAsFoundationForSnappedStructure
 exact	player	APrimalStructure::BP_CanPlaceCriticalShipStructure
 exact	player	APrimalStructure::BlueprintDrawPreviewHUD
 exact	player	APrimalStructure::CanPlaceCriticalShipStructure
+exact	player	APrimalStructure::FinalStructurePlacement
 there	player	APrimalStructure::IsAllowedToBuild
 exact	player	APrimalStructure::IsValidForSnappingFrom
 exact	player	APrimalStructure::IsValidSnapPointFrom
 exact	player	APrimalStructure::IsValidSnapPointTo
+exact	player	APrimalStructure::OnClientReceiveStructuresPlacedOnFloor
 exact	player	APrimalStructure::OnStructurePlacementRefreshed
 there	player	APrimalStructure::PlacedStructure
 exact	player	APrimalStructure::PreventPlacingOnFloorClass
@@ -3606,6 +3618,7 @@ exact	player	UPrimalInventoryComponent::GetTotalEquippedItemStat
 exact	player	UPrimalInventoryComponent::HasItemOfSameType
 exact	player	UPrimalInventoryComponent::HasItemsEquipped
 exact	player	UPrimalInventoryComponent::HasResources
+exact	player	UPrimalInventoryComponent::InventoryCustomFilter_Implementation
 exact	player	UPrimalInventoryComponent::InventoryCustomSortPredicate
 exact	player	UPrimalInventoryComponent::InventoryCustomSortPredicate_Implementation
 exact	player	UPrimalInventoryComponent::InventoryViewersPlayLocalSound
@@ -5219,6 +5232,7 @@ exact	shared	AMissionType::BPAllowPlayerToLeaveMission
 exact	shared	AMissionType::BPOnMissionActivated
 exact	shared	AMissionType::BPOnMissionServerSetup
 exact	shared	AMissionType::BPOnMissionSuspended
+exact	shared	AMissionType::GetAllPlayerCharactersInvolvedInMission
 exact	shared	AMissionType::GetDifficultyString
 exact	shared	AMissionType::GetMissionTagForMission
 exact	shared	AMissionType::GetMissionWorldIndicatorWorldLocation
@@ -5288,6 +5302,7 @@ exact	shared	APrimalCharacter::ForceUpdateAimedCharacters
 exact	shared	APrimalCharacter::GetBasedOnRaft
 exact	shared	APrimalCharacter::GetBasedOrSeatingOnDino
 exact	shared	APrimalCharacter::GetBuff
+exact	shared	APrimalCharacter::GetBuffs
 exact	shared	APrimalCharacter::GetCurrentStatusValue
 exact	shared	APrimalCharacter::GetMaxStatusValue
 exact	shared	APrimalCharacter::GetMyBiomeZoneVolume
@@ -5733,6 +5748,7 @@ exact	shared	FPrimitiveSceneProxy::GetDistanceFieldInstanceInfo
 exact	shared	FPrimitiveSceneProxy::GetLocalToWorld
 exact	shared	FPrimitiveSceneProxy::GetScene
 exact	shared	FPrimitiveSceneProxy::IsLocalToWorldDeterminantNegative
+exact	shared	FPropertyModificationsTracker::Increment
 exact	shared	FPropertyWrapper::DeserializeFromString
 exact	shared	FQuat::FindBetween
 exact	shared	FQuat::Rotator
@@ -6964,6 +6980,7 @@ exact	value it takes in	UTerrainComponent::ReplicatedTerrainInfo
 exact	value it takes in	UTimelineComponent::TheTimeline
 exact	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
 exact	widget	APlayerController::GetSplitscreenPlayerCount
+exact	widget	FArrangedChildren::Append
 exact	widget	FButtonStyle::SetNormalPadding
 exact	widget	FButtonStyle::SetPressedPadding
 there	widget	FCanvasSimpleBorderItem::Draw
