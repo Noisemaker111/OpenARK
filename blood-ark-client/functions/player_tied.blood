@@ -4779,6 +4779,31 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyInventoryComponent.MaxInventoryWeight"], f.heard.f32(arg0_at_my_inventory_component.max_inventory_weight))
             f.give("-")
         }
+        "UPrimalGameData::GetClassAdditions" => {
+            let row1: Vec<TSubclassOf_UObject> = []
+            for i in 0..f.count("arg0") {
+                row1.push(TSubclassOf_UObject { class: f.thing(["arg0.$i.Class"]) })
+            }
+            let arg0 = TArray_TSubclassOf_UObject_TSizedDefaultAllocator_32 { items_: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
+            let row2: Vec<FClassAddition> = []
+            for i in 0..f.count("arg1") {
+                let row3: Vec<TSubclassOf_UObject> = []
+                for i2 in 0..f.count("arg1.$i.ClassAdditions") {
+                    row3.push(TSubclassOf_UObject { class: f.thing(["arg1.$i.ClassAdditions.$i2.Class"]) })
+                }
+                row2.push(FClassAddition { for_class_class: f.thing(["arg1.$i.ForClass.Class"]), class_additions: row3, class_additions_count: f.number(["arg1.$i.ClassAdditions#num"]).to_i32() })
+            }
+            let arg1 = TArray_FClassAddition_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg1#num"]).to_i32() }
+            let arg2 = TSubclassOf_UObject { class: f.thing(["arg2.Class"]) }
+            UPrimalGameData.get_class_additions(mut arg0, arg1, arg2, mut f.heard)
+            for i in 0..arg0.items_.len() {
+                f.put(["arg0.$i.Class"], f.heard.thing(arg0.items_[i].class))
+            }
+            f.put(["arg0#data"], f.heard.thing(arg0.data))
+            f.put(["arg0#num"], "${arg0.count}")
+            f.put(["arg0#max"], "${arg0.room}")
+            f.give("-")
+        }
         "UPrimalGameData::GetEngramRequirementLevel" => {
             let row1: Vec<TSetElement_TPair_UClass_UPrimalEngramEntry> = []
             for i in 0..f.count("this.ItemEngramMap.Pairs.Elements.Data") {
@@ -5459,11 +5484,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             if arg2 != was_2 { f.put(["arg2"], "${arg2}") }
             f.give("-")
         }
-        "UPrimalInventoryComponent::GetInventoryUpdatedFrame" => {
-            let this = UPrimalInventoryComponent { inv_updated_frame: f.number(["this.InvUpdatedFrame"]).to_i32() }
-            let given = UPrimalInventoryComponent.get_inventory_updated_frame(this)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -5471,6 +5491,11 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_8(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalInventoryComponent::GetInventoryUpdatedFrame" => {
+            let this = UPrimalInventoryComponent { inv_updated_frame: f.number(["this.InvUpdatedFrame"]).to_i32() }
+            let given = UPrimalInventoryComponent.get_inventory_updated_frame(this)
+            f.give("${given}")
+        }
         "UPrimalInventoryComponent::GetInventoryWeight" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.InventoryItems") {
@@ -6584,10 +6609,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             for who in f.holders() {
                 every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            for who in f.holders() {
-                every_u_object_base.insert(f.holder(who), UObjectBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
             let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
             for who in f.holders() {
                 every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), world: f.thing(["$who.World"]) })
@@ -6597,7 +6618,7 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
                 every_u_world.insert(f.holder(who), UWorld { persistent_level: f.thing(["$who.PersistentLevel"]), owning_game_instance: f.thing(["$who.OwningGameInstance"]), b_actors_initialized: f.bool(["$who.bActorsInitialized"]) })
             }
             let program = ArkProgram {}
-            UPrimalItem.added_to_inventory(this, every_a_actor, every_a_day_cycle_manager, every_fu_object_item, every_u_game_instance, every_u_level, every_u_object, every_u_object_base, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
+            UPrimalItem.added_to_inventory(this, every_a_actor, every_a_day_cycle_manager, every_fu_object_item, every_u_game_instance, every_u_level, every_u_object, mut every_u_primal_inventory_component, every_u_world, program, mut f.heard)
             for who in f.holders() {
                 if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
                     f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
@@ -6713,12 +6734,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_added_attachments(this, mut f.heard)
             f.give("-")
         }
-        "UPrimalItem::BPAllowCrafting" => {
-            let this = UPrimalItem {  }
-            let arg0 = f.thing(["arg0"])
-            let given = UPrimalItem.bp_allow_crafting(this, arg0, mut f.heard)
-            f.give("s;")
-        }
         _ => return false
     }
     true
@@ -6726,6 +6741,12 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_9(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalItem::BPAllowCrafting" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let given = UPrimalItem.bp_allow_crafting(this, arg0, mut f.heard)
+            f.give("s;")
+        }
         "UPrimalItem::BPAllowRemoteAddToInventory" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -7103,11 +7124,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             UPrimalItem.blueprint_unequipped(this, mut f.heard)
             f.give("-")
         }
-        "UPrimalItem::BlueprintUsed" => {
-            let this = UPrimalItem {  }
-            UPrimalItem.blueprint_used(this, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -7115,6 +7131,40 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_10(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalItem::BlueprintUsed" => {
+            let this = UPrimalItem {  }
+            UPrimalItem.blueprint_used(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::CacheFolderPath" => {
+            let row1: Vec<FString> = []
+            for i in 0..f.count("this.ItemFolderPath") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.ItemFolderPath.$i") {
+                    row2.push(f.number(["this.ItemFolderPath.$i.$i2"]).to_u16())
+                }
+                row1.push(FString { items_____: row2, data: f.thing(["this.ItemFolderPath.$i#data"]) })
+            }
+            let row3: Vec<FString> = []
+            for i in 0..f.count("this.DefaultFolderPaths") {
+                let row4: Vec<u16> = []
+                for i2 in 0..f.count("this.DefaultFolderPaths.$i") {
+                    row4.push(f.number(["this.DefaultFolderPaths.$i.$i2"]).to_u16())
+                }
+                row3.push(FString { items______: row4, data: f.thing(["this.DefaultFolderPaths.$i#data"]), count: f.number(["this.DefaultFolderPaths.$i#num"]).to_i32() })
+            }
+            let this = UPrimalItem { item_folder_path: row1, item_folder_path_data: f.thing(["this.ItemFolderPath#data"]), item_folder_path_count: f.number(["this.ItemFolderPath#num"]).to_i32(), item_folder_path_room: f.number(["this.ItemFolderPath#max"]).to_i32(), default_folder_paths: row3, default_folder_paths_data: f.thing(["this.DefaultFolderPaths#data"]), default_folder_paths_count: f.number(["this.DefaultFolderPaths#num"]).to_i32() }
+            UPrimalItem.cache_folder_path(mut this, mut f.heard)
+            for i in 0..this.item_folder_path.len() {
+                for j in 0..this.item_folder_path[i].items_____.len() {
+                    f.put(["this.ItemFolderPath.$i.$j"], "${this.item_folder_path[i].items_____[j]}")
+                }
+            }
+            f.put(["this.ItemFolderPath#data"], f.heard.thing(this.item_folder_path_data))
+            f.put(["this.ItemFolderPath#num"], "${this.item_folder_path_count}")
+            f.put(["this.ItemFolderPath#max"], "${this.item_folder_path_room}")
+            f.give("-")
+        }
         "UPrimalItem::CanBeArkTributeItem" => {
             let this = UPrimalItem { class: f.thing(["this.Class"]), b_use_item_stats: f.bool(["this.bUseItemStats"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_prevent_upload: f.bool(["this.bPreventUpload"]), b_is_engram: f.bool(["this.bIsEngram"]), b_from_steam_inventory: f.bool(["this.bFromSteamInventory"]), b_can_be_ark_tribute_item: f.bool(["this.bCanBeArkTributeItem"]), b_allow_remove_from_steam_inventory: f.bool(["this.bAllowRemoveFromSteamInventory"]), ark_tribute_version: f.number(["this.ArkTributeVersion"]).to_i32(), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_upload: f.bool(["this.bUseBPPreventUpload"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -8252,6 +8302,13 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.bHideFromRemoteInventoryDisplay"], if this.b_hide_from_remote_inventory_display { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::SetItemColors" => {
             let this = UPrimalItem { item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), b_use_item_color_0: f.number(["this.bUseItemColor.0"]).to_u8(), b_use_item_color_1: f.number(["this.bUseItemColor.1"]).to_u8(), b_use_item_color_2: f.number(["this.bUseItemColor.2"]).to_u8(), b_use_item_color_3: f.number(["this.bUseItemColor.3"]).to_u8(), b_use_item_color_4: f.number(["this.bUseItemColor.4"]).to_u8(), b_use_item_color_5: f.number(["this.bUseItemColor.5"]).to_u8() }
             let row1: Vec<i32> = []
@@ -8283,13 +8340,6 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["this.ItemStatValues.7"], "${this.item_stat_values_7}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::SetSkinTemplate" => {
             let this = UPrimalItem { item_skin_template_class: f.thing(["this.ItemSkinTemplate.Class"]) }
             let arg0 = f.thing(["arg0"])

@@ -1010,6 +1010,27 @@ class Objects(TestCase):
         p.prototype = lambda r, n, m: "sig"
         self.assertEqual(p.body("A::f"), (0x100, 113, "sig"))
 
+    def test_cat_preserves_tagged_unwritten_unk_and_xor_not(self):
+        from native_meaning import ONE, ZERO, bitwise, cat, const, ext, node, unwritten
+        u = unwritten(8, "result", 1248)
+        pad = node("unk", 24)
+        word = cat(u, pad)
+        self.assertEqual(word.op, "cat")
+        self.assertIs(ext(word, 0, 8), u)
+        bit0 = ext(word, 0, 1)
+        # MSVC bitfield copy: dst ^ ((dst ^ 1) & 1) == 1, dst ^ ((dst ^ 0) & 1) == 0.
+        self.assertIs(bitwise("xor", bit0, bitwise("xor", bit0, ONE)), ONE)
+        self.assertIs(bitwise("xor", bit0, bitwise("xor", bit0, ZERO)), ZERO)
+
+    def test_dead_ptr_recursive_ite(self):
+        from native_meaning import const, dead_ptr, ite, node
+        c1, c2 = node("leaf", 1, "c1"), node("leaf", 1, "c2")
+        h0, h1 = node("ptr", 64, "heap0", 0), node("ptr", 64, "heap1", 0)
+        freed = frozenset({"heap0"})
+        self.assertTrue(dead_ptr(ite(c1, const(0, 64), h0), freed))
+        self.assertTrue(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), const(0, 64)), freed))
+        self.assertFalse(dead_ptr(ite(c2, ite(c1, const(0, 64), h0), h1), freed))
+
 
 if __name__ == "__main__":
     main()

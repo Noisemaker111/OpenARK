@@ -2571,6 +2571,48 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
             f.give("-")
         }
+        "AShooterCharacter::ClientUpdateTranspondersInfo_Implementation" => {
+            let row1: Vec<FTransponderInfo> = []
+            for i in 0..f.count("this.ClientTranspondersInfo") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("this.ClientTranspondersInfo.$i.TransName") {
+                    row2.push(f.number(["this.ClientTranspondersInfo.$i.TransName.$i2"]).to_u16())
+                }
+                row1.push(FTransponderInfo { trans_name: row2, trans_name_data: f.thing(["this.ClientTranspondersInfo.$i.TransName#data"]), trans_location_x: f.f32(["this.ClientTranspondersInfo.$i.TransLocation.X"]), trans_location_y: f.f32(["this.ClientTranspondersInfo.$i.TransLocation.Y"]), trans_location_z: f.f32(["this.ClientTranspondersInfo.$i.TransLocation.Z"]) })
+            }
+            let this = AShooterCharacter { client_transponders_info: row1, client_transponders_info_data: f.thing(["this.ClientTranspondersInfo#data"]), client_transponders_info_count: f.number(["this.ClientTranspondersInfo#num"]).to_i32(), client_transponders_info_room: f.number(["this.ClientTranspondersInfo#max"]).to_i32(), current_weapon: f.thing(["this.CurrentWeapon"]) }
+            let row3: Vec<FTransponderInfo> = []
+            for i in 0..f.count("arg0") {
+                let row4: Vec<u16> = []
+                for i2 in 0..f.count("arg0.$i.TransName") {
+                    row4.push(f.number(["arg0.$i.TransName.$i2"]).to_u16())
+                }
+                row3.push(FTransponderInfo { trans_name_: row4, trans_name_data: f.thing(["arg0.$i.TransName#data"]), trans_name_count: f.number(["arg0.$i.TransName#num"]).to_i32(), trans_location_x: f.f32(["arg0.$i.TransLocation.X"]), trans_location_y: f.f32(["arg0.$i.TransLocation.Y"]), trans_location_z: f.f32(["arg0.$i.TransLocation.Z"]) })
+            }
+            let arg0 = TArray_FTransponderInfo_TSizedDefaultAllocator_32 { items: row3, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.bool(["arg1"])
+            let this_current_weapon = AShooterWeapon_PlacerTransGPS { class: f.thing(["this.CurrentWeapon.Class"]), b_show_transponders_info: f.bool(["this.CurrentWeapon.bShowTranspondersInfo"]) }
+            AShooterCharacter.client_update_transponders_info_implementation(mut this, arg0, arg1, mut this_current_weapon, mut f.heard)
+            for i in 0..this.client_transponders_info.len() {
+                for j in 0..this.client_transponders_info[i].trans_name.len() {
+                    f.put(["this.ClientTranspondersInfo.$i.TransName.$j"], "${this.client_transponders_info[i].trans_name[j]}")
+                }
+            }
+            for i in 0..this.client_transponders_info.len() {
+                f.put(["this.ClientTranspondersInfo.$i.TransLocation.X"], f.heard.f32(this.client_transponders_info[i].trans_location_x))
+            }
+            for i in 0..this.client_transponders_info.len() {
+                f.put(["this.ClientTranspondersInfo.$i.TransLocation.Y"], f.heard.f32(this.client_transponders_info[i].trans_location_y))
+            }
+            for i in 0..this.client_transponders_info.len() {
+                f.put(["this.ClientTranspondersInfo.$i.TransLocation.Z"], f.heard.f32(this.client_transponders_info[i].trans_location_z))
+            }
+            f.put(["this.ClientTranspondersInfo#data"], f.heard.thing(this.client_transponders_info_data))
+            f.put(["this.ClientTranspondersInfo#num"], "${this.client_transponders_info_count}")
+            f.put(["this.ClientTranspondersInfo#max"], "${this.client_transponders_info_room}")
+            f.put(["this.CurrentWeapon.bShowTranspondersInfo"], if this_current_weapon.b_show_transponders_info { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterCharacter::PlayeReloadBallistaAnimation" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -2955,6 +2997,94 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.Outer.OwningWorld.GameState.ActiveMissionTags#max"], "${this_outer_owning_world_game_state.active_mission_tags_room}")
             f.give("-")
         }
+        "AShooterPlayerController::ClientReceiveDinoAncestors_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let row1: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("arg1") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("arg1.$i.MaleName") {
+                    row2.push(f.number(["arg1.$i.MaleName.$i2"]).to_u16())
+                }
+                let row3: Vec<u16> = []
+                for i2 in 0..f.count("arg1.$i.FemaleName") {
+                    row3.push(f.number(["arg1.$i.FemaleName.$i2"]).to_u16())
+                }
+                row1.push(FDinoAncestorsEntry { male_name_: row2, male_name_data: f.thing(["arg1.$i.MaleName#data"]), male_name_count: f.number(["arg1.$i.MaleName#num"]).to_i32(), female_name_: row3, female_name_data: f.thing(["arg1.$i.FemaleName#data"]), female_name_count: f.number(["arg1.$i.FemaleName#num"]).to_i32() })
+            }
+            let arg1 = TArray_FDinoAncestorsEntry_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            let row4: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("arg2") {
+                let row5: Vec<u16> = []
+                for i2 in 0..f.count("arg2.$i.MaleName") {
+                    row5.push(f.number(["arg2.$i.MaleName.$i2"]).to_u16())
+                }
+                let row6: Vec<u16> = []
+                for i2 in 0..f.count("arg2.$i.FemaleName") {
+                    row6.push(f.number(["arg2.$i.FemaleName.$i2"]).to_u16())
+                }
+                row4.push(FDinoAncestorsEntry { male_name___: row5, male_name_data: f.thing(["arg2.$i.MaleName#data"]), male_name_count: f.number(["arg2.$i.MaleName#num"]).to_i32(), female_name___: row6, female_name_data: f.thing(["arg2.$i.FemaleName#data"]), female_name_count: f.number(["arg2.$i.FemaleName#num"]).to_i32() })
+            }
+            let arg2 = TArray_FDinoAncestorsEntry_TSizedDefaultAllocator_32 { items_: row4, data: f.thing(["arg2#data"]), count: f.number(["arg2#num"]).to_i32() }
+            let arg3 = f.number(["arg3"]).to_i32()
+            let arg4 = f.number(["arg4"]).to_i32()
+            let row7: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("arg0*.DinoAncestors") {
+                let row8: Vec<u16> = []
+                for i2 in 0..f.count("arg0*.DinoAncestors.$i.MaleName") {
+                    row8.push(f.number(["arg0*.DinoAncestors.$i.MaleName.$i2"]).to_u16())
+                }
+                let row9: Vec<u16> = []
+                for i2 in 0..f.count("arg0*.DinoAncestors.$i.FemaleName") {
+                    row9.push(f.number(["arg0*.DinoAncestors.$i.FemaleName.$i2"]).to_u16())
+                }
+                row7.push(FDinoAncestorsEntry { male_name: row8, male_name_data: f.thing(["arg0*.DinoAncestors.$i.MaleName#data"]), female_name: row9, female_name_data: f.thing(["arg0*.DinoAncestors.$i.FemaleName#data"]) })
+            }
+            let row10: Vec<FDinoAncestorsEntry> = []
+            for i in 0..f.count("arg0*.DinoAncestorsMale") {
+                let row11: Vec<u16> = []
+                for i2 in 0..f.count("arg0*.DinoAncestorsMale.$i.MaleName") {
+                    row11.push(f.number(["arg0*.DinoAncestorsMale.$i.MaleName.$i2"]).to_u16())
+                }
+                let row12: Vec<u16> = []
+                for i2 in 0..f.count("arg0*.DinoAncestorsMale.$i.FemaleName") {
+                    row12.push(f.number(["arg0*.DinoAncestorsMale.$i.FemaleName.$i2"]).to_u16())
+                }
+                row10.push(FDinoAncestorsEntry { male_name__: row11, male_name_data: f.thing(["arg0*.DinoAncestorsMale.$i.MaleName#data"]), female_name__: row12, female_name_data: f.thing(["arg0*.DinoAncestorsMale.$i.FemaleName#data"]) })
+            }
+            let arg0_at = APrimalDinoCharacter { b_received_dino_ancestors: f.bool(["arg0*.bReceivedDinoAncestors"]), dino_ancestors: row7, dino_ancestors_data: f.thing(["arg0*.DinoAncestors#data"]), dino_ancestors_count: f.number(["arg0*.DinoAncestors#num"]).to_i32(), dino_ancestors_room: f.number(["arg0*.DinoAncestors#max"]).to_i32(), dino_ancestors_male: row10, dino_ancestors_male_data: f.thing(["arg0*.DinoAncestorsMale#data"]), dino_ancestors_male_count: f.number(["arg0*.DinoAncestorsMale#num"]).to_i32(), dino_ancestors_male_room: f.number(["arg0*.DinoAncestorsMale#max"]).to_i32(), random_mutations_male: f.number(["arg0*.RandomMutationsMale"]).to_i32(), random_mutations_female: f.number(["arg0*.RandomMutationsFemale"]).to_i32() }
+            AShooterPlayerController.client_receive_dino_ancestors_implementation(this, arg0, arg1, arg2, arg3, arg4, mut arg0_at, mut f.heard)
+            for i in 0..arg0_at.dino_ancestors.len() {
+                for j in 0..arg0_at.dino_ancestors[i].male_name.len() {
+                    f.put(["arg0*.DinoAncestors.$i.MaleName.$j"], "${arg0_at.dino_ancestors[i].male_name[j]}")
+                }
+            }
+            for i in 0..arg0_at.dino_ancestors.len() {
+                for j in 0..arg0_at.dino_ancestors[i].female_name.len() {
+                    f.put(["arg0*.DinoAncestors.$i.FemaleName.$j"], "${arg0_at.dino_ancestors[i].female_name[j]}")
+                }
+            }
+            for i in 0..arg0_at.dino_ancestors_male.len() {
+                for j in 0..arg0_at.dino_ancestors_male[i].male_name__.len() {
+                    f.put(["arg0*.DinoAncestorsMale.$i.MaleName.$j"], "${arg0_at.dino_ancestors_male[i].male_name__[j]}")
+                }
+            }
+            for i in 0..arg0_at.dino_ancestors_male.len() {
+                for j in 0..arg0_at.dino_ancestors_male[i].female_name__.len() {
+                    f.put(["arg0*.DinoAncestorsMale.$i.FemaleName.$j"], "${arg0_at.dino_ancestors_male[i].female_name__[j]}")
+                }
+            }
+            f.put(["arg0*.bReceivedDinoAncestors"], if arg0_at.b_received_dino_ancestors { "T" } else { "F" })
+            f.put(["arg0*.DinoAncestors#data"], f.heard.thing(arg0_at.dino_ancestors_data))
+            f.put(["arg0*.DinoAncestors#num"], "${arg0_at.dino_ancestors_count}")
+            f.put(["arg0*.DinoAncestors#max"], "${arg0_at.dino_ancestors_room}")
+            f.put(["arg0*.DinoAncestorsMale#data"], f.heard.thing(arg0_at.dino_ancestors_male_data))
+            f.put(["arg0*.DinoAncestorsMale#num"], "${arg0_at.dino_ancestors_male_count}")
+            f.put(["arg0*.DinoAncestorsMale#max"], "${arg0_at.dino_ancestors_male_room}")
+            f.put(["arg0*.RandomMutationsMale"], "${arg0_at.random_mutations_male}")
+            f.put(["arg0*.RandomMutationsFemale"], "${arg0_at.random_mutations_female}")
+            f.give("-")
+        }
         "AShooterPlayerController::ClientReceiveDinoCharStats_Implementation" => {
             let this = AShooterPlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -3236,6 +3366,60 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsVRPlayer"], if this.b_is_vr_player { "T" } else { "F" })
             f.give("-")
         }
+        "AShooterPlayerState::ClientGetAllPlayerNamesAndLocations_Implementation" => {
+            let this = AShooterPlayerState { owner: f.thing(["this.Owner"]) }
+            let row1: Vec<FAliveNameAndLocation> = []
+            for i in 0..f.count("arg0") {
+                let row2: Vec<u16> = []
+                for i2 in 0..f.count("arg0.$i.PlayerName") {
+                    row2.push(f.number(["arg0.$i.PlayerName.$i2"]).to_u16())
+                }
+                let row3: Vec<u16> = []
+                for i2 in 0..f.count("arg0.$i.TribeName") {
+                    row3.push(f.number(["arg0.$i.TribeName.$i2"]).to_u16())
+                }
+                row1.push(FAliveNameAndLocation { player_name_: row2, player_name_data: f.thing(["arg0.$i.PlayerName#data"]), player_name_count: f.number(["arg0.$i.PlayerName#num"]).to_i32(), tribe_name_: row3, tribe_name_data: f.thing(["arg0.$i.TribeName#data"]), tribe_name_count: f.number(["arg0.$i.TribeName#num"]).to_i32(), location_x: f.f32(["arg0.$i.Location.X"]), location_y: f.f32(["arg0.$i.Location.Y"]), location_z: f.f32(["arg0.$i.Location.Z"]) })
+            }
+            let arg0 = TArray_FAliveNameAndLocation_TSizedDefaultAllocator_32 { items: row1, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let this_owner = AShooterPlayerController { class: f.thing(["this.Owner.Class"]), my_hud: f.thing(["this.Owner.MyHUD"]) }
+            let row4: Vec<FAliveNameAndLocation> = []
+            for i in 0..f.count("this.Owner.MyHUD.AllPlayersData") {
+                let row5: Vec<u16> = []
+                for i2 in 0..f.count("this.Owner.MyHUD.AllPlayersData.$i.PlayerName") {
+                    row5.push(f.number(["this.Owner.MyHUD.AllPlayersData.$i.PlayerName.$i2"]).to_u16())
+                }
+                let row6: Vec<u16> = []
+                for i2 in 0..f.count("this.Owner.MyHUD.AllPlayersData.$i.TribeName") {
+                    row6.push(f.number(["this.Owner.MyHUD.AllPlayersData.$i.TribeName.$i2"]).to_u16())
+                }
+                row4.push(FAliveNameAndLocation { player_name: row5, player_name_data: f.thing(["this.Owner.MyHUD.AllPlayersData.$i.PlayerName#data"]), tribe_name: row6, tribe_name_data: f.thing(["this.Owner.MyHUD.AllPlayersData.$i.TribeName#data"]), location_x: f.f32(["this.Owner.MyHUD.AllPlayersData.$i.Location.X"]), location_y: f.f32(["this.Owner.MyHUD.AllPlayersData.$i.Location.Y"]), location_z: f.f32(["this.Owner.MyHUD.AllPlayersData.$i.Location.Z"]) })
+            }
+            let this_owner_my_hud = AShooterHUD { all_players_data: row4, all_players_data_data: f.thing(["this.Owner.MyHUD.AllPlayersData#data"]), all_players_data_count: f.number(["this.Owner.MyHUD.AllPlayersData#num"]).to_i32(), all_players_data_room: f.number(["this.Owner.MyHUD.AllPlayersData#max"]).to_i32() }
+            AShooterPlayerState.client_get_all_player_names_and_locations_implementation(this, arg0, this_owner, mut this_owner_my_hud, mut f.heard)
+            for i in 0..this_owner_my_hud.all_players_data.len() {
+                for j in 0..this_owner_my_hud.all_players_data[i].player_name.len() {
+                    f.put(["this.Owner.MyHUD.AllPlayersData.$i.PlayerName.$j"], "${this_owner_my_hud.all_players_data[i].player_name[j]}")
+                }
+            }
+            for i in 0..this_owner_my_hud.all_players_data.len() {
+                for j in 0..this_owner_my_hud.all_players_data[i].tribe_name.len() {
+                    f.put(["this.Owner.MyHUD.AllPlayersData.$i.TribeName.$j"], "${this_owner_my_hud.all_players_data[i].tribe_name[j]}")
+                }
+            }
+            for i in 0..this_owner_my_hud.all_players_data.len() {
+                f.put(["this.Owner.MyHUD.AllPlayersData.$i.Location.X"], f.heard.f32(this_owner_my_hud.all_players_data[i].location_x))
+            }
+            for i in 0..this_owner_my_hud.all_players_data.len() {
+                f.put(["this.Owner.MyHUD.AllPlayersData.$i.Location.Y"], f.heard.f32(this_owner_my_hud.all_players_data[i].location_y))
+            }
+            for i in 0..this_owner_my_hud.all_players_data.len() {
+                f.put(["this.Owner.MyHUD.AllPlayersData.$i.Location.Z"], f.heard.f32(this_owner_my_hud.all_players_data[i].location_z))
+            }
+            f.put(["this.Owner.MyHUD.AllPlayersData#data"], f.heard.thing(this_owner_my_hud.all_players_data_data))
+            f.put(["this.Owner.MyHUD.AllPlayersData#num"], "${this_owner_my_hud.all_players_data_count}")
+            f.put(["this.Owner.MyHUD.AllPlayersData#max"], "${this_owner_my_hud.all_players_data_room}")
+            f.give("-")
+        }
         "AShooterPlayerState::ClientGetServerOptions_Implementation" => {
             let this = AShooterPlayerState {  }
             let arg0 = FServerOptions { max_structures_in_range_data: f.thing(["arg0.MaxStructuresInRange#data"]), max_structures_in_range_count: f.number(["arg0.MaxStructuresInRange#num"]).to_i32(), difficulty_offset_data: f.thing(["arg0.DifficultyOffset#data"]), difficulty_offset_count: f.number(["arg0.DifficultyOffset#num"]).to_i32(), global_voice_chat_data: f.thing(["arg0.GlobalVoiceChat#data"]), global_voice_chat_count: f.number(["arg0.GlobalVoiceChat#num"]).to_i32(), proximity_chat_data: f.thing(["arg0.ProximityChat#data"]), proximity_chat_count: f.number(["arg0.ProximityChat#num"]).to_i32(), no_tribute_downloads_data: f.thing(["arg0.NoTributeDownloads#data"]), no_tribute_downloads_count: f.number(["arg0.NoTributeDownloads#num"]).to_i32(), allow_third_person_player_data: f.thing(["arg0.AllowThirdPersonPlayer#data"]), allow_third_person_player_count: f.number(["arg0.AllowThirdPersonPlayer#num"]).to_i32(), always_notify_player_left_data: f.thing(["arg0.AlwaysNotifyPlayerLeft#data"]), always_notify_player_left_count: f.number(["arg0.AlwaysNotifyPlayerLeft#num"]).to_i32(), dont_always_notify_player_joined_data: f.thing(["arg0.DontAlwaysNotifyPlayerJoined#data"]), dont_always_notify_player_joined_count: f.number(["arg0.DontAlwaysNotifyPlayerJoined#num"]).to_i32(), server_hardcore_data: f.thing(["arg0.ServerHardcore#data"]), server_hardcore_count: f.number(["arg0.ServerHardcore#num"]).to_i32(), server_pve_data: f.thing(["arg0.ServerPVE#data"]), server_pve_count: f.number(["arg0.ServerPVE#num"]).to_i32(), server_crosshair_data: f.thing(["arg0.ServerCrosshair#data"]), server_crosshair_count: f.number(["arg0.ServerCrosshair#num"]).to_i32(), server_force_no_hud_data: f.thing(["arg0.ServerForceNoHUD#data"]), server_force_no_hud_count: f.number(["arg0.ServerForceNoHUD#num"]).to_i32(), show_map_player_location_data: f.thing(["arg0.ShowMapPlayerLocation#data"]), show_map_player_location_count: f.number(["arg0.ShowMapPlayerLocation#num"]).to_i32(), server_password_data: f.thing(["arg0.ServerPassword#data"]), server_password_count: f.number(["arg0.ServerPassword#num"]).to_i32(), server_admin_password_data: f.thing(["arg0.ServerAdminPassword#data"]), server_admin_password_count: f.number(["arg0.ServerAdminPassword#num"]).to_i32(), spectator_password_data: f.thing(["arg0.SpectatorPassword#data"]), spectator_password_count: f.number(["arg0.SpectatorPassword#num"]).to_i32(), day_cycle_speed_scale_data: f.thing(["arg0.DayCycleSpeedScale#data"]), day_cycle_speed_scale_count: f.number(["arg0.DayCycleSpeedScale#num"]).to_i32(), day_time_speed_scale_data: f.thing(["arg0.DayTimeSpeedScale#data"]), day_time_speed_scale_count: f.number(["arg0.DayTimeSpeedScale#num"]).to_i32(), night_time_speed_scale_data: f.thing(["arg0.NightTimeSpeedScale#data"]), night_time_speed_scale_count: f.number(["arg0.NightTimeSpeedScale#num"]).to_i32(), dino_damage_multiplier_data: f.thing(["arg0.DinoDamageMultiplier#data"]), dino_damage_multiplier_count: f.number(["arg0.DinoDamageMultiplier#num"]).to_i32(), player_damage_multiplier_data: f.thing(["arg0.PlayerDamageMultiplier#data"]), player_damage_multiplier_count: f.number(["arg0.PlayerDamageMultiplier#num"]).to_i32(), structure_damage_multiplier_data: f.thing(["arg0.StructureDamageMultiplier#data"]), structure_damage_multiplier_count: f.number(["arg0.StructureDamageMultiplier#num"]).to_i32(), player_resistance_multiplier_data: f.thing(["arg0.PlayerResistanceMultiplier#data"]), player_resistance_multiplier_count: f.number(["arg0.PlayerResistanceMultiplier#num"]).to_i32(), dino_resistance_multiplier_data: f.thing(["arg0.DinoResistanceMultiplier#data"]), dino_resistance_multiplier_count: f.number(["arg0.DinoResistanceMultiplier#num"]).to_i32(), structure_resistance_multiplier_data: f.thing(["arg0.StructureResistanceMultiplier#data"]), structure_resistance_multiplier_count: f.number(["arg0.StructureResistanceMultiplier#num"]).to_i32(), xp_multiplier_data: f.thing(["arg0.XPMultiplier#data"]), xp_multiplier_count: f.number(["arg0.XPMultiplier#num"]).to_i32(), taming_speed_multiplier_data: f.thing(["arg0.TamingSpeedMultiplier#data"]), taming_speed_multiplier_count: f.number(["arg0.TamingSpeedMultiplier#num"]).to_i32(), harvest_amount_multiplier_data: f.thing(["arg0.HarvestAmountMultiplier#data"]), harvest_amount_multiplier_count: f.number(["arg0.HarvestAmountMultiplier#num"]).to_i32(), player_character_water_drain_multiplier_data: f.thing(["arg0.PlayerCharacterWaterDrainMultiplier#data"]), player_character_water_drain_multiplier_count: f.number(["arg0.PlayerCharacterWaterDrainMultiplier#num"]).to_i32(), player_character_food_drain_multiplier_data: f.thing(["arg0.PlayerCharacterFoodDrainMultiplier#data"]), player_character_food_drain_multiplier_count: f.number(["arg0.PlayerCharacterFoodDrainMultiplier#num"]).to_i32(), dino_character_food_drain_multiplier_data: f.thing(["arg0.DinoCharacterFoodDrainMultiplier#data"]), dino_character_food_drain_multiplier_count: f.number(["arg0.DinoCharacterFoodDrainMultiplier#num"]).to_i32(), player_character_stamina_drain_multiplier_data: f.thing(["arg0.PlayerCharacterStaminaDrainMultiplier#data"]), player_character_stamina_drain_multiplier_count: f.number(["arg0.PlayerCharacterStaminaDrainMultiplier#num"]).to_i32(), dino_character_stamina_drain_multiplier_data: f.thing(["arg0.DinoCharacterStaminaDrainMultiplier#data"]), dino_character_stamina_drain_multiplier_count: f.number(["arg0.DinoCharacterStaminaDrainMultiplier#num"]).to_i32(), player_character_health_recovery_multiplier_data: f.thing(["arg0.PlayerCharacterHealthRecoveryMultiplier#data"]), player_character_health_recovery_multiplier_count: f.number(["arg0.PlayerCharacterHealthRecoveryMultiplier#num"]).to_i32(), dino_character_health_recovery_multiplier_data: f.thing(["arg0.DinoCharacterHealthRecoveryMultiplier#data"]), dino_character_health_recovery_multiplier_count: f.number(["arg0.DinoCharacterHealthRecoveryMultiplier#num"]).to_i32(), dino_count_multiplier_data: f.thing(["arg0.DinoCountMultiplier#data"]), dino_count_multiplier_count: f.number(["arg0.DinoCountMultiplier#num"]).to_i32(), harvest_health_multiplier_data: f.thing(["arg0.HarvestHealthMultiplier#data"]), harvest_health_multiplier_count: f.number(["arg0.HarvestHealthMultiplier#num"]).to_i32(), pv_e_structure_decay_period_multiplier_data: f.thing(["arg0.PvEStructureDecayPeriodMultiplier#data"]), pv_e_structure_decay_period_multiplier_count: f.number(["arg0.PvEStructureDecayPeriodMultiplier#num"]).to_i32(), resources_respawn_period_multiplier_data: f.thing(["arg0.ResourcesRespawnPeriodMultiplier#data"]), resources_respawn_period_multiplier_count: f.number(["arg0.ResourcesRespawnPeriodMultiplier#num"]).to_i32(), enable_pv_p_gamma_data: f.thing(["arg0.EnablePvPGamma#data"]), enable_pv_p_gamma_count: f.number(["arg0.EnablePvPGamma#num"]).to_i32(), disable_structure_decay_pv_e_data: f.thing(["arg0.DisableStructureDecayPvE#data"]), disable_structure_decay_pv_e_count: f.number(["arg0.DisableStructureDecayPvE#num"]).to_i32(), allow_flyer_carry_pv_e_data: f.thing(["arg0.AllowFlyerCarryPvE#data"]), allow_flyer_carry_pv_e_count: f.number(["arg0.AllowFlyerCarryPvE#num"]).to_i32() }
@@ -3396,6 +3580,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             FAIMessageObserver.on_message(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FAvoidanceArea::GetAvoidanceDirection" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3414,13 +3605,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FAvoidanceArea.get_world_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FAvoidanceArea::IsPointInside" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -4087,6 +4271,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.LightColor.AlignmentDummy"], "${(this.light_color_b.to_u32() | (this.light_color_g.to_u32() << 8u32) | (this.light_color_r.to_u32() << 16u32) | (this.light_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UNavMovementComponent::UpdateNavAgent" => {
             let this = UNavMovementComponent { nav_agent_props_agent_radius: f.f32(["this.NavAgentProps.AgentRadius"]), nav_agent_props_agent_height: f.f32(["this.NavAgentProps.AgentHeight"]), b_update_nav_agent_with_owners_collision: f.bool(["this.bUpdateNavAgentWithOwnersCollision"]) }
             let arg0 = f.thing(["arg0"])
@@ -4125,13 +4316,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPaintingCache.get_num_streamer_active_jobs(this, arg0, every_fu_object_item, every_u_painting_streaming_component, arg0_at, mut program, this_active_streaming_jobs_each_object_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPaintingStreamingComponent::GetClientPendingJob" => {
             let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
             for i in 0..f.count("this.ClientPendingJobs") {
