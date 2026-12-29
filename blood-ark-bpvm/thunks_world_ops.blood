@@ -1041,13 +1041,13 @@ pub fn call_world_ops_thunk(
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x9ab8f0)
         "allowtoggleactivation" => {
             let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
-            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            if host.lists_nobody && arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bUseBPCanBeActivatedByPlayer") {
                 if host.raise(id, "BPCanBeActivatedByPlayer", [arg_at(args, 0)]) is .Some(.Bool(ok)) {
                     if !ok { return .Some(.Some(.Bool(false))) }
                 }
             }
-            if host.held_flag(id, "bPreventToggleActivation") {
+            if host.held_flag(id, "bIsLocked") || host.held_flag(id, "bPreventToggleActivation") {
                 return .Some(.Some(.Bool(false)))
             }
             let needs_power = host.held_flag(id, "bRequiresPowerToActivate")
