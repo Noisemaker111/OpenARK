@@ -2262,6 +2262,16 @@ fn struct_start(kind: str, field: str) -> Option<Value> {
             "childbackgroundbrush" => .Some(.Struct { type_name: "SlateBrush", fields: [StructFieldEntry { name: "ImageSize", val: .Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(32.0f32) }, StructFieldEntry { name: "Y", val: .Float(32.0f32) }] } }, StructFieldEntry { name: "DrawAs", val: .Byte(3u8) }, StructFieldEntry { name: "Tint_DEPRECATED", val: .Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "G", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] } }, StructFieldEntry { name: "TintColor", val: .Struct { type_name: "SlateColor", fields: [StructFieldEntry { name: "SpecifiedColor", val: .Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "G", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] } }] } }] })
             _ => .None
         }
+        "hudrichtextoverlaydata" => match field {
+            "defaulttextcolor" => .Some(.Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "G", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] })
+            "horizontalscreenanchor" => .Some(.Byte(2u8))
+            "verticalscreenanchor" => .Some(.Byte(2u8))
+            "horizontalwidgetalignment" => .Some(.Byte(2u8))
+            "verticalwidgetalignment" => .Some(.Byte(2u8))
+            "scale" => .Some(.Float(1.0f32))
+            "autosizeoverride" => .Some(.Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(-1.0f32) }, StructFieldEntry { name: "Y", val: .Float(-1.0f32) }] })
+            _ => .None
+        }
         "worldbuffdefinition" => match field {
             "worldbuffdisplaytitlecolor" => .Some(.Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] })
             "worldbuffservernotificationtextcolor" => .Some(.Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] })

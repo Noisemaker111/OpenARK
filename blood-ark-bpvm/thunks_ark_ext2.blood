@@ -610,11 +610,12 @@ priv fn call_ark_ext2_game_ai_ui(
                 ],
             })
         }
-        // @derived ShooterGameServer.pdb UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition (0x12d6840)
+        // @derived ShooterGame.pdb UVictoryCore::ProjectWorldLocationToScreenOrScreenEdgePosition (0x141708c10)
         "projectworldlocationtoscreenorscreenedgeposition" => {
+            let has_pc = arg_at(args, 0).as_object().is_some()
             if args.len() > 2 { args[2] = make_vector2d(0.0f32, 0.0f32) }
             if args.len() > 5 { args[5] = .Bool(false) }
-            .Some(.Bool(false))
+            .Some(.Bool(has_pc))
         }
         "registercomponentbp" => .Some(.Bool(true))
         // @derived ShooterGameServer.pdb UVictoryCore::BPFormatAsTime (0x12845b0)
