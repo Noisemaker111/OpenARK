@@ -2198,6 +2198,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb UVictoryCore::FindValidLocationNextToTarget (0x1278020)
         "findvalidlocationnexttotarget" => {
+            if host.lists_nobody { return .Some(.Some(.Bool(false))) }
             let target_char = arg_at(args, 3).as_object()
             let margin = arg_at(args, 4).as_f32()
             match target_char {
@@ -2402,6 +2403,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x9081a0)
         "finalstructureplacement" => {
+            if target is .None || arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
             if target is .Some(id) {
                 let loc = arg_at(args, 1).as_vector()
                 let rot = arg_at(args, 2).as_rotator()
@@ -2409,7 +2411,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.set_actor_rotation(id, rot)
                 host.keep(id, "bHasBeenPlaced", .Bool(true))
             }
-            .Some(.Bool(target is .Some(_)))
+            .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb APrimalStructure::NonPlayerFinalStructurePlacement (0x908030)
         "nonplayerfinalstructureplacement" => {

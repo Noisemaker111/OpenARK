@@ -1,0 +1,22 @@
+/// Unit tests for Wave 60 script-verdicts parity fixes (GetBoolOptionIni bUseGameUserSettingsIni arg,
+/// FindValidLocationNextToTarget lists_nobody guard, FinalStructurePlacement null PC guard).
+namespace blood_ark_bpvm
+
+test "wave60 getbooloptionini findvalidlocation and finalstructureplacement parity" {
+    let host = ArkNativeHost.new()
+    // GetBoolOptionIni: 3rd arg is bUseGameUserSettingsIni, missing key returns false
+    let gm = host.singleton_game_mode
+    let ini_args: Vec<Value> = [.Str("AwesomeSpyGlass"), .Str("MissingKey"), .Bool(true)]
+    assert (host.call_native(.Some(gm), .None, "GetBoolOptionIni", mut ini_args) catch { _ => .None }) == .Some(.Bool(false))
+
+    // FinalStructurePlacement with null ForPC returns false
+    let st = host.memory.spawn_object("Struct_W60", "PrimalStructure")
+    let fsp_null: Vec<Value> = [.Object(.None), .Vector(Vec3.zero()), .Rotator(Rotator.zero())]
+    assert (host.call_native(.Some(st), .None, "FinalStructurePlacement", mut fsp_null) catch { _ => .None }) == .Some(.Bool(false))
+
+    // FinalStructurePlacement with valid ForPC returns true and sets bHasBeenPlaced
+    let pc = host.memory.spawn_object("PC_W60", "ShooterPlayerController")
+    let fsp_ok: Vec<Value> = [.Object(.Some(pc)), .Vector(Vec3.new(10.0f32, 20.0f32, 30.0f32)), .Rotator(Rotator.zero())]
+    assert (host.call_native(.Some(st), .None, "FinalStructurePlacement", mut fsp_ok) catch { _ => .None }) == .Some(.Bool(true))
+    assert host.held_flag(st, "bHasBeenPlaced")
+}

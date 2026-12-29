@@ -870,14 +870,14 @@ pub fn call_primal_thunk(
             }
             .Some(.Float(val))
         }
+        // @derived ShooterGameServer.pdb AShooterGameMode::GetBoolOptionIni (args[2] is bUseGameUserSettingsIni, not default)
         "getbooloptionini" => {
             if target.is_none() { return .Some(.Some(.Bool(false))) }
             let sec = arg_at(args, 0).as_str_value()
             let opt = arg_at(args, 1).as_str_value()
-            let def_v = if args.len() > 2 { args[2].as_bool() } else { false }
             let val = match host.lookup_ini_str(sec, opt) {
                 .Some(s) => parse_ue_bool(s)
-                .None => def_v
+                .None => false
             }
             .Some(.Bool(val))
         }
