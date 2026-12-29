@@ -5,6 +5,23 @@ namespace blood_ark_server
 /// mismatch or a byte outside its range cannot stand in for a zero.
 priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
     match (v, kind) {
+        (.List { items }, "count") => .Some("${items.len()}")
+        (.Text { v: text }, "name") => .Some("n${blood_ark_bpvm.frame_quote(if text.is_empty() { "None" } else { text.clone() })};")
+        (.Text { v: text }, "asset") => {
+            if text.is_empty() || text == "None" { return .Some("@;") }
+            if !text.starts_with("/") || !text.contains(".") { return .None }
+            .Some("@asset ${blood_ark_bpvm.frame_quote(text)};")
+        }
+        (.Text { v: text }, "class") => {
+            if text.is_empty() || text == "None" { return .Some("@;") }
+            if text.starts_with("/Game/") {
+                let package = package_of_class_path(text)
+                if text != "$package.${class_name_of(package)}" { return .None }
+                return .Some("@class ${blood_ark_bpvm.frame_quote(package)};")
+            }
+            let native = blood_ark_server_functions.setting_class(text) ?? return .None
+            .Some("@class $native;")
+        }
         (.Flag { v: b }, "bool") => .Some(if b { "T" } else { "F" })
         (.Number { v: n }, "f32") => .Some(frame_f32(n))
         (.Whole { v: n }, "i32") => .Some("$n")
@@ -28,34 +45,55 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
     if parts.is_empty() || (parts[0] != "member" && parts[0] != "exec") { return .None }
     let names = Map.new<str, str>()
     let args = 0u64
+    let given = parts[0].clone()
     for i in 1..parts.len() {
         let p = parts[i]
         if p.is_empty() || p.starts_with("^") { return .None }
-        if p.starts_with("!") { continue }
+        if p.starts_with("!") { given.push("|$p"); continue }
         if p.starts_with(".") {
             let eq = p.find("=") catch { NotFound => return .None }
             if eq <= 1u64 || names.contains(p[1u64..eq].clone()) { return .None }
-            names.insert(p[1u64..eq].clone(), p[eq + 1u64..p.len()].clone())
+            let key = p[1u64..eq].clone()
+            let word = p[eq + 1u64..p.len()].clone()
+            // Older frames carry the whole TArray or TSubclassOf descriptor
+            // even for methods reading just the count or class. Discard that
+            // descriptor. Only the property's independently loaded value runs.
+            let composite = for j in 0..required.len() {
+                if required[j].0 != key { continue }
+                let ty = required[j].1
+                break (ty == "count" && (word == "[]" || word.starts_with("(Container ")))
+                    || (ty == "class" && word.starts_with("(TSubclassOf<"))
+                    || (ty == "asset" && word.starts_with("@"))
+            } else { false }
+            if composite { continue }
+            names.insert(key, word)
         } else {
             args += 1u64
         }
+        given.push("|$p")
     }
     if args != arity { return .None }
-    let given = frame.clone()
     for i in 0..fields.len() {
         if names.contains(fields[i].0) { return .None }
     }
     for i in 0..required.len() {
         let (key, kind) = required[i]
         let value = s.property(key) ?? return .None
-        let word = if value is .Text { v: label } {
+        let word = if kind.starts_with("u") && value is .Text { v: label } {
             blood_ark_server_functions.setting_enum(source, key, label) ?? return .None
         } else { value.effect_input(kind) ?? return .None }
+        let path = match kind {
+            "class" => "$key.Class"
+            "count" => "$key#num"
+            _ => key.clone()
+        }
+        if key != path && (names.contains(key) || names.contains(path)) { return .None }
+        if kind == "class" && word.starts_with("@class /Game/") && !s.class_bases.contains(word[7u64..word.len() - 1u64].clone()) { return .None }
         // The base frame can include extra state used only by the override.
         // Accept it only when the independently loaded value agrees.
         if names.lookup(key) is .Some(state) {
             if state != word { return .None }
-        } else { given.push("|.$key=$word") }
+        } else { given.push("|.$path=$word") }
     }
-    blood_ark_server_functions.answer(body, given)
+    blood_ark_server_functions.run_with_parents(body, given, false, s.class_bases)
 }

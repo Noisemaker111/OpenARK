@@ -21,6 +21,7 @@ pub struct Heard {
     pub said: Vec<str> = []
     names: Vec<str> = []
     things: Vec<str> = []
+    parents: Map<str, str> = Map.new()
 }
 
 pub fn Heard.call(mut h: Heard, what: str) {
@@ -58,6 +59,7 @@ pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
     let text = h.thing(class)
     if !text.starts_with("@class ") { return false }
     let of = text[7u64..text.len() - 1u64].clone()
+    if h.parents.lookup(of) is .Some(base) { of = base.clone() }
     while !of.is_empty() {
         if of == kind { return true }
         of = ark_parent(of)
@@ -383,12 +385,16 @@ pub fn answer(function: str, frame: str) -> Option<str> { run_frame(function, fr
 pub fn run_live(function: str, frame: str) -> Option<str> { run_frame(function, frame, true) }
 
 priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
+    run_with_parents(function, frame, live, Map.new<str, str>())
+}
+
+pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str, str>) -> Option<str> {
     let parts = frame.split("|")
     // `^2` picks the second of several functions of one name.
     let maths = Vec.new<str>()
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
+    let f = Frame { heard: Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
     // Every question is asked in one level, whose engine and world the program has at hand.
     f.values.insert("program.GEngine", "@engine;")
     f.values.insert("program.GWorld.World", "@world;")

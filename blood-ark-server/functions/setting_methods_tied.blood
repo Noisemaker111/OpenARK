@@ -4,6 +4,16 @@ namespace blood_ark_server_functions
 
 priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "UObjectBase::GetFName" => {
+            let this = UObjectBase { name: f.name(["this.Name"]) }
+            let given = UObjectBase.get_f_name(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "APrimalStructureTurretBallista::GetCurrentAmmoType" => {
+            let this = APrimalStructureTurretBallista { ammo_item_template_class: f.thing(["this.AmmoItemTemplate.Class"]), current_ammo_item_template: f.thing(["this.CurrentAmmoItemTemplate"]) }
+            let given = APrimalStructureTurretBallista.get_current_ammo_type(this)
+            f.give("(TSubclassOf<UPrimalItem> Class=${f.heard.thing(given.class)})")
+        }
         "UPrimalItem::GetItemQualityColor" => {
             let this = UPrimalItem { b_use_item_stats: f.bool(["this.bUseItemStats"]), b_name_force_no_stat_quality_rank: f.bool(["this.bNameForceNoStatQualityRank"]), item_quality_index: f.number(["this.ItemQualityIndex"]).to_u8() }
             let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
@@ -20,10 +30,60 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_item_quality_color(this, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
         }
+        "USkinnedMeshComponent::GetPhysicsAsset" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
+            let given = USkinnedMeshComponent.get_physics_asset(this, this_skeletal_mesh)
+            f.give(f.heard.thing(given))
+        }
         "ADayCycleManager::IsDaytime" => {
             let this = ADayCycleManager { current_time: f.f32(["this.CurrentTime"]), day_time_start: f.f32(["this.DayTimeStart"]), day_time_end: f.f32(["this.DayTimeEnd"]), day_time_length_multiplier: f.f32(["this.DayTimeLengthMultiplier"]) }
             let given = ADayCycleManager.is_daytime(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "USkeletalMeshComponent::SetAllBodiesPhysicsBlendWeight" => {
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]), bodies_count: f.number(["this.Bodies#num"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_body_setup: Map<u64, UBodySetup> = Map.new()
+            for who in f.holders() {
+                every_u_body_setup.insert(f.holder(who), UBodySetup { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), physics_type: f.number(["$who.PhysicsType"]).to_u8() })
+            }
+            let program = ArkProgram {}
+            let this_bodies_each_at: Vec<FBodyInstance> = []
+            for i in 0..f.count("this.Bodies") {
+                this_bodies_each_at.push(FBodyInstance { physics_blend_weight: f.f32(["this.Bodies.$i*.PhysicsBlendWeight"]), body_setup_object_index: f.number(["this.Bodies.$i*.BodySetup.ObjectIndex"]).to_i32(), body_setup_object_serial_number: f.number(["this.Bodies.$i*.BodySetup.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
+            USkeletalMeshComponent.set_all_bodies_physics_blend_weight(this, arg0, arg1, every_fu_object_item, every_u_body_setup, program, mut this_bodies_each_at, this_skeletal_mesh)
+            for i in 0..this_bodies_each_at.len() {
+                f.put(["this.Bodies.$i*.PhysicsBlendWeight"], f.heard.f32(this_bodies_each_at[i].physics_blend_weight))
+            }
+            f.give("-")
+        }
+        "UStaticMeshComponent::GetSocketByName" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StaticMesh.Sockets") {
+                row1.push(f.thing(["this.StaticMesh.Sockets.$i"]))
+            }
+            let this_static_mesh = UStaticMesh { sockets: row1, sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
+            let this_static_mesh_sockets_each_at: Vec<UStaticMeshSocket> = []
+            for i in 0..f.count("this.StaticMesh.Sockets") {
+                this_static_mesh_sockets_each_at.push(UStaticMeshSocket { socket_name: f.name(["this.StaticMesh.Sockets.$i*.SocketName"]) })
+            }
+            let given = UStaticMeshComponent.get_socket_by_name(this, arg0, this_static_mesh, this_static_mesh_sockets_each_at)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoCharacter::BPGetCurrentAttackIndex" => {
+            let this = APrimalDinoCharacter { attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8() }
+            let given = APrimalDinoCharacter.bp_get_current_attack_index(this)
+            f.give("${given}")
         }
         "UPrimalEngramEntry::GetEngramBitFlag" => {
             let row1: Vec<u8> = []
@@ -38,6 +98,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
             let given = APrimalCharacter.is_wild_slow(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::GetCurrentNumInventoryItems" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32() }
+            let given = UPrimalInventoryComponent.get_current_num_inventory_items(this)
+            f.give("${given}")
         }
         "APrimalDinoCharacter::GetDinoVelocity" => {
             let this = APrimalDinoCharacter { b_use_inteprolated_velocity: f.bool(["this.bUseInteprolatedVelocity"]), interpolated_velocity_x: f.f32(["this.InterpolatedVelocity.X"]), interpolated_velocity_y: f.f32(["this.InterpolatedVelocity.Y"]), interpolated_velocity_z: f.f32(["this.InterpolatedVelocity.Z"]) }
@@ -92,6 +157,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.can_equip_items(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterCharacter::GetWeaponAttachPoint" => {
+            let this = AShooterCharacter { weapon_attach_point: f.name(["this.WeaponAttachPoint"]) }
+            let given = AShooterCharacter.get_weapon_attach_point(this)
+            f.give("${f.heard.name(given)}")
+        }
         "APrimalStructure::AllowCreateDynamicMaterials" => {
             let this = APrimalStructure { b_using_structure_colors: f.bool(["this.bUsingStructureColors"]), b_uses_painting_component: f.bool(["this.bUsesPaintingComponent"]), b_force_create_dynamic_materials: f.bool(["this.bForceCreateDynamicMaterials"]), attached_to_dino_id1: f.number(["this.AttachedToDinoID1"]).to_u32(), b_uses_world_space_material: f.bool(["this.bUsesWorldSpaceMaterial"]) }
             let given = APrimalStructure.allow_create_dynamic_materials(this)
@@ -109,6 +179,26 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             }
             let given = APrimalCharacter.get_water_pressure_acclimation_rate(this, this_buffs_each_at)
             f.give(f.heard.f32(given))
+        }
+        "UDistributionFloatConstantCurve::GetNumKeys" => {
+            let this = UDistributionFloatConstantCurve { name: f.name(["this.Name"]) }
+            let given = UDistributionFloatConstantCurve.get_num_keys(this)
+            f.give("${given}")
+        }
+        "UDistributionFloatUniformCurve::GetNumKeys" => {
+            let this = UDistributionFloatUniformCurve { name: f.name(["this.Name"]) }
+            let given = UDistributionFloatUniformCurve.get_num_keys(this)
+            f.give("${given}")
+        }
+        "UDistributionVectorConstantCurve::GetNumKeys" => {
+            let this = UDistributionVectorConstantCurve { name: f.name(["this.Name"]) }
+            let given = UDistributionVectorConstantCurve.get_num_keys(this)
+            f.give("${given}")
+        }
+        "UDistributionVectorUniformCurve::GetNumKeys" => {
+            let this = UDistributionVectorUniformCurve { name: f.name(["this.Name"]) }
+            let given = UDistributionVectorUniformCurve.get_num_keys(this)
+            f.give("${given}")
         }
         "UPrimalAbility::GetCooldownDuration" => {
             let this = UPrimalAbility { cooldown_duration: f.f32(["this.CooldownDuration"]) }
@@ -164,6 +254,11 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.prevent_character_basing(this, arg0, arg1, arg1_at)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalBuff_Grappled::GetNumReservedTethers" => {
+            let this = APrimalBuff_Grappled { reserved_tether_tags_count: f.number(["this.ReservedTetherTags#num"]).to_i32() }
+            let given = APrimalBuff_Grappled.get_num_reserved_tethers(this)
+            f.give("${given}")
+        }
         "APrimalDinoCharacter::BPIsTamed" => {
             let this = APrimalDinoCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
             let given = APrimalDinoCharacter.bp_is_tamed(this)
@@ -187,6 +282,17 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             APrimalStructure.set_prevent_saving(mut this, arg0)
             f.put(["this.bPreventSaving"], if this.b_prevent_saving { "T" } else { "F" })
             f.give("-")
+        }
+        "USkinnedMeshComponent::GetBoneName" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let row1: Vec<FMeshBoneInfo> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
+                row1.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]) })
+            }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row1, ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            let given = USkinnedMeshComponent.get_bone_name(this, arg0, this_skeletal_mesh)
+            f.give("${f.heard.name(given)}")
         }
         "APrimalDinoCharacter::GetUsesColorizationRegion" => {
             let this = APrimalDinoCharacter { b_use_colorization: f.bool(["this.bUseColorization"]), prevent_colorization_regions_0: f.number(["this.PreventColorizationRegions.0"]).to_u8(), prevent_colorization_regions_1: f.number(["this.PreventColorizationRegions.1"]).to_u8(), prevent_colorization_regions_2: f.number(["this.PreventColorizationRegions.2"]).to_u8(), prevent_colorization_regions_3: f.number(["this.PreventColorizationRegions.3"]).to_u8(), prevent_colorization_regions_4: f.number(["this.PreventColorizationRegions.4"]).to_u8(), prevent_colorization_regions_5: f.number(["this.PreventColorizationRegions.5"]).to_u8() }
@@ -222,6 +328,26 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
             let given = AShooterWeapon_FlameThrower.is_point_in_cone(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
+        }
+        "USkinnedMeshComponent::FindClosestBone" => {
+            let row1: Vec<FTransform> = []
+            for i in 0..f.count("this.SpaceBases") {
+                row1.push(FTransform { rotation_x: f.f32(["this.SpaceBases.$i.Rotation.X"]), rotation_y: f.f32(["this.SpaceBases.$i.Rotation.Y"]), rotation_z: f.f32(["this.SpaceBases.$i.Rotation.Z"]), rotation_w: f.f32(["this.SpaceBases.$i.Rotation.W"]), translation_x: f.f32(["this.SpaceBases.$i.Translation.X"]), translation_y: f.f32(["this.SpaceBases.$i.Translation.Y"]), translation_z: f.f32(["this.SpaceBases.$i.Translation.Z"]), scale3_d_x: f.f32(["this.SpaceBases.$i.Scale3D.X"]), scale3_d_y: f.f32(["this.SpaceBases.$i.Scale3D.Y"]), scale3_d_z: f.f32(["this.SpaceBases.$i.Scale3D.Z"]), scale3_d_w: f.f32(["this.SpaceBases.$i.Scale3D.W"]) })
+            }
+            let this = USkinnedMeshComponent { component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), space_bases: row1, space_bases_count: f.number(["this.SpaceBases#num"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let row2: Vec<FMeshBoneInfo> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.RefBoneInfo") {
+                row2.push(FMeshBoneInfo { name: f.name(["this.SkeletalMesh.RefSkeleton.RefBoneInfo.$i.Name"]) })
+            }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info: row2 }
+            let given = USkinnedMeshComponent.find_closest_bone(this, mut arg0, arg1, arg2, this_skeletal_mesh)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
+            f.put(["arg0.Z"], f.heard.f32(arg0.z))
+            f.give("${f.heard.name(given)}")
         }
         "UPrimalCableComponent::VerletIntegrate" => {
             let row1: Vec<FCableParticle> = []
@@ -273,6 +399,22 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.AttachmentChangedIncrementer"], "${this.attachment_changed_incrementer}")
             f.give("-")
         }
+        "APrimalCharacter::GetPoopAnimation" => {
+            let this = APrimalCharacter { poop_animation: f.thing(["this.PoopAnimation"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = APrimalCharacter.get_poop_animation(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "USkinnedMeshComponent::AdditionalStatObject" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let given = USkinnedMeshComponent.additional_stat_object(this)
+            f.give(f.heard.thing(given))
+        }
+        "UStaticMeshComponent::AdditionalStatObject" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let given = UStaticMeshComponent.additional_stat_object(this)
+            f.give(f.heard.thing(given))
+        }
         "ACharacter::GetJumpMaxHoldTime" => {
             let this = ACharacter { jump_max_hold_time: f.f32(["this.JumpMaxHoldTime"]) }
             let given = ACharacter.get_jump_max_hold_time(this)
@@ -293,6 +435,13 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_corrupt_dino(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::IsCorruptedDino" => {
             let this = APrimalDinoCharacter { b_is_corrupted: f.bool(["this.bIsCorrupted"]) }
             let given = APrimalDinoCharacter.is_corrupted_dino(this)
@@ -329,15 +478,38 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_item_quantity(this)
             f.give("${given}")
         }
+        "USkinnedMeshComponent::GetNumMaterials" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let this_skeletal_mesh = USkeletalMesh { materials_count: f.number(["this.SkeletalMesh.Materials#num"]).to_i32() }
+            let given = USkinnedMeshComponent.get_num_materials(this, this_skeletal_mesh)
+            f.give("${given}")
+        }
+        "UStaticMeshComponent::GetNumMaterials" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { materials_count: f.number(["this.StaticMesh.Materials#num"]).to_i32() }
+            let given = UStaticMeshComponent.get_num_materials(this, this_static_mesh)
+            f.give("${given}")
+        }
         "APrimalCharacter::GetTargetableDamageFXDefaultPhysMaterial" => {
             let this = APrimalCharacter { effector_interp_speed: f.f32(["this.EffectorInterpSpeed"]) }
             let given = APrimalCharacter.get_targetable_damage_fx_default_phys_material(this)
             f.give("${given}")
         }
+        "UPrimalAbility::IsTickable" => {
+            let this = UPrimalAbility { primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32() }
+            let given = UPrimalAbility.is_tickable(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "USphereComponent::IsZeroExtent" => {
             let this = USphereComponent { sphere_radius: f.f32(["this.SphereRadius"]) }
             let given = USphereComponent.is_zero_extent(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::GetBodySetup" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { body_setup: f.thing(["this.StaticMesh.BodySetup"]) }
+            let given = UStaticMeshComponent.get_body_setup(this, this_static_mesh)
+            f.give(f.heard.thing(given))
         }
         "APrimalCharacter::GetBaseDragWeight" => {
             let this = APrimalCharacter { drag_weight: f.f32(["this.DragWeight"]) }
@@ -384,13 +556,6 @@ priv fn setting_methods_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_vehicle(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace" => {
             let this = APrimalTargetableActor { b_do_allow_radial_damage_without_visiblity_trace: f.bool(["this.bDoAllowRadialDamageWithoutVisiblityTrace"]) }
             let given = APrimalTargetableActor.allow_radial_damage_without_visiblity_trace(this)
@@ -402,6 +567,11 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_max_cursor_hud_distance(this, arg0)
             f.give(f.heard.f32(given))
         }
+        "UNavLinkCustomComponent::GetLinkAreaClass" => {
+            let this = UNavLinkCustomComponent { class: f.thing(["this.Class"]), name: f.name(["this.Name"]), primary_component_tick_b_tick_even_when_paused: f.bool(["this.PrimaryComponentTick.bTickEvenWhenPaused"]) }
+            let given = UNavLinkCustomComponent.get_link_area_class(this)
+            f.give("(TSubclassOf<UNavArea> Class=${f.heard.thing(given.class)})")
+        }
         "UPrimalItem::AllowInventoryItem" => {
             let this = UPrimalItem { b_allow_inventory_item: f.bool(["this.bAllowInventoryItem"]) }
             let arg0 = f.thing(["arg0"])
@@ -411,6 +581,18 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
         "UCapsuleComponent::IsZeroExtent" => {
             let this = UCapsuleComponent { capsule_half_height: f.f32(["this.CapsuleHalfHeight"]), capsule_radius: f.f32(["this.CapsuleRadius"]) }
             let given = UCapsuleComponent.is_zero_extent(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USkinnedMeshComponent::HasAnySockets" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
+            let given = USkinnedMeshComponent.has_any_sockets(this, this_skeletal_mesh)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::HasAnySockets" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
+            let given = UStaticMeshComponent.has_any_sockets(this, this_static_mesh)
             f.give(if given { "T" } else { "F" })
         }
         "APlayerController::GetNetPriority" => {
@@ -468,6 +650,12 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.should_component_add_to_scene(this, program)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalDinoCharacter::BlueprintOverrideHarvestDamageType_Implementation" => {
+            let this = APrimalDinoCharacter { tamed_harvest_damage_type_class: f.thing(["this.TamedHarvestDamageType.Class"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = APrimalDinoCharacter.blueprint_override_harvest_damage_type_implementation(this, arg0)
+            f.give("(TSubclassOf<UDamageType> Class=${f.heard.thing(given.class)})")
+        }
         "ACharacter::PreNetReceive" => {
             let this = ACharacter { b_hidden: f.bool(["this.bHidden"]), owner: f.thing(["this.Owner"]), replicated_movement_mode: f.number(["this.ReplicatedMovementMode"]).to_u8() }
             let program = ArkProgram {}
@@ -483,6 +671,22 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.get_max_acceleration(this, this_character_owner)
             f.give(f.heard.f32(given))
+        }
+        "UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation" => {
+            let this = UShooterDamageType { buff_to_give_victim_character_class: f.thing(["this.BuffToGiveVictimCharacter.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FDamageEvent {  }
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.thing(["arg4"])
+            let given = UShooterDamageType.override_buff_to_give_victim_character_implementation(this, arg0, arg1, arg2, arg3, arg4)
+            f.give("(TSubclassOf<APrimalBuff> Class=${f.heard.thing(given.class)})")
+        }
+        "USkeletalMeshComponent::CanEditSimulatePhysics" => {
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
+            let given = USkeletalMeshComponent.can_edit_simulate_physics(this, this_skeletal_mesh)
+            f.give(if given { "T" } else { "F" })
         }
         "APrimalDinoCharacter::UpdateStasisFlags" => {
             let this = APrimalDinoCharacter { default_stasis_component_octree_flags: f.number(["this.DefaultStasisComponentOctreeFlags"]).to_i32(), b_is_ocean_manager_dino: f.bool(["this.bIsOceanManagerDino"]) }
@@ -527,11 +731,32 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructure.is_targetable(this)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalDinoCharacter::GetPoopAnimation" => {
+            let this = APrimalDinoCharacter { poop_animation: f.thing(["this.PoopAnimation"]), b_poop_is_egg: f.bool(["this.bPoopIsEgg"]), egg_laying_animation: f.thing(["this.EggLayingAnimation"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = APrimalDinoCharacter.get_poop_animation(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "AMissionType::BPAllowPlayerToLeaveMission_Implementation" => {
             let this = AMissionType { b_absolute_force_prevent_leaving_mission: f.bool(["this.bAbsoluteForcePreventLeavingMission"]) }
             let arg0 = f.thing(["arg0"])
             let given = AMissionType.bp_allow_player_to_leave_mission_implementation(this, arg0)
             f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::GetMaterial" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Materials") {
+                row1.push(f.thing(["this.Materials.$i"]))
+            }
+            let this = UStaticMeshComponent { materials: row1, materials_count: f.number(["this.Materials#num"]).to_i32(), static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.StaticMesh.Materials") {
+                row2.push(f.thing(["this.StaticMesh.Materials.$i"]))
+            }
+            let this_static_mesh = UStaticMesh { materials: row2, materials_count: f.number(["this.StaticMesh.Materials#num"]).to_i32() }
+            let given = UStaticMeshComponent.get_material(this, arg0, this_static_mesh)
+            f.give(f.heard.thing(given))
         }
         "USphereComponent::CalcBoundingCylinder" => {
             let this = USphereComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), sphere_radius: f.f32(["this.SphereRadius"]) }
@@ -541,6 +766,21 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0"], f.heard.f32(arg0))
             f.put(["arg1"], f.heard.f32(arg1))
             f.give("-")
+        }
+        "USkinnedMeshComponent::GetMaterial" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Materials") {
+                row1.push(f.thing(["this.Materials.$i"]))
+            }
+            let this = USkinnedMeshComponent { materials: row1, materials_count: f.number(["this.Materials#num"]).to_i32(), skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let row2: Vec<FSkeletalMaterial> = []
+            for i in 0..f.count("this.SkeletalMesh.Materials") {
+                row2.push(FSkeletalMaterial { material_interface: f.thing(["this.SkeletalMesh.Materials.$i.MaterialInterface"]) })
+            }
+            let this_skeletal_mesh = USkeletalMesh { materials: row2, materials_count: f.number(["this.SkeletalMesh.Materials#num"]).to_i32() }
+            let given = USkinnedMeshComponent.get_material(this, arg0, this_skeletal_mesh)
+            f.give(f.heard.thing(given))
         }
         "APrimalDinoCharacter::IsRiftDino" => {
             let this = APrimalDinoCharacter { b_is_rift_dino: f.bool(["this.bIsRiftDino"]), owner_rift: f.thing(["this.OwnerRift"]) }
@@ -557,6 +797,16 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
         "APrimalStructureItemContainer_CropPlot::OverrideHasWaterSource" => {
             let this = APrimalStructureItemContainer_CropPlot { b_uses_crop: f.bool(["this.bUsesCrop"]), water_amount: f.f32(["this.WaterAmount"]) }
             let given = APrimalStructureItemContainer_CropPlot.override_has_water_source(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::GetLightMapResolution" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), b_override_light_map_res: f.bool(["this.bOverrideLightMapRes"]), overridden_light_map_res: f.number(["this.OverriddenLightMapRes"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let this_static_mesh = UStaticMesh { light_map_resolution: f.number(["this.StaticMesh.LightMapResolution"]).to_i32() }
+            let given = UStaticMeshComponent.get_light_map_resolution(this, mut arg0, mut arg1, this_static_mesh)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], "${arg1}")
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::HandleShieldDamageBlocking_Implementation" => {
@@ -584,6 +834,13 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer.override_has_water_source(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "USphereComponent::GetCollisionShape" => {
             let this = USphereComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), sphere_radius: f.f32(["this.SphereRadius"]) }
             let arg0 = f.f32(["arg0"])
@@ -597,6 +854,12 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let arg2 = FVector {  }
             let given = UCharacterMovementComponent.boost_air_control(this, arg0, arg1, arg2)
             f.give(f.heard.f32(given))
+        }
+        "USkeletalMeshComponent::GetMeshScaleMultiplier" => {
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let this_skeletal_mesh = USkeletalMesh { scale_multiplier_x: f.f32(["this.SkeletalMesh.ScaleMultiplier.X"]), scale_multiplier_y: f.f32(["this.SkeletalMesh.ScaleMultiplier.Y"]), scale_multiplier_z: f.f32(["this.SkeletalMesh.ScaleMultiplier.Z"]) }
+            let given = USkeletalMeshComponent.get_mesh_scale_multiplier(this, this_skeletal_mesh)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "UPrimalItem::AllowSlotting" => {
             let this = UPrimalItem { b_can_slot: f.bool(["this.bCanSlot"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), my_item_type: f.number(["this.MyItemType"]).to_u8() }
@@ -691,6 +954,22 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             let given = UCapsuleComponent.get_collision_shape(this, arg0)
             f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
         }
+        "UPrimalAIStateDinoSpiderRangedAcidState::EndAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { animation_custom_name: f.name(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]) }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            UPrimalAIStateDinoSpiderRangedAcidState.end_animation_state(mut this, arg0, arg1)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::EndAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { animation_custom_name: f.name(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]) }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            UPrimalAIStateDinoSpiderRangedWebState.end_animation_state(mut this, arg0, arg1)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.give("-")
+        }
         "APrimalWeaponGPS::SelectMeleeAttackAnim" => {
             let this = APrimalWeaponGPS { melee_anim_pawn1_p: f.thing(["this.MeleeAnim.Pawn1P"]), melee_anim_pawn3_p: f.thing(["this.MeleeAnim.Pawn3P"]), melee_map_anim_pawn1_p: f.thing(["this.MeleeMapAnim.Pawn1P"]), melee_map_anim_pawn3_p: f.thing(["this.MeleeMapAnim.Pawn3P"]), melee_gps_anim_pawn1_p: f.thing(["this.MeleeGPSAnim.Pawn1P"]), melee_gps_anim_pawn3_p: f.thing(["this.MeleeGPSAnim.Pawn3P"]), melee_compass_anim_pawn1_p: f.thing(["this.MeleeCompassAnim.Pawn1P"]), melee_compass_anim_pawn3_p: f.thing(["this.MeleeCompassAnim.Pawn3P"]), melee_compass_map_anim_pawn1_p: f.thing(["this.MeleeCompassMapAnim.Pawn1P"]), melee_compass_map_anim_pawn3_p: f.thing(["this.MeleeCompassMapAnim.Pawn3P"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]) }
             let given = APrimalWeaponGPS.select_melee_attack_anim(this)
@@ -734,6 +1013,21 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             }
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "USkinnedMeshComponent::GetBoneIndex" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let row1: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FName_int { value_key: f.name(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { ref_skeleton_name_to_index_map_pairs_elements_data: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let given = USkinnedMeshComponent.get_bone_index(this, arg0, this_skeletal_mesh, mut f.heard)
+            f.give("${given}")
         }
         "UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_allow_remote_inventory: f.bool(["this.bAllowRemoteInventory"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
@@ -993,13 +1287,6 @@ priv fn setting_methods_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoAIController.add_to_aggro(this, arg0, arg1, arg2, arg3, arg4, arg5, arg0_at, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, this_pawn, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::IsInvincible" => {
             let this = APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
             let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
@@ -1113,6 +1400,11 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let given = UHexagonTradableOption.get_item_cost(this, arg0, mut f.heard)
             f.give("${given}")
+        }
+        "AShooterCharacter::GetDefaultWeapon" => {
+            let this = AShooterCharacter { default_weapon_class: f.thing(["this.DefaultWeapon.Class"]), override_default_weapon_class: f.thing(["this.OverrideDefaultWeapon.Class"]) }
+            let given = AShooterCharacter.get_default_weapon(this, mut f.heard)
+            f.give("(TSubclassOf<AShooterWeapon> Class=${f.heard.thing(given.class)})")
         }
         "UPrimalCharacterStatusComponent::IsAtMaxLevel" => {
             let this = UPrimalCharacterStatusComponent { extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]) }
@@ -1273,6 +1565,12 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             APrimalBuff.net_sync_buff_lifetime(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
+        }
+        "UPrimalItem::GetStructureToBuild" => {
+            let this = UPrimalItem { structure_to_build_class: f.thing(["this.StructureToBuild.Class"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]) }
+            let this_my_map_override_item_skin = UPrimalItem { b_map_override_item_skin_keep_original_structure_to_build: f.bool(["this.MyMapOverrideItemSkin.bMapOverrideItemSkinKeepOriginalStructureToBuild"]), structure_to_build_class: f.thing(["this.MyMapOverrideItemSkin.StructureToBuild.Class"]) }
+            let given = UPrimalItem.get_structure_to_build(this, this_my_map_override_item_skin, mut f.heard)
+            f.give("(TSubclassOf<APrimalStructure> Class=${f.heard.thing(given.class)})")
         }
         "UPrimalInventoryComponent::RemoteInventoryAllowRepairingItems" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), b_allow_remote_repairing: f.bool(["this.bAllowRemoteRepairing"]), b_repairing_enabled: f.bool(["this.bRepairingEnabled"]), b_allow_remote_inventory: f.bool(["this.bAllowRemoteInventory"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]) }
@@ -1506,6 +1804,13 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = AActor.try_multi_use(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::TurnInput" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]), b_use_bp_intercept_turn_input_events: f.bool(["this.bUseBPInterceptTurnInputEvents"]) }
             let arg0 = f.f32(["arg0"])
@@ -1556,6 +1861,31 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_game_state_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.GameState.Outer.OwningWorld.TimeSeconds"]) }
             let given = APrimalTargetableActor.is_invincible(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "USkeletalMeshComponent::UpdateHasValidBodies" => {
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]), b_has_valid_bodies: f.bool(["this.bHasValidBodies"]) }
+            let this_physics_asset_override = UPhysicsAsset { body_setup_count: f.number(["this.PhysicsAssetOverride.BodySetup#num"]).to_i32() }
+            let this_physics_asset_override_body_setup_each_at: Vec<UBodySetup> = []
+            for i in 0..f.count("this.PhysicsAssetOverride.BodySetup") {
+                this_physics_asset_override_body_setup_each_at.push(UBodySetup { bone_name: f.name(["this.PhysicsAssetOverride.BodySetup.$i*.BoneName"]) })
+            }
+            let row1: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FName_int { value_key: f.name(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]), ref_skeleton_name_to_index_map_pairs_elements_data: row1, ref_skeleton_name_to_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Elements.Data#data"]), ref_skeleton_name_to_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_: row2, ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.Hash.SecondaryData.Data"]), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh_physics_asset = UPhysicsAsset { body_setup_count: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetup#num"]).to_i32() }
+            let this_skeletal_mesh_physics_asset_body_setup_each_at: Vec<UBodySetup> = []
+            for i in 0..f.count("this.SkeletalMesh.PhysicsAsset.BodySetup") {
+                this_skeletal_mesh_physics_asset_body_setup_each_at.push(UBodySetup { bone_name: f.name(["this.SkeletalMesh.PhysicsAsset.BodySetup.$i*.BoneName"]) })
+            }
+            USkeletalMeshComponent.update_has_valid_bodies(mut this, this_physics_asset_override, this_physics_asset_override_body_setup_each_at, this_skeletal_mesh, this_skeletal_mesh_physics_asset, this_skeletal_mesh_physics_asset_body_setup_each_at, mut f.heard)
+            f.put(["this.bHasValidBodies"], if this.b_has_valid_bodies { "T" } else { "F" })
+            f.give("-")
         }
         "UPrimalInventoryComponent::IsCraftingAllowed" => {
             let row1: Vec<TSubclassOf_UPrimalItem> = []
@@ -1753,6 +2083,46 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             AActor.inventory_item_used(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "USkinnedMeshComponent::GetSocketByName" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.SkeletalMesh.Sockets") {
+                row1.push(f.thing(["this.SkeletalMesh.Sockets.$i"]))
+            }
+            let row2: Vec<TSetElement_TPair_FName_USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.SocketMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_USkeletalMeshSocket { value_key: f.name(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { skeleton: f.thing(["this.SkeletalMesh.Skeleton"]), sockets: row1, sockets_count: f.number(["this.SkeletalMesh.Sockets#num"]).to_i32(), socket_map_pairs_elements_data: row2, socket_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data#data"]), socket_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.SocketMap.Pairs.Hash.InlineData.0"]).to_i32(), socket_map_pairs_hash_secondary_data_data_: row3, socket_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data"]), socket_map_pairs_hash_size: f.number(["this.SkeletalMesh.SocketMap.Pairs.HashSize"]).to_i32(), b_built_socket_map: f.bool(["this.SkeletalMesh.bBuiltSocketMap"]) }
+            let row4: Vec<u64> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.Sockets") {
+                row4.push(f.thing(["this.SkeletalMesh.Skeleton.Sockets.$i"]))
+            }
+            let row5: Vec<TSetElement_TPair_FName_USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data") {
+                row5.push(TSetElement_TPair_FName_USkeletalMeshSocket { value_key: f.name(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row6: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data") {
+                row6.push(FSetElementId { index: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh_skeleton = USkeleton { sockets: row4, sockets_count: f.number(["this.SkeletalMesh.Skeleton.Sockets#num"]).to_i32(), socket_map_pairs_elements_data: row5, socket_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data#data"]), socket_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.InlineData.0"]).to_i32(), socket_map_pairs_hash_secondary_data_data_: row6, socket_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data"]), socket_map_pairs_hash_size: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.HashSize"]).to_i32(), b_built_socket_map: f.bool(["this.SkeletalMesh.Skeleton.bBuiltSocketMap"]) }
+            let this_skeletal_mesh_skeleton_sockets_each_at: Vec<USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.Sockets") {
+                this_skeletal_mesh_skeleton_sockets_each_at.push(USkeletalMeshSocket { socket_name: f.name(["this.SkeletalMesh.Skeleton.Sockets.$i*.SocketName"]) })
+            }
+            let this_skeletal_mesh_sockets_each_at: Vec<USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Sockets") {
+                this_skeletal_mesh_sockets_each_at.push(USkeletalMeshSocket { socket_name: f.name(["this.SkeletalMesh.Sockets.$i*.SocketName"]) })
+            }
+            let given = USkinnedMeshComponent.get_socket_by_name(this, arg0, this_skeletal_mesh, this_skeletal_mesh_skeleton, this_skeletal_mesh_skeleton_sockets_each_at, this_skeletal_mesh_sockets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "APrimalBuff::PreventRunning" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_prevent_running: f.bool(["this.bUseBPPreventRunning"]) }
             let program = ArkProgram {}
@@ -1809,6 +2179,12 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { head_hair_style_definitions_: row2, head_hair_style_definitions_count: f.number(["program.GEngine.GameSingleton.PrimalGameDataOverride.HeadHairStyleDefinitions#num"]).to_i32() }
             let given = AShooterCharacter.get_head_hair_morph_target_value(this, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "UDestructibleComponent::GetDestructibleMesh" => {
+            let this = UDestructibleComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let this_skeletal_mesh = USkeletalMesh { class: f.thing(["this.SkeletalMesh.Class"]) }
+            let given = UDestructibleComponent.get_destructible_mesh(this, this_skeletal_mesh, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "APrimalDinoCharacter::IsTaming" => {
             let this = APrimalDinoCharacter { b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_waking_tame: f.bool(["this.bIsWakingTame"]), b_always_set_taming_team_on_item_add: f.bool(["this.bAlwaysSetTamingTeamOnItemAdd"]), b_can_be_tamed: f.bool(["this.bCanBeTamed"]) }
@@ -1870,6 +2246,11 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.allow_crafting_resource_consumption(mut this, arg0, arg1, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
+        }
+        "AMissionType::GetCurrentMissionPhaseIndex" => {
+            let this = AMissionType { phases_count: f.number(["this.Phases#num"]).to_i32(), mission_phase_index: f.number(["this.MissionPhaseIndex"]).to_i32() }
+            let given = AMissionType.get_current_mission_phase_index(this)
+            f.give("${given}")
         }
         "UCharacterMovementComponent::GetMaxSpeed" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), max_walk_speed: f.f32(["this.MaxWalkSpeed"]), max_walk_speed_crouched: f.f32(["this.MaxWalkSpeedCrouched"]), max_walk_speed_prone: f.f32(["this.MaxWalkSpeedProne"]), max_custom_movement_speed: f.f32(["this.MaxCustomMovementSpeed"]), max_swim_speed: f.f32(["this.MaxSwimSpeed"]), max_fly_speed: f.f32(["this.MaxFlySpeed"]) }
@@ -1989,6 +2370,19 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), network_time: f.f64(["this.Outer.OwningWorld.GameState.NetworkTime"]) }
             let given = AMissionType.get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "UHierarchicalInstancedStaticMeshComponent::DesiredInstancesPerLeaf" => {
+            let this = UHierarchicalInstancedStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let program = ArkProgram {}
+            let program_c_var_min_verts_to_split_node_ref = TConsoleVariableData_int { shadowed_value_0: f.number(["program.CVarMinVertsToSplitNode.Ref.ShadowedValue.0"]).to_i32() }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]) }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { lod_resources_array_data: f.thing(["this.StaticMesh.RenderData.Reference.LODResources.Array#data"]), lod_resources_array_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array#num"]).to_i32() }
+            let this_static_mesh_render_data_reference_lod_resources_array_each_at: Vec<FStaticMeshLODResources> = []
+            for i in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array") {
+                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { vertex_buffer_num_vertices: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.VertexBuffer.NumVertices"]).to_u32() })
+            }
+            let given = UHierarchicalInstancedStaticMeshComponent.desired_instances_per_leaf(this, program, program_c_var_min_verts_to_split_node_ref, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
+            f.give("${given}")
         }
         "AShooterWeapon::ShouldDealDamage" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), b_only_damage_pawns: f.bool(["this.bOnlyDamagePawns"]) }
@@ -2415,13 +2809,24 @@ priv fn setting_methods_tied_3(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
+        "AShooterCharacter::GetSeatingAnimation" => {
+            let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]), default_seating_animation: f.thing(["this.DefaultSeatingAnimation"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure_seating.insert(f.holder(who), APrimalStructureSeating { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), seating_anim_override: f.thing(["$who.SeatingAnimOverride"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_current_weapon = AShooterWeapon { object_flags: f.number(["this.CurrentWeapon.ObjectFlags"]).to_u32(), b_use_custom_seated_anim: f.bool(["this.CurrentWeapon.bUseCustomSeatedAnim"]) }
+            let this_current_weapon_outer = ULevel { object_flags: f.number(["this.CurrentWeapon.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CurrentWeapon.Outer.OwningWorld"]) }
+            let this_current_weapon_outer_owning_world = UWorld { persistent_level: f.thing(["this.CurrentWeapon.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.CurrentWeapon.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_current_weapon_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.CurrentWeapon.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AShooterCharacter.get_seating_animation(this, every_a_primal_structure_seating, every_fu_object_item, program, this_current_weapon, this_current_weapon_outer, this_current_weapon_outer_owning_world, this_current_weapon_outer_owning_world_persistent_level, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "APrimalCharacter::ClearCachedIkTraceResults" => {
             let this = APrimalCharacter { mesh_object: f.thing(["this.Mesh.Object"]), b_ik_enabled: f.bool(["this.bIKEnabled"]), b_enable_ik: f.bool(["this.bEnableIK"]) }
             let row1: Vec<FIKLegInfo> = []
@@ -2578,6 +2983,25 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.prevent_flight(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AMissionType::GetMissionBuff" => {
+            let this = AMissionType { mission_buff_type_class: f.thing(["this.MissionBuffType.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.Buffs") {
+                row1.push(f.thing(["arg0*.Buffs.$i"]))
+            }
+            let arg0_at = AShooterCharacter { buffs_: row1, buffs_count: f.number(["arg0*.Buffs#num"]).to_i32() }
+            let arg0_at_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("arg0*.Buffs") {
+                arg0_at_buffs_each_at.push(APrimalBuff { class: f.thing(["arg0*.Buffs.$i*.Class"]) })
+            }
+            let given = AMissionType.get_mission_buff(this, arg0, every_u_class, arg0_at, arg0_at_buffs_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AShooterPlayerState::IsFriendly" => {
             let row1: Vec<FTribeAlliance> = []
             for i in 0..f.count("this.MyTribeData.TribeAlliances") {
@@ -2633,6 +3057,20 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             APrimalStructureItemContainer.server_open_remote_inventory(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "USkinnedMeshComponent::GetSkeletalMeshResource" => {
+            let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), skeletal_mesh: f.thing(["this.SkeletalMesh"]), mesh_object: f.thing(["this.MeshObject"]) }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_mesh_object = FSkeletalMeshObject { skeletal_mesh_resource: f.thing(["this.MeshObject.SkeletalMeshResource"]) }
+            let this_skeletal_mesh = USkeletalMesh { imported_resource_object: f.thing(["this.SkeletalMesh.ImportedResource.Object"]) }
+            let given = USkinnedMeshComponent.get_skeletal_mesh_resource(mut this, every_u_object, this_cached_owner, this_cached_owner_outer, this_mesh_object, this_skeletal_mesh, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
         "APrimalBuff::GetGravityZScale" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_get_gravity: f.bool(["this.bUseBPGetGravity"]) }
             let arg0 = f.f32(["arg0"])
@@ -2659,6 +3097,13 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.allow_hurt_animation(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::AnimNotifyCustomEvent" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_blueprint_anim_notify_custom_event: f.bool(["this.bUseBlueprintAnimNotifyCustomEvent"]) }
             let arg0 = f.name(["arg0"])
@@ -2782,6 +3227,38 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { delta_time_seconds: f.f32(["this.Outer.OwningWorld.DeltaTimeSeconds"]) }
             let given = APrimalBuff.get_buff_tick_client_delta_time(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "UHexagonTradableOption::GetAmountInInventory" => {
+            let this = UHexagonTradableOption { item_class_class: f.thing(["this.ItemClass.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]), my_inventory_component: f.thing(["$who.MyInventoryComponent"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.InventoryItems") {
+                    row1.push(f.thing(["$who.InventoryItems.$i"]))
+                }
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["$who.InventoryItems#num"]).to_i32() })
+            }
+            let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
+            for who in f.holders() {
+                every_u_primal_item.insert(f.holder(who), UPrimalItem { class: f.thing(["$who.Class"]), b_is_blueprint: f.bool(["$who.bIsBlueprint"]), item_quantity: f.number(["$who.ItemQuantity"]).to_i32() })
+            }
+            let arg0_at = AShooterPlayerController { last_controlled_player_character_object_index: f.number(["arg0*.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["arg0*.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UHexagonTradableOption.get_amount_in_inventory(this, arg0, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_primal_inventory_component, every_u_primal_item, arg0_at, program, mut f.heard)
+            f.give("${given}")
         }
         "APrimalCharacter::AnimNotifyCustomState_Begin" => {
             let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_blueprint_anim_notify_custom_state: f.bool(["this.bUseBlueprintAnimNotifyCustomState"]) }
@@ -2970,6 +3447,17 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.can_toggle_accessory(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UInstancedStaticMeshComponent::CalcLargestBounds" => {
+            let row1: Vec<FInstancedStaticMeshInstanceData> = []
+            for i in 0..f.count("this.PerInstanceSMData") {
+                row1.push(FInstancedStaticMeshInstanceData { transform_m_0: f.f32(["this.PerInstanceSMData.$i.Transform.M.0"]), transform_m_1: f.f32(["this.PerInstanceSMData.$i.Transform.M.1"]), transform_m_2: f.f32(["this.PerInstanceSMData.$i.Transform.M.2"]), transform_m_4: f.f32(["this.PerInstanceSMData.$i.Transform.M.4"]), transform_m_5: f.f32(["this.PerInstanceSMData.$i.Transform.M.5"]), transform_m_6: f.f32(["this.PerInstanceSMData.$i.Transform.M.6"]), transform_m_8: f.f32(["this.PerInstanceSMData.$i.Transform.M.8"]), transform_m_9: f.f32(["this.PerInstanceSMData.$i.Transform.M.9"]), transform_m_10: f.f32(["this.PerInstanceSMData.$i.Transform.M.10"]) })
+            }
+            let this = UInstancedStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), per_instance_sm_data: row1, per_instance_sm_data_data: f.thing(["this.PerInstanceSMData#data"]), per_instance_sm_data_count: f.number(["this.PerInstanceSMData#num"]).to_i32() }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]) }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { bounds_sphere_radius: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.SphereRadius"]) }
+            let given = UInstancedStaticMeshComponent.calc_largest_bounds(this, this_static_mesh, this_static_mesh_render_data_reference, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "AShooterWeapon::CanTarget" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.NextAllowedMeleeTime"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), current_state: f.number(["this.CurrentState"]).to_u32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.bAllowTargeting"]), b_allow_targeting_during_melee_swing: f.bool(["this.bAllowTargetingDuringMeleeSwing"]) }
             let program = ArkProgram {}
@@ -3021,6 +3509,21 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = APrimalCharacter.get_gravity_z_scale(this, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "UStaticMeshComponent::GetLocalBounds" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]) }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { bounds_origin_x: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.StaticMesh.RenderData.Reference.Bounds.BoxExtent.Z"]) }
+            UStaticMeshComponent.get_local_bounds(this, mut arg0, mut arg1, this_static_mesh, this_static_mesh_render_data_reference, mut f.heard)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
+            f.put(["arg0.Z"], f.heard.f32(arg0.z))
+            f.put(["arg1.X"], f.heard.f32(arg1.x))
+            f.put(["arg1.Y"], f.heard.f32(arg1.y))
+            f.put(["arg1.Z"], f.heard.f32(arg1.z))
+            f.give("-")
         }
         "APrimalCharacter::ShouldForceCameraStyle" => {
             let row1: Vec<u64> = []
@@ -3344,6 +3847,73 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             APrimalStructureSeaMine.on_trigger_begin_overlap(this, arg0, arg1, arg2, arg3, arg4, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, mut f.heard)
             f.give("-")
         }
+        "APrimalBotCharacter::GetDinoRidingAnimation" => {
+            let row1: Vec<TSetElement_TPair_UAnimSequence_UAnimSequence> = []
+            for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_UAnimSequence_UAnimSequence { value_key: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = APrimalBotCharacter { b_is_female: f.bool(["this.bIsFemale"]), alternate_dino_riding_animation: f.thing(["this.AlternateDinoRidingAnimation"]), default_dino_riding_animation: f.thing(["this.DefaultDinoRidingAnimation"]), dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32(), b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]), anim_sequence_overrides_pairs_elements_data: row1, anim_sequence_overrides_pairs_elements_data_data: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data#data"]), anim_sequence_overrides_pairs_hash_inline_data_0: f.number(["this.AnimSequenceOverrides.Pairs.Hash.InlineData.0"]).to_i32(), anim_sequence_overrides_pairs_hash_secondary_data_data_: row2, anim_sequence_overrides_pairs_hash_secondary_data_data: f.thing(["this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data"]), anim_sequence_overrides_pairs_hash_size: f.number(["this.AnimSequenceOverrides.Pairs.HashSize"]).to_i32() }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), rider_anim_override: f.thing(["$who.RiderAnimOverride"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = APrimalBotCharacter.get_dino_riding_animation(this, every_a_primal_dino_character, every_fu_object_item, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBotCharacter::GetDinoRidingMoveAnimation" => {
+            let row1: Vec<TSetElement_TPair_UAnimSequence_UAnimSequence> = []
+            for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_UAnimSequence_UAnimSequence { value_key: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.AnimSequenceOverrides.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = APrimalBotCharacter { b_is_female: f.bool(["this.bIsFemale"]), alternate_dino_riding_move_animation: f.thing(["this.AlternateDinoRidingMoveAnimation"]), default_dino_riding_move_animation: f.thing(["this.DefaultDinoRidingMoveAnimation"]), dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32(), b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]), anim_sequence_overrides_pairs_elements_data: row1, anim_sequence_overrides_pairs_elements_data_data: f.thing(["this.AnimSequenceOverrides.Pairs.Elements.Data#data"]), anim_sequence_overrides_pairs_hash_inline_data_0: f.number(["this.AnimSequenceOverrides.Pairs.Hash.InlineData.0"]).to_i32(), anim_sequence_overrides_pairs_hash_secondary_data_data_: row2, anim_sequence_overrides_pairs_hash_secondary_data_data: f.thing(["this.AnimSequenceOverrides.Pairs.Hash.SecondaryData.Data"]), anim_sequence_overrides_pairs_hash_size: f.number(["this.AnimSequenceOverrides.Pairs.HashSize"]).to_i32() }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), rider_move_anim_override: f.thing(["$who.RiderMoveAnimOverride"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = APrimalBotCharacter.get_dino_riding_move_animation(this, every_a_primal_dino_character, every_fu_object_item, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterCharacter::GetDinoRidingMoveAnimation" => {
+            let this = AShooterCharacter { riding_dino_object_index: f.number(["this.RidingDino.ObjectIndex"]).to_i32(), riding_dino_object_serial_number: f.number(["this.RidingDino.ObjectSerialNumber"]).to_i32(), current_weapon: f.thing(["this.CurrentWeapon"]), default_dino_riding_move_animation: f.thing(["this.DefaultDinoRidingMoveAnimation"]) }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), rider_move_anim_override: f.thing(["$who.RiderMoveAnimOverride"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.CurrentWeapon.OverrideRiderAnimSequenceFrom") {
+                row1.push(f.thing(["this.CurrentWeapon.OverrideRiderAnimSequenceFrom.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.CurrentWeapon.OverrideRiderAnimSequenceTo") {
+                row2.push(f.thing(["this.CurrentWeapon.OverrideRiderAnimSequenceTo.$i"]))
+            }
+            let this_current_weapon = AShooterWeapon { override_rider_anim_sequence_from: row1, override_rider_anim_sequence_from_count: f.number(["this.CurrentWeapon.OverrideRiderAnimSequenceFrom#num"]).to_i32(), override_rider_anim_sequence_to: row2 }
+            let given = AShooterCharacter.get_dino_riding_move_animation(this, every_a_primal_dino_character, every_fu_object_item, program, this_current_weapon, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AShooterCharacter::GetAdditiveStandingAnim" => {
             let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_prone: f.bool(["this.bIsProne"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_is_riding: f.bool(["this.bIsRiding"]), b_is_female: f.bool(["this.bIsFemale"]), riding_dino_object_index: f.number(["this.RidingDino.ObjectIndex"]).to_i32(), riding_dino_object_serial_number: f.number(["this.RidingDino.ObjectSerialNumber"]).to_i32(), current_weapon: f.thing(["this.CurrentWeapon"]), default_shield_animation: f.thing(["this.DefaultShieldAnimation"]), current_passenger_seat_definition_character_additive_anim: f.thing(["this.CurrentPassengerSeatDefinition.CharacterAdditiveAnim"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), character_additive_standing_anim: f.thing(["this.CharacterAdditiveStandingAnim"]) }
             let arg0 = f.f32(["arg0"])
@@ -3422,6 +3992,44 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.special_actor_wants_per_frame_ticking(this, every_a_actor, every_fu_object_item, program, this_character_movement_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UBeamWeaponComponent::DoDamageToActor" => {
+            let this = UBeamWeaponComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), damage_type_class: f.thing(["this.DamageType.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
+            UBeamWeaponComponent.do_damage_to_actor(mut this, arg0, arg1, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::GetDinoRidingAnimation" => {
+            let this = AShooterCharacter { riding_dino_object_index: f.number(["this.RidingDino.ObjectIndex"]).to_i32(), riding_dino_object_serial_number: f.number(["this.RidingDino.ObjectSerialNumber"]).to_i32(), current_weapon: f.thing(["this.CurrentWeapon"]), default_dino_riding_animation: f.thing(["this.DefaultDinoRidingAnimation"]) }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), rider_anim_override: f.thing(["$who.RiderAnimOverride"]), latched_rider_anim_override: f.thing(["$who.LatchedRiderAnimOverride"]), b_is_latched: f.bool(["$who.bIsLatched"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.CurrentWeapon.OverrideRiderAnimSequenceFrom") {
+                row1.push(f.thing(["this.CurrentWeapon.OverrideRiderAnimSequenceFrom.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.CurrentWeapon.OverrideRiderAnimSequenceTo") {
+                row2.push(f.thing(["this.CurrentWeapon.OverrideRiderAnimSequenceTo.$i"]))
+            }
+            let this_current_weapon = AShooterWeapon { override_rider_anim_sequence_from: row1, override_rider_anim_sequence_from_count: f.number(["this.CurrentWeapon.OverrideRiderAnimSequenceFrom#num"]).to_i32(), override_rider_anim_sequence_to: row2 }
+            let given = AShooterCharacter.get_dino_riding_animation(this, every_a_primal_dino_character, every_fu_object_item, program, this_current_weapon, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "APrimalDinoCharacter::OnDinoStartled" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_on_dino_startled: f.bool(["this.bUseBPOnDinoStartled"]) }
             let arg0 = f.thing(["arg0"])
@@ -3433,13 +4041,6 @@ priv fn setting_methods_tied_4(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.on_dino_startled(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "AActor::InventoryItemDropped" => {
             let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]) }
             let arg0 = f.thing(["arg0"])
@@ -3450,10 +4051,71 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             AActor.inventory_item_dropped(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "USkinnedMeshComponent::FindMorphTarget" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let row1: Vec<TSetElement_TPair_FName_UMorphTarget> = []
+            for i in 0..f.count("this.SkeletalMesh.MorphTargetIndexMap.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FName_UMorphTarget { value_key: f.name(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.MorphTargetIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { morph_target_index_map_pairs_elements_data: row1, morph_target_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Elements.Data#data"]), morph_target_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), morph_target_index_map_pairs_hash_secondary_data_data_: row2, morph_target_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.Hash.SecondaryData.Data"]), morph_target_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.MorphTargetIndexMap.Pairs.HashSize"]).to_i32() }
+            let given = USkinnedMeshComponent.find_morph_target(this, arg0, this_skeletal_mesh, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USkinnedMeshComponent::DoesSocketExist" => {
+            let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.SkeletalMesh.Sockets") {
+                row1.push(f.thing(["this.SkeletalMesh.Sockets.$i"]))
+            }
+            let row2: Vec<TSetElement_TPair_FName_USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.SocketMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_USkeletalMeshSocket { value_key: f.name(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh = USkeletalMesh { skeleton: f.thing(["this.SkeletalMesh.Skeleton"]), sockets: row1, sockets_count: f.number(["this.SkeletalMesh.Sockets#num"]).to_i32(), socket_map_pairs_elements_data: row2, socket_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Elements.Data#data"]), socket_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.SocketMap.Pairs.Hash.InlineData.0"]).to_i32(), socket_map_pairs_hash_secondary_data_data_: row3, socket_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.SocketMap.Pairs.Hash.SecondaryData.Data"]), socket_map_pairs_hash_size: f.number(["this.SkeletalMesh.SocketMap.Pairs.HashSize"]).to_i32(), b_built_socket_map: f.bool(["this.SkeletalMesh.bBuiltSocketMap"]) }
+            let row4: Vec<u64> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.Sockets") {
+                row4.push(f.thing(["this.SkeletalMesh.Skeleton.Sockets.$i"]))
+            }
+            let row5: Vec<TSetElement_TPair_FName_USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data") {
+                row5.push(TSetElement_TPair_FName_USkeletalMeshSocket { value_key: f.name(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row6: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data") {
+                row6.push(FSetElementId { index: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh_skeleton = USkeleton { sockets: row4, sockets_count: f.number(["this.SkeletalMesh.Skeleton.Sockets#num"]).to_i32(), socket_map_pairs_elements_data: row5, socket_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Elements.Data#data"]), socket_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.InlineData.0"]).to_i32(), socket_map_pairs_hash_secondary_data_data_: row6, socket_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.Hash.SecondaryData.Data"]), socket_map_pairs_hash_size: f.number(["this.SkeletalMesh.Skeleton.SocketMap.Pairs.HashSize"]).to_i32(), b_built_socket_map: f.bool(["this.SkeletalMesh.Skeleton.bBuiltSocketMap"]) }
+            let this_skeletal_mesh_skeleton_sockets_each_at: Vec<USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Skeleton.Sockets") {
+                this_skeletal_mesh_skeleton_sockets_each_at.push(USkeletalMeshSocket { socket_name: f.name(["this.SkeletalMesh.Skeleton.Sockets.$i*.SocketName"]) })
+            }
+            let this_skeletal_mesh_sockets_each_at: Vec<USkeletalMeshSocket> = []
+            for i in 0..f.count("this.SkeletalMesh.Sockets") {
+                this_skeletal_mesh_sockets_each_at.push(USkeletalMeshSocket { socket_name: f.name(["this.SkeletalMesh.Sockets.$i*.SocketName"]) })
+            }
+            let given = USkinnedMeshComponent.does_socket_exist(this, arg0, this_skeletal_mesh, this_skeletal_mesh_skeleton, this_skeletal_mesh_skeleton_sockets_each_at, this_skeletal_mesh_sockets_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalItem::UnequippedWeapon" => {
             let this = UPrimalItem { b_use_blueprint_equipped_notifications: f.bool(["this.bUseBlueprintEquippedNotifications"]) }
             UPrimalItem.unequipped_weapon(this, mut f.heard)
             f.give("-")
+        }
+        "UDestructibleComponent::GetBodySetup" => {
+            let this = UDestructibleComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let this_skeletal_mesh = UDestructibleMesh { class: f.thing(["this.SkeletalMesh.Class"]), body_setup: f.thing(["this.SkeletalMesh.BodySetup"]) }
+            let given = UDestructibleComponent.get_body_setup(this, this_skeletal_mesh, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UPrimalItem::EquippedWeapon" => {
             let this = UPrimalItem { b_use_blueprint_equipped_notifications: f.bool(["this.bUseBlueprintEquippedNotifications"]) }
@@ -3461,6 +4123,13 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             UPrimalItem.equipped_weapon(this, program, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::ForceTPVTargetingAnimation" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_force_tpv_targeting_animation: f.bool(["this.bUseBPForceTPVTargetingAnimation"]) }
             let program = ArkProgram {}
@@ -3896,6 +4565,17 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.force_first_person(this, program, this_my_pawn, this_my_pawn_current_weapon, this_my_pawn_current_weapon_outer, this_my_pawn_current_weapon_outer_owning_world, this_my_pawn_current_weapon_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UStaticMeshComponent::HasLightmapTextureCoordinates" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]), light_map_coordinate_index: f.number(["this.StaticMesh.LightMapCoordinateIndex"]).to_i32() }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { lod_resources_array_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array#num"]).to_i32() }
+            let this_static_mesh_render_data_reference_lod_resources_array_each_at: Vec<FStaticMeshLODResources> = []
+            for i in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array") {
+                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { vertex_buffer_num_tex_coords: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.VertexBuffer.NumTexCoords"]).to_u32() })
+            }
+            let given = UStaticMeshComponent.has_lightmap_texture_coordinates(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalAIStateDinoMeleeState::CanUseState" => {
             let this = UPrimalAIStateDinoMeleeState { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_can_attack_while_flying: f.bool(["this.bCanAttackWhileFlying"]) }
             let this_pawn = APrimalDinoCharacter { b_is_flying: f.bool(["this.Pawn.bIsFlying"]) }
@@ -3934,6 +4614,12 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Y"], f.heard.f32(arg0.y))
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give(if given { "T" } else { "F" })
+        }
+        "AGameMode::GetDefaultPawnClassForController_Implementation" => {
+            let this = AGameMode { default_pawn_class_class: f.thing(["this.DefaultPawnClass.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = AGameMode.get_default_pawn_class_for_controller_implementation(this, arg0, mut f.heard)
+            f.give("(TSubclassOf<UObject> Class=${f.heard.thing(given.class)})")
         }
         "APrimalRaft::OverrideSwimmingAcceleration" => {
             let this = APrimalRaft { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_has_rider: f.bool(["this.bHasRider"]), b_is_carrying_passenger: f.bool(["this.bIsCarryingPassenger"]), b_bp_override_swimming_acceleration: f.bool(["this.bBPOverrideSwimmingAcceleration"]), b_allow_override_updates_when_no_raft_rider: f.bool(["this.bAllowOverrideUpdatesWhenNoRaftRider"]) }
@@ -4062,13 +4748,6 @@ priv fn setting_methods_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.uses_durability(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBuff::PreventCharacterLanding" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_override_character_landing: f.bool(["this.bOverrideCharacterLanding"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -4081,6 +4760,13 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff.prevent_character_landing(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureItemContainer_SupplyCrate::CanOpen" => {
             let this = APrimalStructureItemContainer_SupplyCrate { required_level_to_access: f.number(["this.RequiredLevelToAccess"]).to_i32(), max_level_to_access: f.number(["this.MaxLevelToAccess"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -4345,6 +5031,36 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureItemContainer_CropPlot.use_item_spoiling_time_multipliers(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "USkeletalMeshComponent::GetBodyInstance" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Bodies") {
+                row1.push(f.thing(["this.Bodies.$i"]))
+            }
+            let this = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]), root_body_index: f.number(["this.RootBodyIndex"]).to_i32(), bodies: row1, bodies_count: f.number(["this.Bodies#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let row2: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_int { value_key: f.name(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_physics_asset_override = UPhysicsAsset { body_setup_index_map_pairs_elements_data: row2, body_setup_index_map_pairs_elements_data_data: f.thing(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Elements.Data#data"]), body_setup_index_map_pairs_hash_inline_data_0: f.number(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), body_setup_index_map_pairs_hash_secondary_data_data__: row3, body_setup_index_map_pairs_hash_secondary_data_data: f.thing(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data"]), body_setup_index_map_pairs_hash_size: f.number(["this.PhysicsAssetOverride.BodySetupIndexMap.Pairs.HashSize"]).to_i32() }
+            let this_skeletal_mesh = USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
+            let row4: Vec<TSetElement_TPair_FName_int> = []
+            for i in 0..f.count("this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Elements.Data") {
+                row4.push(TSetElement_TPair_FName_int { value_key: f.name(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Elements.Data.$i.Value.Value"]).to_i32(), hash_next_id_index: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row5: Vec<FSetElementId> = []
+            for i in 0..f.count("this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data") {
+                row5.push(FSetElementId { index: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeletal_mesh_physics_asset = UPhysicsAsset { body_setup_index_map_pairs_elements_data_: row4, body_setup_index_map_pairs_elements_data_data: f.thing(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Elements.Data#data"]), body_setup_index_map_pairs_hash_inline_data_0: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Hash.InlineData.0"]).to_i32(), body_setup_index_map_pairs_hash_secondary_data_data_: row5, body_setup_index_map_pairs_hash_secondary_data_data: f.thing(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.Hash.SecondaryData.Data"]), body_setup_index_map_pairs_hash_size: f.number(["this.SkeletalMesh.PhysicsAsset.BodySetupIndexMap.Pairs.HashSize"]).to_i32() }
+            let given = USkeletalMeshComponent.get_body_instance(this, arg0, arg1, this_physics_asset_override, this_skeletal_mesh, this_skeletal_mesh_physics_asset, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "APrimalWeaponBow::CanRun" => {
             let this = APrimalWeaponBow { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_pending_reload: f.bool(["this.bPendingReload"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_running: f.bool(["this.bAllowRunning"]), b_allow_running_while_firing: f.bool(["this.bAllowRunningWhileFiring"]), b_allow_running_while_reloading: f.bool(["this.bAllowRunningWhileReloading"]), b_allow_running_while_melee_attacking: f.bool(["this.bAllowRunningWhileMeleeAttacking"]), b_pending_pull_string: f.bool(["this.bPendingPullString"]), b_is_pulling_string: f.bool(["this.bIsPullingString"]) }
             let given = APrimalWeaponBow.can_run(this, mut f.heard)
@@ -4545,6 +5261,21 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.remote_inventory_allow_viewing(this, arg0, every_a_shooter_character, every_fu_object_item, arg0_at, arg0_at_player_state, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UStaticMeshComponent::UsesOnlyUnlitMaterials" => {
+            let this = UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
+            let this_static_mesh = UStaticMesh { render_data_reference: f.thing(["this.StaticMesh.RenderData.Reference"]) }
+            let this_static_mesh_render_data_reference = FStaticMeshRenderData { lod_resources_array_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array#num"]).to_i32() }
+            let this_static_mesh_render_data_reference_lod_resources_array_each_at: Vec<FStaticMeshLODResources> = []
+            for i in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array") {
+                let row1: Vec<FStaticMeshSection> = []
+                for i2 in 0..f.count("this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections") {
+                    row1.push(FStaticMeshSection { material_index: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections.$i2.MaterialIndex"]).to_i32() })
+                }
+                this_static_mesh_render_data_reference_lod_resources_array_each_at.push(FStaticMeshLODResources { sections: row1, sections_count: f.number(["this.StaticMesh.RenderData.Reference.LODResources.Array.$i*.Sections#num"]).to_i32() })
+            }
+            let given = UStaticMeshComponent.uses_only_unlit_materials(this, this_static_mesh, this_static_mesh_render_data_reference, this_static_mesh_render_data_reference_lod_resources_array_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructureItemContainer_CropPlot::ForceAllowsInventoryUse" => {
             let row1: Vec<TSubclassOf_UPrimalItem> = []
             for i in 0..f.count("this.WateringItemTemplates") {
@@ -4604,6 +5335,29 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = APrimalDinoCharacter.should_disable_controller_desired_rotation(this, every_fu_object_item, every_u_primal_ai_state, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "UStaticMeshComponent::GetSocketTransform" => {
+            let this = UStaticMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.ComponentToWorld.Translation.W"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.ComponentToWorld.Scale3D.W"]), static_mesh: f.thing(["this.StaticMesh"]) }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { root_component: f.thing(["this.CachedOwner.RootComponent"]) }
+            let this_cached_owner_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Scale3D.Z"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StaticMesh.Sockets") {
+                row1.push(f.thing(["this.StaticMesh.Sockets.$i"]))
+            }
+            let this_static_mesh = UStaticMesh { sockets: row1, sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
+            let this_static_mesh_sockets_each_at: Vec<UStaticMeshSocket> = []
+            for i in 0..f.count("this.StaticMesh.Sockets") {
+                this_static_mesh_sockets_each_at.push(UStaticMeshSocket { socket_name: f.name(["this.StaticMesh.Sockets.$i*.SocketName"]), relative_location_x: f.f32(["this.StaticMesh.Sockets.$i*.RelativeLocation.X"]), relative_location_y: f.f32(["this.StaticMesh.Sockets.$i*.RelativeLocation.Y"]), relative_location_z: f.f32(["this.StaticMesh.Sockets.$i*.RelativeLocation.Z"]), relative_rotation_pitch: f.f32(["this.StaticMesh.Sockets.$i*.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["this.StaticMesh.Sockets.$i*.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.StaticMesh.Sockets.$i*.RelativeRotation.Roll"]), relative_scale_x: f.f32(["this.StaticMesh.Sockets.$i*.RelativeScale.X"]), relative_scale_y: f.f32(["this.StaticMesh.Sockets.$i*.RelativeScale.Y"]), relative_scale_z: f.f32(["this.StaticMesh.Sockets.$i*.RelativeScale.Z"]) })
+            }
+            let given = UStaticMeshComponent.get_socket_transform(mut this, arg0, arg1, every_u_object, this_cached_owner, this_cached_owner_root_component, this_static_mesh, this_static_mesh_sockets_each_at, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("(Transform Rotation=(Quat X=${f.heard.f32(given.rotation_x)},Y=${f.heard.f32(given.rotation_y)},Z=${f.heard.f32(given.rotation_z)},W=${f.heard.f32(given.rotation_w)}),Translation=(Vector X=${f.heard.f32(given.translation_x)},Y=${f.heard.f32(given.translation_y)},Z=${f.heard.f32(given.translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.scale3_d_x)},Y=${f.heard.f32(given.scale3_d_y)},Z=${f.heard.f32(given.scale3_d_z)}))")
         }
         "APrimalDinoCharacter::WalkingAllowCheckFall" => {
             let this = APrimalDinoCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), rider_object_index: f.number(["this.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["this.Rider.ObjectSerialNumber"]).to_i32(), b_had_static_base: f.bool(["this.bHadStaticBase"]), b_always_check_for_falling: f.bool(["this.bAlwaysCheckForFalling"]) }
@@ -5190,6 +5944,20 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             let given = APrimalBuff_Grappled.get_gravity_z_scale(this, arg0, program, this_my_owner, this_my_owner_character_movement_object, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
+        "USkinnedMeshComponent::GetStreamingTextureInfo" => {
+            let this = USkinnedMeshComponent { materials_count: f.number(["this.Materials#num"]).to_i32(), skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg0 = TArray_FStreamingTexturePrimitiveInfo_TSizedDefaultAllocator_32 {  }
+            let this_skeletal_mesh = USkeletalMesh { materials_count: f.number(["this.SkeletalMesh.Materials#num"]).to_i32() }
+            USkinnedMeshComponent.get_streaming_texture_info(this, arg0, this_skeletal_mesh, mut f.heard)
+            f.give("-")
+        }
         "APrimalStructureSeating::CanUse" => {
             let row1: Vec<TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject> = []
             for i in 0..f.count("this.CharacterPerSeat") {
@@ -5267,13 +6035,6 @@ priv fn setting_methods_tied_6(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalBuff::ExcludeAoEActor" => {
             let row1: Vec<TSubclassOf_AActor> = []
             for i in 0..f.count("this.AoEClassesToInclude") {
@@ -6227,6 +6988,13 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             ADroppedItem.inventory_item_dropped(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "AActor::InventoryItemDropped@APrimalDinoCharacter" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]) }
             let arg0 = f.thing(["arg0"])
@@ -6257,13 +7025,6 @@ priv fn setting_methods_tied_7(function: str, mut f: Frame) -> bool {
             APrimalBuff.inventory_item_used(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "AActor::InventoryItemUsed@APrimalBuff_Companion" => {
             let this = APrimalBuff_Companion { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]) }
             let arg0 = f.thing(["arg0"])
@@ -6937,6 +7698,13 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalCharacter::GetGravityZScale@APrimalBotCharacter" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -7005,13 +7773,6 @@ priv fn setting_methods_tied_8(function: str, mut f: Frame) -> bool {
             let given = APrimalBotCharacter.get_kill_xp(this, this_my_character_status_component, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalCharacter::GetKillXP@APrimalDinoCharacter" => {
             let this = APrimalDinoCharacter { kill_xp_base: f.f32(["this.KillXPBase"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_no_kill_xp: f.bool(["this.bNoKillXP"]), b_use_wild_dino_map_multipliers: f.bool(["this.bUseWildDinoMapMultipliers"]), owner_mission: f.thing(["this.OwnerMission"]) }
             let this_my_character_status_component = UPrimalCharacterStatusComponent { kill_xp_multiplier_per_character_level: f.f32(["this.MyCharacterStatusComponent.KillXPMultiplierPerCharacterLevel"]), base_character_level: f.number(["this.MyCharacterStatusComponent.BaseCharacterLevel"]).to_i32(), extra_character_level: f.number(["this.MyCharacterStatusComponent.ExtraCharacterLevel"]).to_u16() }
@@ -8070,6 +8831,36 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureUnderwaterBase.can_be_activated(this, every_a_day_cycle_manager, every_fu_object_item, every_u_level, every_u_world, program, this_outer, this_outer_owning_world, this_outer_owning_world_owning_game_instance, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalStructureItemContainer::CanBeActivated@APrimalStructureUnderwaterBubble" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Tags") {
+                row1.push(f.name(["this.Tags.$i"]))
+            }
+            let this = APrimalStructureUnderwaterBubble { object_flags: f.number(["this.ObjectFlags"]).to_u32(), tags: row1, tags_count: f.number(["this.Tags#num"]).to_i32(), b_container_activated: f.bool(["this.bContainerActivated"]), b_fuel_allow_activation_when_no_power: f.bool(["this.bFuelAllowActivationWhenNoPower"]), b_has_fuel: f.bool(["this.bHasFuel"]), b_is_underwater: f.bool(["this.bIsUnderwater"]), b_disable_activation_underwater: f.bool(["this.bDisableActivationUnderwater"]), b_active_requires_power: f.bool(["this.bActiveRequiresPower"]), b_is_powered: f.bool(["this.bIsPowered"]), b_use_bp_can_be_activated: f.bool(["this.bUseBPCanBeActivated"]), active_requires_fuel_items_count: f.number(["this.ActiveRequiresFuelItems#num"]).to_i32(), b_use_alternate_fuel_when_underwater: f.bool(["this.bUseAlternateFuelWhenUnderwater"]), alternate_active_requires_fuel_items_count: f.number(["this.AlternateActiveRequiresFuelItems#num"]).to_i32(), current_fuel_time_cache: f.f64(["this.CurrentFuelTimeCache"]) }
+            let every_a_day_cycle_manager: Map<u64, ADayCycleManager> = Map.new()
+            for who in f.holders() {
+                every_a_day_cycle_manager.insert(f.holder(who), ADayCycleManager { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_check_for_structure_activation: f.bool(["$who.bCheckForStructureActivation"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), actors_items_data_count: f.number(["$who.Actors.Items.Data#num"]).to_i32(), owning_world: f.thing(["$who.OwningWorld"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { persistent_level: f.thing(["$who.PersistentLevel"]), b_actors_initialized: f.bool(["$who.bActorsInitialized"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), owning_game_instance: f.thing(["this.Outer.OwningWorld.OwningGameInstance"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_owning_game_instance = UShooterGameInstance { day_cycle_manager_object_index: f.number(["this.Outer.OwningWorld.OwningGameInstance.DayCycleManager.ObjectIndex"]).to_i32(), day_cycle_manager_object_serial_number: f.number(["this.Outer.OwningWorld.OwningGameInstance.DayCycleManager.ObjectSerialNumber"]).to_i32() }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalStructureUnderwaterBubble.can_be_activated(this, every_a_day_cycle_manager, every_fu_object_item, every_u_level, every_u_world, program, this_outer, this_outer_owning_world, this_outer_owning_world_owning_game_instance, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructureItemContainer::ServerOpenRemoteInventory@APrimalStructureItemContainer_SupplyCrate" => {
             let this = APrimalStructureItemContainer_SupplyCrate { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_bp_notify_remote_viewer_change: f.bool(["this.bBPNotifyRemoteViewerChange"]) }
             let arg0 = f.thing(["arg0"])
@@ -8172,6 +8963,13 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = APrimalProjectileArrow.ignore_radial_damage_to_actor(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn setting_methods_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::CanTarget@APrimalWeaponBoomerang" => {
             let this = APrimalWeaponBoomerang { object_flags: f.number(["this.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.NextAllowedMeleeTime"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), current_state: f.number(["this.CurrentState"]).to_u32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.bAllowTargeting"]), b_allow_targeting_during_melee_swing: f.bool(["this.bAllowTargetingDuringMeleeSwing"]) }
             let program = ArkProgram {}
@@ -8208,13 +9006,6 @@ priv fn setting_methods_tied_9(function: str, mut f: Frame) -> bool {
             let given = APrimalWeaponGrapplingHook.can_target(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn setting_methods_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::CanTarget@APrimalWeaponGrenade" => {
             let this = APrimalWeaponGrenade { object_flags: f.number(["this.ObjectFlags"]).to_u32(), next_allowed_melee_time: f.f64(["this.NextAllowedMeleeTime"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), current_state: f.number(["this.CurrentState"]).to_u32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), b_allow_targeting: f.bool(["this.bAllowTargeting"]), b_allow_targeting_during_melee_swing: f.bool(["this.bAllowTargetingDuringMeleeSwing"]) }
             let program = ArkProgram {}

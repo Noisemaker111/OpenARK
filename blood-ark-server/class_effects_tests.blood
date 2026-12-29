@@ -125,3 +125,66 @@ test "a folded home-slot save retains its symbol group without arguments" {
     let effect = container.method_effect("APrimalStructureItemContainer::SetPlayerConstructor", "member|@;")
     assert effect == .Some("-|>folded%5bIHUDInterface::DrawHUD/+532%5d()")
 }
+
+test "native names and assets retain their identity and cannot be replaced by caller state" {
+    let pawn = native_settings("ShooterCharacter")
+    let get = "AShooterCharacter::GetWeaponAttachPoint"
+    pawn.values.insert("WeaponAttachPoint", .Text { v: "Grip|Hand_2" })
+    let word = pawn.method_effect(get, "member") ?? ""
+    assert blood_ark_bpvm.frame_name(word) == .Some("Grip|Hand_2")
+    assert blood_ark_bpvm.frame_name("$word|.X=T").is_none()
+    assert pawn.method_effect(get, "member|.WeaponAttachPoint=nWrong;").is_none()
+    let mesh = native_settings("StaticMeshComponent")
+    let method = "UStaticMeshComponent::AdditionalStatObject"
+    assert mesh.method_effect(method, "member") == .Some("@;")
+    mesh.values.insert("StaticMesh", .Text { v: "/Game/One/Mesh.Mesh" })
+    assert mesh.method_effect(method, "member|.StaticMesh=@;") == .Some("@asset /Game/One/Mesh.Mesh;")
+}
+
+test "class methods bind only the count of an array when no element is read" {
+    let mission = native_settings("MissionType")
+    let method = "AMissionType::GetCurrentMissionPhaseIndex"
+    let frame = "member|.MissionPhaseIndex=1"
+    let phases: Vec<Setting> = [.Row { fields: [] }, .Row { fields: [] }]
+    mission.values.insert("Phases", .List { items: move phases })
+    assert mission.method_effect(method, frame) == .Some("1")
+    assert mission.method_effect(method, "$frame|.Phases#num=0").is_none()
+    mission.values.insert("Phases", .List { items: [] })
+    assert mission.method_effect(method, frame) == .Some("-1")
+}
+
+test "an egg's Blueprint identity survives a native parent test" {
+    let item = native_settings("PrimalItem")
+    let name = "UPrimalItem::UsesDurability"
+    let dodo = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
+    item.values.insert("bIsEgg", .Flag { v: true })
+    item.values.insert("bUseItemDurability", .Flag { v: false })
+    item.values.insert("EggDinoClassToSpawn", .Text { v: "$dodo.Dodo_Character_BP_C" })
+    assert item.method_effect(name, "member").is_none()
+    item.class_bases.insert(dodo.clone(), "APrimalDinoCharacter")
+    let output = item.method_effect(name, "member") ?? ""
+    assert output.starts_with("T|") && output.contains("IsChildOf(@class $dodo;")
+    assert item.method_effect(name, "member|.EggDinoClassToSpawn.Class=@;").is_none()
+    item.class_bases.insert(dodo, "AShooterCharacter")
+    let changed = item.method_effect(name, "member") ?? ""
+    assert changed.starts_with("F|")
+}
+
+@tag("game-files")
+test "the cooked survivor's socket and the Dodo egg's class reach native dispatch" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let pawn = read_class_settings(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest")
+        assert pawn.method_effect("AShooterCharacter::GetWeaponAttachPoint", "member") == .Some("nWeaponPoint;")
+        let plain = read_class_settings(roots, "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Dodo")
+        assert plain.method_effect("UPrimalItem::UsesDurability", "member") == .Some("F")
+        let egg = read_class_settings(roots, "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Dodo_Fertilized")
+        assert egg.method_effect("UPrimalItem::UsesDurability", "member") == .Some("T")
+        // This fertilized egg already enables durability. Turn that first
+        // branch off so the same real class must pass the IsChildOf test.
+        egg.values.insert("bUseItemDurability", .Flag { v: false })
+        let reply = egg.method_effect("UPrimalItem::UsesDurability", "member") ?? ""
+        assert reply.starts_with("T")
+        assert reply.contains("IsChildOf(@class /Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP;")
+    }
+}
