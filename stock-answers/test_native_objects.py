@@ -9,12 +9,31 @@ from native_calls import Calls, StackProbe, spills_only
 from native_program import Program, Signature, signature
 from native_level import singleton
 from native_results import existing_object, returned_fields
-from native_questions import Ask, IndirectObject, stable_frames
+from native_questions import Ask, IndirectObject, sheet, stable_frames, words
 from native_interfaces import interface_table
 from native_registry import Functions, Structs, properties, restore_interfaces
 
 
 class Objects(TestCase):
+    def test_server_frame_rejects_bad_lengths_padding_and_words(self):
+        from server_blood import decode
+        self.assertEqual(decode("3 43459 120 0"), "éx")
+        for invalid in ("-1 0", "3 0", "1 256", "2 0 1"):
+            with self.assertRaises(ValueError):
+                decode(invalid)
+        for invalid in ("2 -1", "2 65536"):
+            with self.assertRaises(OverflowError):
+                decode(invalid)
+
+    def test_frame_words_use_byte_lengths_and_pad_only_to_the_widest_answer(self):
+        from io import StringIO
+        self.assertEqual(words(""), [0])
+        self.assertEqual(words("éx"), [3, 0xa9c3, 120])
+        out = StringIO()
+        sheet(out, "f", {"A": "xyz", "BC": ""}, 3, 2)
+        self.assertEqual(out.getvalue(), "# f\tframe...\teffect#1 effect#2 effect#3\n% f\t2\t3\n"
+                         "f\t0\t1 65\t3 31096 122\nf\t1\t2 17218\t0 0 0\n")
+
     def test_qualified_members_preserve_layout_and_observed_writes(self):
         ask = Ask.__new__(Ask)
         layout = {
