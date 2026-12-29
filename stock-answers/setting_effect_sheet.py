@@ -1,6 +1,7 @@
 """Ask every server method binding for its default, cooked and changed effects."""
 import argparse
 from collections import Counter
+from itertools import combinations, product
 import io
 import re
 import struct
@@ -14,15 +15,23 @@ from native_questions import Ask, FAULTS, values
 from native_registry import Functions
 from registry import text_functions
 from server_blood import targets as actions
-from server_class_methods import inputs, method_inputs
+from server_class_methods import bound_inputs, inputs, method_inputs
 from setting_questions import ask_one, compatible, subjects, targets
 from setting_readers import touched
 from setting_sites import direct
 
 
-def bindings(program, pairs, linked=False):
+def bound_roots(bound):
+    return {name.partition(".")[0] for name in bound}
+
+
+def member_paths(bound, field):
+    return sorted(path for path, kind in bound.items() if path.startswith(field + ".") and kind in ("bool", "i32", "f32", "asset"))
+
+
+def bindings(program, pairs, linked=False, members=False):
     """Discover loaded members from the symbols and code, without consulting a verdict."""
-    fields = method_inputs if linked else inputs
+    fields = bound_inputs if members else method_inputs if linked else inputs
     made = Made(Reader(program))
     receivers = {}
     for line in (ROOT / "ark-server-list/content.tsv").read_text().splitlines():
@@ -40,7 +49,8 @@ def bindings(program, pairs, linked=False):
         if cache.known.get(name) or not (fn := made.add(name)):
             continue
         bound = dict(fields(fn, pairs))
-        keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in bound)
+        roots = bound_roots(bound)
+        keys = sorted(k for k in touched(fn, program.a.layouts, pairs) if k.partition("::")[2] in roots)
         if not keys:
             continue
         variants = {}
@@ -58,9 +68,12 @@ def bindings(program, pairs, linked=False):
                 actual = dict(fields(derived, pairs))
                 if bound.items() <= actual.items():
                     variants[kind] = derived, actual
+                    roots = bound_roots(actual)
                     keys.extend(k for k in sorted(touched(derived, program.a.layouts, pairs))
-                                if k not in keys and k.partition("::")[2] in actual)
-        if linked:
+                                if k not in keys and k.partition("::")[2] in roots)
+        if members:
+            keys = [k for k in keys if member_paths(bound, k.partition("::")[2])]
+        elif linked:
             keys = [k for k in keys if bound.get(k.partition("::")[2]) in ("asset", "class", "name", "count")]
         if keys:
             yield fn, bound, keys, variants
@@ -149,14 +162,17 @@ def fixed_arguments(frames, count):
     return ["|".join(row) for row in rows]
 
 
-def trials(ask, objects, fn, bound, kind, props, key, alternate=None):
-    field = key.partition("::")[2]
+def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=None):
+    field = member or key.partition("::")[2]
     identity = bound[field] if bound[field] in ("count", "class", "name", "asset") else None
     if identity:
         ask.counts = tuple(key for key, ty in bound.items() if ty == "count")
     target = "." + field + {"count": "#num", "class": ".Class"}.get(identity, "")
     # In particular a cooked enum label for numeric zero must change to one.
-    value = targets(fn, kind, key, props, ask.a.layouts, ask.a, identity)[target][-1]
+    choices = targets(fn, kind, key, props, ask.a.layouts, ask.a, identity)
+    if target not in choices:
+        raise image.Unanswered("member not assigned by the cooked class")
+    value = choices[target][-1]
 
     def attempt(context, backed=False, scalar=None):
         rows = list(ask_one(ask, objects, fn, kind, props, key, selected=target,
@@ -168,12 +184,14 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None):
             raise image.Unanswered(why)
         return samples, why != "unread"
 
+    roots = bound_roots(bound)
+
     def emit(samples, control=None):
-        frames = fixed_arguments([state(frame, bound) for frame, _ in samples], len(ask.sig.params))
+        frames = fixed_arguments([state(frame, roots) for frame, _ in samples], len(ask.sig.params))
         effects = [token(effect) for _, effect in samples]
         frames = [frames[0], *["=" if s == frames[0] else s for s in frames[1:]]]
         if control:
-            frames.append(control)
+            frames.extend(control)
         if identity == "asset" and not value:
             return token(alternate.split("'")[1]), frames, effects
         return str(int(not value)), frames, effects
@@ -199,8 +217,27 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None):
                     if observed and other[1][1] != other[2][1]:
                         if not emitted:
                             yield emit(samples)
-                        yield emit(other, name + "=" + word if configured else None)
+                        yield emit(other, [name + "=" + word] if configured else None)
                         return True
+        if member and identity == "asset":
+            # A selector can choose among several struct properties using
+            # independent flags. Visit each combination, shortest changes first.
+            flags = sorted(n for n, _ in controls(fn, bound, kind, field, True) if bound[n] == "bool")
+            for count in range(2, len(flags) + 1):
+                for names in combinations(flags, count):
+                    for bits in product((0, 1), repeat=count):
+                        changes = tuple(zip(names, bits))
+                        if any(seen.get(n) == control_token("bool", v) for n, v in changes):
+                            continue
+                        try:
+                            other, observed = attempt(changes, backed, scalar)
+                        except FAULTS:
+                            continue
+                        if observed and other[1][1] != other[2][1]:
+                            if not emitted:
+                                yield emit(samples)
+                            yield emit(other, [n + "=" + control_token("bool", v) for n, v in changes])
+                            return True
         return False
 
     samples, read = attempt(())
@@ -253,10 +290,10 @@ def retain_unselected(sheet, lines):
     return packages
 
 
-def record(linked=False):
+def record(linked=False, members=False):
     pairs = packages()
     a = image.Ark()
-    methods = list(bindings(Program(a), pairs, linked))
+    methods = list(bindings(Program(a), pairs, linked, members))
     print(len(methods), "methods", flush=True)
     content = cooked.Cooked()
     content.read(sorted({p for _, _, keys, _ in methods for key in keys for p in pairs[key]}))
@@ -284,8 +321,12 @@ def record(linked=False):
             print(name, str(e)[:140])
             counts["unavailable"] += 1
             continue
+        questions = []
         for key in keys:
-            field = key.partition("::")[2]
+            root = key.partition("::")[2]
+            for field in member_paths(bound, root) if members else [root]:
+                questions.append((key, root, field))
+        for key, root, field in questions:
             label = f"class.effect.{name}.{field}"
             lines.append(f"# {label}\tpart native field type change frames...\tdefault cooked changed")
             for path in sorted(pairs[key]):
@@ -294,7 +335,7 @@ def record(linked=False):
                         check_registration(a.layouts, key, bound[field])
                     found = False
                     for part, cls, props in subjects(content, path):
-                        if (field, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
+                        if (root, 0) not in props or not (kind := compatible(a, cls, fn.m.kind)):
                             continue
                         body, required = variants.get(kind, (fn, bound))
                         if field not in required:
@@ -302,12 +343,14 @@ def record(linked=False):
                         found = True
                         if linked and required[field] == "asset" and props[field, 0]["value"] is None and key not in alternatives:
                             alternatives[key] = alternate_asset(content, a, pairs[key], key)
-                        for change, frames, effects in trials(ask, objects, body, required, kind, props, key, alternatives.get(key)):
+                        rows = trials(ask, objects, body, required, kind, props, key,
+                                      alternate=alternatives.get(key), member=field if members else None)
+                        for change, frames, effects in rows:
                             args = [token(part or "-"), cls, field, required[field], change, *frames]
                             lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(effects)}")
                             counts["asked"] += 1
                             if effects[1] != effects[2]:
-                                lines.append(f"& {label}\t{path}\t{field}")
+                                lines.append(f"& {label}\t{path}\t{root}")
                                 counts["changed"] += 1
                                 dependencies.discard(path)
                     if not found:
@@ -323,7 +366,7 @@ def record(linked=False):
     files = {str(cooked.package_file(p).relative_to(cooked.CONTENT.parent.parent))
              for p in dependencies if content.packages[p] is not None and
              not (p.startswith("/Game/Mods/") and p.split("/")[3].lower() in cooked.MODS)}
-    publish(Path(__file__).parent, lines, files, "setting_links" if linked else "setting_effects")
+    publish(Path(__file__).parent, lines, files, "setting_members" if members else "setting_links" if linked else "setting_effects")
 
 
 def publish(base, lines, files, sheet):
@@ -340,5 +383,8 @@ def publish(base, lines, files, sheet):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--links", action="store_true", help="ask references, names and array counts")
-    record(parser.parse_args().links)
+    sheets = parser.add_mutually_exclusive_group()
+    sheets.add_argument("--members", action="store_true", help="ask fields inside registered structs")
+    sheets.add_argument("--links", action="store_true", help="ask references, names and array counts")
+    args = parser.parse_args()
+    record(args.links, args.members)
