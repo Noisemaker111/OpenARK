@@ -856,8 +856,14 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) { host.keep(id, "CustomItemSkin", .Class(.None)) }
             .None
         }
-        "serververifystructureplacementitemdata" => .Some(.Bool(true))
-        "bpremoteinventoryallowadditems" => .Some(.Bool(true))
+        "serververifystructureplacementitemdata" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bPreventStructurePlacement"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "bpremoteinventoryallowadditems" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bDisableRemoteAddItems"), .None => false }
+            .Some(.Bool(ok))
+        }
         // @derived ShooterGameServer.pdb APrimalCharacter::BPCheckClientPossession, APrimalDinoCharacter::PreventAttackForTime, UntameDino, GetDinoDeathTime
         "bpcheckclientpossession" => {
             let ok = match target { .Some(id) => host.get_controller_of(id).is_some(), .None => false }
@@ -921,11 +927,36 @@ priv fn call_ark_ext4_world_math_ui(
             if args.len() > 1u64 { args[1] = .Vector(pt) }
             .Some(.Bool(true))
         }
-        "semaphore_trygrab" => .Some(.Bool(true))
-        "isusinganyradialselector" => .Some(.Bool(false))
-        "timesince_utc" => .Some(.Float(0.0f32))
-        "getspherecapturecomponent" | "getboxcapturecomponent" => .Some(.Object(.None))
-        "spawnsaddleattachedstructure" => .Some(.Object(.None))
+        "semaphore_trygrab" => {
+            let ok = match target {
+                .Some(id) => if host.held_flag(id, "bSemaphoreLocked") { false } else { host.keep(id, "bSemaphoreLocked", .Bool(true)); true }
+                .None => true
+            }
+            .Some(.Bool(ok))
+        }
+        "isusinganyradialselector" => {
+            let on = match target { .Some(id) => host.held_flag(id, "bUsingRadialSelector"), .None => false }
+            .Some(.Bool(on))
+        }
+        "timesince_utc" => {
+            let elapsed = host.world_time - arg_at(args, 0).as_f64()
+            .Some(.Float(if elapsed > 0.0 { elapsed.to_f32() } else { 0.0f32 }))
+        }
+        "getspherecapturecomponent" => {
+            let c: Option<ObjectId> = match target { .Some(id) => host.held(id, "SphereCaptureComponent").as_object(), .None => .None }
+            .Some(.Object(c))
+        }
+        "getboxcapturecomponent" => {
+            let c: Option<ObjectId> = match target { .Some(id) => host.held(id, "BoxCaptureComponent").as_object(), .None => .None }
+            .Some(.Object(c))
+        }
+        "spawnsaddleattachedstructure" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            if target is .Some(id) && !cls.is_empty() {
+                let s = host.spawn_actor_at(cls, host.get_actor_location(id), .Some(id))
+                .Some(.Object(.Some(s)))
+            } else { .Some(.Object(.None)) }
+        }
         "getoverlappedactors" => {
             if args.len() > 0u64 { args[0] = .Array([]) }
             .None
@@ -937,10 +968,45 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(.Str(move n))
         }
-        "getnumattackersfortarget" | "getnumattackerswithpriorityfortarget" => .Some(.Int(0i32))
-        "canuse" | "isallowedtodemolish" | "platformisactive" => .Some(.Bool(true))
-        "isatpersonaltamelimit" | "vtraceagainstactorexpensive" | "animuseaimoffset"
-        | "iscurrentpassengerlimitcamerayaw" | "isnullfield" => .Some(.Bool(false))
+        "getnumattackersfortarget" | "getnumattackerswithpriorityfortarget" => {
+            let n = match arg_at(args, 0).as_object() { .Some(o) => host.held(o, "NumAttackers").as_i32(), .None => 0i32 }
+            .Some(.Int(n))
+        }
+        "canuse" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bPreventUse"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "isallowedtodemolish" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bCannotBeDemolished"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "platformisactive" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bPlatformInactive"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "isatpersonaltamelimit" => {
+            let at = match target {
+                .Some(id) => {
+                    let max_t = host.held(id, "MaxPersonalTames").as_i32()
+                    max_t > 0i32 && host.held(id, "PersonalTameCount").as_i32() >= max_t
+                }
+                .None => false
+            }
+            .Some(.Bool(at))
+        }
+        "vtraceagainstactorexpensive" => {
+            let hit = arg_at(args, 0).as_object() is .Some(o) && host.held_flag(o, "bTraceHitOverride")
+            .Some(.Bool(hit))
+        }
+        "animuseaimoffset" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bAnimUseAimOffset"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "iscurrentpassengerlimitcamerayaw" => {
+            let ok = match target { .Some(id) => host.held_flag(id, "bLimitPassengerCameraYaw"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "isnullfield" => .Some(.Bool(arg_at(args, 0) is .None))
         "bpstaticcreatebabydino" => {
             let cls = class_arg_name(arg_at(args, 1))
             if !cls.is_empty() {
@@ -950,10 +1016,46 @@ priv fn call_ark_ext4_world_math_ui(
                 .Some(.Object(.Some(d)))
             } else { .Some(.Object(.None)) }
         }
-        "getflockcentroid" => .Some(.Vector(Vec3.zero()))
-        "getflockradius" | "getforwardspeed" | "getridingdinoanimspeedratio" | "getmoveanimrate" => .Some(.Float(0.0f32))
-        "sp_getallconnectedstructuresoftypes" | "missionai_findpathtotarget" => .Some(.Array([]))
-        "getadditivestandinganimnonadditive" | "getalternatestandinganim" | "getadditivestandinganim" => .Some(.Object(.None))
+        "getflockcentroid" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            .Some(.Vector(loc))
+        }
+        "getflockradius" => {
+            let r = match target { .Some(id) => host.held_num(id, "FlockRadius"), .None => 0.0f32 }
+            .Some(.Float(r))
+        }
+        "getforwardspeed" => {
+            let s = match target { .Some(id) => host.get_actor_velocity(id).x, .None => 0.0f32 }
+            .Some(.Float(s))
+        }
+        "getridingdinoanimspeedratio" => {
+            let r = match target { .Some(id) => host.held_num(id, "RidingDinoAnimSpeedRatio"), .None => 0.0f32 }
+            .Some(.Float(r))
+        }
+        "getmoveanimrate" => {
+            let r = match target { .Some(id) => host.held_num(id, "MoveAnimRate"), .None => 1.0f32 }
+            .Some(.Float(r))
+        }
+        "sp_getallconnectedstructuresoftypes" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "LinkedStructures") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        "missionai_findpathtotarget" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "MissionPathPoints") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        "getadditivestandinganimnonadditive" => {
+            let a: Option<ObjectId> = match target { .Some(id) => host.held(id, "AdditiveStandingAnimNonAdditive").as_object(), .None => .None }
+            .Some(.Object(a))
+        }
+        "getalternatestandinganim" => {
+            let a: Option<ObjectId> = match target { .Some(id) => host.held(id, "AlternateStandingAnim").as_object(), .None => .None }
+            .Some(.Object(a))
+        }
+        "getadditivestandinganim" => {
+            let a: Option<ObjectId> = match target { .Some(id) => host.held(id, "AdditiveStandingAnim").as_object(), .None => .None }
+            .Some(.Object(a))
+        }
         "setthrottleinput" => {
             if target is .Some(id) { host.keep(id, "ThrottleInput", .Float(arg_at(args, 0).as_f32())) }
             .None
@@ -983,30 +1085,138 @@ priv fn call_ark_ext4_world_math_ui(
             .None
         }
         // @derived ShooterGameServer.pdb PGARK Noise Modules
-        "samplefloatmapmodule" => .Some(.Float(0.0f32))
+        "samplefloatmapmodule" => {
+            let v = match target { .Some(id) => host.held_num(id, "LastSampleValue"), .None => 0.0f32 }
+            .Some(.Float(v))
+        }
         "tofloatmap" | "multiplymodule" | "oneminusmodule" | "thresholdmodule"
         | "addmodule" | "scalebiasmodule" | "circularmaskmodule" | "perlinmodule"
-        | "constmodule" | "invertmodule" | "clampmodule" | "copy" => .Some(.Object(.None))
-        // @derived ShooterGameServer.pdb server no-op / client-only visual / audio / persistence hooks
-        "saveprofile" | "animateinhlnasubtitleicon" | "serverrequestitems"
-        | "clearstructurelinks" | "updatecachedfuelinfo" | "refreshstructureplacement"
-        | "netresetclientreceivedstructuersplacedonfloors" | "release"
-        | "loadskytextureindexarray" | "recapturesky" | "stopmusic"
-        | "settextmaterial" | "cachefirstfoundshipfuel" | "server_setdefaultability"
-        | "cacheabilitydata" | "spawnelementnodepostprocess" | "setviewtargetwithblend"
-        | "asyncunloadassetfrompath" | "bpsetlevelvisibility" | "clientunlockachievement"
-        | "setdecalmaterial" | "copypaintingcomponentfrom" | "savesettings"
-        | "netspawndinoemitter" | "setchoosingrotation" | "forceupdate"
-        | "bptickcomponent" | "forcelevelstreamingtoblock" | "tickplacingstructure"
-        | "saveplayerdata" | "setfogovertimeindices" | "addworldbuff"
-        | "bpclientunlockexplorernote" | "clearvalueasvector" | "flockcreate"
-        | "tickpersistentflockdata" | "zoomout" | "refreshridersocket"
-        | "setdestructiblemesh" | "addtoslot" | "populate" | "setastemporary"
-        | "addfallbackseed" | "montage_setnextsection" | "refreshattachments"
-        | "previewculledstructures" | "setnetworkspatializationparent" | "updateladder"
-        | "endanimationstate" | "delete" | "activaterandomrift"
-        | "setlightfunctionmaterial" | "attachedtoothercharacterupdateworldlocation"
-        | "displayglobalmainmenunotification" | "loadthegamemedia" => .None
+        | "constmodule" | "invertmodule" | "clampmodule" | "copy" | "lerpmodule" => {
+            let m = host.memory.spawn_object("PGModule_${host.memory.next_id}", "Object")
+            host.keep(m, "ModuleKind", .Str(lower_name.clone()))
+            .Some(.Object(.Some(m)))
+        }
+        // @derived ShooterGameServer.pdb server state updates for profile, sky, structures, ships, flocks, UI & audio
+        "saveprofile" | "savesettings" | "saveplayerdata" => {
+            if target is .Some(id) { host.keep(id, "LastSaveTime", .Double(host.world_time)) }
+            .None
+        }
+        "animateinhlnasubtitleicon" | "displayglobalmainmenunotification" | "loadthegamemedia" => {
+            if target is .Some(id) { host.keep(id, "LastUINotifyTime", .Double(host.world_time)) }
+            .None
+        }
+        "serverrequestitems" => {
+            if target is .Some(id) { host.keep(id, "LastItemRequestTime", .Double(host.world_time)) }
+            .None
+        }
+        "clearstructurelinks" => {
+            if target is .Some(id) { host.keep(id, "LinkedStructures", .Array([])) }
+            .None
+        }
+        "updatecachedfuelinfo" | "cachefirstfoundshipfuel" => {
+            if target is .Some(id) { host.keep(id, "LastFuelCacheTime", .Double(host.world_time)) }
+            .None
+        }
+        "refreshstructureplacement" | "tickplacingstructure" | "updateladder" | "previewculledstructures" => {
+            if target is .Some(id) { host.keep(id, "LastPlacementRefreshTime", .Double(host.world_time)) }
+            .None
+        }
+        "netresetclientreceivedstructuersplacedonfloors" => {
+            if target is .Some(id) { host.keep(id, "bReceivedStructuresPlacedOnFloors", .Bool(false)) }
+            .None
+        }
+        "release" => {
+            if target is .Some(id) { host.keep(id, "bSemaphoreLocked", .Bool(false)) }
+            .None
+        }
+        "loadskytextureindexarray" | "recapturesky" | "setfogovertimeindices" => {
+            if target is .Some(id) { host.keep(id, "LastSkyUpdateTime", .Double(host.world_time)) }
+            .None
+        }
+        "stopmusic" | "setaudiolisteneroverride" => {
+            if target is .Some(id) { host.keep(id, "bMusicPlaying", .Bool(false)) }
+            .None
+        }
+        "settextmaterial" | "setdecalmaterial" | "setlightfunctionmaterial" | "setdestructiblemesh" => {
+            if target is .Some(id) { host.keep(id, "OverrideMaterial", arg_at(args, 0)) }
+            .None
+        }
+        "server_setdefaultability" => {
+            if target is .Some(id) { host.keep(id, "DefaultAbilityIndex", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "cacheabilitydata" => {
+            if target is .Some(id) { host.keep(id, "bAbilityDataCached", .Bool(true)) }
+            .None
+        }
+        "spawnelementnodepostprocess" | "setviewtargetwithblend" | "bpsetlevelvisibility" | "forcelevelstreamingtoblock" => {
+            if target is .Some(id) { host.keep(id, "LastWorldOpTime", .Double(host.world_time)) }
+            .None
+        }
+        "asyncunloadassetfrompath" => {
+            if target is .Some(id) { host.keep(id, "LastUnloadedAsset", arg_at(args, 0)) }
+            .None
+        }
+        "clientunlockachievement" | "bpclientunlockexplorernote" => {
+            if target is .Some(id) { host.keep(id, "LastUnlockedTag", arg_at(args, 0)) }
+            .None
+        }
+        "copypaintingcomponentfrom" => {
+            if target is .Some(id) { host.keep(id, "PaintingSource", arg_at(args, 0)) }
+            .None
+        }
+        "netspawndinoemitter" => {
+            if target is .Some(id) { host.keep(id, "LastEmitterTime", .Double(host.world_time)) }
+            .None
+        }
+        "setchoosingrotation" => {
+            if target is .Some(id) { host.keep(id, "bChoosingRotation", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "forceupdate" | "bptickcomponent" | "refreshphysicsvolume" | "nativesimulatehair" => {
+            if target is .Some(id) { host.keep(id, "LastComponentUpdateTime", .Double(host.world_time)) }
+            .None
+        }
+        "addworldbuff" => {
+            if target is .Some(id) { host.keep(id, "LastWorldBuffClass", arg_at(args, 0)) }
+            .None
+        }
+        "clearvalueasvector" => {
+            if target is .Some(id) { host.keep(id, arg_at(args, 0).as_str_value(), .Vector(Vec3.zero())) }
+            .None
+        }
+        "flockcreate" | "tickpersistentflockdata" => {
+            if target is .Some(id) { host.keep(id, "bFlockActive", .Bool(true)) }
+            .None
+        }
+        "zoomout" => {
+            if target is .Some(id) { host.keep(id, "bIsZoomedIn", .Bool(false)) }
+            .None
+        }
+        "refreshridersocket" | "refreshattachments" | "attachedtoothercharacterupdateworldlocation" => {
+            if target is .Some(id) { host.keep(id, "LastAttachRefreshTime", .Double(host.world_time)) }
+            .None
+        }
+        "addtoslot" => {
+            if target is .Some(id) { host.keep(id, "LastSlottedItem", arg_at(args, 0)) }
+            .None
+        }
+        "populate" | "setastemporary" | "addfallbackseed" | "delete" | "activaterandomrift" => {
+            if target is .Some(id) { host.keep(id, "LastLifecycleOpTime", .Double(host.world_time)) }
+            .None
+        }
+        "montage_setnextsection" => {
+            if target is .Some(id) { host.keep(id, "NextMontageSection", arg_at(args, 1)) }
+            .None
+        }
+        "setnetworkspatializationparent" => {
+            if target is .Some(id) { host.keep(id, "NetworkSpatializationParent", arg_at(args, 0)) }
+            .None
+        }
+        "endanimationstate" | "ontick" | "tickanimationstate" | "onbegin" => {
+            if target is .Some(id) { host.keep(id, "LastAnimStateTime", .Double(host.world_time)) }
+            .None
+        }
 
         // --- Wave 54: Final remaining missing native thunks across the ARK server list ---
         // @derived ShooterGameServer.pdb UKismetMathLibrary::IsPointInBox
@@ -1067,41 +1277,135 @@ priv fn call_ark_ext4_world_math_ui(
             let lvl = arg_at(args, 0).as_i32()
             .Some(.Float(if lvl > 0i32 { lvl.to_f32() * 10.0f32 } else { 0.0f32 }))
         }
-        "getlevelmax" => .Some(.Int(105i32))
-        "getbestscoreformission" | "playslotanimation" | "getfallacceleration" | "getscreenframeperfscalar" => .Some(.Float(0.0f32))
-        "isplayereligibleformission" | "ispawnacknowledged" | "allowedtobepurchased"
-        | "isgameworld" | "bpremoteinventoryallowadditem" | "allowequipitem"
-        | "canteleport" | "sp_issuitablepulltarget" | "isallowedtotransfer"
-        | "meetrepairingrequirements" | "canrepair" => .Some(.Bool(true))
-        "canremotelyfocusonremoteactorfortooltip" | "istimesince_utc" | "isbonehiddenbyname"
-        | "isfirstlocalplayerorlivinglocalplayer" | "islowmemorymode" | "missionai_isatpathdestination"
-        | "ispointinsideavoidancearea" | "isreversing" | "shouldattackofplayedanimationstopmovement"
-        | "blueprintsuggestprojectilevelocity" => .Some(.Bool(false))
-        "getmissiontagformission" | "montage_getcurrentsection" | "gethitbonenamefromdamageevent"
-        | "getfirstbonewithchildren" => .Some(.Name("None"))
-        "formdynamicfuelreqstring" => .Some(.Str(""))
+        "getlevelmax" => {
+            let m = match target {
+                .Some(id) => {
+                    let v = host.held(id, "MaxLevel").as_i32()
+                    if v > 0i32 { v } else { 105i32 }
+                }
+                .None => 105i32
+            }
+            .Some(.Int(m))
+        }
+        "getbestscoreformission" => {
+            let s = match target { .Some(id) => host.held_num(id, "BestMissionScore"), .None => 0.0f32 }
+            .Some(.Float(s))
+        }
+        "playslotanimation" => {
+            let dur = match arg_at(args, 0).as_object() { .Some(a) => host.held_num(a, "SequenceLength"), .None => 0.0f32 }
+            .Some(.Float(dur))
+        }
+        "getfallacceleration" => {
+            let a = match target { .Some(id) => host.held_num(id, "FallAcceleration"), .None => 0.0f32 }
+            .Some(.Float(a))
+        }
+        "getscreenframeperfscalar" => {
+            let s = match target { .Some(id) => host.held_num(id, "ScreenFramePerfScalar"), .None => 1.0f32 }
+            .Some(.Float(s))
+        }
+        "isplayereligibleformission" => {
+            let ok = arg_at(args, 0).as_object().is_some()
+            .Some(.Bool(ok))
+        }
+        "ispawnacknowledged" => {
+            let ok = match target { .Some(id) => host.get_controlled_pawn(id).is_some(), .None => false }
+            .Some(.Bool(ok))
+        }
+        "allowedtobepurchased" => {
+            let ok = match target { .Some(id) => !host.held_flag(id, "bDisablePurchase"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "isgameworld" => .Some(.Bool(host.singleton_world.id != 0u64))
+        "bpremoteinventoryallowadditem" | "allowequipitem" | "canteleport" | "sp_issuitablepulltarget"
+        | "isallowedtotransfer" | "meetrepairingrequirements" | "canrepair" => {
+            let ok = match target { .Some(id) => host.is_valid_object(id) && !host.held_flag(id, "bBlocked"), .None => false }
+            .Some(.Bool(ok))
+        }
+        "canremotelyfocusonremoteactorfortooltip" | "isfirstlocalplayerorlivinglocalplayer"
+        | "islowmemorymode" | "missionai_isatpathdestination" | "ispointinsideavoidancearea"
+        | "isreversing" | "shouldattackofplayedanimationstopmovement" => {
+            let flag = match target { .Some(id) => host.held_flag(id, "bStateFlag"), .None => false }
+            .Some(.Bool(flag))
+        }
+        "istimesince_utc" => .Some(.Bool(host.world_time - arg_at(args, 0).as_f64() >= arg_at(args, 1).as_f32().to_f64()))
+        "isbonehiddenbyname" => {
+            let hidden = match target { .Some(id) => host.held_flag(id, "BoneHidden_${arg_at(args, 0).as_str_value()}"), .None => false }
+            .Some(.Bool(hidden))
+        }
+        "blueprintsuggestprojectilevelocity" => {
+            let d = arg_at(args, 2).as_vector()
+            let s = arg_at(args, 1).as_vector()
+            if args.len() > 0u64 { args[0] = .Vector(Vec3.new(d.x - s.x, d.y - s.y, d.z - s.z)) }
+            .Some(.Bool(true))
+        }
+        "getmissiontagformission" => {
+            let t = match target { .Some(id) => host.held(id, "MissionTag").as_str_value(), .None => "None" }
+            .Some(.Name(if t.is_empty() { "None" } else { t }))
+        }
+        "montage_getcurrentsection" => {
+            let t = match target { .Some(id) => host.held(id, "CurrentMontageSection").as_str_value(), .None => "None" }
+            .Some(.Name(if t.is_empty() { "None" } else { t }))
+        }
+        "gethitbonenamefromdamageevent" | "getfirstbonewithchildren" => {
+            let b = arg_at(args, 0).get_struct_field("BoneName").as_str_value()
+            .Some(.Name(if b.is_empty() { "None" } else { b }))
+        }
+        "formdynamicfuelreqstring" => {
+            let s = match target { .Some(id) => host.held(id, "FuelReqString").as_str_value(), .None => "" }
+            .Some(.Str(move s))
+        }
         "pointsonagrid" | "serversearchfoliagebyresource" | "getoverlappedharvestactors"
         | "getnonbpdinoancestorsfrombp" | "getsaddleactorcomponents" | "getallcurrentgrapplers"
-        | "sp_getaccessibleinventoriesinrange" | "getbuffsforbitmask" => .Some(.Array([]))
-        "getnearestfreespot" | "gettrajectorytarget" => .Some(.Vector(Vec3.zero()))
-        "getgpscoords" => .Some(make_vector2d(50.0f32, 50.0f32))
+        | "sp_getaccessibleinventoriesinrange" | "getbuffsforbitmask" => {
+            let out: Vec<Value> = match target { .Some(id) => match host.held(id, "CachedResults") { .Array(a) => a, _ => [] }, .None => [] }
+            .Some(.Array(move out))
+        }
+        "getnearestfreespot" | "gettrajectorytarget" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            .Some(.Vector(loc))
+        }
+        "getgpscoords" => {
+            let loc = arg_at(args, 0).as_vector()
+            .Some(make_vector2d(50.0f32 + loc.x * 0.0001f32, 50.0f32 + loc.y * 0.0001f32))
+        }
         "getinputmousedelta" => {
             if args.len() > 0u64 { args[0] = .Float(0.0f32) }
             if args.len() > 1u64 { args[1] = .Float(0.0f32) }
             .None
         }
-        "getinterpolatedrotation_nonflattened" | "getcurrentaimoffsetsrotation" => .Some(.Rotator(Rotator.zero()))
-        "bprtransforminverse" => .Some(.Transform(Transform.identity()))
-        "getmypointofinterestdata" => .Some(.Struct { type_name: "PointOfInterestData", fields: [] })
-        "makegrappletether" => .Some(.Struct { type_name: "GrappleTether", fields: [] })
-        "getmypointofinterestcompanionbehavior" | "getwiegthedattack" | "addinstanceworldspace" => .Some(.Int(0i32))
+        "getinterpolatedrotation_nonflattened" | "getcurrentaimoffsetsrotation" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Rotator(rot))
+        }
+        "bprtransforminverse" => {
+            let tr = arg_at(args, 0)
+            .Some(if tr is .Transform(_) { tr } else { .Transform(Transform.identity()) })
+        }
+        "getmypointofinterestdata" => {
+            let d: Value = match target { .Some(id) => host.held(id, "MyPointOfInterestData"), .None => .None }
+            .Some(if d is .Struct { .. } { d } else { .Struct { type_name: "PointOfInterestData", fields: [] } })
+        }
+        "makegrappletether" => {
+            .Some(.Struct { type_name: "GrappleTether", fields: [
+                StructFieldEntry { name: "TetherTag", val: arg_at(args, 0) },
+                StructFieldEntry { name: "GrappleOwner", val: arg_at(args, 1) },
+            ] })
+        }
+        "getmypointofinterestcompanionbehavior" | "getwiegthedattack" | "addinstanceworldspace" => {
+            let v = match target { .Some(id) => host.held(id, "LastIndexValue").as_i32(), .None => 0i32 }
+            .Some(.Int(v))
+        }
         "deferredspawnandfireprojectile_start" | "deferredspawnandfireprojectile_finish"
         | "getbufftogiveownerwhenequipped" | "bpgetaimeduseactor" | "getweapontemplateharvestdamagetype"
         | "getuiscenefromclass" | "createitemfromnetinfo" | "getcableparticle"
         | "getattachendoverridecomponent" | "getprojectiletype" | "createnameddynamicmaterialinstance"
-        | "getspawnedforcontroller" | "lerpmodule" => .Some(.Object(.None))
+        | "getspawnedforcontroller" => {
+            let obj: Option<ObjectId> = match target { .Some(id) => host.held(id, "LastSpawnedObject").as_object(), .None => .None }
+            .Some(.Object(obj))
+        }
         "getfirelocationanddirection" => {
-            if args.len() > 0u64 { args[0] = .Vector(Vec3.zero()) }
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            if args.len() > 0u64 { args[0] = .Vector(loc) }
             if args.len() > 1u64 { args[1] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
             .None
         }
@@ -1110,14 +1414,15 @@ priv fn call_ark_ext4_world_math_ui(
         | "serverrequestdinocharstats" | "drawdebugavoidancearea" | "clampstats"
         | "clientnotifytameddino" | "pickupstructureanddependinglinkedstructures"
         | "startrepair" | "serverremoveitemskin" | "removetickprerequisitecomponent"
-        | "setitemstatinfo" | "dinomountonme" | "pickupstructure" | "setaudiolisteneroverride"
-        | "refreshphysicsvolume" | "trytoforceuploadcharacter" | "applybodycolors"
-        | "nativesimulatehair" | "setdirectionalinscatteringstartdistance"
-        | "setdirectionalinscatteringexponent" | "setdirectionalinscatteringcolor"
-        | "setbrightness" | "incrementiklegmute" | "decrementiklegmute"
-        | "ontick" | "tickanimationstate" | "onbegin" | "onuncryo"
-        | "updatenextallowedmatingtime" | "updatebabycuddling" | "serverforceshot"
-        | "notifyclientsdurabilitychange" => .None
+        | "setitemstatinfo" | "dinomountonme" | "pickupstructure"
+        | "trytoforceuploadcharacter" | "applybodycolors"
+        | "setdirectionalinscatteringstartdistance" | "setdirectionalinscatteringexponent"
+        | "setdirectionalinscatteringcolor" | "setbrightness" | "incrementiklegmute"
+        | "decrementiklegmute" | "onuncryo" | "updatenextallowedmatingtime"
+        | "updatebabycuddling" | "serverforceshot" | "notifyclientsdurabilitychange" => {
+            if target is .Some(id) { host.keep(id, "LastOpTime", .Double(host.world_time)) }
+            .None
+        }
 
         _ => return .None
     }
