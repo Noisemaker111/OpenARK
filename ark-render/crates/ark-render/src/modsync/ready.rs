@@ -126,10 +126,11 @@ pub fn decide(complete_on_disk: bool, ark_installed_in_steam: bool) -> Action {
     }
 }
 
-/// Pure decision for `GetStatus`: on Tiny, a complete local mod always answers `IS_Ready`
-/// even when stock `FSteamWorkshop::GetStatus` does not know about it.
-pub fn should_override_status_ready(stock_status: i32, complete_on_disk: bool, ark_installed_in_steam: bool) -> bool {
-    stock_status != IS_READY && !ark_installed_in_steam && complete_on_disk
+/// Pure decision for `GetStatus`: a complete local mod always answers `IS_Ready`
+/// even when stock `FSteamWorkshop::GetStatus` does not know about it (including
+/// full Steam installs with anonymously downloaded mods).
+pub fn should_override_status_ready(stock_status: i32, complete_on_disk: bool, _ark_installed_in_steam: bool) -> bool {
+    stock_status != IS_READY && complete_on_disk
 }
 
 /// Pure decision for speculative MainMenu `LoadGameMedia`: defer while its files are still
@@ -338,7 +339,7 @@ unsafe extern "system" fn get_status_hook(
             let _ = st_ptr.write_at(0, IS_READY);
             if !LOGGED_GET_STATUS.swap(true, Ordering::Relaxed) {
                 crate::log(&format!(
-                    "modsync: GetStatus({id}) stock={cur} -> IS_Ready (complete on disk, Tiny)"
+                    "modsync: GetStatus({id}) stock={cur} -> IS_Ready (complete on disk)"
                 ));
             }
         }
@@ -466,7 +467,7 @@ fn install_get_status() {
         )
     } {
         Ok(orig) if orig != 0 && ORIG_GET_STATUS.load().is_some() => {
-            crate::log("modsync: GetStatus hooked (complete local mods report IS_Ready on Tiny)")
+            crate::log("modsync: GetStatus hooked (complete local mods report IS_Ready)")
         }
         _ => crate::log("modsync: GetStatus hook failed; join mod status stays stock"),
     }
@@ -555,12 +556,15 @@ mod tests {
     }
 
     #[test]
-    fn get_status_overrides_to_ready_on_tiny_when_complete_on_disk() {
+    fn get_status_overrides_to_ready_when_complete_on_disk() {
         assert!(should_override_status_ready(0, true, false));
         assert!(should_override_status_ready(4, true, false));
+        assert!(should_override_status_ready(0, true, true), "full Steam install accepts complete on-disk mod");
+        assert!(should_override_status_ready(4, true, true), "full Steam install overrides non-ready status");
         assert!(!should_override_status_ready(IS_READY, true, false), "already ready");
+        assert!(!should_override_status_ready(IS_READY, true, true), "already ready on full Steam");
         assert!(!should_override_status_ready(0, false, false), "not on disk");
-        assert!(!should_override_status_ready(0, true, true), "full Steam install stays stock");
+        assert!(!should_override_status_ready(0, false, true), "incomplete/missing stays stock on full Steam");
     }
 
     #[test]
