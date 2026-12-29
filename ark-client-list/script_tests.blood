@@ -434,3 +434,13 @@ test "placement needs a reachable inventory item, the placement hook and a handl
     let _ = runs.insert("not APrimalStructureItemContainer::IsAllowedToBuild")
     assert(actor_starts(client, runs, row, item).is_empty())
 }
+
+test "generated_event covers timeline callbacks and actor bound delegates" {
+    assert(generated_event("Timeline_0__UpdateFunc") == "*__UpdateFunc")
+    assert(generated_event("Door_Open__FinishedFunc") == "*__FinishedFunc")
+    assert(generated_event("Door_Open__PlayParticles__EventFunc") == "*__EventFunc")
+    assert(generated_event("__UpdateFunc") == "")
+    assert(generated_event("BndEvt__PPVol_K2Node_ActorBoundEvent_42_PostprocessVolumeEnteredSignature__DelegateSignature") == "BndEvt__*_PostprocessVolumeEnteredSignature__DelegateSignature")
+    assert(generated_event("BndEvt__PPVol_K2Node_ActorBoundEvent_7_PostprocessVolumeLeftSignature__DelegateSignature") == "BndEvt__*_PostprocessVolumeLeftSignature__DelegateSignature")
+    assert(generated_event("BndEvt__Mat_K2Node_ActorBoundEvent_1_ActorMatineeUpdated__DelegateSignature") == "BndEvt__*_ActorMatineeUpdated__DelegateSignature")
+}
