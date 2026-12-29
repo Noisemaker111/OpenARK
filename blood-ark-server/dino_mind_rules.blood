@@ -109,7 +109,7 @@ pub fn DinoMindRules.native() -> DinoMindRules {
 /// Reads a `Vec3` property from a cooked class chain, keeping `native` when not overridden.
 priv fn chain_vec3_or(chain: Vec<ChainLink>, prop: str, native: Vec3) -> Vec3 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
-    match v { .Vector { x, y, z } => Vec3.new(x, y, z), _ => native }
+    cooked_vec3(v) ?? native
 }
 
 /// Reads the 4-element `TamedAITargetingRangeMultipliers` float array from a controller class chain.

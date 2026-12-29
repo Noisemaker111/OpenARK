@@ -275,7 +275,7 @@ pub fn read_creature_asset_refs(body: Vec<ChainLink>) -> CreatureAssetRefs {
         base_egg_class: chain_object(body, "BaseEggClass"),
         taxidermy_skin_class: chain_object(body, "TaxidermySkinClass"),
         step_harvestable_damage_type: chain_object(body, "StepHarvestableDamageType"),
-        death_achievement: match chain_value(body, "DeathGiveAchievement", 0i32) { .Some((_, .Str { v })) => v, _ => "" },
+        death_achievement: match chain_value(body, "DeathGiveAchievement", 0i32) { .Some((_, .Str { v })) => v.to_string_lossy(), _ => "" },
         passenger_bone_override: match chain_value(body, "PassengerBoneNameOverride", 0i32) { .Some((c, .Name { v })) => body[c].pkg.name(v), _ => "" },
         hurt_anim: chain_object(body, "HurtAnim"),
         poop_anim: chain_object(body, "PoopAnimation"),
