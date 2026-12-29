@@ -71,12 +71,42 @@ if [ -n "$plan" ]; then
   exit
 fi
 
-# Our own programs: the reader of scripts that is also our interpreter, the reader of cooked files and the one of symbols.
-if [ -z "$shelve_only" ] && [ -z "${BPVM:-}" ]; then
-  key=$({ blood --version && sha256sum blood-ark-bpvm/{*.blood,c/*.c,package.lock}; } | sha256sum | cut -c1-16)
-  export BPVM=$cache/bin/bpvm-$key
-  [ -x "$BPVM" ] || (cd blood-ark-bpvm && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$BPVM.$$.part" >&2 && mv "$BPVM.$$.part" "$BPVM")
-fi
+# Our own programs: the reader of cooked files and the one of symbols (only asking the game needs them).
+bpvm_bin=${BPVM:-}
+bpvm_build_key() {
+  {
+    blood --version
+    printf 'profile=%s\n' "$1"
+    LC_ALL=C bash -c '
+      for f in blood-ark-bpvm/*.blood blood-ark-bpvm/c/*.c blood-ark-bpvm/package.blood blood-ark-bpvm/package.lock; do
+        case "$f" in *_tests.blood) continue ;; esac
+        [ -e "$f" ] && printf "%s\n" "$f"
+      done
+    ' | xargs sha256sum
+  } | sha256sum | cut -c1-16
+}
+ensure_bpvm() {
+  if [ -n "$bpvm_bin" ]; then
+    export BPVM=$bpvm_bin
+    return 0
+  fi
+  local profile=release flag=--release
+  if [ -n "$part" ] && [ "$part" != "moving bodies" ]; then
+    profile=dev flag=--dev
+  fi
+  local key tmp
+  key=$(bpvm_build_key "$profile")
+  bpvm_bin=$cache/bin/bpvm-$profile-$key
+  if [ ! -x "$bpvm_bin" ]; then
+    tmp=$bpvm_bin.$$.part
+    if ! (cd blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
+      blood pkg fetch >&2
+      (cd blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2)
+    fi
+    mv "$tmp" "$bpvm_bin"
+  fi
+  export BPVM=$bpvm_bin
+}
 # Only asking the game needs the cooked-file and symbol readers.
 if [ -n "$ask" ] && ! command -v openark >/dev/null; then
   mkdir -p "$HOME/.local/bin"
@@ -177,6 +207,7 @@ if [ -n "$run_kept" ]; then
       [ -z "$here" ] || wait "$here"
     fi
   fi
+  ensure_bpvm
   run_shelf() {
     set -euo pipefail
     if [ -s "$out/run-$1.txt" ]; then
@@ -192,10 +223,11 @@ if [ -n "$run_kept" ]; then
   rm -f "$out"/verdicts-*.tsv
   exit
 fi
+ensure_bpvm
 content=${ARK_CONTENT:-$cache/content/ShooterGame/Content}
 for each in "$out"/*.gz; do
   gunzip -c "$each" >"$out/now.txt"
-  "$BPVM" script-answers "$content" "$out/now.txt"
+  "$bpvm_bin" script-answers "$content" "$out/now.txt"
 done >stock-answers/script-verdicts.tsv
 rm -f "$out/now.txt"
-"$BPVM" script-verdicts stock-answers/script-verdicts.tsv
+"$bpvm_bin" script-verdicts stock-answers/script-verdicts.tsv

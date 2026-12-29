@@ -6,8 +6,12 @@ same object in the same state with the same inputs and the same dice. Nobody nam
 
 File discovery sends up to 64 packages at a time to the compiled Blood Blueprint reader. It returns the libraries,
 classes and enum packages referenced by the script alongside the original interpreter rows. The next pass uses those
-same rows, keyed by the package name, file identity and reader source. A failed or incomplete batch stops discovery
-before any of its rows are saved. The ordinary command builds this reader automatically.
+same rows, keyed by the package name, file identity and reader source (`loader.blood`, `opcodes.blood`, `main.blood`,
+`package.blood`, and `blood --version`). A failed or incomplete batch stops discovery before any of its rows are saved.
+The ordinary command builds this reader automatically with `--dev` (unless the caller sets `BPVM`) and only builds the
+full interpreter after asking (using `--dev` for targeted class filters and `--release` for full runs, `"moving bodies"`,
+and batch modes). `--plan`, `--part`, and `--shelve` skip building the interpreter, and `*_tests.blood` edits do not
+invalidate it. Workspace `blood pkg fetch` runs only when a build fails.
 
 ## Which scripts the client starts
 

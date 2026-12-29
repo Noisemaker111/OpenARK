@@ -95,7 +95,7 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 - Standalone client asset decode: `blood-ark-client inspect <file.uasset>` (scene renders: `blood-ark-client island <out.png>` or `showcase <out.png>`)
 - The [native reader](docs/client-answers.md) builds its Blood input scanner and control-flow/reference library (`native-flow`) automatically and decodes client functions directly via Capstone's `cs_disasm_iter` into one reused C buffer without holding full decoder buffers.
 - Blueprint VM opcode census on cooked mods/maps: `blood-ark-bpvm census <file.uasset>`
-- [Script comparisons](docs/script-answers.md) use the compiled Blueprint reader to find dependencies in batches automatically.
+- [Script comparisons](docs/script-answers.md) use the compiled Blueprint reader to find dependencies in batches automatically, reuse its reader cache across VM/thunk edits, and build `--dev` for targeted class filters (`--release` for full and batch runs).
 - Real `.ark` v9 world save parity: `blood-ark-server inspect-save <save.ark>`
 - Desktop app headless verification (no game launch): `openark-blood-ui --version`, `--status`, `--dry-run-launch`, `--dry-run-slice`, `--verify-fixes`, `--tiny-status`, `--screenshot-all <out_dir>`; `--tiny-install --tiny-dir <folder>` builds a real Tiny Install there without changing which ARK you play
 - Drive the desktop app like a user, no window: `OpenARK.exe --drive tree|state|act <click:<label|#id>|key:<name>|type:<text>|tree|state>... [--page p] [--live]` (nothing is launched or written; work it would have started comes back as `effects`)
