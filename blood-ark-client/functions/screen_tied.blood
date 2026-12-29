@@ -2043,6 +2043,41 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UInventoryArkCreaturesPanel.get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
+        "UInventoryArkCreaturesPanel::GetSelectedDinoForUpload" => {
+            let row1: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FDinoKey_UDinoListButtonWidget { value_key_dino_id1: f.number(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID1"]).to_u32(), value_key_dino_id2: f.number(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Key.DinoID2"]).to_u32(), value_value: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value"]) })
+            }
+            let row2: Vec<u32> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data") {
+                row2.push(f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data.$i"]).to_u32())
+            }
+            let row3: Vec<TSetElement_TPair_FDinoKey_TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.DinoList.Pairs.Elements.Data") {
+                row3.push(TSetElement_TPair_FDinoKey_TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject { value_key_dino_id1: f.number(["this.DinoList.Pairs.Elements.Data.$i.Value.Key.DinoID1"]).to_u32(), value_key_dino_id2: f.number(["this.DinoList.Pairs.Elements.Data.$i.Value.Key.DinoID2"]).to_u32(), value_value_object_index: f.number(["this.DinoList.Pairs.Elements.Data.$i.Value.Value.ObjectIndex"]).to_i32(), value_value_object_serial_number: f.number(["this.DinoList.Pairs.Elements.Data.$i.Value.Value.ObjectSerialNumber"]).to_i32(), hash_next_id_index: f.number(["this.DinoList.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row4: Vec<FSetElementId> = []
+            for i in 0..f.count("this.DinoList.Pairs.Hash.SecondaryData.Data") {
+                row4.push(FSetElementId { index: f.number(["this.DinoList.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = UInventoryArkCreaturesPanel { local_entry_widgets_pairs_elements_data: row1, local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.2.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.0"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.1"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.2"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.InlineData.3.Padding.Pad.3"]).to_u8(), local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: row2, local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), local_entry_widgets_pairs_elements_allocation_flags_num_bits: f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), dino_list_pairs_elements_data: row3, dino_list_pairs_elements_data_data: f.thing(["this.DinoList.Pairs.Elements.Data#data"]), dino_list_pairs_hash_inline_data_0: f.number(["this.DinoList.Pairs.Hash.InlineData.0"]).to_i32(), dino_list_pairs_hash_secondary_data_data_: row4, dino_list_pairs_hash_secondary_data_data: f.thing(["this.DinoList.Pairs.Hash.SecondaryData.Data"]), dino_list_pairs_hash_size: f.number(["this.DinoList.Pairs.HashSize"]).to_i32() }
+            let program = ArkProgram {}
+            let this_local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data = f.number(["this.LocalEntryWidgets.Pairs.Elements.AllocationFlags.SecondaryData.Data"]).to_u32()
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at.push(UDinoListButtonWidget { button: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button"]) })
+            }
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.IsToggledOn"]) })
+            }
+            let this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
+                this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.LocalEntryWidgets.Pairs.Elements.Data.$i.Value.Value*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UInventoryArkCreaturesPanel.get_selected_dino_for_upload(this, program, this_local_entry_widgets_pairs_elements_allocation_flags_secondary_data_data, this_local_entry_widgets_pairs_elements_data_each_value_value_at, this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at, this_local_entry_widgets_pairs_elements_data_each_value_value_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${f.weak_ptr("TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
+        }
         "UInventoryArkCreaturesPanel::GetSelectedDownloadSlotKey" => {
             let row1: Vec<TSetElement_TPair_FDinoKey_UDinoListButtonWidget> = []
             for i in 0..f.count("this.LocalEntryWidgets.Pairs.Elements.Data") {
@@ -2578,6 +2613,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMissionBiomeCompletionWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UMissionBiomeCompletionWidget::SetSelected" => {
             let this = UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
             let arg0 = f.bool(["arg0"])
@@ -2588,13 +2630,6 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UMissionListEntryWidget::GetButton" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let given = UMissionListEntryWidget.get_button(this)
@@ -3402,11 +3437,6 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.BedNameFilter#max"], "${this.bed_name_filter_room}")
             f.give("-")
         }
-        "UStatWidget::GetUpgradeButton" => {
-            let this = UStatWidget { stat_upgrade_button: f.thing(["this.StatUpgradeButton"]) }
-            let given = UStatWidget.get_upgrade_button(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -3414,6 +3444,11 @@ priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
     match function {
+        "UStatWidget::GetUpgradeButton" => {
+            let this = UStatWidget { stat_upgrade_button: f.thing(["this.StatUpgradeButton"]) }
+            let given = UStatWidget.get_upgrade_button(this)
+            f.give(f.heard.thing(given))
+        }
         "UStatWidget::SetPulsatingMode" => {
             let this = UStatWidget { pulsating_switcher: f.thing(["this.PulsatingSwitcher"]) }
             let arg0 = f.bool(["arg0"])
@@ -4152,6 +4187,29 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.get_selected_dye_region_button(this, this_dye_region_buttons_each_at, this_dye_region_buttons_each_at_button_at, this_dye_region_buttons_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
+        "UUI_DyeItem::GetTargetCharacter" => {
+            let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]) })
+            }
+            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
+            for who in f.holders() {
+                every_a_primal_character.insert(f.holder(who), APrimalCharacter { internal_index: f.number(["$who.InternalIndex"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = UUI_DyeItem.get_target_character(this, every_a_actor, every_a_primal_character, mut every_fu_object_item, mut program, mut f.heard)
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            f.give("${f.weak_ptr("TWeakObjectPtr<APrimalCharacter,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
+        }
         "UUI_DyeItem::GetTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -4165,6 +4223,29 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = UUI_DyeItem.get_target_dino_character(this, every_a_actor, every_fu_object_item, program, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UUI_DyeItem::GetTargetStructure" => {
+            let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]) })
+            }
+            let every_a_primal_structure: Map<u64, APrimalStructure> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure.insert(f.holder(who), APrimalStructure { internal_index: f.number(["$who.InternalIndex"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = UUI_DyeItem.get_target_structure(this, every_a_actor, every_a_primal_structure, mut every_fu_object_item, mut program, mut f.heard)
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            f.give("${f.weak_ptr("TWeakObjectPtr<APrimalStructure,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
         }
         "UUI_DyeItem::IsErasing" => {
             let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]) }
@@ -4376,6 +4457,13 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.PreviewWidget.OrbitRotation.Roll"], f.heard.f32(this_preview_widget.orbit_rotation_roll))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.AvailableItemsWidgets") {
@@ -4560,13 +4648,6 @@ priv fn screen_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${arg0_at_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_HostSession::EngramDoubleClicked" => {
             let this = UUI_HostSession {  }
             let arg0 = f.thing(["arg0"])
@@ -5663,6 +5744,19 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
+        "UUI_ListTamedDinos::GetSelectedDinoForUpload" => {
+            let row1: Vec<TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject> = []
+            for i in 0..f.count("this.DinoList") {
+                row1.push(TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject { object_index: f.number(["this.DinoList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.DinoList.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this = UUI_ListTamedDinos { entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), dino_list: row1, dino_list_count: f.number(["this.DinoList#num"]).to_i32() }
+            let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
+            }
+            let given = UUI_ListTamedDinos.get_selected_dino_for_upload(this, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.give("${f.weak_ptr("TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject>", given.object_index, given.object_serial_number)}")
+        }
         "UUI_ListTamedDinos::GetSelectedSlotButtonIndex" => {
             let this = UUI_ListTamedDinos { entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
             let this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -5752,6 +5846,13 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_MapMarkersEntry.get_interpolated_marker_color(this, arg0)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_MapMarkersEntry::MarkerButtonSelected" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EntryWidgets") {
@@ -5819,13 +5920,6 @@ priv fn screen_tied_6(function: str, mut f: Frame) -> bool {
             let given = UUI_MissionList.get_mission_requirement_entry_by_tag(this, arg0, this_mission_requirement_entries_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_MissionList::GetSelectedMissionIndex" => {
             let row1: Vec<UUI_MissionList_FMissionWidgetInfo> = []
             for i in 0..f.count("this.MissionList") {
@@ -5845,6 +5939,13 @@ priv fn screen_tied_7(function: str, mut f: Frame) -> bool {
             UUI_MissionList.on_hide(this, mut this_parent_hub_ui, mut f.heard)
             f.put(["this.ParentHubUI.SelectedMissionEntryIndex"], "${this_parent_hub_ui.selected_mission_entry_index}")
             f.put(["this.ParentHubUI.SelectedBiomeFilterMask"], "${this_parent_hub_ui.selected_biome_filter_mask}")
+            f.give("-")
+        }
+        "UUI_OptionsMenu::OptionsGraphTick" => {
+            let this = UUI_OptionsMenu { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = f.f32(["arg1"])
+            UUI_OptionsMenu.options_graph_tick(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         "UUI_PaintingsList::UpdatePreview" => {

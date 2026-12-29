@@ -221,6 +221,7 @@ pub struct AHUD {
 /// @derived ShooterGame.pdb AHazardTrigger
 pub struct AHazardTrigger {
     pub object_flags: u32 = 0
+    pub b_use_bp_on_trigger_begin_overlap: bool = false
     pub b_use_bp_on_trigger_end_overlap: bool = false
 }
 
@@ -824,6 +825,7 @@ pub struct APrimalStingerShip {
 /// @derived ShooterGame.pdb APrimalStructure
 pub struct APrimalStructure {
     pub object_flags: u32 = 0
+    pub internal_index: i32 = 0
     pub class: u64 = 0
     pub b_force_allow_net_multicast: bool = false
     pub remote_role: u8 = 0
@@ -1349,9 +1351,10 @@ pub struct AShooterGameMode {
     pub b_temp_disable_login_lock_check: bool = false
     pub tribes_data: Vec<FTribeData> = []
     pub tribes_data_count: i32 = 0
-    pub actively_taming_dinos: Vec<u64> = []
     pub actively_taming_dinos_data: u64 = 0
+    pub actively_taming_dinos: Vec<u64> = []
     pub actively_taming_dinos_count: i32 = 0
+    pub actively_taming_dinos_room: i32 = 0
     pub b_is_official_server: bool = false
     pub b_server_pve: bool = false
     pub b_clamp_item_stats: bool = false
@@ -2007,7 +2010,9 @@ pub struct AShooterWeapon_InstantCharging {
 }
 
 /// @derived ShooterGame.pdb AShooterWeapon_InstantPenetrating
-pub struct AShooterWeapon_InstantPenetrating {}
+pub struct AShooterWeapon_InstantPenetrating {
+    pub object_flags: u32 = 0
+}
 
 /// @derived ShooterGame.pdb AShooterWeapon_Melee
 pub struct AShooterWeapon_Melee {
@@ -2179,7 +2184,7 @@ pub struct ArkProgram {
     pub furl_url_config_default_protocol: Vec<u16> = []
     pub furl_url_config_default_protocol_count: i32 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000262u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000026bu64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -2212,7 +2217,7 @@ pub struct ArkProgram {
     pub f_collision_response_container_default_response_container_game_trace_channel25: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel26: u8 = 2
     pub f_collision_response_container_default_response_container_game_trace_channel27: u8 = 2
-    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x80000263u64
+    pub u_material_expression_landscape_visibility_mask_parameter_name: u64 = 0x8000026cu64
     pub g_subsuface_profile_texture_object_subsurface_profile_entries: Vec<FSubsurfaceProfileTexture_FSubsurfaceProfileEntry> = []
     pub g_subsuface_profile_texture_object_subsurface_profile_entries_count: i32 = 0
     pub bound_size_round_up_base: f32 = 1.4142135f32
@@ -2913,11 +2918,18 @@ pub struct FBitWriter {
     pub b_custom_versions_are_reset: bool = false
     pub buffer_data: u64 = 0
     pub buffer: Vec<u8> = []
+    pub buffer_: Vec<u8> = []
     pub buffer_count: i32 = 0
     pub buffer_room: i32 = 0
     pub num: i64 = 0
     pub max: i64 = 0
     pub allow_resize: bool = false
+}
+
+/// @derived ShooterGame.pdb FBitWriterMark
+pub struct FBitWriterMark {
+    pub overflowed: bool = false
+    pub num: i64 = 0
 }
 
 /// @derived ShooterGame.pdb FBlendLandscapeLayers
@@ -19059,6 +19071,15 @@ pub struct TSetElement_TPair_AActor_const_FActorChannelData {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<TPair<FDinoKey,TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject> > >
+pub struct TSetElement_TPair_FDinoKey_TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject {
+    pub value_key_dino_id1: u32 = 0
+    pub value_key_dino_id2: u32 = 0
+    pub value_value_object_index: i32 = 0
+    pub value_value_object_serial_number: i32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<FDinoKey,UDinoListButtonWidget *> >
 pub struct TSetElement_TPair_FDinoKey_UDinoListButtonWidget {
     pub value_key_dino_id1: u32 = 0
@@ -19589,6 +19610,12 @@ pub struct TWeakObjectPtr_APrimalDinoAIController_FWeakObjectPtr_FIndexToObject 
 
 /// @derived ShooterGame.pdb TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject>
 pub struct TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject {
+    pub object_index: i32 = 0
+    pub object_serial_number: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TWeakObjectPtr<APrimalStructure,FWeakObjectPtr,FIndexToObject>
+pub struct TWeakObjectPtr_APrimalStructure_FWeakObjectPtr_FIndexToObject {
     pub object_index: i32 = 0
     pub object_serial_number: i32 = 0
 }
@@ -20963,6 +20990,12 @@ pub struct UInventoryArkCreaturesPanel {
     pub uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data: u64 = 0
     pub uploaded_entry_widgets_pairs_elements_allocation_flags_secondary_data_data_: Vec<u32> = []
     pub uploaded_entry_widgets_pairs_elements_allocation_flags_num_bits: i32 = 0
+    pub dino_list_pairs_elements_data_data: u64 = 0
+    pub dino_list_pairs_elements_data: Vec<TSetElement_TPair_FDinoKey_TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject> = []
+    pub dino_list_pairs_hash_inline_data_0: i32 = 0
+    pub dino_list_pairs_hash_secondary_data_data: u64 = 0
+    pub dino_list_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub dino_list_pairs_hash_size: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UInventoryPanelWidget
@@ -24346,6 +24379,8 @@ pub struct UUI_ListSessions {
 /// @derived ShooterGame.pdb UUI_ListTamedDinos
 pub struct UUI_ListTamedDinos {
     pub entry_widgets_count: i32 = 0
+    pub dino_list: Vec<TWeakObjectPtr_APrimalDinoCharacter_FWeakObjectPtr_FIndexToObject> = []
+    pub dino_list_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_MainMenu
@@ -24376,6 +24411,11 @@ pub struct UUI_MissionList {
 pub struct UUI_MissionList_FMissionWidgetInfo {
     pub sort_order: i32 = 0
     pub b_is_selected: bool = false
+}
+
+/// @derived ShooterGame.pdb UUI_OptionsMenu
+pub struct UUI_OptionsMenu {
+    pub object_flags: u32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_PaintingsList
@@ -25109,6 +25149,20 @@ priv fn ark_table_42bd040_4_256_32(i: u64) -> u32 {
         254u64 => 0x3f7dcbecu32
         255u64 => 0x3f800000u32
         _ => 0u32
+    }
+}
+
+priv fn ark_table_42c36e8_1_8_8(i: u64) -> u8 {
+    match i {
+        0u64 => 0x0u8
+        1u64 => 0x1u8
+        2u64 => 0x3u8
+        3u64 => 0x7u8
+        4u64 => 0xfu8
+        5u64 => 0x1fu8
+        6u64 => 0x3fu8
+        7u64 => 0x7fu8
+        _ => 0u8
     }
 }
 

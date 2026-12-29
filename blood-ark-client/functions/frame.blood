@@ -100,6 +100,14 @@ pub fn Heard.text(h: Heard, v: u64) -> str {
     "s;"
 }
 
+pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str {
+    if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
+
+fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str {
+    if oi == 0i32 && sn == 0i32 { "@;" } else { "($kind ObjectIndex=$oi,ObjectSerialNumber=$sn)" }
+}
+
 struct Frame {
     heard: Heard
     parts: Vec<Part>

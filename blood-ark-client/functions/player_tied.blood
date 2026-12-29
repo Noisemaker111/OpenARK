@@ -574,6 +574,18 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructure.bp_prevent_placing_on_floor_structure(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalStructure::BPPreventPlacingStructureOntoMe" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FHitResult { b_blocking_hit: f.bool(["arg2.bBlockingHit"]), b_start_penetrating: f.bool(["arg2.bStartPenetrating"]), b_volatile_collision: f.bool(["arg2.bVolatileCollision"]), time: f.f32(["arg2.Time"]), location_x: f.f32(["arg2.Location.X"]), location_y: f.f32(["arg2.Location.Y"]), location_z: f.f32(["arg2.Location.Z"]), normal_x: f.f32(["arg2.Normal.X"]), normal_y: f.f32(["arg2.Normal.Y"]), normal_z: f.f32(["arg2.Normal.Z"]), impact_point_x: f.f32(["arg2.ImpactPoint.X"]), impact_point_y: f.f32(["arg2.ImpactPoint.Y"]), impact_point_z: f.f32(["arg2.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg2.ImpactNormal.X"]), impact_normal_y: f.f32(["arg2.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg2.ImpactNormal.Z"]), trace_start_x: f.f32(["arg2.TraceStart.X"]), trace_start_y: f.f32(["arg2.TraceStart.Y"]), trace_start_z: f.f32(["arg2.TraceStart.Z"]), trace_end_x: f.f32(["arg2.TraceEnd.X"]), trace_end_y: f.f32(["arg2.TraceEnd.Y"]), trace_end_z: f.f32(["arg2.TraceEnd.Z"]), penetration_depth: f.f32(["arg2.PenetrationDepth"]), item: f.number(["arg2.Item"]).to_i32(), phys_material_object_index: f.number(["arg2.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg2.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg2.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg2.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg2.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg2.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg2.BodyInstance"]), bone_name: f.name(["arg2.BoneName"]), face_index: f.number(["arg2.FaceIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalStructure.bp_prevent_placing_structure_onto_me(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructure::BPPreventUsingAsFloorForStructure" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = FPlacementData { adjusted_location_x: f.f32(["arg0.AdjustedLocation.X"]), adjusted_location_y: f.f32(["arg0.AdjustedLocation.Y"]), adjusted_location_z: f.f32(["arg0.AdjustedLocation.Z"]), adjusted_rotation_pitch: f.f32(["arg0.AdjustedRotation.Pitch"]), adjusted_rotation_yaw: f.f32(["arg0.AdjustedRotation.Yaw"]), adjusted_rotation_roll: f.f32(["arg0.AdjustedRotation.Roll"]), b_snapped: f.bool(["arg0.bSnapped"]), b_disable_encroachment_check: f.bool(["arg0.bDisableEncroachmentCheck"]), my_snap_to_index: f.number(["arg0.MySnapToIndex"]).to_i32(), their_snap_to_index: f.number(["arg0.TheirSnapToIndex"]).to_i32(), floor_hit_actor: f.thing(["arg0.FloorHitActor"]), parent_structure: f.thing(["arg0.ParentStructure"]), force_placed_on_floor_parent_structure: f.thing(["arg0.ForcePlacedOnFloorParentStructure"]), replaces_structure: f.thing(["arg0.ReplacesStructure"]), attach_to_pawn: f.thing(["arg0.AttachToPawn"]), attach_to_bone: f.name(["arg0.AttachToBone"]), dino_character: f.thing(["arg0.DinoCharacter"]) }
@@ -661,6 +673,13 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalStructure.is_valid_snap_point_to(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructure::MultiAddStructuresPlacedOnFloor" => {
             let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg0 = f.thing(["arg0"])
@@ -672,13 +691,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             APrimalStructure.multi_add_structures_placed_on_floor(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructure::OnClientReceiveStructuresPlacedOnFloor" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.StructuresPlacedOnFloor") {
@@ -1441,6 +1453,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
             let arg0 = f.thing(["arg0"])
@@ -1488,13 +1507,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::ForceCraftPressed" => {
             let this = AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
             AShooterPlayerController.force_craft_pressed(mut this)
@@ -2227,6 +2239,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon.bp_on_scoped(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::BPOnStartTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.bool(["arg0"])
@@ -2237,13 +2256,6 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon.bp_on_start_targeting(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::BPOnStopTargeting" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.bool(["arg0"])
@@ -2402,6 +2414,20 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = AShooterWeapon.bp_weapon_can_fire(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::BPWeaponDealDamage" => {
+            let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), b_volatile_collision: f.bool(["arg0.bVolatileCollision"]), time: f.f32(["arg0.Time"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), normal_x: f.f32(["arg0.Normal.X"]), normal_y: f.f32(["arg0.Normal.Y"]), normal_z: f.f32(["arg0.Normal.Z"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]), impact_point_z: f.f32(["arg0.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg0.ImpactNormal.X"]), impact_normal_y: f.f32(["arg0.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg0.ImpactNormal.Z"]), trace_start_x: f.f32(["arg0.TraceStart.X"]), trace_start_y: f.f32(["arg0.TraceStart.Y"]), trace_start_z: f.f32(["arg0.TraceStart.Z"]), trace_end_x: f.f32(["arg0.TraceEnd.X"]), trace_end_y: f.f32(["arg0.TraceEnd.Y"]), trace_end_z: f.f32(["arg0.TraceEnd.Z"]), penetration_depth: f.f32(["arg0.PenetrationDepth"]), item: f.number(["arg0.Item"]).to_i32(), phys_material_object_index: f.number(["arg0.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg0.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg0.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg0.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg0.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg0.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg0.BodyInstance"]), bone_name: f.name(["arg0.BoneName"]), face_index: f.number(["arg0.FaceIndex"]).to_i32() }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg3 = TSubclassOf_UDamageType { class: f.thing(["arg3.Class"]) }
+            let arg4 = f.f32(["arg4"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AShooterWeapon.bp_weapon_deal_damage(this, arg0, arg1, arg2, arg3, arg4, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("${given}")
         }
         "AShooterWeapon::BPWeaponZoom" => {
             let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
@@ -2837,6 +2863,13 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.bColorizeRegions.5"], if this.b_colorize_regions_5 { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::ServerSetColorizeRegion_Implementation" => {
             let this = AShooterWeapon { b_colorize_regions_0: f.bool(["this.bColorizeRegions.0"]), b_colorize_regions_1: f.bool(["this.bColorizeRegions.1"]), b_colorize_regions_2: f.bool(["this.bColorizeRegions.2"]), b_colorize_regions_3: f.bool(["this.bColorizeRegions.3"]), b_colorize_regions_4: f.bool(["this.bColorizeRegions.4"]), b_colorize_regions_5: f.bool(["this.bColorizeRegions.5"]) }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2859,13 +2892,6 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon.server_stop_secondary_action_implementation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon::SetAmmoInClip" => {
             let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -3209,6 +3235,19 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Instant.bp_post_spawn_trail_effect(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterWeapon_Instant::BPSpawnImpactEffects" => {
+            let this = AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), b_volatile_collision: f.bool(["arg0.bVolatileCollision"]), time: f.f32(["arg0.Time"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), normal_x: f.f32(["arg0.Normal.X"]), normal_y: f.f32(["arg0.Normal.Y"]), normal_z: f.f32(["arg0.Normal.Z"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]), impact_point_z: f.f32(["arg0.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg0.ImpactNormal.X"]), impact_normal_y: f.f32(["arg0.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg0.ImpactNormal.Z"]), trace_start_x: f.f32(["arg0.TraceStart.X"]), trace_start_y: f.f32(["arg0.TraceStart.Y"]), trace_start_z: f.f32(["arg0.TraceStart.Z"]), trace_end_x: f.f32(["arg0.TraceEnd.X"]), trace_end_y: f.f32(["arg0.TraceEnd.Y"]), trace_end_z: f.f32(["arg0.TraceEnd.Z"]), penetration_depth: f.f32(["arg0.PenetrationDepth"]), item: f.number(["arg0.Item"]).to_i32(), phys_material_object_index: f.number(["arg0.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg0.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg0.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg0.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg0.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg0.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg0.BodyInstance"]), bone_name: f.name(["arg0.BoneName"]), face_index: f.number(["arg0.FaceIndex"]).to_i32() }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterWeapon_Instant.bp_spawn_impact_effects(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AShooterWeapon_Instant::ClampTrailEndLocation" => {
             let this = AShooterWeapon_Instant {  }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3264,6 +3303,19 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this, arg0)
             f.put(["this.ChargeStartTime"], f.heard.f64(this.charge_start_time))
             f.give("-")
+        }
+        "AShooterWeapon_InstantPenetrating::BPStopPenetratingAtHit" => {
+            let this = AShooterWeapon_InstantPenetrating { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), b_volatile_collision: f.bool(["arg0.bVolatileCollision"]), time: f.f32(["arg0.Time"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), normal_x: f.f32(["arg0.Normal.X"]), normal_y: f.f32(["arg0.Normal.Y"]), normal_z: f.f32(["arg0.Normal.Z"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]), impact_point_z: f.f32(["arg0.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg0.ImpactNormal.X"]), impact_normal_y: f.f32(["arg0.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg0.ImpactNormal.Z"]), trace_start_x: f.f32(["arg0.TraceStart.X"]), trace_start_y: f.f32(["arg0.TraceStart.Y"]), trace_start_z: f.f32(["arg0.TraceStart.Z"]), trace_end_x: f.f32(["arg0.TraceEnd.X"]), trace_end_y: f.f32(["arg0.TraceEnd.Y"]), trace_end_z: f.f32(["arg0.TraceEnd.Z"]), penetration_depth: f.f32(["arg0.PenetrationDepth"]), item: f.number(["arg0.Item"]).to_i32(), phys_material_object_index: f.number(["arg0.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg0.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg0.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg0.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg0.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg0.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg0.BodyInstance"]), bone_name: f.name(["arg0.BoneName"]), face_index: f.number(["arg0.FaceIndex"]).to_i32() }
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = AShooterWeapon_InstantPenetrating.bp_stop_penetrating_at_hit(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess" => {
             let this = AShooterWeapon_InstantPenetrating {  }
@@ -3475,6 +3527,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Projectile.bp_select_projectile_to_fire(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Projectile::ClearLockOn" => {
             let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32(), current_lock_on_time: f.f32(["this.CurrentLockOnTime"]), b_has_locked_target: f.bool(["this.bHasLockedTarget"]), lock_on_actor_object_index: f.number(["this.LockOnActor.ObjectIndex"]).to_i32(), lock_on_actor_object_serial_number: f.number(["this.LockOnActor.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
@@ -3516,13 +3575,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Projectile.on_hide_projectile(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_Projectile::OnUnHideProjectile" => {
             let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -4340,6 +4392,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::AllowCraftingResourceConsumption" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]) }
             let arg0 = TSubclassOf_UPrimalItem {  }
@@ -4371,13 +4430,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.bp_allow_add_inventory_item(this, arg0, arg1, arg2, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::BPAllowUseInInventory" => {
             let this = UPrimalInventoryComponent {  }
             let arg0 = f.thing(["arg0"])
@@ -5159,6 +5211,13 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::GetRole" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -5251,13 +5310,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.has_item_of_same_type(this, arg0, every_u_class, this_equipped_items_each_at, this_equipped_items_each_at_my_item_skin_at, this_equipped_items_each_at_my_map_override_item_skin_at, this_inventory_items_each_at, this_inventory_items_each_at_my_item_skin_at, this_inventory_items_each_at_my_map_override_item_skin_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::HasItemsEquipped" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.EquippedItems") {
@@ -6307,6 +6359,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_can_use(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::BPClientHandleItemNetExecCommand" => {
             let this = UPrimalItem {  }
             let arg0 = f.name(["arg0"])
@@ -6314,6 +6373,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let arg2 = f.thing(["arg2"])
             UPrimalItem.bp_client_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
+        }
+        "UPrimalItem::BPConsumeProjectileImpact" => {
+            let this = UPrimalItem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FHitResult { b_blocking_hit: f.bool(["arg1.bBlockingHit"]), b_start_penetrating: f.bool(["arg1.bStartPenetrating"]), b_volatile_collision: f.bool(["arg1.bVolatileCollision"]), time: f.f32(["arg1.Time"]), location_x: f.f32(["arg1.Location.X"]), location_y: f.f32(["arg1.Location.Y"]), location_z: f.f32(["arg1.Location.Z"]), normal_x: f.f32(["arg1.Normal.X"]), normal_y: f.f32(["arg1.Normal.Y"]), normal_z: f.f32(["arg1.Normal.Z"]), impact_point_x: f.f32(["arg1.ImpactPoint.X"]), impact_point_y: f.f32(["arg1.ImpactPoint.Y"]), impact_point_z: f.f32(["arg1.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg1.ImpactNormal.X"]), impact_normal_y: f.f32(["arg1.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg1.ImpactNormal.Z"]), trace_start_x: f.f32(["arg1.TraceStart.X"]), trace_start_y: f.f32(["arg1.TraceStart.Y"]), trace_start_z: f.f32(["arg1.TraceStart.Z"]), trace_end_x: f.f32(["arg1.TraceEnd.X"]), trace_end_y: f.f32(["arg1.TraceEnd.Y"]), trace_end_z: f.f32(["arg1.TraceEnd.Z"]), penetration_depth: f.f32(["arg1.PenetrationDepth"]), item: f.number(["arg1.Item"]).to_i32(), phys_material_object_index: f.number(["arg1.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg1.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg1.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg1.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg1.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg1.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg1.BodyInstance"]), bone_name: f.name(["arg1.BoneName"]), face_index: f.number(["arg1.FaceIndex"]).to_i32() }
+            let given = UPrimalItem.bp_consume_projectile_impact(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::BPCrafted" => {
             let this = UPrimalItem {  }
@@ -6338,13 +6404,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             UPrimalItem.bp_equipped_item_on_xp_earning(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPForceAllowRemoteAddToInventory" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -6880,6 +6939,13 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["arg0.bHasCachedOwner"], if arg0.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_10(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::CanSpoil" => {
             let this = UPrimalItem { b_is_blueprint: f.bool(["this.bIsBlueprint"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), spoiling_time: f.f32(["this.SpoilingTime"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -6953,13 +7019,6 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             UPrimalItem.client_handle_item_net_exec_command(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_10(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::ClientUpdatedWeaponClipAmmo" => {
             let this = UPrimalItem {  }
             UPrimalItem.client_updated_weapon_clip_ammo(this, mut f.heard)
@@ -7861,6 +7920,13 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.MissionClass.Class"], f.heard.thing(arg0_at.mission_class_class))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_11(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FClimbingTransitionParams>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FClimbingTransitionParams {  }
             let arg0 = f.thing(["arg0"])
@@ -7955,13 +8021,6 @@ priv fn player_tied_10(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"], f.heard.thing(arg0_at.linked_specified_color_shared_reference_count_reference_controller))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_11(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FTickPrerequisite>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FTickPrerequisite {  }
             let arg0 = f.thing(["arg0"])

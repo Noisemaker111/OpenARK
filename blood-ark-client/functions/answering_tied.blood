@@ -274,6 +274,21 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             AHazardTrigger.on_deactivated(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AHazardTrigger::OnTriggerBeginOverlap" => {
+            let this = AHazardTrigger { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_on_trigger_begin_overlap: f.bool(["this.bUseBPOnTriggerBeginOverlap"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg3 = f.bool(["arg3"])
+            let arg4 = FHitResult { b_blocking_hit: f.bool(["arg4.bBlockingHit"]), b_start_penetrating: f.bool(["arg4.bStartPenetrating"]), b_volatile_collision: f.bool(["arg4.bVolatileCollision"]), time: f.f32(["arg4.Time"]), location_x: f.f32(["arg4.Location.X"]), location_y: f.f32(["arg4.Location.Y"]), location_z: f.f32(["arg4.Location.Z"]), normal_x: f.f32(["arg4.Normal.X"]), normal_y: f.f32(["arg4.Normal.Y"]), normal_z: f.f32(["arg4.Normal.Z"]), impact_point_x: f.f32(["arg4.ImpactPoint.X"]), impact_point_y: f.f32(["arg4.ImpactPoint.Y"]), impact_point_z: f.f32(["arg4.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg4.ImpactNormal.X"]), impact_normal_y: f.f32(["arg4.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg4.ImpactNormal.Z"]), trace_start_x: f.f32(["arg4.TraceStart.X"]), trace_start_y: f.f32(["arg4.TraceStart.Y"]), trace_start_z: f.f32(["arg4.TraceStart.Z"]), trace_end_x: f.f32(["arg4.TraceEnd.X"]), trace_end_y: f.f32(["arg4.TraceEnd.Y"]), trace_end_z: f.f32(["arg4.TraceEnd.Z"]), penetration_depth: f.f32(["arg4.PenetrationDepth"]), item: f.number(["arg4.Item"]).to_i32(), phys_material_object_index: f.number(["arg4.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg4.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg4.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg4.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg4.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg4.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg4.BodyInstance"]), bone_name: f.name(["arg4.BoneName"]), face_index: f.number(["arg4.FaceIndex"]).to_i32() }
+            let arg0_at = AActor { class: f.thing(["arg0*.Class"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AHazardTrigger.on_trigger_begin_overlap(this, arg0, arg1, arg2, arg3, arg4, arg0_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AHazardTrigger::OnTriggerEndOverlap" => {
             let this = AHazardTrigger { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_on_trigger_end_overlap: f.bool(["this.bUseBPOnTriggerEndOverlap"]) }
             let arg0 = f.thing(["arg0"])
@@ -777,6 +792,13 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             APlayerController.client_process_net_exec_command_unreliable_implementation(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APlayerController::ClientProcessSimpleNetExecCommandBP_Implementation" => {
             let this = APlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -789,13 +811,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             APlayerController.client_process_simple_net_exec_command_bp_implementation(this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, arg0_at_outer_owning_world_persistent_level, mut program, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation" => {
             let this = APlayerController {  }
             let arg0 = f.thing(["arg0"])
@@ -1482,6 +1497,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_on_rep_is_charging(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::BPSentKilledNotification" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1492,13 +1514,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalDinoCharacter.bp_sent_killed_notification(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::BP_OnPostNetReplication" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -2322,13 +2337,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
             f.give("-")
         }
-        "AShooterCharacter::ClientNotifyLevelUp_Implementation" => {
-            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]) }
-            AShooterCharacter.client_notify_level_up_implementation(this, this_outer, this_outer_owning_world, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -2336,6 +2344,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterCharacter::ClientNotifyLevelUp_Implementation" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]) }
+            AShooterCharacter.client_notify_level_up_implementation(this, this_outer, this_outer_owning_world, mut f.heard)
+            f.give("-")
+        }
         "AShooterCharacter::ClientNotifyTribeRequest" => {
             let row1: Vec<u16> = []
             for i in 0..f.count("this.LastRequestedTribeName") {
@@ -3063,6 +3078,18 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             AShooterProjectile_Swarm.bp_get_boid_spawn_location_and_velocity(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterProjectile_Swarm::BPOnBoidExplode" => {
+            let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FHitResult { b_blocking_hit: f.bool(["arg2.bBlockingHit"]), b_start_penetrating: f.bool(["arg2.bStartPenetrating"]), b_volatile_collision: f.bool(["arg2.bVolatileCollision"]), time: f.f32(["arg2.Time"]), location_x: f.f32(["arg2.Location.X"]), location_y: f.f32(["arg2.Location.Y"]), location_z: f.f32(["arg2.Location.Z"]), normal_x: f.f32(["arg2.Normal.X"]), normal_y: f.f32(["arg2.Normal.Y"]), normal_z: f.f32(["arg2.Normal.Z"]), impact_point_x: f.f32(["arg2.ImpactPoint.X"]), impact_point_y: f.f32(["arg2.ImpactPoint.Y"]), impact_point_z: f.f32(["arg2.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg2.ImpactNormal.X"]), impact_normal_y: f.f32(["arg2.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg2.ImpactNormal.Z"]), trace_start_x: f.f32(["arg2.TraceStart.X"]), trace_start_y: f.f32(["arg2.TraceStart.Y"]), trace_start_z: f.f32(["arg2.TraceStart.Z"]), trace_end_x: f.f32(["arg2.TraceEnd.X"]), trace_end_y: f.f32(["arg2.TraceEnd.Y"]), trace_end_z: f.f32(["arg2.TraceEnd.Z"]), penetration_depth: f.f32(["arg2.PenetrationDepth"]), item: f.number(["arg2.Item"]).to_i32(), phys_material_object_index: f.number(["arg2.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg2.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg2.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg2.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg2.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg2.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg2.BodyInstance"]), bone_name: f.name(["arg2.BoneName"]), face_index: f.number(["arg2.FaceIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            AShooterProjectile_Swarm.bp_on_boid_explode(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AShooterProjectile_Swarm::GetNumberOfBoidsInFlight" => {
             let row1: Vec<FBoid> = []
             for i in 0..f.count("this.SwarmData") {
@@ -3233,6 +3260,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FCollisionObjectQueryParams.is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FCurrentLoginAuthCheck::IsFinished" => {
             let this = FCurrentLoginAuthCheck { b_login_lock_finished: f.bool(["this.bLoginLock_Finished"]), b_auth_check_finished: f.bool(["this.bAuthCheck_Finished"]) }
             let given = FCurrentLoginAuthCheck.is_finished(this)
@@ -3243,13 +3277,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let given = FCurrentLoginAuthCheck.was_successful_login(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FImageWrapperBase::GetHeight" => {
             let this = FImageWrapperBase { height: f.number(["this.Height"]).to_i32() }
             let given = FImageWrapperBase.get_height(this)
@@ -4047,6 +4074,13 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.ControlledPawn"], f.heard.thing(this.controlled_pawn))
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPreviewImage::GetPreviewMesh" => {
             let this = UPreviewImage { preview_mesh: f.thing(["this.PreviewMesh"]) }
             let given = UPreviewImage.get_preview_mesh(this)
@@ -4059,13 +4093,6 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.Pawn"], f.heard.thing(this.pawn))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalCableComponent::CalcBounds" => {
             let row1: Vec<FCableParticle> = []
             for i in 0..f.count("this.Particles") {

@@ -438,3 +438,69 @@ class Wave6Simplifications(TestCase):
             got = r.handed(sig, s)
             self.assertEqual(got[1][1].op, "unseen")
             self.assertEqual(got[2][1].op, "unseen")
+
+    def test_lambda_type_resolves_unique_qualified_layout(self):
+        layouts = SimpleNamespace(
+            places={
+                "Foo::Bar::__l3::<lambda_abc>": (8, {}),
+                "Dup1::__l1::<lambda_dup>": (8, {}),
+                "Dup2::__l2::<lambda_dup>": (8, {}),
+            },
+            known=lambda t: t in {"Foo::Bar::__l3::<lambda_abc>"},
+        )
+        p = nm.Places(layouts)
+        self.assertEqual(p._lambda_type("<lambda_abc>"), "Foo::Bar::__l3::<lambda_abc>")
+        self.assertEqual(p._lambda_type("<lambda_dup>"), "<lambda_dup>")
+
+    def test_flush_array_mem_emits_puts_before_copy(self):
+        r = nm.Reader.__new__(nm.Reader)
+        s = nm.State()
+        s.mem, s.calls = {}, ()
+        leaf = nm.Leaf(0, 32, (".X",), "int", None)
+        idx = nm.const(2, 64)
+        val = nm.const(42, 32)
+        s.mem[("this.Items[]", idx), leaf] = val
+        self.assertTrue(r.flush_array_mem(s, "this.Items[]"))
+        self.assertEqual(s.mem, {})
+        self.assertEqual(s.calls, (("put", "this.Items[]", idx, leaf, val),))
+
+    def test_named_propagates_entry_isa_to_loop_var(self):
+        r = nm.Reader.__new__(nm.Reader)
+        r.told = {}
+        r.pointers = {}
+        r.widths = {}
+        loop = nm.Loop(0x100)
+        place = ("regs", "rbx")
+        loop.places[place] = {0, 64}
+        loop.pieces.add((place, 0, 64))
+        s = nm.State()
+        s.regs, s.mem, s.stack, s.flags, s.calls = {}, {}, {}, None, ()
+        s.freed, s.heap, s.heap_copy, s.tls = frozenset(), {}, {}, {}
+        leaf = nm.Leaf(0, 64, (".Field",), "obj", "UField")
+        init_ptr = nm.node("leaf", 64, "this", leaf)
+        s.regs["rbx"] = init_ptr
+        s.facts = {nm.node("isa", 1, init_ptr, "UProperty")}
+        out = r.named(loop, s)
+        v = out.regs["rbx"]
+        self.assertEqual(v.op, "var")
+        self.assertIn(nm.node("isa", 1, v, "UProperty"), out.facts)
+        self.assertEqual(loop.isa, [(v, place, 0, 64, "UProperty")])
+        loop.bad_isa.add((place, 0, 64, "UProperty"))
+        out2 = r.named(loop, s)
+        self.assertNotIn(nm.node("isa", 1, out2.regs["rbx"], "UProperty"), out2.facts)
+
+    def test_cat_folds_named_with_split_zero_bytes(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            low = nm.ext(nm.node("named", 64, "PhysicsVolumeChanged", 0), 0, 32)
+            full = nm.cat(low, nm.const(0, 8), nm.const(0, 8), nm.const(0, 8), nm.const(0, 8))
+            self.assertEqual(full.op, "named")
+            self.assertEqual(full.a, ("PhysicsVolumeChanged", 0))
+
+    def test_min_size_handles_ite_and_unsigned_bounds(self):
+        with mock.patch.object(nm.Node, "made", dict(nm.FIRST_NODES)):
+            n = nm.node("leaf", 32, "this", nm.Leaf(0, 32, (".Num",), "int", None))
+            cond = nm.less("slt", n, nm.const(4, 32))
+            sz = nm.mul(nm.cat(nm.ite(cond, nm.const(4, 32), n), nm.const(0, 32)), nm.const(8, 64))
+            self.assertGreaterEqual(nm.Reader._min_size(sz, frozenset()), 32)
+            facts = frozenset({nm.no(nm.less("ult", n, nm.const(3, 32)))})
+            self.assertEqual(nm.Reader._min_size(nm.cat(n, nm.const(0, 32)), facts), 3)

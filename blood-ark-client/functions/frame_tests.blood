@@ -121,4 +121,8 @@ test "a frame string's text is recovered from its #data handle" {
     let data = f.thing(["arg0#data"])
     assert f.heard.text(data) == "sJump;"
     assert f.heard.text(0u64) == "s;"
+    assert f.heard.weak_ptr("TWeakObjectPtr<AActor>", 0i32, 0i32) == "@;"
+    assert f.heard.weak_ptr("TWeakObjectPtr<AActor>", 7i32, 42i32) == "(TWeakObjectPtr<AActor> ObjectIndex=7,ObjectSerialNumber=42)"
+    assert f.weak_ptr("TWeakObjectPtr<AActor>", 0i32, 0i32) == "@;"
+    assert f.weak_ptr("TWeakObjectPtr<AActor>", 7i32, 42i32) == "(TWeakObjectPtr<AActor> ObjectIndex=7,ObjectSerialNumber=42)"
 }
