@@ -80,6 +80,10 @@ class Writer:
 
     def _u(self, n):
         w, t = wide(n.w), f"u{wide(n.w)}"
+        if (n, "s") in self.named and n.w == w:
+            return f"{self.named[n, 's']}.to_{t}()"
+        if (n, "f") in self.named and n.w in (32, 64):
+            return f"std.f{n.w}.to_bits({self.named[n, 'f']})"
         op = n.op
         if n.w == 1:
             return f"(if {self.b(n)} {{ 1{t} }} else {{ 0{t} }})"
@@ -156,6 +160,8 @@ class Writer:
     def _s(self, n):
         w = wide(n.w)
         t, op = f"i{w}", n.op
+        if (n, "u") in self.named and n.w == w:
+            return f"{self.named[n, 'u']}.to_{t}()"
         if op == "const":
             v = n.a[0] - (1 << n.w) if n.a[0] >> (n.w - 1) else n.a[0]
             return f"({v}{t})" if v < 0 else f"{v}{t}"
@@ -192,6 +198,8 @@ class Writer:
 
     def _f(self, n):
         t, op = f"f{n.w}", n.op
+        if (n, "u") in self.named and n.w in (32, 64):
+            return f"std.{t}.from_bits({self.named[n, 'u']})"
         if op == "const":
             v = struct.unpack("<f" if n.w == 32 else "<d", n.a[0].to_bytes(n.w // 8, "little"))[0]
             if v != v or v in (float("inf"), float("-inf")) or n.a[0] == 1 << (n.w - 1) or 0 < abs(v) < 1e-30 or abs(v) > 1e15:
