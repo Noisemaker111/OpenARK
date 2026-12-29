@@ -32655,6 +32655,116 @@ pub fn UScriptStruct_TCppStructOps_FSplineMeshParams.construct(this: UScriptStru
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSplineMeshParams>::Copy
+pub fn UScriptStruct_TCppStructOps_FSplineMeshParams.copy_(this: UScriptStruct_TCppStructOps_FSplineMeshParams, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FSplineMeshParams, mut arg0_each: Vec<FSplineMeshParams>, arg1_each: Vec<FSplineMeshParams>) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let start_pos_x1: f32 = 0.0
+    let start_pos_y1: f32 = 0.0
+    let start_pos_z1: f32 = 0.0
+    let start_tangent_x1: f32 = 0.0
+    let start_tangent_y1: f32 = 0.0
+    let start_tangent_z1: f32 = 0.0
+    let start_scale_x1: f32 = 0.0
+    let start_scale_y1: f32 = 0.0
+    let start_roll1: f32 = 0.0
+    let start_offset_x1: f32 = 0.0
+    let start_offset_y1: f32 = 0.0
+    let end_pos_x1: f32 = 0.0
+    let end_pos_y1: f32 = 0.0
+    let end_pos_z1: f32 = 0.0
+    let end_tangent_x1: f32 = 0.0
+    let end_tangent_y1: f32 = 0.0
+    let end_tangent_z1: f32 = 0.0
+    let end_scale_x1: f32 = 0.0
+    let end_scale_y1: f32 = 0.0
+    let end_roll1: f32 = 0.0
+    let end_offset_x1: f32 = 0.0
+    let end_offset_y1: f32 = 0.0
+    let v1 = arg2 == 0i32
+    if arg2 != 0i32 {
+        round1 = 0u64
+        x1 = arg2.to_u32()
+        start_pos_x1 = arg0_at.start_pos_x
+        start_pos_y1 = arg0_at.start_pos_y
+        start_pos_z1 = arg0_at.start_pos_z
+        start_tangent_x1 = arg0_at.start_tangent_x
+        start_tangent_y1 = arg0_at.start_tangent_y
+        start_tangent_z1 = arg0_at.start_tangent_z
+        start_scale_x1 = arg0_at.start_scale_x
+        start_scale_y1 = arg0_at.start_scale_y
+        start_roll1 = arg0_at.start_roll
+        start_offset_x1 = arg0_at.start_offset_x
+        start_offset_y1 = arg0_at.start_offset_y
+        end_pos_x1 = arg0_at.end_pos_x
+        end_pos_y1 = arg0_at.end_pos_y
+        end_pos_z1 = arg0_at.end_pos_z
+        end_tangent_x1 = arg0_at.end_tangent_x
+        end_tangent_y1 = arg0_at.end_tangent_y
+        end_tangent_z1 = arg0_at.end_tangent_z
+        end_scale_x1 = arg0_at.end_scale_x
+        end_scale_y1 = arg0_at.end_scale_y
+        end_roll1 = arg0_at.end_roll
+        end_offset_x1 = arg0_at.end_offset_x
+        end_offset_y1 = arg0_at.end_offset_y
+        loop {
+            let v2 = arg1.wrapping_add(round1.wrapping_mul(88u64)) == arg0
+            if round1 < arg0_each.len() { arg0_each[round1].start_pos_x = if v2 { start_pos_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_pos_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_pos_y = if v2 { start_pos_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_pos_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_pos_z = if v2 { start_pos_z1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_pos_z } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_tangent_x = if v2 { start_tangent_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_tangent_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_tangent_y = if v2 { start_tangent_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_tangent_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_tangent_z = if v2 { start_tangent_z1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_tangent_z } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_scale_x = if v2 { start_scale_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_scale_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_scale_y = if v2 { start_scale_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_scale_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_roll = if v2 { start_roll1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_roll } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_offset_x = if v2 { start_offset_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_offset_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].start_offset_y = if v2 { start_offset_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).start_offset_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_pos_x = if v2 { end_pos_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_pos_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_pos_y = if v2 { end_pos_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_pos_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_pos_z = if v2 { end_pos_z1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_pos_z } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_tangent_x = if v2 { end_tangent_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_tangent_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_tangent_y = if v2 { end_tangent_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_tangent_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_tangent_z = if v2 { end_tangent_z1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_tangent_z } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_scale_x = if v2 { end_scale_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_scale_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_scale_y = if v2 { end_scale_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_scale_y } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_roll = if v2 { end_roll1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_roll } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_offset_x = if v2 { end_offset_x1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_offset_x } }
+            if round1 < arg0_each.len() { arg0_each[round1].end_offset_y = if v2 { end_offset_y1 } else { (arg1_each.get_cloned(round1) ?? FSplineMeshParams {}).end_offset_y } }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg2 != 0i32 {
+        arg0_at.start_pos_x = start_pos_x1
+        arg0_at.start_pos_y = start_pos_y1
+        arg0_at.start_pos_z = start_pos_z1
+        arg0_at.start_tangent_x = start_tangent_x1
+        arg0_at.start_tangent_y = start_tangent_y1
+        arg0_at.start_tangent_z = start_tangent_z1
+        arg0_at.start_scale_x = start_scale_x1
+        arg0_at.start_scale_y = start_scale_y1
+        arg0_at.start_roll = start_roll1
+        arg0_at.start_offset_x = start_offset_x1
+        arg0_at.start_offset_y = start_offset_y1
+        arg0_at.end_pos_x = end_pos_x1
+        arg0_at.end_pos_y = end_pos_y1
+        arg0_at.end_pos_z = end_pos_z1
+        arg0_at.end_tangent_x = end_tangent_x1
+        arg0_at.end_tangent_y = end_tangent_y1
+        arg0_at.end_tangent_z = end_tangent_z1
+        arg0_at.end_scale_x = end_scale_x1
+        arg0_at.end_scale_y = end_scale_y1
+        arg0_at.end_roll = end_roll1
+        arg0_at.end_offset_x = end_offset_x1
+        arg0_at.end_offset_y = end_offset_y1
+    }
+    true
+}
+
 /// @derived ShooterGame.exe USkeletalMeshComponent::AllocateTransformData
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.

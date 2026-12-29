@@ -4079,6 +4079,61 @@ pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.destruct(this: UScriptSt
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimNode_Base>::Copy
+pub fn UScriptStruct_TCppStructOps_FAnimNode_Base.copy_(this: UScriptStruct_TCppStructOps_FAnimNode_Base, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FAnimNode_Base, mut arg0_each: Vec<FAnimNode_Base>, arg1_each: Vec<FAnimNode_Base>) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let evaluate_graph_exposed_inputs_bound_function1: u64 = 0
+    let v1 = arg2 == 0i32
+    if arg2 != 0i32 {
+        round1 = 0u64
+        x1 = arg2.to_u32()
+        evaluate_graph_exposed_inputs_bound_function1 = arg0_at.evaluate_graph_exposed_inputs_bound_function
+        loop {
+            if round1 < arg0_each.len() { arg0_each[round1].evaluate_graph_exposed_inputs_bound_function = if (arg1.wrapping_add(((round1 & 0xfffffffffffffffu64) << 4u64)) == arg0) { evaluate_graph_exposed_inputs_bound_function1 } else { (arg1_each.get_cloned(round1) ?? FAnimNode_Base {}).evaluate_graph_exposed_inputs_bound_function } }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg2 != 0i32 {
+        arg0_at.evaluate_graph_exposed_inputs_bound_function = evaluate_graph_exposed_inputs_bound_function1
+    }
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimNode_RefPose>::Copy
+pub fn UScriptStruct_TCppStructOps_FAnimNode_RefPose.copy_(this: UScriptStruct_TCppStructOps_FAnimNode_RefPose, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FAnimNode_RefPose, mut arg0_each: Vec<FAnimNode_RefPose>, arg1_each: Vec<FAnimNode_RefPose>) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let evaluate_graph_exposed_inputs_bound_function1: u64 = 0
+    let ref_pose_type1: u8 = 0
+    let v1 = arg2 == 0i32
+    if arg2 != 0i32 {
+        round1 = 0u64
+        x1 = arg2.to_u32()
+        evaluate_graph_exposed_inputs_bound_function1 = arg0_at.evaluate_graph_exposed_inputs_bound_function
+        ref_pose_type1 = arg0_at.ref_pose_type
+        loop {
+            let v2 = arg1.wrapping_add(round1.wrapping_mul(24u64)) == arg0
+            if round1 < arg0_each.len() { arg0_each[round1].evaluate_graph_exposed_inputs_bound_function = if v2 { evaluate_graph_exposed_inputs_bound_function1 } else { (arg1_each.get_cloned(round1) ?? FAnimNode_RefPose {}).evaluate_graph_exposed_inputs_bound_function } }
+            if round1 < arg0_each.len() { arg0_each[round1].ref_pose_type = if v2 { ref_pose_type1 } else { (arg1_each.get_cloned(round1) ?? FAnimNode_RefPose {}).ref_pose_type } }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg2 != 0i32 {
+        arg0_at.evaluate_graph_exposed_inputs_bound_function = evaluate_graph_exposed_inputs_bound_function1
+        arg0_at.ref_pose_type = ref_pose_type1
+    }
+    true
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct
 pub fn UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator.destruct(this: UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator, arg0: u64, arg0_at: FAnimNode_TransitionPoseEvaluator, mut heard: Heard) {
     let v1 = arg0.wrapping_add(24u64)
@@ -4327,6 +4382,48 @@ pub fn UScriptStruct_TCppStructOps_FBoneNode.construct(this: UScriptStruct_TCppS
         arg0_at.parent_index_deprecated = (-1i32)
         arg0_at.translation_retargeting_mode = 0u8
     }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBoneNode>::Copy
+pub fn UScriptStruct_TCppStructOps_FBoneNode.copy_(this: UScriptStruct_TCppStructOps_FBoneNode, arg0: u64, arg1: u64, arg2: i32, mut arg0_at: FBoneNode, mut arg0_each: Vec<FBoneNode>, arg1_each: Vec<FBoneNode>) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let name_deprecated1: u64 = 0
+    let parent_index_deprecated1: u32 = 0
+    let translation_retargeting_mode1: u8 = 0
+    let b_lock_bone1: bool = false
+    let b_remove_bone1: bool = false
+    let v1 = arg2 == 0i32
+    if arg2 != 0i32 {
+        round1 = 0u64
+        x1 = arg2.to_u32()
+        name_deprecated1 = arg0_at.name_deprecated
+        parent_index_deprecated1 = arg0_at.parent_index_deprecated.to_u32()
+        translation_retargeting_mode1 = arg0_at.translation_retargeting_mode
+        b_lock_bone1 = arg0_at.b_lock_bone
+        b_remove_bone1 = arg0_at.b_remove_bone
+        loop {
+            let v2 = arg1.wrapping_add(((round1 & 0xfffffffffffffffu64) << 4u64)) == arg0
+            if round1 < arg0_each.len() { arg0_each[round1].name_deprecated = if v2 { name_deprecated1 } else { (arg1_each.get_cloned(round1) ?? FBoneNode {}).name_deprecated } }
+            if round1 < arg0_each.len() { arg0_each[round1].parent_index_deprecated = if v2 { parent_index_deprecated1.to_i32() } else { (arg1_each.get_cloned(round1) ?? FBoneNode {}).parent_index_deprecated } }
+            if round1 < arg0_each.len() { arg0_each[round1].translation_retargeting_mode = if v2 { translation_retargeting_mode1 } else { (arg1_each.get_cloned(round1) ?? FBoneNode {}).translation_retargeting_mode } }
+            if round1 < arg0_each.len() { arg0_each[round1].b_lock_bone = if v2 { b_lock_bone1 } else { (arg1_each.get_cloned(round1) ?? FBoneNode {}).b_lock_bone } }
+            if round1 < arg0_each.len() { arg0_each[round1].b_remove_bone = if v2 { b_remove_bone1 } else { (arg1_each.get_cloned(round1) ?? FBoneNode {}).b_remove_bone } }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg2 != 0i32 {
+        arg0_at.name_deprecated = name_deprecated1
+        arg0_at.parent_index_deprecated = parent_index_deprecated1.to_i32()
+        arg0_at.translation_retargeting_mode = translation_retargeting_mode1
+        arg0_at.b_lock_bone = b_lock_bone1
+        arg0_at.b_remove_bone = b_remove_bone1
+    }
+    true
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCollisionResponse>::Construct

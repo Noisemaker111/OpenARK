@@ -2464,6 +2464,18 @@ pub struct FAIMessageObserver {
     pub b_filter_by_id: bool = false
 }
 
+/// @derived ShooterGame.pdb FAIPredictionEvent
+pub struct FAIPredictionEvent {
+    pub requestor: u64 = 0
+    pub predicted_actor: u64 = 0
+    pub time_to_predict: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FAIRequestID
+pub struct FAIRequestID {
+    pub request_id: u32 = 0
+}
+
 /// @derived ShooterGame.pdb FARKTributeDino
 pub struct FARKTributeDino {
     pub version: f32 = 0.0
@@ -2513,6 +2525,20 @@ pub struct FActiveVertexAnim {
     pub vert_anim: u64 = 0
     pub weight: f32 = 0.0
     pub time: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FAnchorData
+pub struct FAnchorData {
+    pub offsets_left: f32 = 0.0
+    pub offsets_top: f32 = 0.0
+    pub offsets_right: f32 = 0.0
+    pub offsets_bottom: f32 = 0.0
+    pub anchors_minimum_x: f32 = 0.0
+    pub anchors_minimum_y: f32 = 0.0
+    pub anchors_maximum_x: f32 = 0.0
+    pub anchors_maximum_y: f32 = 0.0
+    pub alignment_x: f32 = 0.0
+    pub alignment_y: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FAnchors
@@ -2571,6 +2597,11 @@ pub struct FAnimNode_ApplyAdditive {
     pub additive_b_processed: bool = false
 }
 
+/// @derived ShooterGame.pdb FAnimNode_Base
+pub struct FAnimNode_Base {
+    pub evaluate_graph_exposed_inputs_bound_function: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FAnimNode_BlendListBase
 pub struct FAnimNode_BlendListBase {
     pub blend_pose: Vec<FPoseLink> = []
@@ -2595,6 +2626,12 @@ pub struct FAnimNode_LayeredBoneBlend {
 
 /// @derived ShooterGame.pdb FAnimNode_LookAt
 pub struct FAnimNode_LookAt {}
+
+/// @derived ShooterGame.pdb FAnimNode_RefPose
+pub struct FAnimNode_RefPose {
+    pub evaluate_graph_exposed_inputs_bound_function: u64 = 0
+    pub ref_pose_type: u8 = 0
+}
 
 /// @derived ShooterGame.pdb FAnimNode_RotationOffsetBlendSpace
 pub struct FAnimNode_RotationOffsetBlendSpace {
@@ -4541,6 +4578,16 @@ pub struct FConsoleCommandBase {
     pub flags: u32 = 0
 }
 
+/// @derived ShooterGame.pdb FConsoleManager
+pub struct FConsoleManager {
+    pub console_objects_pairs_elements_data: Vec<TSetElement_TPair_FString_IConsoleObject> = []
+    pub console_objects_pairs_elements_data_data: u64 = 0
+    pub console_objects_pairs_hash_inline_data_0: i32 = 0
+    pub console_objects_pairs_hash_secondary_data_data: u64 = 0
+    pub console_objects_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub console_objects_pairs_hash_size: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FConsoleVariableRef<float>
 pub struct FConsoleVariableRef_float {
     pub main_value: f32 = 0.0
@@ -4865,6 +4912,9 @@ pub struct FCraftingResourceRequirement {
     pub resource_item_type_class: u64 = 0
     pub b_crafting_require_exact_resource_type: bool = false
 }
+
+/// @derived ShooterGame.pdb FCrc
+pub struct FCrc {}
 
 /// @derived ShooterGame.pdb FCubeFilterPS
 pub struct FCubeFilterPS {
@@ -7827,6 +7877,7 @@ pub struct FLayoutGeometry {
 
 /// @derived ShooterGame.pdb FLeaderboardColumnDefinition
 pub struct FLeaderboardColumnDefinition {
+    pub width_percent: f32 = 0.0
     pub column_padding_left: f32 = 0.0
     pub column_padding_top: f32 = 0.0
     pub column_padding_right: f32 = 0.0
@@ -14629,6 +14680,16 @@ pub struct FReflectionEnvironmentTiledDeferredCS {
     pub black_light_distance_fade_mad_num_bytes: u16 = 0
 }
 
+/// @derived ShooterGame.pdb FRemoteConfig
+pub struct FRemoteConfig {
+    pub config_buffers_pairs_elements_data: Vec<TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo> = []
+    pub config_buffers_pairs_elements_data_data: u64 = 0
+    pub config_buffers_pairs_hash_inline_data_0: i32 = 0
+    pub config_buffers_pairs_hash_secondary_data_data: u64 = 0
+    pub config_buffers_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub config_buffers_pairs_hash_size: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FRenderCommand
 pub struct FRenderCommand {}
 
@@ -15980,6 +16041,16 @@ pub struct FShaderComplexityApplyPS {
     pub shader_complexity_colors_buffer_index: u16 = 0
     pub shader_complexity_colors_base_index: u16 = 0
     pub shader_complexity_colors_num_bytes: u16 = 0
+}
+
+/// @derived ShooterGame.pdb FShaderParameterMap
+pub struct FShaderParameterMap {
+    pub parameter_map_pairs_elements_data: Vec<TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation> = []
+    pub parameter_map_pairs_elements_data_data: u64 = 0
+    pub parameter_map_pairs_hash_inline_data_0: i32 = 0
+    pub parameter_map_pairs_hash_secondary_data_data: u64 = 0
+    pub parameter_map_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
+    pub parameter_map_pairs_hash_size: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FShaderUniformBufferParameter
@@ -17391,6 +17462,17 @@ pub struct FTextSelection {
     pub location_a_offset: i32 = 0
     pub location_b_line_index: i32 = 0
     pub location_b_offset: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FTextSizingParameters
+pub struct FTextSizingParameters {
+    pub draw_xl: f32 = 0.0
+    pub draw_yl: f32 = 0.0
+    pub scaling_x: f32 = 0.0
+    pub scaling_y: f32 = 0.0
+    pub draw_font: u64 = 0
+    pub spacing_adjust_x: f32 = 0.0
+    pub spacing_adjust_y: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FTextStoreACP
@@ -18935,6 +19017,7 @@ pub struct SVirtualJoystick {
 
 /// @derived ShooterGame.pdb SWidget
 pub struct SWidget {
+    pub user_data: u64 = 0
     pub created_in_file_full_path: u64 = 0
     pub tag: u64 = 0
     pub enabled_state_value: bool = false
@@ -19893,6 +19976,32 @@ pub struct TSetElement_TPair_FShaderType_TRefCountPtr_FShader {
     pub hash_next_id_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TSetElement<TPair<FString,FRemoteConfigAsyncIOInfo> >
+pub struct TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo {
+    pub value_key: Vec<u16> = []
+    pub value_key_count: i32 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FString,FShaderParameterMap::FParameterAllocation> >
+pub struct TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation {
+    pub value_key: Vec<u16> = []
+    pub value_key_count: i32 = 0
+    pub value_value_buffer_index: u16 = 0
+    pub value_value_base_index: u16 = 0
+    pub value_value_size: u16 = 0
+    pub value_value_b_bound: bool = false
+    pub hash_next_id_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TSetElement<TPair<FString,IConsoleObject *> >
+pub struct TSetElement_TPair_FString_IConsoleObject {
+    pub value_key: Vec<u16> = []
+    pub value_key_count: i32 = 0
+    pub value_value: u64 = 0
+    pub hash_next_id_index: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TSetElement<TPair<FString,TSharedPtr<FJsonValue,0> > >
 pub struct TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 {
     pub value_key: Vec<u16> = []
@@ -20190,6 +20299,11 @@ pub struct TSharedRef_FPaintingStreamingJob_0 {
 
 /// @derived ShooterGame.pdb TSharedRef<FSlateFontAtlas,0>
 pub struct TSharedRef_FSlateFontAtlas_0 {
+    pub object: u64 = 0
+}
+
+/// @derived ShooterGame.pdb TSharedRef<SWidget,0>
+pub struct TSharedRef_SWidget_0 {
     pub object: u64 = 0
 }
 
@@ -21375,11 +21489,13 @@ pub struct UFont {
     pub font_cache_type: u8 = 0
     pub characters: Vec<FFontCharacter> = []
     pub characters_: Vec<FFontCharacter> = []
+    pub characters__: Vec<FFontCharacter> = []
     pub characters_count: i32 = 0
     pub textures: Vec<u64> = []
     pub textures_: Vec<u64> = []
     pub textures__: Vec<u64> = []
     pub textures___: Vec<u64> = []
+    pub textures____: Vec<u64> = []
     pub textures_count: i32 = 0
     pub font_data_object: u64 = 0
     pub is_remapped: i32 = 0
@@ -21388,16 +21504,19 @@ pub struct UFont {
     pub max_char_height_data: u64 = 0
     pub max_char_height: Vec<i32> = []
     pub max_char_height_: Vec<i32> = []
+    pub max_char_height__: Vec<i32> = []
     pub max_char_height_count: i32 = 0
     pub max_char_height_room: i32 = 0
     pub scaling_factor: f32 = 0.0
     pub char_remap_pairs_elements_data: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
     pub char_remap_pairs_elements_data_data: u64 = 0
     pub char_remap_pairs_elements_data_: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
+    pub char_remap_pairs_elements_data__: Vec<TSetElement_TPair_unsigned_short_unsigned_short> = []
     pub char_remap_pairs_hash_inline_data_0: i32 = 0
     pub char_remap_pairs_hash_secondary_data_data: u64 = 0
     pub char_remap_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub char_remap_pairs_hash_secondary_data_data__: Vec<FSetElementId> = []
+    pub char_remap_pairs_hash_secondary_data_data___: Vec<FSetElementId> = []
     pub char_remap_pairs_hash_size: i32 = 0
 }
 
@@ -24043,11 +24162,26 @@ pub struct UScriptStruct {
     pub struct_flags: u32 = 0
 }
 
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAIPredictionEvent>
+pub struct UScriptStruct_TCppStructOps_FAIPredictionEvent {}
+
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAIRequestID>
+pub struct UScriptStruct_TCppStructOps_FAIRequestID {}
+
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnchorData>
+pub struct UScriptStruct_TCppStructOps_FAnchorData {}
+
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnimGroupInfo>
 pub struct UScriptStruct_TCppStructOps_FAnimGroupInfo {}
 
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnimMontageInstance>
 pub struct UScriptStruct_TCppStructOps_FAnimMontageInstance {}
+
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnimNode_Base>
+pub struct UScriptStruct_TCppStructOps_FAnimNode_Base {}
+
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnimNode_RefPose>
+pub struct UScriptStruct_TCppStructOps_FAnimNode_RefPose {}
 
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>
 pub struct UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator {}
@@ -24174,6 +24308,9 @@ pub struct UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition {}
 
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FLocalizedSpokenText>
 pub struct UScriptStruct_TCppStructOps_FLocalizedSpokenText {}
+
+/// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FMargin>
+pub struct UScriptStruct_TCppStructOps_FMargin {}
 
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FMultiUseEntry>
 pub struct UScriptStruct_TCppStructOps_FMultiUseEntry {}
@@ -24335,6 +24472,8 @@ pub struct UShooterGameViewportClient {
     pub view_port_widgets: Vec<u64> = []
     pub view_port_widgets_count: i32 = 0
     pub world: u64 = 0
+    pub viewport_content_stack: Vec<TSharedRef_SWidget_0> = []
+    pub viewport_content_stack_count: i32 = 0
     pub requested_pnt_screenshot_count: i32 = 0
 }
 
@@ -25677,6 +25816,8 @@ priv fn ark_row_FWorldContext(items: Vec<FWorldContext>, i: u64) -> FWorldContex
 
 priv fn ark_row_SCustomButtonWidget(items: Vec<SCustomButtonWidget>, i: u64) -> SCustomButtonWidget { items.get_cloned(i) ?? SCustomButtonWidget {} }
 
+priv fn ark_row_SWidget(items: Vec<SWidget>, i: u64) -> SWidget { items.get_cloned(i) ?? SWidget {} }
+
 priv fn ark_row_SharedPointerInternals_FReferenceControllerState(items: Vec<SharedPointerInternals_FReferenceControllerState>, i: u64) -> SharedPointerInternals_FReferenceControllerState { items.get_cloned(i) ?? SharedPointerInternals_FReferenceControllerState {} }
 
 priv fn ark_row_TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32(items: Vec<TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32>, i: u64) -> TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { items.get_cloned(i) ?? TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 {} }
@@ -25733,6 +25874,12 @@ priv fn ark_row_TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllo
 
 priv fn ark_row_TSetElement_TPair_FShaderType_TRefCountPtr_FShader(items: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader>, i: u64) -> TSetElement_TPair_FShaderType_TRefCountPtr_FShader { items.get_cloned(i) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {} }
 
+priv fn ark_row_TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo(items: Vec<TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo>, i: u64) -> TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo { items.get_cloned(i) ?? TSetElement_TPair_FString_FRemoteConfigAsyncIOInfo {} }
+
+priv fn ark_row_TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation(items: Vec<TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation>, i: u64) -> TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation { items.get_cloned(i) ?? TSetElement_TPair_FString_FShaderParameterMap_FParameterAllocation {} }
+
+priv fn ark_row_TSetElement_TPair_FString_IConsoleObject(items: Vec<TSetElement_TPair_FString_IConsoleObject>, i: u64) -> TSetElement_TPair_FString_IConsoleObject { items.get_cloned(i) ?? TSetElement_TPair_FString_IConsoleObject {} }
+
 priv fn ark_row_TSetElement_TPair_FString_TSharedPtr_FJsonValue_0(items: Vec<TSetElement_TPair_FString_TSharedPtr_FJsonValue_0>, i: u64) -> TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 { items.get_cloned(i) ?? TSetElement_TPair_FString_TSharedPtr_FJsonValue_0 {} }
 
 priv fn ark_row_TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject(items: Vec<TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject>, i: u64) -> TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject { items.get_cloned(i) ?? TSetElement_TPair_FString_TWeakObjectPtr_AShooterCharacter_FWeakObjectPtr_FIndexToObject {} }
@@ -25786,6 +25933,8 @@ priv fn ark_row_TSetElement_int(items: Vec<TSetElement_int>, i: u64) -> TSetElem
 priv fn ark_row_TSharedPtr_FString_0(items: Vec<TSharedPtr_FString_0>, i: u64) -> TSharedPtr_FString_0 { items.get_cloned(i) ?? TSharedPtr_FString_0 {} }
 
 priv fn ark_row_TSharedRef_FPaintingStreamingJob_0(items: Vec<TSharedRef_FPaintingStreamingJob_0>, i: u64) -> TSharedRef_FPaintingStreamingJob_0 { items.get_cloned(i) ?? TSharedRef_FPaintingStreamingJob_0 {} }
+
+priv fn ark_row_TSharedRef_SWidget_0(items: Vec<TSharedRef_SWidget_0>, i: u64) -> TSharedRef_SWidget_0 { items.get_cloned(i) ?? TSharedRef_SWidget_0 {} }
 
 priv fn ark_row_TSubclassOf_APrimalDinoCharacter(items: Vec<TSubclassOf_APrimalDinoCharacter>, i: u64) -> TSubclassOf_APrimalDinoCharacter { items.get_cloned(i) ?? TSubclassOf_APrimalDinoCharacter {} }
 
@@ -25851,6 +26000,8 @@ priv fn ark_row_UNetConnection(items: Vec<UNetConnection>, i: u64) -> UNetConnec
 
 priv fn ark_row_UNetDriver(items: Vec<UNetDriver>, i: u64) -> UNetDriver { items.get_cloned(i) ?? UNetDriver {} }
 
+priv fn ark_row_UObject(items: Vec<UObject>, i: u64) -> UObject { items.get_cloned(i) ?? UObject {} }
+
 priv fn ark_row_UPanelSlot(items: Vec<UPanelSlot>, i: u64) -> UPanelSlot { items.get_cloned(i) ?? UPanelSlot {} }
 
 priv fn ark_row_UParticleEmitter(items: Vec<UParticleEmitter>, i: u64) -> UParticleEmitter { items.get_cloned(i) ?? UParticleEmitter {} }
@@ -25878,6 +26029,8 @@ priv fn ark_row_UPrimalUI(items: Vec<UPrimalUI>, i: u64) -> UPrimalUI { items.ge
 priv fn ark_row_UPrimitiveComponent(items: Vec<UPrimitiveComponent>, i: u64) -> UPrimitiveComponent { items.get_cloned(i) ?? UPrimitiveComponent {} }
 
 priv fn ark_row_USceneComponent(items: Vec<USceneComponent>, i: u64) -> USceneComponent { items.get_cloned(i) ?? USceneComponent {} }
+
+priv fn ark_row_UShooterGameViewportClient(items: Vec<UShooterGameViewportClient>, i: u64) -> UShooterGameViewportClient { items.get_cloned(i) ?? UShooterGameViewportClient {} }
 
 priv fn ark_row_USkeletalMeshSocket(items: Vec<USkeletalMeshSocket>, i: u64) -> USkeletalMeshSocket { items.get_cloned(i) ?? USkeletalMeshSocket {} }
 
