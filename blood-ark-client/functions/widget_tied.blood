@@ -4,35 +4,6 @@ namespace blood_ark_functions
 
 priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
     match function {
-        "APlayerController::GetSplitscreenPlayerCount" => {
-            let this = APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player: f.thing(["this.Player"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_player = UChildConnection { class: f.thing(["this.Player.Class"]), children_count: f.number(["this.Player.Children#num"]).to_i32() }
-            let this_player_parent = UNetConnection { children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
-            let this_player_u_local_player = ULocalPlayer { class: f.thing(["this.Player~ULocalPlayer.Class"]), outer: f.thing(["this.Player~ULocalPlayer.Outer"]) }
-            let this_player_u_local_player_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_u_local_player_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                this_player_u_local_player_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
-            }
-            let this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.Outer.WorldList.Array") {
-                this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
-            }
-            let this_player_u_local_player_viewport_client = UGameViewportClient { outer: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer"]) }
-            let this_player_u_local_player_viewport_client_outer = UEngine { world_list_array_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array#num"]).to_i32() }
-            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at: Vec<FWorldContext> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
-                this_player_u_local_player_viewport_client_outer_world_list_array_each_at.push(FWorldContext { owning_game_instance: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance"]), this_current_world: f.thing(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.ThisCurrentWorld"]) })
-            }
-            let this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at: Vec<UGameInstance> = []
-            for i in 0..f.count("this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array") {
-                this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at.push(UGameInstance { local_players_count: f.number(["this.Player~ULocalPlayer.ViewportClient.Outer.WorldList.Array.$i*.OwningGameInstance*.LocalPlayers#num"]).to_i32() })
-            }
-            let given = APlayerController.get_splitscreen_player_count(this, program, this_outer, this_player, this_player_parent, this_player_u_local_player, this_player_u_local_player_outer, this_player_u_local_player_outer_world_list_array_each_at, this_player_u_local_player_outer_world_list_array_each_at_owning_game_instance_at, this_player_u_local_player_viewport_client, this_player_u_local_player_viewport_client_outer, this_player_u_local_player_viewport_client_outer_world_list_array_each_at, this_player_u_local_player_viewport_client_outer_world_list_array_each_at_owning_game_instance_at, mut f.heard)
-            f.give("${given}")
-        }
         "FButtonStyle::SetNormalPadding" => {
             let this = FButtonStyle { normal_padding_left: f.f32(["this.NormalPadding.Left"]), normal_padding_top: f.f32(["this.NormalPadding.Top"]), normal_padding_right: f.f32(["this.NormalPadding.Right"]), normal_padding_bottom: f.f32(["this.NormalPadding.Bottom"]) }
             let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
@@ -288,6 +259,15 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bAllowForcedVirtualizedShowKeyboard"], if this.b_allow_forced_virtualized_show_keyboard { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "FSlateApplication::SetSlateTextField" => {
+            let this = FSlateApplication { slate_text_field: f.thing(["this.SlateTextField"]), b_allow_virtualized_show_keyboard: f.bool(["this.bAllowVirtualizedShowKeyboard"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            FSlateApplication.set_slate_text_field(mut this, arg0, arg1, mut f.heard)
+            f.put(["this.SlateTextField"], f.heard.thing(this.slate_text_field))
+            f.put(["this.bAllowVirtualizedShowKeyboard"], if this.b_allow_virtualized_show_keyboard { "T" } else { "F" })
+            f.give("-")
+        }
         "FSlateBrush::GetResourceName" => {
             let this = FSlateBrush { resource_object: f.thing(["this.ResourceObject"]), resource_name: f.name(["this.ResourceName"]) }
             let this_resource_object = UObject { name: f.name(["this.ResourceObject.Name"]) }
@@ -316,6 +296,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
         "FSlateFontAtlasRHI::GetEngineTexture" => {
             let this = FSlateFontAtlasRHI { font_texture_ptr: f.thing(["this.FontTexture.Ptr"]) }
             let given = FSlateFontAtlasRHI.get_engine_texture(this)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateFontInfo::GetFontProvider" => {
+            let this = FSlateFontInfo { font_object: f.thing(["this.FontObject"]) }
+            let given = FSlateFontInfo.get_font_provider(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateHyperlinkRun::GetChildren" => {
@@ -360,11 +345,34 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.OutScreenshotData"], f.heard.thing(this.out_screenshot_data))
             f.give("-")
         }
+        "FSlateRHIRenderer::SetColorVisionDeficiencyType" => {
+            let this = FSlateRHIRenderer {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let program = ArkProgram {}
+            FSlateRHIRenderer.set_color_vision_deficiency_type(this, arg0, mut program)
+            f.give("-")
+        }
+        "FSlateRHIRenderingPolicy::BeginDrawingWindows" => {
+            let this = FSlateRHIRenderingPolicy { vertex_buffers_0_buffer_usage_size: f.number(["this.VertexBuffers.0.BufferUsageSize"]).to_u32(), vertex_buffers_1_buffer_usage_size: f.number(["this.VertexBuffers.1.BufferUsageSize"]).to_u32(), index_buffers_0_buffer_usage_size: f.number(["this.IndexBuffers.0.BufferUsageSize"]).to_u32(), index_buffers_1_buffer_usage_size: f.number(["this.IndexBuffers.1.BufferUsageSize"]).to_u32(), current_buffer_index: f.number(["this.CurrentBufferIndex"]).to_u8() }
+            FSlateRHIRenderingPolicy.begin_drawing_windows(mut this)
+            f.put(["this.VertexBuffers.0.BufferUsageSize"], "${this.vertex_buffers_0_buffer_usage_size}")
+            f.put(["this.VertexBuffers.1.BufferUsageSize"], "${this.vertex_buffers_1_buffer_usage_size}")
+            f.put(["this.IndexBuffers.0.BufferUsageSize"], "${this.index_buffers_0_buffer_usage_size}")
+            f.put(["this.IndexBuffers.1.BufferUsageSize"], "${this.index_buffers_1_buffer_usage_size}")
+            f.give("-")
+        }
+        "FSlateRHIRenderingPolicy::EndDrawingWindows" => {
+            let this = FSlateRHIRenderingPolicy { vertex_buffers_0_buffer_size: f.number(["this.VertexBuffers.0.BufferSize"]).to_u32(), vertex_buffers_0_buffer_usage_size: f.number(["this.VertexBuffers.0.BufferUsageSize"]).to_u32(), vertex_buffers_1_buffer_size: f.number(["this.VertexBuffers.1.BufferSize"]).to_u32(), vertex_buffers_1_buffer_usage_size: f.number(["this.VertexBuffers.1.BufferUsageSize"]).to_u32(), index_buffers_0_buffer_size: f.number(["this.IndexBuffers.0.BufferSize"]).to_u32(), index_buffers_0_buffer_usage_size: f.number(["this.IndexBuffers.0.BufferUsageSize"]).to_u32(), index_buffers_1_buffer_size: f.number(["this.IndexBuffers.1.BufferSize"]).to_u32(), index_buffers_1_buffer_usage_size: f.number(["this.IndexBuffers.1.BufferUsageSize"]).to_u32(), b_should_shrink_resources: f.bool(["this.bShouldShrinkResources"]) }
+            FSlateRHIRenderingPolicy.end_drawing_windows(mut this)
+            f.put(["this.bShouldShrinkResources"], if this.b_should_shrink_resources { "T" } else { "F" })
+            f.give("-")
+        }
         "FSlateRHIRenderingPolicy::GetMaterialPixelShader" => {
             let this = FSlateRHIRenderingPolicy {  }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_u8()
             let arg2 = f.number(["arg2"]).to_u8()
+            let arg0_at = FMaterial { rendering_thread_shader_map: f.thing(["arg0*.RenderingThreadShaderMap"]) }
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data") {
                 row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
@@ -374,7 +382,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
                 row2.push(FSetElementId { index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let arg0_at_rendering_thread_shader_map = FMaterialShaderMap { shaders_pairs_elements_data: row1, shaders_pairs_elements_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data#data"]), shaders_pairs_hash_inline_data_0: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at_rendering_thread_shader_map, mut f.heard)
+            let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateRect::GetTopLeft" => {
@@ -445,6 +453,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TextPadding.Bottom"], f.heard.f32(this.text_padding_bottom))
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FTSFActivationProxy::AddRef" => {
             let this = FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
             let given = FTSFActivationProxy.add_ref(mut this)
@@ -483,13 +498,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowColorAndOpacity.A"], f.heard.f32(this.shadow_color_and_opacity_a))
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FTextBlockStyle::SetShadowOffset" => {
             let this = FTextBlockStyle { shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -629,6 +637,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.LocationOffset.Y"], f.heard.f32(this.location_offset_y))
             f.give("-")
         }
+        "FWidgetPath::MoveFocus" => {
+            let this = FWidgetPath {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            let given = FWidgetPath.move_focus(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
         "FWidgetStyle::BlendColorAndOpacityTint" => {
             let this = FWidgetStyle { color_and_opacity_tint_r: f.f32(["this.ColorAndOpacityTint.R"]), color_and_opacity_tint_g: f.f32(["this.ColorAndOpacityTint.G"]), color_and_opacity_tint_b: f.f32(["this.ColorAndOpacityTint.B"]), color_and_opacity_tint_a: f.f32(["this.ColorAndOpacityTint.A"]) }
             let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
@@ -675,6 +690,34 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this._VAlign"], "${this.v_align}")
             f.give(f.heard.thing(given))
         }
+        "SBorder::OnMouseButtonDoubleClick" => {
+            let this = SBorder {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SBorder.on_mouse_button_double_click(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SBorder::OnMouseButtonDown" => {
+            let this = SBorder {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SBorder.on_mouse_button_down(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SBorder::OnMouseButtonUp" => {
+            let this = SBorder {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SBorder.on_mouse_button_up(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SBorder::OnMouseMove" => {
+            let this = SBorder {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SBorder.on_mouse_move(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SButton::OnMouseLeave" => {
             let this = SButton { b_is_hovered: f.bool(["this.bIsHovered"]), b_force_handle_mouse_down: f.bool(["this.bForceHandleMouseDown"]), click_method: f.number(["this.ClickMethod"]).to_u32(), b_is_pressed: f.bool(["this.bIsPressed"]), b_is_secondary_pressed: f.bool(["this.bIsSecondaryPressed"]), touch_method: f.number(["this.TouchMethod"]).to_u32() }
             let arg0 = FPointerEvent { b_is_touch_event: f.bool(["arg0.bIsTouchEvent"]) }
@@ -706,6 +749,18 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCircularThrobber.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SColorBlock::ComputeDesiredSize" => {
+            let this = SColorBlock { color_block_size_value_x: f.f32(["this.ColorBlockSize.Value.X"]), color_block_size_value_y: f.f32(["this.ColorBlockSize.Value.Y"]) }
+            let given = SColorBlock.compute_desired_size(this, mut f.heard)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SColorBlock::OnMouseButtonDown" => {
+            let this = SColorBlock {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SColorBlock.on_mouse_button_down(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SColorSpectrum::OnMouseButtonDoubleClick" => {
             let this = SColorSpectrum {  }
             let arg0 = FGeometry {  }
@@ -717,6 +772,16 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = SConstraintCanvas {  }
             let given = SConstraintCanvas.get_children(this)
             f.give(f.heard.thing(given))
+        }
+        "SCustomButtonWidget::GetBorder" => {
+            let this = SCustomButtonWidget { enabled_state_value: f.bool(["this.EnabledState.Value"]), b_is_hovered: f.bool(["this.bIsHovered"]), b_is_pressed: f.bool(["this.bIsPressed"]), normal_image: f.thing(["this.NormalImage"]), hover_image: f.thing(["this.HoverImage"]), pressed_image: f.thing(["this.PressedImage"]), disabled_image: f.thing(["this.DisabledImage"]), b_enable_custom_disabled_style: f.bool(["this.bEnableCustomDisabledStyle"]), b_is_toggle_button: f.bool(["this.bIsToggleButton"]), b_is_toggled_on: f.bool(["this.bIsToggledOn"]) }
+            let given = SCustomButtonWidget.get_border(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "SCustomButtonWidget::GetCombinedPadding" => {
+            let this = SCustomButtonWidget { content_padding_value_left: f.f32(["this.ContentPadding.Value.Left"]), content_padding_value_top: f.f32(["this.ContentPadding.Value.Top"]), content_padding_value_right: f.f32(["this.ContentPadding.Value.Right"]), content_padding_value_bottom: f.f32(["this.ContentPadding.Value.Bottom"]), border_padding_left: f.f32(["this.BorderPadding.Left"]), border_padding_top: f.f32(["this.BorderPadding.Top"]), border_padding_right: f.f32(["this.BorderPadding.Right"]), border_padding_bottom: f.f32(["this.BorderPadding.Bottom"]), pressed_border_padding_left: f.f32(["this.PressedBorderPadding.Left"]), pressed_border_padding_top: f.f32(["this.PressedBorderPadding.Top"]), pressed_border_padding_right: f.f32(["this.PressedBorderPadding.Right"]), pressed_border_padding_bottom: f.f32(["this.PressedBorderPadding.Bottom"]), b_is_pressed: f.bool(["this.bIsPressed"]) }
+            let given = SCustomButtonWidget.get_combined_padding(this, mut f.heard)
+            f.give("(Margin Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
         }
         "SCustomPaintWidget::ComputeDesiredSize" => {
             let this = SCustomPaintWidget {  }
@@ -733,11 +798,45 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SGridPanel.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SImage::ComputeDesiredSize" => {
+            let this = SImage { image_value: f.thing(["this.Image.Value"]) }
+            let this_image_value = FSlateBrush { image_size_x: f.f32(["this.Image.Value.ImageSize.X"]), image_size_y: f.f32(["this.Image.Value.ImageSize.Y"]) }
+            let given = SImage.compute_desired_size(this, this_image_value, mut f.heard)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SImage::OnMouseButtonDown" => {
+            let this = SImage {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SImage.on_mouse_button_down(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SKeyInputWidget::OnKeyUp" => {
+            let this = SKeyInputWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FKeyboardEvent {  }
+            let given = SKeyInputWidget.on_key_up(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SKeyInputWidget::OnMouseButtonDown" => {
+            let this = SKeyInputWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SKeyInputWidget.on_mouse_button_down(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SKeyInputWidget::OnMouseButtonUp" => {
             let this = SKeyInputWidget {  }
             let arg0 = FGeometry {  }
             let arg1 = FPointerEvent {  }
             let given = SKeyInputWidget.on_mouse_button_up(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "SKeyInputWidget::OnMouseWheel" => {
+            let this = SKeyInputWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SKeyInputWidget.on_mouse_wheel(this, arg0, arg1, mut f.heard)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SListView<UObject_*___ptr64>::GetNumItemsBeingObserved" => {
@@ -773,6 +872,21 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             SObjectWidget.on_drag_leave(this, arg0, mut f.heard)
             f.give("-")
         }
+        "SObjectWidget::OnKeyboardFocusLost" => {
+            let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
+            let arg0 = FKeyboardFocusEvent { cause: f.number(["arg0.Cause"]).to_u32(), flags: f.number(["arg0.Flags"]).to_u8() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_user_widget: Map<u64, UUserWidget> = Map.new()
+            for who in f.holders() {
+                every_u_user_widget.insert(f.holder(who), UUserWidget { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_design_time: f.bool(["$who.bDesignTime"]) })
+            }
+            let program = ArkProgram {}
+            SObjectWidget.on_keyboard_focus_lost(this, arg0, every_fu_object_item, every_u_user_widget, program, mut f.heard)
+            f.give("-")
+        }
         "SObjectWidget::SupportsKeyboardFocus" => {
             let this = SObjectWidget { widget_object_object_index: f.number(["this.WidgetObject.ObjectIndex"]).to_i32(), widget_object_object_serial_number: f.number(["this.WidgetObject.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -806,6 +920,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this._TextStyle"], f.heard.thing(this.text_style))
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "SScrollPanel::CalculateWrappingAlignment" => {
             let this = SScrollPanel { orientation: f.number(["this.Orientation"]).to_u32(), num_widgets_before_wrapping: f.number(["this.NumWidgetsBeforeWrapping"]).to_i32(), widget_size_x: f.f32(["this.WidgetSize.X"]), widget_size_y: f.f32(["this.WidgetSize.Y"]), widget_padding_x: f.f32(["this.WidgetPadding.X"]), widget_padding_y: f.f32(["this.WidgetPadding.Y"]), widget_vertical_alignment: f.number(["this.WidgetVerticalAlignment"]).to_u32(), widget_horizontal_alignment: f.number(["this.WidgetHorizontalAlignment"]).to_u32(), use_widget_padding_as_margin: f.bool(["this.UseWidgetPaddingAsMargin"]), widget_margin_left: f.f32(["this.WidgetMargin.Left"]), widget_margin_top: f.f32(["this.WidgetMargin.Top"]), widget_margin_right: f.f32(["this.WidgetMargin.Right"]), widget_margin_bottom: f.f32(["this.WidgetMargin.Bottom"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -818,12 +939,49 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SSeparator.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SSlider::CommitValue" => {
+            let this = SSlider { value_attribute_value: f.f32(["this.ValueAttribute.Value"]), value_attribute_getter_delegate_instance: f.thing(["this.ValueAttribute.Getter.DelegateInstance"]), value_attribute_b_is_set: f.bool(["this.ValueAttribute.bIsSet"]) }
+            let arg0 = f.f32(["arg0"])
+            SSlider.commit_value(mut this, arg0, mut f.heard)
+            f.put(["this.ValueAttribute.Value"], f.heard.f32(this.value_attribute_value))
+            f.put(["this.ValueAttribute.Getter.DelegateInstance"], f.heard.thing(this.value_attribute_getter_delegate_instance))
+            f.put(["this.ValueAttribute.bIsSet"], if this.value_attribute_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SSlider::PositionToValue" => {
+            let this = SSlider { indent_handle_value: f.bool(["this.IndentHandle.Value"]), orientation: f.number(["this.Orientation"]).to_u32() }
+            let arg0 = FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            let this_style = FSliderStyle { normal_thumb_image_image_size_x: f.f32(["this.Style.NormalThumbImage.ImageSize.X"]) }
+            let given = SSlider.position_to_value(this, arg0, arg1, this_style, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "SSpacer::ComputeDesiredSize" => {
+            let this = SSpacer { spacer_size_value_x: f.f32(["this.SpacerSize.Value.X"]), spacer_size_value_y: f.f32(["this.SpacerSize.Value.Y"]) }
+            let given = SSpacer.compute_desired_size(this, mut f.heard)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
         "SSpinBox<float>::Fraction" => {
             let arg0 = f.f64(["arg0"])
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
             let given = SSpinBox_float.fraction(arg0, arg1, arg2)
             f.give(f.heard.f32(given))
+        }
+        "SSpinBox<float>::GetMaxSliderValue" => {
+            let this = SSpinBox_float { max_slider_value_value_b_is_set: f.bool(["this.MaxSliderValue.Value.bIsSet"]), max_slider_value_value_value_padding_pad_0: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), max_slider_value_value_value_padding_pad_1: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), max_slider_value_value_value_padding_pad_2: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), max_slider_value_value_value_padding_pad_3: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.3"]).to_u8() }
+            let given = SSpinBox_float.get_max_slider_value(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "SSpinBox<float>::GetMinSliderValue" => {
+            let this = SSpinBox_float { min_slider_value_value_b_is_set: f.bool(["this.MinSliderValue.Value.bIsSet"]), min_slider_value_value_value_padding_pad_0: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), min_slider_value_value_value_padding_pad_1: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), min_slider_value_value_value_padding_pad_2: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), min_slider_value_value_value_padding_pad_3: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.3"]).to_u8() }
+            let given = SSpinBox_float.get_min_slider_value(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "SSpinBox<float>::NotifyValueCommitted" => {
+            let this = SSpinBox_float {  }
+            SSpinBox_float.notify_value_committed(this)
+            f.give("-")
         }
         "SSpinBox<unsigned_char>::Fraction" => {
             let arg0 = f.f64(["arg0"])
@@ -858,6 +1016,11 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SThemeColorBlocksBar.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SViewport::ComputeDesiredSize" => {
+            let this = SViewport { viewport_size_value_x: f.f32(["this.ViewportSize.Value.X"]), viewport_size_value_y: f.f32(["this.ViewportSize.Value.Y"]) }
+            let given = SViewport.compute_desired_size(this, mut f.heard)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
         "SWidget::OnMouseEnter" => {
             let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = FGeometry {  }
@@ -872,6 +1035,12 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             SWidget.on_mouse_leave(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
+        }
+        "SWidget::ShouldBeEnabled" => {
+            let this = SWidget { enabled_state_value: f.bool(["this.EnabledState.Value"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = SWidget.should_be_enabled(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "SWindow::IsVisible" => {
             let this = SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]) }
@@ -982,13 +1151,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1197,11 +1359,75 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UBorderSlot::SynchronizeProperties" => {
+            let this = UBorderSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), border_object: f.thing(["this.Border.Object"]) }
+            let this_parent = UBorder { padding_left: f.f32(["this.Parent.Padding.Left"]), padding_top: f.f32(["this.Parent.Padding.Top"]), padding_right: f.f32(["this.Parent.Padding.Right"]), padding_bottom: f.f32(["this.Parent.Padding.Bottom"]), horizontal_alignment: f.number(["this.Parent.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.Parent.VerticalAlignment"]).to_u8(), my_border_object: f.thing(["this.Parent.MyBorder.Object"]) }
+            let this_parent_my_border_object = SBorder { child_slot_h_alignment: f.number(["this.Parent.MyBorder.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.Parent.MyBorder.Object.ChildSlot.VAlignment"]).to_u32(), child_slot_slot_padding_value_left: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Left"]), child_slot_slot_padding_value_top: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Top"]), child_slot_slot_padding_value_right: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Right"]), child_slot_slot_padding_value_bottom: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Bottom"]), child_slot_slot_padding_getter_delegate_instance: f.thing(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"]), child_slot_slot_padding_b_is_set: f.bool(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.bIsSet"]) }
+            UBorderSlot.synchronize_properties(this, mut this_parent, mut this_parent_my_border_object, mut f.heard)
+            f.put(["this.Parent.Padding.Left"], f.heard.f32(this_parent.padding_left))
+            f.put(["this.Parent.Padding.Top"], f.heard.f32(this_parent.padding_top))
+            f.put(["this.Parent.Padding.Right"], f.heard.f32(this_parent.padding_right))
+            f.put(["this.Parent.Padding.Bottom"], f.heard.f32(this_parent.padding_bottom))
+            f.put(["this.Parent.HorizontalAlignment"], "${this_parent.horizontal_alignment}")
+            f.put(["this.Parent.VerticalAlignment"], "${this_parent.vertical_alignment}")
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.HAlignment"], "${this_parent_my_border_object.child_slot_h_alignment}")
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.VAlignment"], "${this_parent_my_border_object.child_slot_v_alignment}")
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Left"], f.heard.f32(this_parent_my_border_object.child_slot_slot_padding_value_left))
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Top"], f.heard.f32(this_parent_my_border_object.child_slot_slot_padding_value_top))
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Right"], f.heard.f32(this_parent_my_border_object.child_slot_slot_padding_value_right))
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Bottom"], f.heard.f32(this_parent_my_border_object.child_slot_slot_padding_value_bottom))
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"], f.heard.thing(this_parent_my_border_object.child_slot_slot_padding_getter_delegate_instance))
+            f.put(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.bIsSet"], if this_parent_my_border_object.child_slot_slot_padding_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UButton::IsPressed" => {
             let this = UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
             let this_my_button_object = SButton { b_is_pressed: f.bool(["this.MyButton.Object.bIsPressed"]) }
             let given = UButton.is_pressed(this, this_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "UButtonSlot::SynchronizeProperties" => {
+            let this = UButtonSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), button_object: f.thing(["this.Button.Object"]) }
+            let this_button_object = SButton { child_slot_h_alignment: f.number(["this.Button.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.Button.Object.ChildSlot.VAlignment"]).to_u32(), content_padding_value_left: f.f32(["this.Button.Object.ContentPadding.Value.Left"]), content_padding_value_top: f.f32(["this.Button.Object.ContentPadding.Value.Top"]), content_padding_value_right: f.f32(["this.Button.Object.ContentPadding.Value.Right"]), content_padding_value_bottom: f.f32(["this.Button.Object.ContentPadding.Value.Bottom"]), content_padding_getter_delegate_instance: f.thing(["this.Button.Object.ContentPadding.Getter.DelegateInstance"]), content_padding_b_is_set: f.bool(["this.Button.Object.ContentPadding.bIsSet"]) }
+            UButtonSlot.synchronize_properties(this, mut this_button_object, mut f.heard)
+            f.put(["this.Button.Object.ChildSlot.HAlignment"], "${this_button_object.child_slot_h_alignment}")
+            f.put(["this.Button.Object.ChildSlot.VAlignment"], "${this_button_object.child_slot_v_alignment}")
+            f.put(["this.Button.Object.ContentPadding.Value.Left"], f.heard.f32(this_button_object.content_padding_value_left))
+            f.put(["this.Button.Object.ContentPadding.Value.Top"], f.heard.f32(this_button_object.content_padding_value_top))
+            f.put(["this.Button.Object.ContentPadding.Value.Right"], f.heard.f32(this_button_object.content_padding_value_right))
+            f.put(["this.Button.Object.ContentPadding.Value.Bottom"], f.heard.f32(this_button_object.content_padding_value_bottom))
+            f.put(["this.Button.Object.ContentPadding.Getter.DelegateInstance"], f.heard.thing(this_button_object.content_padding_getter_delegate_instance))
+            f.put(["this.Button.Object.ContentPadding.bIsSet"], if this_button_object.content_padding_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "UCanvasPanelSlot::SynchronizeProperties" => {
+            let this = UCanvasPanelSlot { parent: f.thing(["this.Parent"]), layout_data_offsets_left: f.f32(["this.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.LayoutData.Anchors.Maximum.Y"]), layout_data_alignment_x: f.f32(["this.LayoutData.Alignment.X"]), layout_data_alignment_y: f.f32(["this.LayoutData.Alignment.Y"]), b_auto_size: f.bool(["this.bAutoSize"]), z_order: f.number(["this.ZOrder"]).to_i32(), slot: f.thing(["this.Slot"]) }
+            let this_parent = UCanvasPanel { class: f.thing(["this.Parent.Class"]), b_dont_update_slot: f.bool(["this.Parent.bDontUpdateSlot"]) }
+            let this_slot = SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.Slot.AnchorsAttr.bIsSet"]), alignment_attr_value_x: f.f32(["this.Slot.AlignmentAttr.Value.X"]), alignment_attr_value_y: f.f32(["this.Slot.AlignmentAttr.Value.Y"]), alignment_attr_getter_delegate_instance: f.thing(["this.Slot.AlignmentAttr.Getter.DelegateInstance"]), alignment_attr_b_is_set: f.bool(["this.Slot.AlignmentAttr.bIsSet"]), auto_size_attr_value: f.bool(["this.Slot.AutoSizeAttr.Value"]), auto_size_attr_getter_delegate_instance: f.thing(["this.Slot.AutoSizeAttr.Getter.DelegateInstance"]), auto_size_attr_b_is_set: f.bool(["this.Slot.AutoSizeAttr.bIsSet"]), z_order_attr_value: f.number(["this.Slot.ZOrderAttr.Value"]).to_i32(), z_order_attr_getter_delegate_instance: f.thing(["this.Slot.ZOrderAttr.Getter.DelegateInstance"]), z_order_attr_b_is_set: f.bool(["this.Slot.ZOrderAttr.bIsSet"]) }
+            UCanvasPanelSlot.synchronize_properties(this, this_parent, mut this_slot, mut f.heard)
+            f.put(["this.Slot.OffsetAttr.Value.Left"], f.heard.f32(this_slot.offset_attr_value_left))
+            f.put(["this.Slot.OffsetAttr.Value.Top"], f.heard.f32(this_slot.offset_attr_value_top))
+            f.put(["this.Slot.OffsetAttr.Value.Right"], f.heard.f32(this_slot.offset_attr_value_right))
+            f.put(["this.Slot.OffsetAttr.Value.Bottom"], f.heard.f32(this_slot.offset_attr_value_bottom))
+            f.put(["this.Slot.OffsetAttr.Getter.DelegateInstance"], f.heard.thing(this_slot.offset_attr_getter_delegate_instance))
+            f.put(["this.Slot.OffsetAttr.bIsSet"], if this_slot.offset_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.AnchorsAttr.Value.Minimum.X"], f.heard.f32(this_slot.anchors_attr_value_minimum_x))
+            f.put(["this.Slot.AnchorsAttr.Value.Minimum.Y"], f.heard.f32(this_slot.anchors_attr_value_minimum_y))
+            f.put(["this.Slot.AnchorsAttr.Value.Maximum.X"], f.heard.f32(this_slot.anchors_attr_value_maximum_x))
+            f.put(["this.Slot.AnchorsAttr.Value.Maximum.Y"], f.heard.f32(this_slot.anchors_attr_value_maximum_y))
+            f.put(["this.Slot.AnchorsAttr.Getter.DelegateInstance"], f.heard.thing(this_slot.anchors_attr_getter_delegate_instance))
+            f.put(["this.Slot.AnchorsAttr.bIsSet"], if this_slot.anchors_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.AlignmentAttr.Value.X"], f.heard.f32(this_slot.alignment_attr_value_x))
+            f.put(["this.Slot.AlignmentAttr.Value.Y"], f.heard.f32(this_slot.alignment_attr_value_y))
+            f.put(["this.Slot.AlignmentAttr.Getter.DelegateInstance"], f.heard.thing(this_slot.alignment_attr_getter_delegate_instance))
+            f.put(["this.Slot.AlignmentAttr.bIsSet"], if this_slot.alignment_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.AutoSizeAttr.Value"], if this_slot.auto_size_attr_value { "T" } else { "F" })
+            f.put(["this.Slot.AutoSizeAttr.Getter.DelegateInstance"], f.heard.thing(this_slot.auto_size_attr_getter_delegate_instance))
+            f.put(["this.Slot.AutoSizeAttr.bIsSet"], if this_slot.auto_size_attr_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.ZOrderAttr.Value"], "${this_slot.z_order_attr_value}")
+            f.put(["this.Slot.ZOrderAttr.Getter.DelegateInstance"], f.heard.thing(this_slot.z_order_attr_getter_delegate_instance))
+            f.put(["this.Slot.ZOrderAttr.bIsSet"], if this_slot.z_order_attr_b_is_set { "T" } else { "F" })
+            f.give("-")
         }
         "UComboBoxString::RefreshOptions" => {
             let this = UComboBoxString { my_combo_box_object: f.thing(["this.MyComboBox.Object"]) }
@@ -1213,10 +1439,34 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"], if this_my_combo_box_object_combo_list_view_object_items_panel_object.b_is_refresh_pending { "T" } else { "F" })
             f.give("-")
         }
+        "UEditableText::SetIsReadOnly" => {
+            let this = UEditableText { is_read_only: f.bool(["this.IsReadOnly"]), my_editable_text_object: f.thing(["this.MyEditableText.Object"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_my_editable_text_object = SEditableText { is_read_only_value: f.bool(["this.MyEditableText.Object.IsReadOnly.Value"]), is_read_only_getter_delegate_instance: f.thing(["this.MyEditableText.Object.IsReadOnly.Getter.DelegateInstance"]), is_read_only_b_is_set: f.bool(["this.MyEditableText.Object.IsReadOnly.bIsSet"]) }
+            UEditableText.set_is_read_only(mut this, arg0, mut this_my_editable_text_object, mut f.heard)
+            f.put(["this.IsReadOnly"], if this.is_read_only { "T" } else { "F" })
+            f.put(["this.MyEditableText.Object.IsReadOnly.Value"], if this_my_editable_text_object.is_read_only_value { "T" } else { "F" })
+            f.put(["this.MyEditableText.Object.IsReadOnly.Getter.DelegateInstance"], f.heard.thing(this_my_editable_text_object.is_read_only_getter_delegate_instance))
+            f.put(["this.MyEditableText.Object.IsReadOnly.bIsSet"], if this_my_editable_text_object.is_read_only_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UEngine::GetSmallFont" => {
             let program_g_engine = UEngine { small_font: f.thing(["program.GEngine.SmallFont"]) }
             let given = UEngine.get_small_font(program_g_engine)
             f.give(f.heard.thing(given))
+        }
+        "UKeyInputWidget::HandleFocusLost" => {
+            let this = UKeyInputWidget {  }
+            let arg0 = FKeyboardFocusEvent {  }
+            UKeyInputWidget.handle_focus_lost(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "UKeyInputWidget::HandleMouseWheel" => {
+            let this = UKeyInputWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = UKeyInputWidget.handle_mouse_wheel(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "UMenuAnchor::GetSWidget" => {
             let this = UMenuAnchor { my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]), my_menu_anchor_shared_reference_count_reference_controller: f.thing(["this.MyMenuAnchor.SharedReferenceCount.ReferenceController"]) }
@@ -1239,6 +1489,20 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = UObjectBaseUtility.is_a_u_material_interface(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UOverlaySlot::SynchronizeProperties" => {
+            let this = UOverlaySlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
+            let this_slot = SOverlay_FOverlaySlot { h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]) }
+            UOverlaySlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            f.put(["this.Slot.HAlignment"], "${this_slot.h_alignment}")
+            f.put(["this.Slot.VAlignment"], "${this_slot.v_alignment}")
+            f.put(["this.Slot.SlotPadding.Value.Left"], f.heard.f32(this_slot.slot_padding_value_left))
+            f.put(["this.Slot.SlotPadding.Value.Top"], f.heard.f32(this_slot.slot_padding_value_top))
+            f.put(["this.Slot.SlotPadding.Value.Right"], f.heard.f32(this_slot.slot_padding_value_right))
+            f.put(["this.Slot.SlotPadding.Value.Bottom"], f.heard.f32(this_slot.slot_padding_value_bottom))
+            f.put(["this.Slot.SlotPadding.Getter.DelegateInstance"], f.heard.thing(this_slot.slot_padding_getter_delegate_instance))
+            f.put(["this.Slot.SlotPadding.bIsSet"], if this_slot.slot_padding_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
         "UScaleBox::GetSWidget" => {
             let this = UScaleBox { my_scale_box_object: f.thing(["this.MyScaleBox.Object"]), my_scale_box_shared_reference_count_reference_controller: f.thing(["this.MyScaleBox.SharedReferenceCount.ReferenceController"]) }
             let this_my_scale_box_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyScaleBox.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
@@ -1252,6 +1516,218 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             UScaleBoxSlot.synchronize_properties(this, mut this_scale_box_object)
             f.put(["this.ScaleBox.Object.ChildSlot.HAlignment"], "${this_scale_box_object.child_slot_h_alignment}")
             f.put(["this.ScaleBox.Object.ChildSlot.VAlignment"], "${this_scale_box_object.child_slot_v_alignment}")
+            f.give("-")
+        }
+        "UScrollBoxSlot::SynchronizeProperties" => {
+            let this = UScrollBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
+            let this_slot = SScrollBox_FSlot { slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]), h_alignment: f.number(["this.Slot.HAlignment"]).to_u32() }
+            UScrollBoxSlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            f.put(["this.Slot.SlotPadding.Value.Left"], f.heard.f32(this_slot.slot_padding_value_left))
+            f.put(["this.Slot.SlotPadding.Value.Top"], f.heard.f32(this_slot.slot_padding_value_top))
+            f.put(["this.Slot.SlotPadding.Value.Right"], f.heard.f32(this_slot.slot_padding_value_right))
+            f.put(["this.Slot.SlotPadding.Value.Bottom"], f.heard.f32(this_slot.slot_padding_value_bottom))
+            f.put(["this.Slot.SlotPadding.Getter.DelegateInstance"], f.heard.thing(this_slot.slot_padding_getter_delegate_instance))
+            f.put(["this.Slot.SlotPadding.bIsSet"], if this_slot.slot_padding_b_is_set { "T" } else { "F" })
+            f.put(["this.Slot.HAlignment"], "${this_slot.h_alignment}")
+            f.give("-")
+        }
+        "USizeBox::ClearMaxDesiredHeight" => {
+            let this = USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let this_my_size_box_object = SBox { max_desired_height_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"]), max_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"]), max_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"]) }
+            USizeBox.clear_max_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxDesiredHeight"], if this.b_override_max_desired_height { "T" } else { "F" })
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_height_value_size))
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_height_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"], if this_my_size_box_object.max_desired_height_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
+        "USizeBox::ClearMaxDesiredWidth" => {
+            let this = USizeBox { b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let this_my_size_box_object = SBox { max_desired_width_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"]), max_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"]), max_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"]) }
+            USizeBox.clear_max_desired_width(mut this, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxDesiredWidth"], if this.b_override_max_desired_width { "T" } else { "F" })
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_width_value_size))
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_width_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"], if this_my_size_box_object.max_desired_width_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::ClearMinDesiredHeight" => {
+            let this = USizeBox { b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let this_my_size_box_object = SBox { min_desired_height_value_size: f.f32(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"]), min_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"]), min_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"]) }
+            USizeBox.clear_min_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MinDesiredHeight"], if this.b_override_min_desired_height { "T" } else { "F" })
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.min_desired_height_value_size))
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.min_desired_height_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"], if this_my_size_box_object.min_desired_height_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::ClearMinDesiredWidth" => {
+            let this = USizeBox { b_override_min_desired_width: f.bool(["this.bOverride_MinDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let this_my_size_box_object = SBox { min_desired_width_value_size: f.f32(["this.MySizeBox.Object.MinDesiredWidth.Value.Size"]), min_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredWidth.Getter.DelegateInstance"]), min_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredWidth.bIsSet"]) }
+            USizeBox.clear_min_desired_width(mut this, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MinDesiredWidth"], if this.b_override_min_desired_width { "T" } else { "F" })
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.Value.Size"], f.heard.f32(this_my_size_box_object.min_desired_width_value_size))
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.min_desired_width_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.bIsSet"], if this_my_size_box_object.min_desired_width_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::SetMaxDesiredHeight" => {
+            let this = USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), max_desired_height: f.f32(["this.MaxDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_size_box_object = SBox { max_desired_height_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"]), max_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"]), max_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"]) }
+            USizeBox.set_max_desired_height(mut this, arg0, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxDesiredHeight"], if this.b_override_max_desired_height { "T" } else { "F" })
+            f.put(["this.MaxDesiredHeight"], f.heard.f32(this.max_desired_height))
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_height_value_size))
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_height_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"], if this_my_size_box_object.max_desired_height_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::SetMaxDesiredWidth" => {
+            let this = USizeBox { b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), max_desired_width: f.f32(["this.MaxDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_size_box_object = SBox { max_desired_width_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"]), max_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"]), max_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"]) }
+            USizeBox.set_max_desired_width(mut this, arg0, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxDesiredWidth"], if this.b_override_max_desired_width { "T" } else { "F" })
+            f.put(["this.MaxDesiredWidth"], f.heard.f32(this.max_desired_width))
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_width_value_size))
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_width_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"], if this_my_size_box_object.max_desired_width_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::SetMinDesiredHeight" => {
+            let this = USizeBox { b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), min_desired_height: f.f32(["this.MinDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_size_box_object = SBox { min_desired_height_value_size: f.f32(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"]), min_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"]), min_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"]) }
+            USizeBox.set_min_desired_height(mut this, arg0, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MinDesiredHeight"], if this.b_override_min_desired_height { "T" } else { "F" })
+            f.put(["this.MinDesiredHeight"], f.heard.f32(this.min_desired_height))
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.min_desired_height_value_size))
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.min_desired_height_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"], if this_my_size_box_object.min_desired_height_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBox::SetMinDesiredWidth" => {
+            let this = USizeBox { b_override_min_desired_width: f.bool(["this.bOverride_MinDesiredWidth"]), min_desired_width: f.f32(["this.MinDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_size_box_object = SBox { min_desired_width_value_size: f.f32(["this.MySizeBox.Object.MinDesiredWidth.Value.Size"]), min_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredWidth.Getter.DelegateInstance"]), min_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredWidth.bIsSet"]) }
+            USizeBox.set_min_desired_width(mut this, arg0, mut this_my_size_box_object, mut f.heard)
+            f.put(["this.bOverride_MinDesiredWidth"], if this.b_override_min_desired_width { "T" } else { "F" })
+            f.put(["this.MinDesiredWidth"], f.heard.f32(this.min_desired_width))
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.Value.Size"], f.heard.f32(this_my_size_box_object.min_desired_width_value_size))
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.min_desired_width_getter_delegate_instance))
+            f.put(["this.MySizeBox.Object.MinDesiredWidth.bIsSet"], if this_my_size_box_object.min_desired_width_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USizeBoxSlot::SynchronizeProperties" => {
+            let this = USizeBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), size_box_object: f.thing(["this.SizeBox.Object"]) }
+            let this_size_box_object = SBox { child_slot_h_alignment: f.number(["this.SizeBox.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.SizeBox.Object.ChildSlot.VAlignment"]).to_u32(), child_slot_slot_padding_value_left: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Left"]), child_slot_slot_padding_value_top: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Top"]), child_slot_slot_padding_value_right: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Right"]), child_slot_slot_padding_value_bottom: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Bottom"]), child_slot_slot_padding_getter_delegate_instance: f.thing(["this.SizeBox.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"]), child_slot_slot_padding_b_is_set: f.bool(["this.SizeBox.Object.ChildSlot.SlotPadding.bIsSet"]) }
+            USizeBoxSlot.synchronize_properties(this, mut this_size_box_object, mut f.heard)
+            f.put(["this.SizeBox.Object.ChildSlot.HAlignment"], "${this_size_box_object.child_slot_h_alignment}")
+            f.put(["this.SizeBox.Object.ChildSlot.VAlignment"], "${this_size_box_object.child_slot_v_alignment}")
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Left"], f.heard.f32(this_size_box_object.child_slot_slot_padding_value_left))
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Top"], f.heard.f32(this_size_box_object.child_slot_slot_padding_value_top))
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Right"], f.heard.f32(this_size_box_object.child_slot_slot_padding_value_right))
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Bottom"], f.heard.f32(this_size_box_object.child_slot_slot_padding_value_bottom))
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"], f.heard.thing(this_size_box_object.child_slot_slot_padding_getter_delegate_instance))
+            f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.bIsSet"], if this_size_box_object.child_slot_slot_padding_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::ClearMaxValue" => {
+            let this = USpinBox { b_override_max_value: f.bool(["this.bOverride_MaxValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), max_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"]), max_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
+            USpinBox.clear_max_value(mut this, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxValue"], if this.b_override_max_value { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxValue.Value.bIsSet"], if this_my_spin_box_object.max_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.max_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MaxValue.bIsSet"], if this_my_spin_box_object.max_value_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::ClearMinValue" => {
+            let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
+            USpinBox.clear_min_value(mut this, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MinValue"], if this.b_override_min_value { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinValue.Value.bIsSet"], if this_my_spin_box_object.min_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.min_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MinValue.bIsSet"], if this_my_spin_box_object.min_value_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::SetMaxSliderValue" => {
+            let this = USpinBox { b_override_max_slider_value: f.bool(["this.bOverride_MaxSliderValue"]), max_slider_value: f.f32(["this.MaxSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]), max_slider_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), max_slider_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), max_slider_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), max_slider_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.3"]).to_u8(), max_slider_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxSliderValue.Getter.DelegateInstance"]), max_slider_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.bIsSet"]) }
+            USpinBox.set_max_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxSliderValue"], if this.b_override_max_slider_value { "T" } else { "F" })
+            f.put(["this.MaxSliderValue"], f.heard.f32(this.max_slider_value))
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"], if this_my_spin_box_object.max_slider_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.0"], "${this_my_spin_box_object.max_slider_value_value_value_padding_pad_0}")
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.1"], "${this_my_spin_box_object.max_slider_value_value_value_padding_pad_1}")
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.2"], "${this_my_spin_box_object.max_slider_value_value_value_padding_pad_2}")
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.3"], "${this_my_spin_box_object.max_slider_value_value_value_padding_pad_3}")
+            f.put(["this.MySpinBox.Object.MaxSliderValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.max_slider_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MaxSliderValue.bIsSet"], if this_my_spin_box_object.max_slider_value_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::SetMaxValue" => {
+            let this = USpinBox { b_override_max_value: f.bool(["this.bOverride_MaxValue"]), max_value: f.f32(["this.MaxValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), max_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.0"]).to_u8(), max_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.1"]).to_u8(), max_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.2"]).to_u8(), max_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.3"]).to_u8(), max_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"]), max_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
+            USpinBox.set_max_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MaxValue"], if this.b_override_max_value { "T" } else { "F" })
+            f.put(["this.MaxValue"], f.heard.f32(this.max_value))
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxValue.Value.bIsSet"], if this_my_spin_box_object.max_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.0"], "${this_my_spin_box_object.max_value_value_value_padding_pad_0}")
+            f.put(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.1"], "${this_my_spin_box_object.max_value_value_value_padding_pad_1}")
+            f.put(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.2"], "${this_my_spin_box_object.max_value_value_value_padding_pad_2}")
+            f.put(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.3"], "${this_my_spin_box_object.max_value_value_value_padding_pad_3}")
+            f.put(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.max_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MaxValue.bIsSet"], if this_my_spin_box_object.max_value_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::SetMinSliderValue" => {
+            let this = USpinBox { b_override_min_slider_value: f.bool(["this.bOverride_MinSliderValue"]), min_slider_value: f.f32(["this.MinSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), min_slider_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), min_slider_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), min_slider_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), min_slider_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.3"]).to_u8(), min_slider_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinSliderValue.Getter.DelegateInstance"]), min_slider_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
+            USpinBox.set_min_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MinSliderValue"], if this.b_override_min_slider_value { "T" } else { "F" })
+            f.put(["this.MinSliderValue"], f.heard.f32(this.min_slider_value))
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"], if this_my_spin_box_object.min_slider_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.0"], "${this_my_spin_box_object.min_slider_value_value_value_padding_pad_0}")
+            f.put(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.1"], "${this_my_spin_box_object.min_slider_value_value_value_padding_pad_1}")
+            f.put(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.2"], "${this_my_spin_box_object.min_slider_value_value_value_padding_pad_2}")
+            f.put(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.3"], "${this_my_spin_box_object.min_slider_value_value_value_padding_pad_3}")
+            f.put(["this.MySpinBox.Object.MinSliderValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.min_slider_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MinSliderValue.bIsSet"], if this_my_spin_box_object.min_slider_value_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "USpinBox::SetMinValue" => {
+            let this = USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), min_value: f.f32(["this.MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_my_spin_box_object = SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.0"]).to_u8(), min_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.1"]).to_u8(), min_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.2"]).to_u8(), min_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.3"]).to_u8(), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
+            USpinBox.set_min_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            f.put(["this.bOverride_MinValue"], if this.b_override_min_value { "T" } else { "F" })
+            f.put(["this.MinValue"], f.heard.f32(this.min_value))
+            f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinValue.Value.bIsSet"], if this_my_spin_box_object.min_value_value_b_is_set { "T" } else { "F" })
+            f.put(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.0"], "${this_my_spin_box_object.min_value_value_value_padding_pad_0}")
+            f.put(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.1"], "${this_my_spin_box_object.min_value_value_value_padding_pad_1}")
+            f.put(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.2"], "${this_my_spin_box_object.min_value_value_value_padding_pad_2}")
+            f.put(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.3"], "${this_my_spin_box_object.min_value_value_value_padding_pad_3}")
+            f.put(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"], f.heard.thing(this_my_spin_box_object.min_value_getter_delegate_instance))
+            f.put(["this.MySpinBox.Object.MinValue.bIsSet"], if this_my_spin_box_object.min_value_b_is_set { "T" } else { "F" })
             f.give("-")
         }
         "UUMGSequencePlayer::GetAnimation" => {
@@ -1408,12 +1884,41 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
             f.give(if given { "T" } else { "F" })
         }
+        "UUserWidget::PostInitProperties" => {
+            let this = UUserWidget { components_data: f.thing(["this.Components#data"]), components_count: f.number(["this.Components#num"]).to_i32(), components_room: f.number(["this.Components#max"]).to_i32() }
+            UUserWidget.post_init_properties(mut this, mut f.heard)
+            f.put(["this.Components#data"], f.heard.thing(this.components_data))
+            f.put(["this.Components#num"], "${this.components_count}")
+            f.put(["this.Components#max"], "${this.components_room}")
+            f.give("-")
+        }
         "UUserWidget::SetZOrderInViewport" => {
             let this = UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             UUserWidget.set_z_order_in_viewport(mut this, arg0)
             f.put(["this.ViewportZOrder"], "${this.viewport_z_order}")
             f.give("-")
+        }
+        "UWidget::ConvertFloatToOptionalFloat" => {
+            let this = UWidget {  }
+            let arg0 = TAttribute_float { value: f.f32(["arg0.Value"]), getter_delegate_instance: f.thing(["arg0.Getter.DelegateInstance"]) }
+            let given = UWidget.convert_float_to_optional_float(this, mut arg0, mut f.heard)
+            f.put(["arg0.Getter.DelegateInstance"], f.heard.thing(arg0.getter_delegate_instance))
+            f.give("(TOptional<float> bIsSet=${if given.b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<float> Padding=(TAlignedBytes<4,4>::TPadding Pad=[${given.value_padding_pad_0},${given.value_padding_pad_1},${given.value_padding_pad_2},${given.value_padding_pad_3}])))")
+        }
+        "UWidget::ConvertLinearColorToSlateColor" => {
+            let this = UWidget {  }
+            let arg0 = TAttribute_FLinearColor { value_r: f.f32(["arg0.Value.R"]), value_g: f.f32(["arg0.Value.G"]), value_b: f.f32(["arg0.Value.B"]), value_a: f.f32(["arg0.Value.A"]), getter_delegate_instance: f.thing(["arg0.Getter.DelegateInstance"]) }
+            let given = UWidget.convert_linear_color_to_slate_color(this, mut arg0, mut f.heard)
+            f.put(["arg0.Getter.DelegateInstance"], f.heard.thing(arg0.getter_delegate_instance))
+            f.give("(SlateColor SpecifiedColor=(LinearColor R=${f.heard.f32(given.specified_color_r)},G=${f.heard.f32(given.specified_color_g)},B=${f.heard.f32(given.specified_color_b)},A=${f.heard.f32(given.specified_color_a)}),ColorUseRule=${given.color_use_rule},LinkedSpecifiedColor=${f.heard.thing(given.linked_specified_color_object)})")
+        }
+        "UWidget::ConvertVisibility" => {
+            let this = UWidget {  }
+            let arg0 = TAttribute_enum_ESlateVisibility_Type { value: f.number(["arg0.Value"]).to_u32(), getter_delegate_instance: f.thing(["arg0.Getter.DelegateInstance"]) }
+            let given = UWidget.convert_visibility(this, mut arg0, mut f.heard)
+            f.put(["arg0.Getter.DelegateInstance"], f.heard.thing(arg0.getter_delegate_instance))
+            f.give("(EVisibility Value=${given.value})")
         }
         "UWidget::GetCustomToolTipBlueprintOverride" => {
             let this = UWidget { custom_tool_tip_blueprint_override_class: f.thing(["this.CustomToolTipBlueprintOverride.Class"]) }
@@ -1448,6 +1953,21 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let this = UWidgetSwitcher {  }
             let given = UWidgetSwitcher.get_slot_class(this)
             f.give(f.heard.thing(given))
+        }
+        "UWidgetSwitcher::SetActiveWidget" => {
+            let this = UWidgetSwitcher { slots_count: f.number(["this.Slots#num"]).to_i32(), active_widget_index: f.number(["this.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.MyWidgetSwitcher.Object"]) }
+            let arg0 = f.thing(["arg0"])
+            let this_my_widget_switcher_object = SWidgetSwitcher { widget_index_value: f.number(["this.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32(), widget_index_getter_delegate_instance: f.thing(["this.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"]), widget_index_b_is_set: f.bool(["this.MyWidgetSwitcher.Object.WidgetIndex.bIsSet"]) }
+            let this_slots_each_at: Vec<UPanelSlot> = []
+            for i in 0..f.count("this.Slots") {
+                this_slots_each_at.push(UPanelSlot { content: f.thing(["this.Slots.$i*.Content"]) })
+            }
+            UWidgetSwitcher.set_active_widget(mut this, arg0, mut this_my_widget_switcher_object, this_slots_each_at, mut f.heard)
+            f.put(["this.ActiveWidgetIndex"], "${this.active_widget_index}")
+            f.put(["this.MyWidgetSwitcher.Object.WidgetIndex.Value"], "${this_my_widget_switcher_object.widget_index_value}")
+            f.put(["this.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"], f.heard.thing(this_my_widget_switcher_object.widget_index_getter_delegate_instance))
+            f.put(["this.MyWidgetSwitcher.Object.WidgetIndex.bIsSet"], if this_my_widget_switcher_object.widget_index_b_is_set { "T" } else { "F" })
+            f.give("-")
         }
         _ => return false
     }

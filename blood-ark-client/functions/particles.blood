@@ -818,7 +818,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 580)
+    ark_place(3, 610)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -944,6 +944,12 @@ pub fn FParticleAnimTrailEmitterInstance.set_trail_source_data(mut this: FPartic
     this.second_socket_name = arg1
     this.width = arg3
     this.width_mode = arg2
+}
+
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::UpdateDynamicData
+/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FParticleAnimTrailEmitterInstance.update_dynamic_data(this: FParticleAnimTrailEmitterInstance, arg0: u64, arg1: bool) -> bool {
+    false
 }
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::GetAllocatedSize
@@ -1238,9 +1244,15 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
     }
 }
 
+/// @derived ShooterGame.exe FParticleBeam2EmitterInstance::UpdateDynamicData
+/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FParticleBeam2EmitterInstance.update_dynamic_data(this: FParticleBeam2EmitterInstance, arg0: u64, arg1: bool) -> bool {
+    false
+}
+
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 581)
+    ark_place(3, 611)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
@@ -1613,6 +1625,12 @@ pub fn FParticleMeshEmitterInstance.is_mesh_rotation_active(this: FParticleMeshE
     this.mesh_rotation_active
 }
 
+/// @derived ShooterGame.exe FParticleMeshEmitterInstance::UpdateDynamicData
+/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FParticleMeshEmitterInstance.update_dynamic_data(this: FParticleMeshEmitterInstance, arg0: u64, arg1: bool) -> bool {
+    false
+}
+
 /// @derived ShooterGame.exe FParticleRibbonEmitterInstance::GetAllocatedSize
 pub fn FParticleRibbonEmitterInstance.get_allocated_size(this: FParticleRibbonEmitterInstance, mut arg0: i32, mut arg1: i32) {
     let v1 = this.particle_data == 0u64
@@ -1636,6 +1654,12 @@ pub fn FParticleRibbonEmitterInstance.on_emitter_instance_killed(mut this: FPart
     }
 }
 
+/// @derived ShooterGame.exe FParticleRibbonEmitterInstance::UpdateDynamicData
+/// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FParticleRibbonEmitterInstance.update_dynamic_data(this: FParticleRibbonEmitterInstance, arg0: u64, arg1: bool) -> bool {
+    false
+}
+
 /// @derived ShooterGame.exe FParticleSpriteEmitterInstance::GetAllocatedSize
 pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEmitterInstance, mut arg0: i32, mut arg1: i32) {
     let v1 = this.particle_data == 0u64
@@ -1646,7 +1670,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 582)
+    ark_place(3, 612)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -1776,8 +1800,8 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     let v8 = std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 58))})")
+        heard.call(">folded%5bUParticleSystemComponent::StaticClass/+3%5d(${"~"})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 88))})")
     }
     if !v3 {
         heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
@@ -3611,6 +3635,33 @@ pub fn UScriptStruct_TCppStructOps_FOrbitOptions.construct(this: UScriptStruct_T
     arg0_at.b_use_emitter_time = (v1 && was_b_use_emitter_time)
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEmitterReplayFrame>::Destruct
+/// Holds where a `FDynamicEmitterReplayDataBase` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame.destruct(this: UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame, arg0: u64, mut arg0_at: FParticleEmitterReplayFrame, arg0_at_frame_state: FDynamicEmitterReplayDataBase, mut heard: Heard) {
+    let was_frame_state = arg0_at.frame_state
+    let v1 = was_frame_state == 0u64
+    let v2 = was_frame_state.wrapping_add(40u64)
+    let v3 = was_frame_state.wrapping_add(24u64)
+    if was_frame_state != 0u64 {
+        heard.call(">folded%5bFDynamicEmitterReplayDataBase::`scalar deleting destructor'/+11%5d(${heard.thing(was_frame_state)},${"${1u32}"})")
+        heard.call(">TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::~TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v2)})")
+        heard.call(">TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::DebugGet(${heard.thing(v2)},${"${0i32}"})")
+        if arg0_at_frame_state.particle_indices_data != 0u64 {
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at_frame_state.particle_indices_data)})")
+        }
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::~TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v3)})")
+        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+16%5d(${heard.thing(v3)},${"${0i32}"})")
+        if arg0_at_frame_state.particle_data_data != 0u64 {
+            heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at_frame_state.particle_data_data)})")
+        }
+        heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_frame_state)})")
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_frame_state)})")
+    }
+    if was_frame_state != 0u64 {
+        arg0_at.frame_state = 0u64
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Construct
 pub fn UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.construct(this: UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, mut arg0_at: FParticleEvent_GenerateInfo) {
     let was_first_time_only = arg0_at.first_time_only
@@ -3627,5 +3678,15 @@ pub fn UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.construct(this: U
         arg0_at.particle_module_events_to_send_to_game_data = 0u64
         arg0_at.particle_module_events_to_send_to_game_count = 0i32
         arg0_at.particle_module_events_to_send_to_game_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Destruct
+pub fn UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.destruct(this: UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, arg0_at: FParticleEvent_GenerateInfo, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(24u64)
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.particle_module_events_to_send_to_game_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.particle_module_events_to_send_to_game_data)})")
     }
 }

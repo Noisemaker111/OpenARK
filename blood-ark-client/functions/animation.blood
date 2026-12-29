@@ -2,6 +2,45 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe AActor::FindComponentByClass<USkeletalMeshComponent>
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AActor.find_component_by_class_u_skeletal_mesh_component(this: AActor, this_owned_components_each_at: Vec<UActorComponent>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    heard.call(">folded%5bUSkeletalMeshComponent::StaticClass/+3%5d(${"~"})")
+    heard.call(">folded%5bAActor::FindComponentByClass/AActor::GetComponentByClass%5d(${heard.thing(ark_place(1, 0))},${"(TSubclassOf<UActorComponent> Class=${heard.thing(ark_place(5, 43))})"})")
+    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${"@stack65656;"},${heard.thing(ark_place(1, 1080))},${"${0i32}"})")
+    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${"@stack65640;"},${heard.thing(ark_place(1, 1080))},${"${this.owned_components_count}"})")
+    x1 = 0u32
+    loop {
+        let v1 = this.owned_components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() == this.owned_components_count
+        let v3 = v1 == 0u64
+        let v4 = (this_owned_components_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
+        let v5 = v4 == 0u64
+        let v6 = (x1.to_i32() != this.owned_components_count) && ((v1 != 0u64) && ((v4 != 0u64) && heard.is_a(v4, "USkeletalMeshComponent")))
+        if x1.to_i32() != this.owned_components_count {
+            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65656;"})")
+            if v2 || (v3 || (v5 || !heard.is_a(v4, "USkeletalMeshComponent"))) {
+                if v3 {
+                    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${"@stack65656;"})")
+                } else {
+                    if v5 {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${"@stack65656;"})")
+                    } else {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${"@stack65656;"})")
+                    }
+                }
+            }
+        }
+        way1 = if v2 { 1u8 } else if v6 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v7 = this.owned_components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    (if (way1 == 1u8) { 0u64 } else { v7 })
+}
+
 /// @derived ShooterGame.exe AEFConstantKeyLerp<6>::GetBoneAtomScale
 pub fn AEFConstantKeyLerp_6.get_bone_atom_scale(this: AEFConstantKeyLerp_6, mut arg0: FTransform, arg1: UAnimSequence, arg2: u64, arg3: i32, arg4: f32, arg5: f32) {
     let v1 = arg3.to_u32().wrapping_add(0xffffffffu32)
@@ -41,6 +80,100 @@ pub fn AEFConstantKeyLerp_6.get_bone_atom_scale(this: AEFConstantKeyLerp_6, mut 
             arg0.scale3_d_z = 0.0f32
         }
     }
+}
+
+/// @derived ShooterGame.exe FA2CSPose::ConvertBoneToLocalSpace
+pub fn FA2CSPose.convert_bone_to_local_space(mut this: FA2CSPose, arg0: i32, this_bone_container_ref_skeleton: FReferenceSkeleton, mut heard: Heard) {
+    let v1 = (arg0 < 0i32) || (arg0 == 0i32)
+    let v2 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_x)
+    let v3 = this.component_space_flags.get_cloned(arg0.to_i64().to_u64()) ?? 0u8
+    let v4 = v3 == 1u8
+    let v5 = (this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+    let v6 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_x)
+    let v7 = 1.0f32 / (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_x
+    let v8 = (v7 + v7) - ((v7 * v7) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_x)
+    let v9 = (v8 + v8) - ((v8 * v8) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_x)
+    let v10 = std.f32.to_bits(v9) ^ (if (std.f32.from_bits(std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_x) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v9) } else { 0u32 })
+    let v11 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_y)
+    let v12 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_y)
+    let v13 = 1.0f32 / (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_y
+    let v14 = (v13 + v13) - ((v13 * v13) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_y)
+    let v15 = (v14 + v14) - ((v14 * v14) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_y)
+    let v16 = std.f32.to_bits(v15) ^ (if (std.f32.from_bits(std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_y) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v15) } else { 0u32 })
+    let v17 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_z)
+    let v18 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_z)
+    let v19 = 1.0f32 / (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_z
+    let v20 = (v19 + v19) - ((v19 * v19) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_z)
+    let v21 = (v20 + v20) - ((v20 * v20) * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_z)
+    let v22 = std.f32.to_bits(v21) ^ (if (std.f32.from_bits(std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).scale3_d_z) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v21) } else { 0u32 })
+    let v23 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_w)
+    let v24 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_x)
+    let v25 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w)
+    let v26 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x)
+    let v27 = (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x * (-1.0f32)
+    let v28 = (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w * 1.0f32
+    let v29 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_x - (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).translation_x
+    let v30 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_z)
+    let v31 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_z - (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).translation_z
+    let v32 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y)
+    let v33 = (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y * (-1.0f32)
+    let v34 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_y)
+    let v35 = (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_y - (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).translation_y
+    let v36 = std.f32.to_bits((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z)
+    let v37 = (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z * (-1.0f32)
+    let v38 = ((((0.0f32 * v27) * 1.0f32) + (v28 * v29)) + ((v31 * v33) * 1.0f32)) + ((v35 * v37) * (-1.0f32))
+    let v39 = ((((v29 * v27) * (-1.0f32)) + (v28 * 0.0f32)) + ((v35 * v33) * (-1.0f32))) + ((v31 * v37) * (-1.0f32))
+    let v40 = ((((v31 * v27) * (-1.0f32)) + (v28 * v35)) + ((0.0f32 * v33) * 1.0f32)) + ((v29 * v37) * 1.0f32)
+    let v41 = ((((v35 * v27) * 1.0f32) + (v28 * v31)) + ((v29 * v33) * (-1.0f32))) + ((0.0f32 * v37) * 1.0f32)
+    let v42 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_w)
+    let v43 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x)
+    let v44 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w)
+    let v45 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z)
+    let v46 = std.f32.to_bits((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y)
+    if !v1 {
+        if v4 {
+            heard.call(">FTransform::SetToRelativeTransform(${heard.thing((arg0.to_i64().to_u64().wrapping_add((arg0.to_i64().to_u64() << 1u64)) << 4u64).wrapping_add(this.bones_data))},${heard.thing(((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64().wrapping_add(((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64() << 1u64)) << 4u64).wrapping_add(this.bones_data))})")
+        }
+    }
+    let which1 = arg0.to_i64().to_u64()
+    let left1 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_x } else { (if v4 { ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_x * std.f32.from_bits(v10)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_x }) }
+    let which2 = arg0.to_i64().to_u64()
+    let left2 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_y } else { (if v4 { ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_y * std.f32.from_bits(v16)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_y }) }
+    let which3 = arg0.to_i64().to_u64()
+    let left3 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_z } else { (if v4 { ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_z * std.f32.from_bits(v22)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_z }) }
+    let which4 = arg0.to_i64().to_u64()
+    let left4 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_w } else { (if v4 { ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_w * 0.0f32) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).scale3_d_w }) }
+    let which5 = arg0.to_i64().to_u64()
+    let left5 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_x } else { (if v4 { (((((((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w * v38) * 1.0f32) + (v39 * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z * v40) * 1.0f32)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y * v41) * (-1.0f32))) * std.f32.from_bits(v10)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_x }) }
+    let which6 = arg0.to_i64().to_u64()
+    let left6 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_y } else { (if v4 { (((((((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z * v38) * (-1.0f32)) + (v39 * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w * v40) * 1.0f32)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x * v41) * 1.0f32)) * std.f32.from_bits(v16)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_y }) }
+    let which7 = arg0.to_i64().to_u64()
+    let left7 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_z } else { (if v4 { (((((((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y * v38) * 1.0f32) + (v39 * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x * v40) * (-1.0f32))) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w * v41) * 1.0f32)) * std.f32.from_bits(v22)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_z }) }
+    let which8 = arg0.to_i64().to_u64()
+    let left8 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_w } else { (if v4 { (((((((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_x * v38) * (-1.0f32)) + (v39 * (this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_w)) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_y * v40) * (-1.0f32))) + (((this.bones.get_cloned((this_bone_container_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_i64().to_u64()) ?? FTransform {}).rotation_z * v41) * (-1.0f32))) * 0.0f32) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).translation_w }) }
+    let which9 = arg0.to_i64().to_u64()
+    let left9 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x } else { (if v4 { ((((((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w * v27) * 1.0f32) + ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x * v28)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z * v33) * 1.0f32)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y * v37) * (-1.0f32))) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x }) }
+    let which10 = arg0.to_i64().to_u64()
+    let left10 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y } else { (if v4 { ((((((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z * v27) * (-1.0f32)) + ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y * v28)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w * v33) * 1.0f32)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x * v37) * 1.0f32)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y }) }
+    let which11 = arg0.to_i64().to_u64()
+    let left11 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z } else { (if v4 { ((((((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y * v27) * 1.0f32) + ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z * v28)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x * v33) * (-1.0f32))) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w * v37) * 1.0f32)) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z }) }
+    let which12 = arg0.to_i64().to_u64()
+    let left12 = if v1 { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w } else { (if v4 { ((((((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_x * v27) * (-1.0f32)) + ((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w * v28)) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_y * v33) * (-1.0f32))) + (((this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_z * v37) * (-1.0f32))) } else { (this.bones.get_cloned(arg0.to_i64().to_u64()) ?? FTransform {}).rotation_w }) }
+    let which13 = arg0.to_i64().to_u64()
+    let left13 = if v1 { v3 } else { (if v4 { 0u8 } else { v3 }) }
+    if which1 < this.bones.len() { this.bones[which1].scale3_d_x = left1 }
+    if which2 < this.bones.len() { this.bones[which2].scale3_d_y = left2 }
+    if which3 < this.bones.len() { this.bones[which3].scale3_d_z = left3 }
+    if which4 < this.bones.len() { this.bones[which4].scale3_d_w = left4 }
+    if which5 < this.bones.len() { this.bones[which5].translation_x = left5 }
+    if which6 < this.bones.len() { this.bones[which6].translation_y = left6 }
+    if which7 < this.bones.len() { this.bones[which7].translation_z = left7 }
+    if which8 < this.bones.len() { this.bones[which8].translation_w = left8 }
+    if which9 < this.bones.len() { this.bones[which9].rotation_x = left9 }
+    if which10 < this.bones.len() { this.bones[which10].rotation_y = left10 }
+    if which11 < this.bones.len() { this.bones[which11].rotation_z = left11 }
+    if which12 < this.bones.len() { this.bones[which12].rotation_w = left12 }
+    if which13 < this.component_space_flags.len() { this.component_space_flags[which13] = left13 }
 }
 
 /// @derived ShooterGame.exe FAnimMontageInstance::GetCurrentSection
@@ -344,6 +477,56 @@ pub fn FRawCurveTracks.get_curve_data(this: FRawCurveTracks, arg0: u16, mut hear
     (if (way1 == 1u8) { 0u64 } else { round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data) })
 }
 
+/// @derived ShooterGame.exe FTransform::SetToRelativeTransform
+pub fn FTransform.set_to_relative_transform(mut this: FTransform, arg0: FTransform) {
+    let was_rotation_x = this.rotation_x
+    let was_rotation_y = this.rotation_y
+    let was_rotation_z = this.rotation_z
+    let was_rotation_w = this.rotation_w
+    let was_translation_x = this.translation_x
+    let was_translation_y = this.translation_y
+    let was_translation_z = this.translation_z
+    let was_scale3_d_x = this.scale3_d_x
+    let was_scale3_d_y = this.scale3_d_y
+    let was_scale3_d_z = this.scale3_d_z
+    let was_scale3_d_w = this.scale3_d_w
+    let v1 = 1.0f32 / arg0.scale3_d_x
+    let v2 = (v1 + v1) - ((v1 * v1) * arg0.scale3_d_x)
+    let v3 = (v2 + v2) - ((v2 * v2) * arg0.scale3_d_x)
+    let v4 = std.f32.to_bits(v3) ^ (if (std.f32.from_bits(std.f32.to_bits(arg0.scale3_d_x) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v3) } else { 0u32 })
+    let v5 = 1.0f32 / arg0.scale3_d_y
+    let v6 = (v5 + v5) - ((v5 * v5) * arg0.scale3_d_y)
+    let v7 = (v6 + v6) - ((v6 * v6) * arg0.scale3_d_y)
+    let v8 = std.f32.to_bits(v7) ^ (if (std.f32.from_bits(std.f32.to_bits(arg0.scale3_d_y) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v7) } else { 0u32 })
+    let v9 = 1.0f32 / arg0.scale3_d_z
+    let v10 = (v9 + v9) - ((v9 * v9) * arg0.scale3_d_z)
+    let v11 = (v10 + v10) - ((v10 * v10) * arg0.scale3_d_z)
+    let v12 = std.f32.to_bits(v11) ^ (if (std.f32.from_bits(std.f32.to_bits(arg0.scale3_d_z) & 0x7fffffffu32) <= 0.0f32) { std.f32.to_bits(v11) } else { 0u32 })
+    let v13 = arg0.rotation_x * (-1.0f32)
+    let v14 = arg0.rotation_w * 1.0f32
+    let v15 = was_translation_x - arg0.translation_x
+    let v16 = was_translation_z - arg0.translation_z
+    let v17 = arg0.rotation_y * (-1.0f32)
+    let v18 = was_translation_y - arg0.translation_y
+    let v19 = arg0.rotation_z * (-1.0f32)
+    let v20 = ((((0.0f32 * v13) * 1.0f32) + (v14 * v15)) + ((v16 * v17) * 1.0f32)) + ((v18 * v19) * (-1.0f32))
+    let v21 = ((((v15 * v13) * (-1.0f32)) + (v14 * 0.0f32)) + ((v18 * v17) * (-1.0f32))) + ((v16 * v19) * (-1.0f32))
+    let v22 = ((((v16 * v13) * (-1.0f32)) + (v14 * v18)) + ((0.0f32 * v17) * 1.0f32)) + ((v15 * v19) * 1.0f32)
+    let v23 = ((((v18 * v13) * 1.0f32) + (v14 * v16)) + ((v15 * v17) * (-1.0f32))) + ((0.0f32 * v19) * 1.0f32)
+    this.rotation_x = (((((was_rotation_w * v13) * 1.0f32) + (was_rotation_x * v14)) + ((was_rotation_z * v17) * 1.0f32)) + ((was_rotation_y * v19) * (-1.0f32)))
+    this.rotation_y = (((((was_rotation_z * v13) * (-1.0f32)) + (was_rotation_y * v14)) + ((was_rotation_w * v17) * 1.0f32)) + ((was_rotation_x * v19) * 1.0f32))
+    this.rotation_z = (((((was_rotation_y * v13) * 1.0f32) + (was_rotation_z * v14)) + ((was_rotation_x * v17) * (-1.0f32))) + ((was_rotation_w * v19) * 1.0f32))
+    this.rotation_w = (((((was_rotation_x * v13) * (-1.0f32)) + (was_rotation_w * v14)) + ((was_rotation_y * v17) * (-1.0f32))) + ((was_rotation_z * v19) * (-1.0f32)))
+    this.translation_x = ((((((arg0.rotation_w * v20) * 1.0f32) + (v21 * arg0.rotation_x)) + ((arg0.rotation_z * v22) * 1.0f32)) + ((arg0.rotation_y * v23) * (-1.0f32))) * std.f32.from_bits(v4))
+    this.translation_y = ((((((arg0.rotation_z * v20) * (-1.0f32)) + (v21 * arg0.rotation_y)) + ((arg0.rotation_w * v22) * 1.0f32)) + ((arg0.rotation_x * v23) * 1.0f32)) * std.f32.from_bits(v8))
+    this.translation_z = ((((((arg0.rotation_y * v20) * 1.0f32) + (v21 * arg0.rotation_z)) + ((arg0.rotation_x * v22) * (-1.0f32))) + ((arg0.rotation_w * v23) * 1.0f32)) * std.f32.from_bits(v12))
+    this.translation_w = ((((((arg0.rotation_x * v20) * (-1.0f32)) + (v21 * arg0.rotation_w)) + ((arg0.rotation_y * v22) * (-1.0f32))) + ((arg0.rotation_z * v23) * (-1.0f32))) * 0.0f32)
+    this.scale3_d_x = (was_scale3_d_x * std.f32.from_bits(v4))
+    this.scale3_d_y = (was_scale3_d_y * std.f32.from_bits(v8))
+    this.scale3_d_z = (was_scale3_d_z * std.f32.from_bits(v12))
+    this.scale3_d_w = (was_scale3_d_w * 0.0f32)
+}
+
 /// @derived ShooterGame.exe FUMGDragDropOp::GetOperation
 pub fn FUMGDragDropOp.get_operation(this: FUMGDragDropOp, every_fu_object_item: Map<u64, FUObjectItem>, every_u_drag_drop_operation: Map<u64, UDragDropOperation>, program: ArkProgram, mut heard: Heard) -> u64 {
     let v1 = this.drag_operation_object_index < program.gu_object_array_obj_objects_num_elements
@@ -368,7 +551,7 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
         heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
         heard.call(">UAnimNotify::Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
         heard.call(">UAnimNotify::Received_Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000013u64)},${"${0u32}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000092u64)},${"${0u32}"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65688;,nReceived_Notify;)")
         heard.call(">folded-low32(nReceived_Notify;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -383,7 +566,7 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
 /// Holds where a `UAnimInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimInstance.blueprint_initialize_animation(this: UAnimInstance, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000014u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 45))},${heard.name(0x80000093u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimInstance;,@stack65560;,nBlueprintInitializeAnimation;)")
     heard.call(">folded-low32(nBlueprintInitializeAnimation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimInstance+56;)")
@@ -396,7 +579,7 @@ pub fn UAnimInstance.blueprint_initialize_animation(this: UAnimInstance, mut hea
 /// Holds where a `UAnimInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimInstance.blueprint_update_animation(this: UAnimInstance, arg0: f32, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000015u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 45))},${heard.name(0x80000094u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimInstance;,@stack65560;,nBlueprintUpdateAnimation;)")
     heard.call(">folded-low32(nBlueprintUpdateAnimation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimInstance+56;)")
@@ -482,7 +665,7 @@ pub fn UAnimInstance.is_playing_slot_animation(this: UAnimInstance, arg0: u64, a
     if v1 {
         round1 = 0u64
         loop {
-            let v2 = (this.montage_instances.get_cloned(round1) ?? 0u64) == 0u64
+            let v2 = (this.montage_instances_.get_cloned(round1) ?? 0u64) == 0u64
             let v3 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).montage
             let v4 = v3 == 0u64
             let v5 = std.f32.to_bits((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight)
@@ -492,7 +675,7 @@ pub fn UAnimInstance.is_playing_slot_animation(this: UAnimInstance, arg0: u64, a
             let v9 = (this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_count.to_u32()
             let v10 = 0i32 < (this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_count
             if if v2 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v4 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v6 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v7 { (if v8 { (if (!v10 || ((way1 == 1u8) || ((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_data.wrapping_add((round2.to_u32().to_i32().to_i64().to_u64().wrapping_add((round2.to_u32().to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0xfffffffffffffff8u64))) { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { ((((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count.to_u32() != 1u32) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count)) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) }) }) }) } {
-                if (this.montage_instances.get_cloned(round1) ?? 0u64) != 0u64 {
+                if (this.montage_instances_.get_cloned(round1) ?? 0u64) != 0u64 {
                     if v3 != 0u64 {
                         if !v6 {
                             if v7 {
@@ -515,7 +698,7 @@ pub fn UAnimInstance.is_playing_slot_animation(this: UAnimInstance, arg0: u64, a
                     }
                 }
             } else {
-                if ((this.montage_instances.get_cloned(round1) ?? 0u64) != 0u64) && ((v3 != 0u64) && (!v6 && (v7 && (v8 && ((v10 && !((way1 == 1u8) || ((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_data.wrapping_add((round2.to_u32().to_i32().to_i64().to_u64().wrapping_add((round2.to_u32().to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0xfffffffffffffff8u64))) && (((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count.to_u32() == 1u32)))))) {
+                if ((this.montage_instances_.get_cloned(round1) ?? 0u64) != 0u64) && ((v3 != 0u64) && (!v6 && (v7 && (v8 && ((v10 && !((way1 == 1u8) || ((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_data.wrapping_add((round2.to_u32().to_i32().to_i64().to_u64().wrapping_add((round2.to_u32().to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0xfffffffffffffff8u64))) && (((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count.to_u32() == 1u32)))))) {
                     heard.call(">UAnimMontage::GetAnimationData(${heard.thing(v3)},${heard.name(arg1)})")
                     if v10 {
                         round2 = 0u64
@@ -529,7 +712,7 @@ pub fn UAnimInstance.is_playing_slot_animation(this: UAnimInstance, arg0: u64, a
                         }
                     }
                 } else {
-                    if (this.montage_instances.get_cloned(round1) ?? 0u64) != 0u64 {
+                    if (this.montage_instances_.get_cloned(round1) ?? 0u64) != 0u64 {
                         if v3 != 0u64 {
                             if !v6 {
                                 if v7 {
@@ -556,7 +739,7 @@ pub fn UAnimInstance.is_playing_slot_animation(this: UAnimInstance, arg0: u64, a
             let v20 = (way1 == 1u8) || ((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks_data.wrapping_add((round2.to_u32().to_i32().to_i64().to_u64().wrapping_add((round2.to_u32().to_i32().to_i64().to_u64() << 1u64)) << 3u64)) == 0xfffffffffffffff8u64)
             let v21 = ((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count.to_u32() == 1u32
             let v22 = if v2 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v4 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v6 { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { (if v7 { (if v8 { (if (!v10 || v20) { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) } else { ((((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).slot_anim_tracks.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count.to_u32() != 1u32) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count)) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) }) }) }) }
-            let v23 = ((this.montage_instances.get_cloned(round1) ?? 0u64) != 0u64) && ((v3 != 0u64) && (!v6 && (v7 && (v8 && ((v10 && !v20) && v21)))))
+            let v23 = ((this.montage_instances_.get_cloned(round1) ?? 0u64) != 0u64) && ((v3 != 0u64) && (!v6 && (v7 && (v8 && ((v10 && !v20) && v21)))))
             way2 = if v22 { 1u8 } else if v23 { 2u8 } else { 0u8 }
             if way2 != 0u8 { break }
             round1 = round1.wrapping_add(1u64)
@@ -603,7 +786,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
     let v25 = (v21.to_u8() & 0x7fu8) ^ (v22 >> 25u32).to_u8()
     let v26 = (v15.to_u32() | (v16.to_u32() << 11u32) | (v17.to_u32() << 18u32) | (v14 & 0xf8000000u32)).wrapping_sub(((v22 & 0x3ffu32) | (v23.to_u32() << 10u32) | (v24.to_u32() << 18u32) | (v25.to_u32() << 25u32))).wrapping_sub((v19.to_u32() | (v20.to_u32() << 8u32) | (v21.to_u32() << 15u32) | (((v14 >> 27u32).to_u8() ^ ((v18 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v18 & 0xe0000000u32)))
     let v27 = this.active_montages_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v28 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { (this.active_montages_map_pairs_hash_secondary_data_data_.get_cloned(((((v23 >> 5u8) ^ (v26.to_u8() & 0x7u8)) & (v27.to_u8() & 0x7u8)).to_u64() | (((v24 ^ ((v26 >> 3u32).to_u8() & 0x7fu8)) & ((v27 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v25 ^ ((v26 >> 10u32).to_u8() & 0x7fu8)) & ((v27 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v27 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v28 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { (this.active_montages_map_pairs_hash_secondary_data_data__.get_cloned(((((v23 >> 5u8) ^ (v26.to_u8() & 0x7u8)) & (v27.to_u8() & 0x7u8)).to_u64() | (((v24 ^ ((v26 >> 3u32).to_u8() & 0x7fu8)) & ((v27 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v25 ^ ((v26 >> 10u32).to_u8() & 0x7fu8)) & ((v27 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v27 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
     let v29 = v28 == 0xffffffffu32
     if v1 {
         if v2 {
@@ -611,7 +794,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
             loop {
                 let v30 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).montage
                 let v31 = v30 == 0u64
-                let v32 = this.montage_instances.get_cloned(round1) ?? 0u64
+                let v32 = this.montage_instances_.get_cloned(round1) ?? 0u64
                 let v33 = v32 == 0u64
                 let v34 = std.f32.to_bits((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight)
                 let v35 = (0.0f32 == (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight) || std.f32.is_nan((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight)
@@ -624,7 +807,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
             let v38 = v37 == 0u64
             let v39 = (this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).composite_sections_count.to_u32()
             let v40 = 0i32 < (this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).composite_sections_count
-            let v41 = this.montage_instances.get_cloned(round1) ?? 0u64
+            let v41 = this.montage_instances_.get_cloned(round1) ?? 0u64
             let v42 = std.f32.to_bits((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).position)
             let v43 = std.f32.to_bits((this_montage_instances_each_at_montage_at.get_cloned(round1) ?? UAnimMontage {}).sequence_length)
             if way1 != 1u8 {
@@ -662,9 +845,9 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
             if v28 != 0xffffffffu32 {
                 x1 = v28
                 loop {
-                    let v52 = (this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key == arg0
-                    let v53 = (this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).hash_next_id_index.to_u32()
-                    way3 = if v52 { 1u8 } else if ((this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key != arg0) && (v53 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    let v52 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key == arg0
+                    let v53 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).hash_next_id_index.to_u32()
+                    way3 = if v52 { 1u8 } else if ((this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key != arg0) && (v53 == 0xffffffffu32) { 2u8 } else { 0u8 }
                     if way3 != 0u8 { break }
                     x1 = v53
                 }
@@ -677,7 +860,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
         let v58 = this.active_montages_map_pairs_elements_data_data.wrapping_add((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v54 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_mul(24u64))
         let v59 = v58 == 0u64
         let v60 = v58 == 0xfffffffffffffff8u64
-        let v61 = (this.active_montages_map_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v54 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value
+        let v61 = (this.active_montages_map_pairs_elements_data_.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v54 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value
         let v62 = v61 == 0u64
         let v63 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v54 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? FAnimMontageInstance {}).montage
         let v64 = v63 == 0u64
@@ -740,7 +923,7 @@ pub fn UAnimInstance.montage_get_current_section(this: UAnimInstance, arg0: u64,
     let v93 = this.active_montages_map_pairs_elements_data_data.wrapping_add((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v89 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_mul(24u64))
     let v94 = v93 == 0u64
     let v95 = v93 == 0xfffffffffffffff8u64
-    let v96 = (this.active_montages_map_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v89 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value
+    let v96 = (this.active_montages_map_pairs_elements_data_.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v89 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value
     let v97 = v96 == 0u64
     let v98 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned((if v3 { (-1i32) } else { (if v29 { (-1i32) } else { (if v89 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? FAnimMontageInstance {}).montage
     let v99 = v98 == 0u64
@@ -784,7 +967,7 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     let v24 = (v20.to_u8() & 0x7fu8) ^ (v21 >> 25u32).to_u8()
     let v25 = (v14.to_u32() | (v15.to_u32() << 11u32) | (v16.to_u32() << 18u32) | (v13 & 0xf8000000u32)).wrapping_sub(((v21 & 0x3ffu32) | (v22.to_u32() << 10u32) | (v23.to_u32() << 18u32) | (v24.to_u32() << 25u32))).wrapping_sub((v18.to_u32() | (v19.to_u32() << 8u32) | (v20.to_u32() << 15u32) | (((v13 >> 27u32).to_u8() ^ ((v17 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v17 & 0xe0000000u32)))
     let v26 = this.active_montages_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
-    let v27 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { (this.active_montages_map_pairs_hash_secondary_data_data_.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v27 = if (this.active_montages_map_pairs_hash_secondary_data_data == 0u64) { this.active_montages_map_pairs_hash_inline_data_0.to_u32() } else { (this.active_montages_map_pairs_hash_secondary_data_data__.get_cloned(((((v22 >> 5u8) ^ (v25.to_u8() & 0x7u8)) & (v26.to_u8() & 0x7u8)).to_u64() | (((v23 ^ ((v25 >> 3u32).to_u8() & 0x7fu8)) & ((v26 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v24 ^ ((v25 >> 10u32).to_u8() & 0x7fu8)) & ((v26 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v26 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
     let v28 = v27 == 0xffffffffu32
     if arg0 != 0u64 {
         heard.call(">TSet<TPair<UAnimMontage *%2cFAnimMontageInstance *%3e%2cTDefaultMapKeyFuncs<UAnimMontage *%2cFAnimMontageInstance *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 168))},${"@stack65520;"},${heard.thing(arg0)})")
@@ -792,9 +975,9 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
             if v27 != 0xffffffffu32 {
                 x1 = v27
                 loop {
-                    let v29 = (this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key == arg0
-                    let v30 = (this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).hash_next_id_index.to_u32()
-                    way1 = if v29 { 1u8 } else if ((this.active_montages_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key != arg0) && (v30 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                    let v29 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key == arg0
+                    let v30 = (this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).hash_next_id_index.to_u32()
+                    way1 = if v29 { 1u8 } else if ((this.active_montages_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_key != arg0) && (v30 == 0xffffffffu32) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v30
                 }
@@ -815,7 +998,7 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     let v39 = this.active_montages_map_pairs_elements_data_data.wrapping_add((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_mul(24u64))
     let v40 = v39 == 0u64
     let v41 = v39 == 0xfffffffffffffff8u64
-    let v42 = (this.active_montages_map_pairs_elements_data.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value == 0u64
+    let v42 = (this.active_montages_map_pairs_elements_data_.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_UAnimMontage_FAnimMontageInstance {}).value_value == 0u64
     let v43 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? FAnimMontageInstance {}).montage == 0u64
     let v44 = (this_active_montages_map_pairs_elements_data_each_value_value_at.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? FAnimMontageInstance {}).b_playing
     let v45 = std.f32.to_bits((this_active_montages_map_pairs_elements_data_each_value_value_at_montage_at.get_cloned((if v2 { (-1i32) } else { (if v28 { (-1i32) } else { (if v35 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? UAnimMontage {}).sequence_length)
@@ -999,7 +1182,7 @@ pub fn UAnimMontage.get_group_name(this: UAnimMontage, this_skeleton: USkeleton,
         }
     }
     let v12 = this_skeleton.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x80000016u64 } else { (if v2 { (if v3 { 0x80000016u64 } else { (if v6 { 0x80000016u64 } else { (if (way1 == 1u8) { 0x80000016u64 } else { (if (x1 == 0xffffffffu32) { 0x80000016u64 } else { (if (v12 == 0u64) { 0x80000016u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x80000016u64 } else { (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) }) } else { 0x80000016u64 }) })
+    (if v1 { 0x80000095u64 } else { (if v2 { (if v3 { 0x80000095u64 } else { (if v6 { 0x80000095u64 } else { (if (way1 == 1u8) { 0x80000095u64 } else { (if (x1 == 0xffffffffu32) { 0x80000095u64 } else { (if (v12 == 0u64) { 0x80000095u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x80000095u64 } else { (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) }) } else { 0x80000095u64 }) })
 }
 
 /// @derived ShooterGame.exe UAnimMontage::GetSectionIndex
@@ -1101,7 +1284,7 @@ pub fn UAnimMontage.is_within_pos(this: UAnimMontage, arg0: i32, arg1: i32, arg2
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotify::Received_Notify(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000013u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000092u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65640;,nReceived_Notify;)")
     heard.call(">folded-low32(nReceived_Notify;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -1115,7 +1298,7 @@ pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: He
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyBegin(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000017u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000096u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyBegin;)")
     heard.call(">folded-low32(nReceived_NotifyBegin;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1129,7 +1312,7 @@ pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u6
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyEnd(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000018u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000097u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyEnd;)")
     heard.call(">folded-low32(nReceived_NotifyEnd;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1143,7 +1326,7 @@ pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64,
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_tick(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyTick(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000019u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 46))},${heard.name(0x80000098u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyTick;)")
     heard.call(">folded-low32(nReceived_NotifyTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1231,10 +1414,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                         if v9 {
                             heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                             heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                            x1 = (arg1_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                            x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                             loop {
                                 let v11 = x1 == v3
-                                let v12 = (arg1_ref_skeleton.ref_bone_info.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                                let v12 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                                 way1 = if v11 { 1u8 } else if (x1 != v3) && (v12 == 0xffffffffu32) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x1 = v12
@@ -1247,10 +1430,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                     heard.call(">FBoneContainer::Contains(${heard.thing(ark_place(17, 0))},${"${v3.to_u16()}"})")
                     heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                     heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                    x1 = (arg1_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                    x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                     loop {
                         let v13 = x1 == v3
-                        let v14 = (arg1_ref_skeleton.ref_bone_info.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                        let v14 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                         way1 = if v13 { 1u8 } else if (x1 != v3) && (v14 == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v14
@@ -1262,10 +1445,10 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
                             if v9 {
                                 heard.call(">FReferenceSkeleton::BoneIsChildOf(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"},${heard.thing(v10)})")
                                 heard.call(">FReferenceSkeleton::GetParentIndex(${heard.thing(arg1.ref_skeleton)},${"@stack65520;"})")
-                                x1 = (arg1_ref_skeleton.ref_bone_info.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                                x1 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(arg0.to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                                 loop {
                                     let v15 = x1 == v3
-                                    let v16 = (arg1_ref_skeleton.ref_bone_info.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
+                                    let v16 = (arg1_ref_skeleton.ref_bone_info_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FMeshBoneInfo {}).parent_index.to_u32()
                                     way1 = if v15 { 1u8 } else if (x1 != v3) && (v16 == 0xffffffffu32) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x1 = v16
@@ -1334,6 +1517,53 @@ pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.construct(this: UScriptS
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimMontageInstance>::Destruct
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.destruct(this: UScriptStruct_TCppStructOps_FAnimMontageInstance, arg0: u64, mut arg0_at: FAnimMontageInstance, mut heard: Heard) {
+    let was_on_montage_ended_delegate_instance = arg0_at.on_montage_ended_delegate_instance
+    let was_on_montage_blending_out_started_delegate_instance = arg0_at.on_montage_blending_out_started_delegate_instance
+    let v1 = was_on_montage_blending_out_started_delegate_instance == 0u64
+    let v2 = was_on_montage_ended_delegate_instance == 0u64
+    let v3 = arg0.wrapping_add(48u64)
+    let v4 = arg0.wrapping_add(32u64)
+    if was_on_montage_blending_out_started_delegate_instance != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_on_montage_blending_out_started_delegate_instance)})")
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_on_montage_blending_out_started_delegate_instance)})")
+    }
+    if was_on_montage_ended_delegate_instance != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(was_on_montage_ended_delegate_instance)})")
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(was_on_montage_ended_delegate_instance)})")
+    }
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(v3)})")
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(v3)},${"${0i32}"})")
+    if arg0_at.prev_sections_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.prev_sections_data)})")
+    }
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(v4)})")
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(v4)},${"${0i32}"})")
+    if arg0_at.next_sections_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.next_sections_data)})")
+    }
+    if was_on_montage_ended_delegate_instance != 0u64 {
+        arg0_at.on_montage_ended_delegate_instance = 0u64
+    }
+    if was_on_montage_blending_out_started_delegate_instance != 0u64 {
+        arg0_at.on_montage_blending_out_started_delegate_instance = 0u64
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimNode_TransitionPoseEvaluator>::Destruct
+pub fn UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator.destruct(this: UScriptStruct_TCppStructOps_FAnimNode_TransitionPoseEvaluator, arg0: u64, arg0_at: FAnimNode_TransitionPoseEvaluator, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(24u64)
+    heard.call(">folded%5bTArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e/+8%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FModInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+27%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.cached_pose_bones_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.cached_pose_bones_data)})")
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSegment>::Construct
 pub fn UScriptStruct_TCppStructOps_FAnimSegment.construct(this: UScriptStruct_TCppStructOps_FAnimSegment, arg0: u64, mut arg0_at: FAnimSegment) {
     let v1 = arg0 == 0u64
@@ -1347,6 +1577,61 @@ pub fn UScriptStruct_TCppStructOps_FAnimSegment.construct(this: UScriptStruct_TC
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSequenceTrackContainer>::Destruct
+/// Holds where the allocator is initialized.
+pub fn UScriptStruct_TCppStructOps_FAnimSequenceTrackContainer.destruct(this: UScriptStruct_TCppStructOps_FAnimSequenceTrackContainer, arg0: u64, arg0_at: FAnimSequenceTrackContainer, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let v1 = arg0.wrapping_add(16u64)
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.track_names_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.track_names_data)})")
+    }
+    heard.call(">TArray<FRawAnimSequenceTrack%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FRawAnimSequenceTrack%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg0)})")
+    if arg0_at.animation_tracks_count != 0i32 {
+        round1 = 0u64
+        x1 = arg0_at.animation_tracks_count.to_u32()
+        loop {
+            let v2 = arg0_at.animation_tracks_data.wrapping_add(round1.wrapping_mul(48u64))
+            let v3 = v2.wrapping_add(32u64)
+            let v4 = (arg0_at.animation_tracks.get_cloned(round1) ?? FRawAnimSequenceTrack {}).scale_keys_data
+            let v5 = (arg0_at.animation_tracks.get_cloned(round1) ?? FRawAnimSequenceTrack {}).rot_keys_data
+            let v6 = (arg0_at.animation_tracks.get_cloned(round1) ?? FRawAnimSequenceTrack {}).pos_keys_data
+            heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(v3)})")
+            heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(v3)},${"${0i32}"})")
+            if v4 != 0u64 {
+                heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v4)})")
+            }
+            if v5 != 0u64 {
+                heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(v5)})")
+            }
+            heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(v2)})")
+            heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(v2)},${"${0i32}"})")
+            if v6 != 0u64 {
+                heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(v6)})")
+            }
+            if x1 == 1u32 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1.wrapping_add(0xffffffffu32)
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    if arg0_at.animation_tracks_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0_at.animation_tracks_data)})")
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSetMeshLinkup>::Destruct
+pub fn UScriptStruct_TCppStructOps_FAnimSetMeshLinkup.destruct(this: UScriptStruct_TCppStructOps_FAnimSetMeshLinkup, arg0: u64, arg0_at: FAnimSetMeshLinkup, mut heard: Heard) {
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(arg0)})")
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(arg0)},${"${0i32}"})")
+    if arg0_at.bone_to_track_table_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.bone_to_track_table_data)})")
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct
 pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_TCppStructOps_FAnimSlotGroup, arg0: u64, mut arg0_at: FAnimSlotGroup, mut heard: Heard) {
     let v1 = arg0 == 0u64
@@ -1357,10 +1642,20 @@ pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
-        arg0_at.group_name = 0x80000016u64
+        arg0_at.group_name = 0x80000095u64
         arg0_at.slot_names_data = 0u64
         arg0_at.slot_names_count = 0i32
         arg0_at.slot_names_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSlotGroup>::Destruct
+pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.destruct(this: UScriptStruct_TCppStructOps_FAnimSlotGroup, arg0: u64, arg0_at: FAnimSlotGroup, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(8u64)
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.slot_names_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.slot_names_data)})")
     }
 }
 
@@ -1566,6 +1861,17 @@ pub fn UScriptStruct_TCppStructOps_FCollisionResponse.construct(this: UScriptStr
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCollisionResponse>::Destruct
+pub fn UScriptStruct_TCppStructOps_FCollisionResponse.destruct(this: UScriptStruct_TCppStructOps_FCollisionResponse, arg0: u64, arg0_at: FCollisionResponse, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(32u64)
+    heard.call(">FCollisionResponse::~FCollisionResponse(${heard.thing(arg0)})")
+    heard.call(">TArray<FResponseChannel%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FResponseChannel%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.response_array_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.response_array_data)})")
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCompressedOffsetData>::Construct
 pub fn UScriptStruct_TCppStructOps_FCompressedOffsetData.construct(this: UScriptStruct_TCppStructOps_FCompressedOffsetData, arg0: u64, mut arg0_at: FCompressedOffsetData, mut heard: Heard) {
     let v1 = arg0 == 0u64
@@ -1631,6 +1937,25 @@ pub fn UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.construct(this: UScript
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Destruct
+/// Holds where the allocator is initialized.
+pub fn UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.destruct(this: UScriptStruct_TCppStructOps_FRawAnimSequenceTrack, arg0: u64, arg0_at: FRawAnimSequenceTrack, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(32u64)
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.scale_keys_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.scale_keys_data)})")
+    }
+    if arg0_at.rot_keys_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0_at.rot_keys_data)})")
+    }
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(arg0)})")
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(arg0)},${"${0i32}"})")
+    if arg0_at.pos_keys_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.pos_keys_data)})")
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FReferencePose>::Construct
 pub fn UScriptStruct_TCppStructOps_FReferencePose.construct(this: UScriptStruct_TCppStructOps_FReferencePose, arg0: u64, mut arg0_at: FReferencePose, mut heard: Heard) {
     let v1 = arg0 == 0u64
@@ -1645,6 +1970,19 @@ pub fn UScriptStruct_TCppStructOps_FReferencePose.construct(this: UScriptStruct_
         arg0_at.reference_pose_data = 0u64
         arg0_at.reference_pose_count = 0i32
         arg0_at.reference_pose_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FScaleTrack>::Destruct
+/// Holds where the allocator is initialized.
+pub fn UScriptStruct_TCppStructOps_FScaleTrack.destruct(this: UScriptStruct_TCppStructOps_FScaleTrack, arg0: u64, arg0_at: FScaleTrack, mut heard: Heard) {
+    if arg0_at.times_data != 0u64 {
+        heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg0_at.times_data)})")
+    }
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(arg0)})")
+    heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d(${heard.thing(arg0)},${"${0i32}"})")
+    if arg0_at.scale_keys_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.scale_keys_data)})")
     }
 }
 
@@ -1670,11 +2008,26 @@ pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScript
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Destruct
+pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.destruct(this: UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup, arg0: u64, arg0_at: FSkeletonToMeshLinkup, mut heard: Heard) {
+    let v1 = arg0.wrapping_add(16u64)
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(v1)})")
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(v1)},${"${0i32}"})")
+    if arg0_at.mesh_to_skeleton_table_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.mesh_to_skeleton_table_data)})")
+    }
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(arg0)})")
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(arg0)},${"${0i32}"})")
+    if arg0_at.skeleton_to_mesh_table_data != 0u64 {
+        heard.call(">folded%5bEOSFree/+5%5d(${heard.thing(arg0_at.skeleton_to_mesh_table_data)})")
+    }
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Construct
 pub fn UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this: UScriptStruct_TCppStructOps_FSlotAnimationTrack, arg0: u64, mut arg0_at: FSlotAnimationTrack) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        arg0_at.slot_name = 0x8000001au64
+        arg0_at.slot_name = 0x80000099u64
         arg0_at.anim_track_anim_segments_data = 0u64
         arg0_at.anim_track_anim_segments_count = 0i32
         arg0_at.anim_track_anim_segments_room = 0i32
@@ -1783,7 +2136,7 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64, mut heard: Hear
         }
     }
     let v9 = this.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x80000016u64 } else { (if v3 { 0x80000016u64 } else { (if (way1 == 1u8) { 0x80000016u64 } else { (if (x1 == 0xffffffffu32) { 0x80000016u64 } else { (if (v9 == 0u64) { 0x80000016u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000016u64 } else { (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
+    (if v1 { 0x80000095u64 } else { (if v3 { 0x80000095u64 } else { (if (way1 == 1u8) { 0x80000095u64 } else { (if (x1 == 0xffffffffu32) { 0x80000095u64 } else { (if (v9 == 0u64) { 0x80000095u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000095u64 } else { (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

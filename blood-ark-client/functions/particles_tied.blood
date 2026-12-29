@@ -141,6 +141,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.WidthMode"], "${this.width_mode}")
             f.give("-")
         }
+        "FParticleAnimTrailEmitterInstance::UpdateDynamicData" => {
+            let this = FParticleAnimTrailEmitterInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = FParticleAnimTrailEmitterInstance.update_dynamic_data(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
         "FParticleBeam2EmitterInstance::GetAllocatedSize" => {
             let this = FParticleBeam2EmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -198,6 +205,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TargetActor"], f.heard.thing(this.target_actor))
             f.put(["this.TargetEmitter"], f.heard.thing(this.target_emitter))
             f.give("-")
+        }
+        "FParticleBeam2EmitterInstance::UpdateDynamicData" => {
+            let this = FParticleBeam2EmitterInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = FParticleBeam2EmitterInstance.update_dynamic_data(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
         }
         "FParticleBeamTrailVertexFactory::GetType" => {
             let this = FParticleBeamTrailVertexFactory {  }
@@ -355,6 +369,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleMeshEmitterInstance.is_mesh_rotation_active(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FParticleMeshEmitterInstance::UpdateDynamicData" => {
+            let this = FParticleMeshEmitterInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = FParticleMeshEmitterInstance.update_dynamic_data(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
         "FParticleRibbonEmitterInstance::GetAllocatedSize" => {
             let this = FParticleRibbonEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -379,6 +400,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             FParticleRibbonEmitterInstance.on_emitter_instance_killed(mut this, arg0)
             f.put(["this.SourceEmitter"], f.heard.thing(this.source_emitter))
             f.give("-")
+        }
+        "FParticleRibbonEmitterInstance::UpdateDynamicData" => {
+            let this = FParticleRibbonEmitterInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let given = FParticleRibbonEmitterInstance.update_dynamic_data(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
         }
         "FParticleSpriteEmitterInstance::GetAllocatedSize" => {
             let this = FParticleSpriteEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
@@ -538,6 +566,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Constant.Z"], f.heard.f32(this.constant_z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UDistributionVectorParameterBase::GetValue" => {
             let this = UDistributionVectorParameterBase { constant_x: f.f32(["this.Constant.X"]), constant_y: f.f32(["this.Constant.Y"]), constant_z: f.f32(["this.Constant.Z"]), parameter_name: f.name(["this.ParameterName"]), min_input_x: f.f32(["this.MinInput.X"]), min_input_y: f.f32(["this.MinInput.Y"]), min_input_z: f.f32(["this.MinInput.Z"]), max_input_x: f.f32(["this.MaxInput.X"]), max_input_y: f.f32(["this.MaxInput.Y"]), max_input_z: f.f32(["this.MaxInput.Z"]), min_output_x: f.f32(["this.MinOutput.X"]), min_output_y: f.f32(["this.MinOutput.Y"]), min_output_z: f.f32(["this.MinOutput.Z"]), max_output_x: f.f32(["this.MaxOutput.X"]), max_output_y: f.f32(["this.MaxOutput.Y"]), max_output_z: f.f32(["this.MaxOutput.Z"]), param_modes_0: f.number(["this.ParamModes.0"]).to_u8(), param_modes_1: f.number(["this.ParamModes.1"]).to_u8(), param_modes_2: f.number(["this.ParamModes.2"]).to_u8() }
             let arg0 = f.f32(["arg0"])
@@ -583,13 +618,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg3*.Seed"], "${arg3_at.seed}")
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UDistributionVectorUniformCurve::LockAndMirror" => {
             let this = UDistributionVectorUniformCurve { locked_axes_0: f.number(["this.LockedAxes.0"]).to_u8(), mirror_flags_0: f.number(["this.MirrorFlags.0"]).to_u8(), mirror_flags_1: f.number(["this.MirrorFlags.1"]).to_u8(), mirror_flags_2: f.number(["this.MirrorFlags.2"]).to_u8() }
             let arg0 = FTwoVectors { v1_x: f.f32(["arg0.v1.X"]), v1_y: f.f32(["arg0.v1.Y"]), v1_z: f.f32(["arg0.v1.Z"]), v2_x: f.f32(["arg0.v2.X"]), v2_y: f.f32(["arg0.v2.Y"]), v2_z: f.f32(["arg0.v2.Z"]) }
@@ -1022,6 +1050,15 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.bUseEmitterTime"], if arg0_at.b_use_emitter_time { "T" } else { "F" })
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FParticleEmitterReplayFrame>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FParticleEmitterReplayFrame { frame_state: f.thing(["arg0*.FrameState"]) }
+            let arg0_at_frame_state = FDynamicEmitterReplayDataBase { particle_data_data: f.thing(["arg0*.FrameState.ParticleData#data"]), particle_indices_data: f.thing(["arg0*.FrameState.ParticleIndices#data"]) }
+            UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame.destruct(this, arg0, mut arg0_at, arg0_at_frame_state, mut f.heard)
+            f.put(["arg0*.FrameState"], f.heard.thing(arg0_at.frame_state))
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo {  }
             let arg0 = f.thing(["arg0"])
@@ -1036,6 +1073,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.ParticleModuleEventsToSendToGame#data"], f.heard.thing(arg0_at.particle_module_events_to_send_to_game_data))
             f.put(["arg0*.ParticleModuleEventsToSendToGame#num"], "${arg0_at.particle_module_events_to_send_to_game_count}")
             f.put(["arg0*.ParticleModuleEventsToSendToGame#max"], "${arg0_at.particle_module_events_to_send_to_game_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Destruct" => {
+            let this = UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FParticleEvent_GenerateInfo { particle_module_events_to_send_to_game_data: f.thing(["arg0*.ParticleModuleEventsToSendToGame#data"]) }
+            UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         _ => return false

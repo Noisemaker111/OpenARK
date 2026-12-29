@@ -330,7 +330,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.WorldList.Array") {
                 row1.push(f.thing(["this.WorldList.Array.$i"]))
             }
-            let this = UEngine { world_list_array_: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
+            let this = UEngine { world_list_array: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let this_world_list_array_each_at: Vec<FWorldContext> = []
             for i in 0..f.count("this.WorldList.Array") {
@@ -436,6 +436,15 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             UNetDriver.update_standby_cheat_status(mut this, every_a_game_mode, every_u_world, this_client_connections_each_at, this_client_connections_each_at_player_controller_at, this_client_connections_each_at_player_controller_at_outer_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at, this_client_connections_each_at_player_controller_at_player_state_at, mut f.heard)
             f.put(["this.bHasStandbyCheatTriggered"], if this.b_has_standby_cheat_triggered { "T" } else { "F" })
             f.give("-")
+        }
+        "UPackageMap::WriteObject" => {
+            let this = UPackageMap {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FNetworkGUID {  }
+            let arg3 = FString { data: f.thing(["arg3#data"]) }
+            let given = UPackageMap.write_object(this, arg0, arg1, arg2, arg3, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UPackageMapClient::InternalLoadObject" => {
             let this = UPackageMapClient {  }
@@ -570,6 +579,15 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
             f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::GetNetRelevantActorCount" => {
+            let this = UWorld { levels_count: f.number(["this.Levels#num"]).to_i32() }
+            let this_levels_each_at: Vec<ULevel> = []
+            for i in 0..f.count("this.Levels") {
+                this_levels_each_at.push(ULevel { actors_items_data_count: f.number(["this.Levels.$i*.Actors.Items.Data#num"]).to_i32(), i_first_net_relevant_actor: f.number(["this.Levels.$i*.iFirstNetRelevantActor"]).to_i32() })
+            }
+            let given = UWorld.get_net_relevant_actor_count(this, this_levels_each_at, mut f.heard)
+            f.give("${given}")
         }
         _ => return false
     }
